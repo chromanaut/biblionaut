@@ -40,7 +40,7 @@
 // A line that ends inside a word where a hyphen is shown has the hyphen
 // after its last glyph, kerned with that glyph and in its style.
 //
-// Text in a style that stands for a picture among the words (PictureStyle(),
+// Text in a style that stands for an inline picture (PictureStyle(),
 // layout/paragraph_setter.h) is pictures, as the measure counts it: each byte
 // that does not continue a character is a picture as wide as the style states,
 // and a byte that continues one has no width. The placer reports each picture
@@ -52,32 +52,12 @@
 // before it; so has such a byte in a picture's style that continues nothing,
 // and a line that ends with one shows no hyphen either.
 //
-// A combining mark that the importer could not compose with its letter is a
-// glyph of its own, with no advance. A font draws most of its marks around the
-// pen or a little before it, and states elsewhere where each goes on each
-// letter, which a fonts image does not hold. So the placer puts a mark on the
-// glyph before it in the stretch, its letter, by where the two pictures' columns
-// and rows are:
-//
-//   - a mark above, below or through its letter is centered on the letter's
-//     columns: on the last letter's share of them where a ligature is before
-//     the mark, and on the advance of a letter with no picture, such as a
-//     no-break space. In an italic face, the center moves with the slant of the
-//     strokes, right for a mark above and left for one below;
-//   - a mark above whose picture touches the letter's rows, or reaches into
-//     them, moves up, to stand as far above the letter as the font has it above
-//     an x. Such a mark below moves down by as much as the letter reaches below
-//     the baseline. So a second mark on the same side goes past the first;
-//   - a mark that joins its letter to the next one, such as a tie, stays at the
-//     pen, which is between the two, and only moves up or down.
-//
-// Unicode's canonical combining class states which of these a mark is. The
-// placer draws at the pen, where the font has it, a mark with nothing before it
-// in its stretch (at a line's start, or after a space, a picture or a change of
-// style), a mark that belongs at a letter's right, and every other glyph with
-// no advance. A mark in a face that gives it an advance is a glyph like any
-// other. A mark's place moves no other glyph: the pen goes on from the letter
-// as if the mark were not moved.
+// The placer draws combining marks, such as accents, on their letter: the glyph
+// before them in the stretch. It computes the position of a mark with no
+// advance from the bitmaps of the letter and the mark, and from the mark's
+// canonical combining class. This position moves no letter and changes no
+// width. If no letter comes directly before a mark, the placer draws the mark
+// at the pen. docs/line-placer.md explains the rules.
 //
 // The placer reports each glyph with how far above the line's baseline the
 // text of its style is drawn (FaceMeasure::RiseOf()). The pen advances for a
@@ -112,12 +92,11 @@ namespace bn::layout {
 // Receives a line's glyphs and the pen's movements.
 class GlyphSink {
  public:
-  // A glyph that is drawn, the pen position for it, and how many pixels
-  // above the line's baseline it stands: its picture starts Glyph::left
-  // pixels after the pen, and its top is Glyph::top pixels above where it
-  // stands. For a combining mark that the placer puts on its letter, `pen` and
-  // `rise` are those that draw it there, and so `pen` may be before the pen of
-  // the glyph before it. It must not call the placer.
+  // Receives a glyph to draw. Its bitmap begins Glyph::left pixels after `pen`,
+  // and the bitmap's top is `rise` plus Glyph::top pixels above the line's
+  // baseline. For a combining mark, `pen` and `rise` include the move onto its
+  // letter, so `pen` can be before the previous glyph's pen position. The sink
+  // must not call the placer.
   virtual void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept = 0;
   // The pen moved over text: from `from` to `to`, over text passed in
   // `style` with `marks`, which stands `rise` pixels above the baseline. The
@@ -132,9 +111,9 @@ class GlyphSink {
     bool space = false;  // Over a space, a tab or what ends a line, and not a glyph.
   };
   virtual void OnStep(const Step& step) noexcept = 0;
-  // A picture among the words, `width` pixels wide, whose left edge goes at
-  // `pen`. The placer reports the pen's movement over it afterward. It must
-  // not call the placer. A sink that draws no pictures ignores it.
+  // An inline picture, `width` pixels wide, whose left edge goes at `pen`. The
+  // placer reports the pen's movement over it afterward. The sink must not call
+  // the placer. A sink that draws no pictures ignores it.
   virtual void OnPicture(std::int32_t pen, std::uint16_t width) noexcept = 0;
 
  protected:
@@ -158,8 +137,15 @@ class LinePlacer {
   // places, the pixels go nowhere. The placer reports the glyphs to `sink`,
   // which stays alive until End().
   void Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, std::uint16_t spaces) noexcept;
-  // Only the book drawer opts in. Other placers can use the same
-  // measure while the drawer holds a partially collected line.
+  // Call after Begin() to have the line's words placed in visual order, if the
+  // measure has a BookShaper. The placer then collects the line's text in the
+  // shaper, and places it at End(). `rightToLeft` is true for a block that is
+  // read from right to left. Otherwise the line's first letter that has a
+  // direction decides. The words stay in logical order if the line has a
+  // picture, if End() adds a hyphen, or if the line has more text than the
+  // shaper can hold. The shaper holds one line at a time, so in the viewer only
+  // the page drawer calls this. Until End(), other placers can use the same
+  // measure, but must not call this.
   void OrderLine(bool rightToLeft) noexcept;
   // Adds more of the line's text, in the style `style`, with `marks` (of
   // which the placer keeps only the bits in kMarks).
@@ -180,13 +166,14 @@ class LinePlacer {
   // text follows it, so that the placer does not keep its last glyph for a
   // hyphen.
   const FaceMeasure& Flush(bool more) noexcept;
-  // Records in letter_ where the kept glyph's picture is, for a mark that
-  // follows it in the stretch. `characters` is the text that the kept glyph
-  // stands for. After another mark, letter_ already describes the letter of
-  // both.
+  // Stores the kept glyph's position in letter_, for the combining mark that
+  // follows it. `characters` is the kept glyph's text, which has several
+  // characters if the glyph is a ligature. If the kept glyph is also a mark,
+  // letter_ already describes the letter of both marks.
   void FindLetter(std::string_view characters) noexcept;
-  // Computes how far from the pen `mark`, the glyph of `character`, goes to be
-  // on letter_, and adds its rows to letter_'s.
+  // Computes across_ and up_ for `mark`, the glyph of `character`, and adds the
+  // mark's rows to letter_. Without a letter, or for a combining class that the
+  // placer does not move, both are 0 and letter_ does not change.
   void PutOnLetter(const FaceMeasure& measure, const draw::Glyph& mark, std::uint32_t character) noexcept;
   // Reports the kept glyph to the sink and moves the pen past it: by its
   // step before `next`, if `next` follows it, and by its own step otherwise.
@@ -225,10 +212,10 @@ class LinePlacer {
   std::uint16_t keptStyle_ = 0;
   std::uint8_t keptMarks_ = 0;
   std::uint8_t lastMarks_ = 0;  // The marks of the last byte of text, which a hyphen receives.
-  // The letter that a combining mark goes on, in pixels: twice the column of its
-  // middle and twice the row of its middle, both of which may lie between two
-  // pixels; and the rows between which it and the marks already on it are. Rows
-  // count up from where the text of the style stands.
+  // The letter for the next combining mark, in pixels. `middle` and `middleRow`
+  // are twice the column and the row of its middle, which can lie between two
+  // pixels. `top` and `bottom` include the marks already on the letter. Rows
+  // count up from the baseline of the letter's style.
   struct Letter {
     std::int32_t middle = 0;
     std::int32_t middleRow = 0;
@@ -237,7 +224,8 @@ class LinePlacer {
   };
   Letter letter_;
   bool hasLetter_ = false;
-  // How far from the pen the kept glyph is drawn, if it has no advance.
+  // The distance from the pen to the kept glyph, to the right and up, if the
+  // glyph is a combining mark.
   std::int32_t across_ = 0;
   std::int32_t up_ = 0;
   // The last byte of text was a picture's, or a byte of no width in a

@@ -41,9 +41,9 @@ The [pagination key](pagination-key.md) identifies both sources.
   A run's target size is the reader's size, multiplied by the proportion of it that the block's record specifies as the block's size, multiplied by the proportion of the block's size that the run's style specifies as the run's size.
   The setting chooses for the run's text the step nearest to that target size, and the smaller of two equally near steps.
   So a footnote whose target size is below the lowest step is laid out at the lowest step, and a heading whose target size is above the top step is laid out at the top step.
-- **Every face comes from the fonts image, never from a book's own fonts.**
-  `ResolveRun()` in `layout/font_resolver.h` maps the run's [family class](css-families.md) to the reader's family or a contrasting family.
-  The segment records only the class, so two publisher names in the same class still resolve alike.
+- **The class of a run's family decides its built-in face, and the family's name does not.**
+  `ResolveRun()` in `layout/font_resolver.h` maps the run's [family class](css-families.md) to the reader's family or a contrasting family, so two names in the same class resolve alike.
+  Where a book sets text apart, [a font of the book](fonts.md#the-font-for-each-word) can draw its words instead.
   The table shows the resulting classes.
 
   | The book's body | The reader chose | Text in no face named, or a serif | Text in a sans |
@@ -124,7 +124,7 @@ The [pagination key](pagination-key.md) identifies both sources.
   Where the document declares both, the picture keeps its own shape and fits within both.
   Where it declares neither, the lines are as high as the picture's own pixels.
   A picture wider than its line is scaled down to that width.
-  The same rule applies to a large picture among the words on a line of its own, so the indent affects its size only when it stands on the first line.
+  The same rule applies to a large inline picture on a line of its own, so the indent affects its size only when it stands on the first line.
   A length in CSS pixels counts as that many of the panel's pixels, as the picture's own pixels do, so that a picture that the document declares at its own size is drawn as one that declares nothing.
   So where the reader's size is above 16 pixels, a picture is smaller beside the text than a browser shows it, whether the document declares its size or not.
   A percentage of the width is of the width of the block's lines, and a percentage of the height counts for nothing, as in CSS, where the block that holds the picture has no height of its own.
@@ -135,12 +135,12 @@ The [pagination key](pagination-key.md) identifies both sources.
   So a picture in a row laid out side by side is as high in its cell as on the page.
   Where the picture's size is not known, its lines are as high as the document declares the picture, and where neither is known, they are 100 pixels high.
   In every case they are at least one pixel high and no higher than the page.
-  A large picture among the words, which the pager gives a line of its own ([The chapter pager](chapter-pager.md)), has that line sized in the same way.
-- **A small picture among the words is as large beside its text as the book shows it beside a text of 16 pixels** (`MeasureInline()`).
+  A large inline picture, which the pager gives a line of its own ([The chapter pager](chapter-pager.md)), has that line sized in the same way.
+- **A small inline picture is as large beside its text as the book shows it beside a text of 16 pixels** (`MeasureInline()`).
   The setting scales the size at which the book shows the picture by the size of the face that the text around it is in: a CSS pixel is a sixteenth of that size, so a cross that a book shows 14 pixels high beside its 16 is 26 high beside text of 30.
   It keeps the picture's shape, and holds it to the block's line height and to the narrower of the block's first line and its other lines, or, in a row of a table laid out side by side, to its cell's room less the first line's indent; where the picture is larger, the setting scales it down.
   A drop cap replaces the first line's indent.
-  The room beside it limits the width of every picture among the block's words, because the setter receives each picture's width before it chooses the picture's line.
+  The room beside it limits the width of every inline picture of the block, because the setter receives each picture's width before it chooses the picture's line.
   The picture stands on the line's baseline where it is no higher than the line is above the baseline, and otherwise reaches down from the line's top (`FitInline()`).
   The setting returns the picture's size, how far its foot is below the baseline, and a style number that stands for its width ([The paragraph setter](paragraph-setter.md)), which the pager passes to the setter with the picture's byte.
   A picture whose size the chapter does not record is a character of the text around it, which the face draws as a character it lacks.
@@ -176,7 +176,7 @@ The setting assigns a heading's runs no hyphenator: a line of a heading ends onl
 
 ## Measuring and placing a run with a runtime face
 
-The [device reader](render-check.md#mixed-reading-families-on-x4) attaches a `RunFaceSource` to the book viewer.
+On a device, the firmware gives the book viewer a `RunFaceSource`, through which the setting measures text in font files and draws drop caps from them ([Mixed reading families on X4](render-check.md#mixed-reading-families-on-x4)).
 `FaceSetting` resolves the reader's preference and the book's CSS and keeps the installed step for fallback.
 It multiplies the body size by both the block and run scales before rounding once to a whole pixel.
 The body can be 22 through 38 px for either serif or sans.
@@ -204,7 +204,8 @@ The next request can replace the temporary view, so placed glyphs use stable pic
 
 The pager offers the measure a preview of each text item.
 The drawer repeats the preview from the first visible text in each chunk because later runs may have replaced the [measurement slots](render-check.md#page-pictures-across-four-sizes-on-x4).
-The reader can gather up to 128 bytes in advance to amortize a font open across several words.
+With a preview, the source can measure several words each time it opens a font file.
+The measure shortens a long preview (`FaceMeasure::Prefetch()`), which bounds the work that one preview can cause.
 The measure sends this preview to the source separately from requests for a usable face.
 When a preview exceeds the layout table, the source can [measure the missing glyphs together](render-check.md#batching-measurements-on-x4) and leave the current face in place.
 A declined preview still allows shorter stretches to use the source.
@@ -372,9 +373,9 @@ A run's style records whether the book underlines the run's text and whether it 
 
 ## Drop caps
 
-A [dropped initial](chapter-pager.md) can be several times the body size.
-The file reader measures its glyphs directly at that size and retains the file selection, glyph numbers and ink bounds for drawing.
-An image with bitmap reading faces can supply [separate outlines](fonts.md#outlines-for-letters-larger-than-text).
+A [drop cap](chapter-pager.md) is several times as large as the text beside it.
+Where the setting reads font files, it measures the glyphs at that size in the file of the capital's own face.
+Otherwise it uses the [outlines](fonts.md#outlines-for-letters-larger-than-text) in the fonts image.
 `Dropped()` returns its measurements and where its glyphs go, and `MeasureDropped()`, which the pager calls, returns the same answer to the pager.
 Both take the drop cap as one type (`Capital`), which is either the block's first characters and the style they stand under, or a picture.
 `Dropped()` describes either kind in the same terms (`DroppedCapital`): how many lines stand beside it, how much narrower it makes them, how wide it is, and how far below the first line's baseline it stands.
@@ -390,14 +391,15 @@ For letters:
   Its ink may reach below its baseline as far as the next line's text leaves room: the line height less the ascent of the text's face, which is where `Baseline()` puts that text, and at least that face's descent, which the text's own descenders reach.
   Where the ink reaches further, one more line stands beside the capital for each line that the ink reaches into.
   So the pager lays out no text over the tail, and the capital itself stays the size and in the place that its size calls for.
-- **Its face** follows the run's family and style.
-  A named initial can select an embedded font, with the built-in family as a fallback.
-  The reader caches the regular body face's capital height for the current step and resets it when the choices change.
+- **Its face** has the family and the style of its run.
+  On a device, if the run names a font that the book has, the capital comes from that font.
+  Where that font lacks one of its characters, the capital comes from the built-in face instead.
+  A capital in a script that the reading faces lack can also come from another font of the book or the card, or from the built-in font for its script.
 - **How wide it is**: its ink begins at the block's start side, as a book's floated first letter does.
   It has at most three characters, such as an opening quotation mark and a letter, and each begins a whole number of pixels after the one before it, by the previous character's advance.
   The lines beside it, including the block's first line, are as wide as the block's lines after them, minus the width of its ink and a gap of a third of the block's step, in whole pixels.
   The first line loses its indent, and the capital stands where that line would have begun.
-- **It is not dropped** where it has more than three characters or is not valid UTF-8, where a character has no usable outline, the setting cannot open the face, its picture would be more than 255 pixels wide or tall, or the lines beside it would be narrower than a tenth of the page's text.
+- **It is not dropped** where it has more than three characters or is not valid UTF-8, where a character of it has no outline, where the setting cannot open its face or the text's, where a glyph of it would be more than 255 pixels wide or tall, or where the lines beside it would be narrower than a tenth of the page's text.
   It is then laid out in its line at the step nearest its size, which for most such capitals is the top step.
 
 A drop cap that is a picture, a decorated initial that the block begins with, stands where a letter would, at a letter's height:
@@ -407,7 +409,7 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
   A smaller picture, a picture wider than a drop cap is, and a picture whose size the chapter does not record are not dropped.
 - **How large it is**: as tall as a letter's capitals beside those lines, which is (that number of lines, less one) times the block's line height, plus the height of the text's capitals, and as wide as its own shape makes it at that height, to the nearest pixel.
   So its top is level with the tops of the first line's capitals, and it stands on the baseline of the last line beside it, at whatever size the reader reads.
-  Where neither a file nor an outline face provides a capital height, the setting uses the ascent of the text face.
+  Where neither a font file nor an outline face gives the height of the text's capitals, the setting uses the ascent of the text's face instead.
 - **How wide the lines beside it are**: as wide as the block's lines after them, minus the picture's width and the same gap of a third of the block's step.
 - **It is not dropped** where the lines beside it would be narrower than a tenth of the page's text.
   The pager then lays it out as any other picture.
@@ -426,8 +428,9 @@ A drop cap that is a picture, a decorated initial that the block begins with, st
   Choosing the reader's size steps scans the records once for each size it looks for.
   Finding the nearest screen size takes one scan.
   The setting checks each style number once when it looks for a match.
-  A drop cap has at most three characters.
-  The bitmap reader limits each stored outline to 1,024 points, while the file reader uses the font worker's bounded memory.
+  Measuring a drop cap reads the outline of each of its characters, at most three: from the image, where each has at most 1,024 points, or from a font file, which the [font worker](fonts.md#built-in-font-partition) opens.
+  The setting keeps the height of the text's capitals at the size that it measured last, until the reader's choices change.
+  So a drop cap beside text of that size does not open the file of the text's face again.
 - **The setting relies on the pager's order.**
   The pager requests a block's record before it queries any of the block's runs, queries the run whose style specifies nothing first, and queries no other block until it has laid out the block (it may request the previous block's record first, for the space after that block).
   So a block's runs receive the same numbers each time a caller reads the block from its start, as the pager does to lay the block out and the page drawer does to draw it.
@@ -454,7 +457,7 @@ The tests check each behavior described above:
 - the widths, heights, spaces, and pictures of blocks
 - the width of a character for a block in a cell, the same for blocks of two sizes, whichever faces are held, and with no room to hold one
 - a picture's declared width and height in each unit, alone and together, larger and smaller than the picture, and in a block with margins and an indent
-- a small picture among the words, sized by the face of the text around it, standing on the baseline or reaching down from the line's top, held to the line's height, to the narrower of the block's first line and its other lines, and to its cell's room less the indent
+- a small inline picture, sized by the face of the text around it, standing on the baseline or reaching down from the line's top, held to the line's height, to the narrower of the block's first line and its other lines, and to its cell's room less the indent
 - each margin, an indent, a hanging indent, the margins of nested blocks, the spaces, and a line's height limited to their limits, or not limited, in a block read from either side, and a line height of zero taken as normal
 - letter spacing in proportion to a run's step, rounded, limited, and with a number of its own only where it comes to a pixel
 

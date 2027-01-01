@@ -13,7 +13,7 @@ area 0 120 3 249 ink 3
 area 525 120 528 249 ink 3
 area 24 140 91 142 ink 1
 area 24 140 26 229 ink 1
-area 24 140 91 229 own
+area 24 140 91 229 bitmap
 area 89 140 91 229 ink 1
 text 105 152 444 sans bold 22 |Alice's Adventures in Won…
 text 104 188 214 sans italic 22 |An Author
@@ -29,7 +29,7 @@ text 386 282 504 sans regular 22 |Recent ﬁrst
 area 0 306 528 308 ink 3
 area 24 320 64 322 ink 1
 area 24 320 26 380 ink 1
-area 24 320 64 380 own
+area 24 320 64 380 bitmap
 area 62 320 64 380 ink 1
 text 81 344 211 sans regular 22 |Frankenstein
 text 461 359 504 sans regular 22 |~8%

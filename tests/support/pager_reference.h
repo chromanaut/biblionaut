@@ -91,8 +91,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
 // and drop cap, as it does for the pager, and `nodes` is how many nodes the
 // line breaker has. A block in `cells` is as wide as its cell, and has no drop
 // cap. Where `wide` is given, it receives each block in `cells` that holds a
-// picture wider than its cell: a picture that the block is, or one among its
-// words on a line of its own. The value says whether the picture starts
+// picture wider than its cell: a picture that the block is, or an inline
+// picture on a line of its own. The value says whether the picture starts
 // the block, for keeping a caption on the second pass. Where `cut` is given,
 // it receives each block in `cells` whose lines are narrower than on the page
 // and of which one cuts a word (layout::TextLine::cut). Returns false, with the
@@ -208,7 +208,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     if (setter.Begin(settings, face, gathered) != layout::ParagraphStatus::kOk) {
       return false;
     }
-    // The pictures among the words that stand on lines of their own, by where
+    // The inline pictures that stand on lines of their own, by where
     // each is, with the height of its line: as many of them as the pager
     // allows, in no block with a drop cap beside its lines, and not a block's
     // first picture where the block is a picture and its lines are as high
@@ -236,8 +236,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         lone[picture.at] = pictureHeight(declared);
       }
     }
-    // The other pictures among the words, by where each is: all but those
-    // on lines of their own, a dropped capital, and the first picture of a
+    // The other inline pictures, by where each is: all but those on lines of
+    // their own, a drop cap, and the first picture of a
     // block that is a picture whose lines are as high as it. Each is in the
     // style that the rules return for it, in its run's style, where its size
     // is known.

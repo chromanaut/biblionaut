@@ -143,7 +143,7 @@ struct Fixture {
     ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
   }
 
-  void Begin(std::size_t room = bn::reader::PageMemory::kLetterBytes) {
+  void Begin(std::size_t room = bn::reader::PageMemory::kBitmapBytes) {
     device.storage.reads.clear();
     covers.Use(pictures, std::span(bytes).first(room));
     if (open) {
@@ -164,7 +164,7 @@ struct Fixture {
     EXPECT_FALSE(covers.Working() || covers.Searching());
     ExpectNothingHeld();
   }
-  void Run(std::size_t room = bn::reader::PageMemory::kLetterBytes) {
+  void Run(std::size_t room = bn::reader::PageMemory::kBitmapBytes) {
     Begin(room);
     ASSERT_NO_FATAL_FAILURE(Finish());
   }
@@ -200,7 +200,7 @@ struct Fixture {
   alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
   bn::epub::Bundle bundle{bundlePage};
   bn::reader::PagePictures pictures{device.storage, device.clock, "/cache", 4, 480};
-  std::array<std::uint8_t, bn::reader::PageMemory::kLetterBytes> bytes{};
+  std::array<std::uint8_t, bn::reader::PageMemory::kBitmapBytes> bytes{};
   LibraryCovers covers{device.storage, device.clock, device.stream};
 };
 
@@ -312,15 +312,15 @@ TEST(LibraryCovers, WaitsForTheCoverOfAnEpubThatWasCopiedAgain) {
 }
 
 TEST(LibraryCovers, MakesTheCoverThatTheIndexHasOfAnOpenedBookWhoseBundleHasNone) {
-  // The index learns of the cover before the page's covers have begun, or after the
-  // bundle has shown that it has none. The bundle has no cover, cannot be used, or
-  // is not on the card.
+  // If `late` is true, the library reads the title only after LibraryCovers has
+  // ended the page without a cover.
   for (const bool late : {false, true}) {
     for (const std::string bundle : {"without a cover", "unusable", "missing"}) {
       SCOPED_TRACE(late);
       SCOPED_TRACE(bundle);
       Fixture fixture;
-      // The name of the picture alone says that it is the cover.
+      // With `cover` false, Package still finds the cover by its file name,
+      // cover.png, but the bundle records no cover.
       auto files = CoverOf(PlainPng(0));
       files[0].cover = false;
       ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("A.epub", files));
@@ -335,7 +335,8 @@ TEST(LibraryCovers, MakesTheCoverThatTheIndexHasOfAnOpenedBookWhoseBundleHasNone
       fixture.ReadIndex();
       ASSERT_EQ(fixture.index.Save(), bn::core::StorageStatus::kOk);
       fixture.index.ForgetOpen();
-      // The library is to read its title again.
+      // The EPUB is newer than its index record, so the library must read its
+      // title again.
       ++fixture.books[0].epub.modified;
       fixture.ReadIndex();
       fixture.rows[0] = fixture.index.Rows()[0];
@@ -353,17 +354,17 @@ TEST(LibraryCovers, MakesTheCoverThatTheIndexHasOfAnOpenedBookWhoseBundleHasNone
       ASSERT_NE(fixture.covers.Picture(0), kBlank);
       EXPECT_EQ(fixture.InkOf(0), 3U);
       EXPECT_TRUE(fixture.device.Said("library: made 1 cover and found 0 in "));
-      // The next visit finds it in the cache.
+      // On the next visit, LibraryCovers finds the cover in the cache.
       ASSERT_NO_FATAL_FAILURE(fixture.Run());
       EXPECT_EQ(fixture.InkOf(0), 3U);
       EXPECT_FALSE(fixture.ReadAnEpub());
-      // It has the open book's size where the page shows this book as the open one.
+      // The open book's row has space for a larger cover.
       fixture.last = true;
       ASSERT_NO_FATAL_FAILURE(fixture.Run());
       EXPECT_EQ(fixture.SizeAt(0), (RowPictureSize{.width = 67, .height = 100}));
       EXPECT_EQ(fixture.InkOf(0), 3U);
       fixture.last = false;
-      // A page without room for a picture ends all the same.
+      // LibraryCovers also finishes a page whose rows have no space for covers.
       fixture.covers.Begin({.books = fixture.books, .rows = fixture.rows, .index = &fixture.index});
       ASSERT_NO_FATAL_FAILURE(fixture.Finish());
       EXPECT_EQ(fixture.covers.Picture(0), kBlank);
@@ -491,8 +492,9 @@ TEST(LibraryCovers, LooksForTheOpenBooksCoverBeforeItOpensAnotherBook) {
 }
 
 TEST(LibraryCovers, OpensTheBundleOfTheOpenBookWhereNothingElseHasItOpen) {
-  // As after a start in the library. The viewer had the book open before that, and
-  // its cover was made then.
+  // After a start in the library, nothing has the last book's bundle open. The
+  // library made that book's cover at an earlier visit, while the viewer had the
+  // book open.
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
   ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());

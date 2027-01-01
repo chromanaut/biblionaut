@@ -21,10 +21,10 @@ that the script makes up and `bn-bundle write-chapter` writes:
     kept with the line before whatever the records say, and so are the
     second line of a block that is kept with the one before, and what
     keeps a picture on a line of its own with its caption;
-  - how far in the spaces that begin a line move its text, where the
-    block's record says that its white space is as written: as wide as
-    those spaces are, but no more than half the block's narrowest line,
-    and less where the line's first word needs the room;
+  - a line's indentation, if the block's record says that the block keeps
+    its white space as written: the width of the spaces that begin the
+    line, but at most half the block's narrowest line, and less if the
+    line's first word needs the room;
   - the marker before a block whose record marks it as the first block of
     a list item, which this script writes as CSS's counter styles do;
   - a drop cap that a block's record asks for, which this script works
@@ -37,11 +37,11 @@ that the script makes up and `bn-bundle write-chapter` writes:
   - a drop cap that is a picture, where a picture comes first in such a
     block: how many lines stand beside it by the size at which the book
     shows it, and how much narrower its own size makes them;
-  - a picture among the words that stands on a line of its own, by the
+  - an inline picture that stands on a line of its own, by the
     size at which the book shows it: that its line holds nothing else, is
     as high as the picture and is marked as such, and that the line before
     it and the line it is on end there;
-  - a picture among the words that does not: that its line counts it as
+  - an inline picture that does not: that its line counts it as
     wide as the made-up setting draws it, as high as the book shows it but
     no higher than the line, and no wider than the block's lines or its
     cell;
@@ -84,9 +84,9 @@ from reference.segment import MOST_COLUMNS, facts_of, record_of, to_text  # noqa
 from support import Failure, expect, run  # noqa: E402
 
 PICTURE = 0x1A  # The byte that stands for a picture among a block's characters.
-# The first style that stands for a picture among the words: the style is this plus the picture's width.
+# The first style that stands for an inline picture: the style is this plus the picture's width.
 PICTURE_STYLE = 0x8000
-AS_WRITTEN = 8  # The bit of a block's breaking that states that its white space is kept as written.
+AS_WRITTEN = 8  # The bit of a block's `breaking` that is set if the block keeps its white space as written.
 TEXT_SIZE = 16
 # The limits on a book's spacing that this test passes to bn-pages, which are the test's own and not the application's
 # defaults: the most that a margin, an indent and a space may be, in thousandths of the page's width or height, and the
@@ -159,8 +159,8 @@ def book_picture(declared_width: tuple, declared_height: tuple, size: tuple | No
 
 
 def stands_alone(shown: tuple[int, int]) -> bool:
-    """Whether a picture among the words stands on a line of its own: where it is at least as high as a drop cap of
-    two lines, or wider than one may be. A picture of no size stays among the words."""
+    """Whether an inline picture stands on a line of its own: where it is at least as high as a drop cap of two lines,
+    or wider than one may be. A picture of no size stays in its line of text."""
     wide, high = shown
     return wide != 0 and (wide > 160 or min(high * 1000 // 16, 65535) >= 1800)
 
@@ -177,7 +177,7 @@ def picture_line(declared: tuple, size: tuple | None, width: int, height: int) -
 
 
 def inline_width(size: tuple, shown: int, line: int, room: int) -> int:
-    """How wide a picture among the words is in its line, in quarters of a pixel, where the book shows it `shown`
+    """How wide an inline picture is in its line, in quarters of a pixel, where the book shows it `shown`
     pixels high: as high as that, but no higher than its line, and as wide as that makes it, keeping its shape, but no
     wider than `room` pixels, or than a style can state."""
     across, down = size
@@ -545,7 +545,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             block["first"] = room - indent if indent < room else room
             block["beside"] = block["capital"] = block["narrower"] = 0
             block["line"] = block["picture_line"]
-    # The pictures among the words that stand on lines of their own, eight at most in a block, by where each is, with
+    # The inline pictures that stand on lines of their own, eight at most in a block, by where each is, with
     # the height of its line: none in a block with a drop cap beside its lines, and not the first picture of a block
     # that is a picture, whose lines are as high as it.
     for made in blocks:
@@ -556,7 +556,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
             own = chapter["sizes"].get(picture)
             if not (at == 0 and made["kind"] == 4) and stands_alone(book_picture(declared_width, declared, own)):
                 made["lone"][at] = picture_line(declared, own, width, height)
-    # The other pictures among the words, but for a dropped capital and the first picture of a block that is a
+    # The other inline pictures, but for a drop cap and the first picture of a block that is a
     # picture, are drawn in their lines, each in a style that stands for its width: as high as the book shows it, no
     # higher than the block's lines, and no wider than the narrower of its first line and its other lines, or than its
     # cell's room less the first line's indent. A picture whose size is not known stays in the style of its text.
@@ -619,8 +619,8 @@ def line_of(printed: bytes) -> dict:
     """A line as bn-pages prints one."""
     fields, _, text = printed.partition(b" |")
     words = fields.split(b" ")
-    # A line of a table row laid out side by side also states where its cell's columns begin and how wide they are,
-    # and a line that begins with spaces in a block that keeps them, how far in they move its text.
+    # A line of a table row laid out side by side also states where its cell's columns begin and how wide they are
+    # (`cell`), and an indented line states its indentation (`indent`).
     named = dict(zip(words[7::2], words[8::2]))
     expect(len(words) % 2 == 1 and set(named) <= {b"cell", b"indent"}, f"a line printed as {printed!r}")
     left, _, room = named.get(b"cell", b"0+0").partition(b"+")
@@ -709,9 +709,9 @@ def text_of_marker(kind: int, number: int) -> str:
 
 
 def written_indent(block: dict, at: int, begin: int, first: bool) -> int:
-    """How wide the spaces are that a block's text has before the line that begins at `begin`, where the previous line
-    ends at `at`, or the block's first line may begin there. A tab reaches to the next multiple of eight spaces. 0
-    for a line that the text wraps onto, which follows no line end in the text."""
+    """Returns the width of the spaces before the line that begins at `begin`. `at` is where the previous line ends, or
+    where the block's first line may begin. A tab reaches the next multiple of eight spaces. The width is 0 for a line
+    that the text wraps onto, because no line end comes before it in the text."""
     before, line_end, spaces = block["characters"][at:begin].rpartition(b"\n")
     if not first and not line_end:
         return 0
@@ -723,7 +723,7 @@ def written_indent(block: dict, at: int, begin: int, first: bool) -> int:
 
 
 def check_indent(here: str, line: dict, block: dict, at: int, begin: int, first: bool) -> None:
-    """Checks how far in a line's text begins. The line's own text begins at `begin`, after a drop cap if it has
+    """Checks a line's indentation. The line's own text begins at `begin`, which is after the drop cap if the line has
     one."""
     as_written = "breaking" in block["style"] and block["style"]["breaking"][0][0] & AS_WRITTEN
     if not as_written or line["begin"] == line["end"]:
@@ -737,8 +737,8 @@ def check_indent(here: str, line: dict, block: dict, at: int, begin: int, first:
         if block["characters"][offset] in b" \t\r\n":
             break
         word += character_width(block["characters"][offset], block["styles"][offset])
-    # Where the first word does not fit after all of the spaces, how much of it stays on the line depends on where a
-    # line may end inside it.
+    # If the first word does not fit after all of the spaces, the indentation depends on where the word may break. This
+    # script does not compute that, and checks only that the indentation is not too wide.
     expect(line["indent"] == most if most + word <= narrowest else line["indent"] <= most, f"{here}: the line is "
            f"{line['indent']} in, its spaces are {most} wide, and its first word is {word}, on lines of {narrowest}")
 
@@ -1297,8 +1297,8 @@ def with_capitals(chapter: dict, seed: int) -> dict:
 
 
 def with_listings(chapter: dict, seed: int) -> dict:
-    """The chapter with half of its blocks kept as written: some of the spaces in their text become line ends, with
-    spaces and tabs after them."""
+    """Returns the chapter with half of its blocks kept as written. In those blocks, some of the spaces become line
+    ends, with spaces and tabs after them."""
     rng = random.Random(seed)
     things = chapter["things"]
     kept = False
@@ -1306,7 +1306,7 @@ def with_listings(chapter: dict, seed: int) -> dict:
     for index, thing in enumerate(things):
         if thing[0] == "block":
             kept = rng.random() < 0.5
-            room = 400  # How many characters this block may still gain, well within what a block may have.
+            room = 400  # Characters that the loop may still add to this block, far fewer than a block can hold.
             if kept:
                 style = dict(thing[4])
                 (breaking,), own = style.get("breaking", ((0,), True))
@@ -1351,7 +1351,7 @@ def particular_chapter() -> dict:
     things += plain(1, 80, b"A new page begins here.", {"breaking": ((1,), True), "before": ((0, 800, 0), True)})
     # A rule; a picture that stands by itself, whose size is known and is
     # wider than the page; one whose size is only declared; one about which
-    # nothing is known; and a picture among words.
+    # nothing is known; and an inline picture.
     things += [("block", 5, 0, 90, {}), ("end",)]
     things += [("block", 4, 0, 100, {}), ("picture", 7, 0, (0, 0, 0), (0, 0, 0), b"a wide picture"), ("end",)]
     things += [("block", 4, 0, 110, {}), ("picture", 8, 0, (0, 0, 0), (0, 2400, 0), b"declared"), ("end",)]
@@ -1433,7 +1433,7 @@ def particular_chapter() -> dict:
     # A block that is a picture, whose record states a drop cap and whose picture is too wide to be one: its first
     # line is as high as the picture.
     things += [("block", 4, 0, 189, dropped), ("picture", 7, 0, nothing, nothing, b"wide"), ("end",)]
-    # Two small pictures among the words, and nine large ones, of which the ninth stays among the words.
+    # Two small inline pictures, and nine large ones, of which the ninth stays in a line of text.
     things += [("block", 1, 0, 189, {}), ("text", b"Small pictures "), ("picture", 13, 1, nothing, nothing, b"x"),
                ("text", b" in "), ("picture", 14, 1, nothing, nothing, b"y"), ("text", b" a line."), ("end",)]
     things += [("block", 1, 0, 189, {})]
@@ -1445,8 +1445,8 @@ def particular_chapter() -> dict:
         things += plain(1, 189, b"Kept with the line before.", {"breaking": ((0x800,), at == 1)})
     things += plain(1, 189, b"Kept with what follows.", {"breaking": ((2,), True)})
     things += plain(1, 189, b"Kept with what is before.", {"breaking": ((0x800,), True)})
-    # A block whose white space is kept as written: lines that begin with spaces and with a tab, a line of nothing
-    # but spaces, one that begins further in than half the line, and one whose only word is almost as wide as a line.
+    # A block that keeps its white space as written: lines that begin with spaces or a tab, a line of only spaces, a
+    # line whose spaces are wider than half the line, and a line whose word leaves too little room for its spaces.
     things += plain(1, 189, b"  if a:\n    b = 1\n\tc = 2\n    \n" + b" " * 60 + b"d\n" + b" " * 12 + b"abcd" * 11 +
                     b"\ne", {"breaking": ((AS_WRITTEN,), True)})
     things += [("id", b"the-last-block")]
@@ -1487,14 +1487,14 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     expect([by_block(number)[0]["height"] for number in (9, 10, 11, 12)] == [220, 300, 100, 760], "pictures' heights: "
            f"{[by_block(number)[0]['height'] for number in (9, 10, 11, 12)]}")
     expect(by_block(9)[0]["text"] == bytes([PICTURE]), "a picture that stands by itself is not one character")
-    # A picture among words as large as that one stands on a line of its own,
+    # An inline picture as large as that one stands on a line of its own,
     # as high as itself, between the words before it and those after it; and
     # the runs after it are in the made-up face's second, fourth and third
     # styles.
-    among = by_block(13)
-    expect([line["text"] for line in among[:2]] == [b"Words, then", bytes([PICTURE])] and among[1]["picture"] and
-           among[1]["height"] == 220 and sorted(set(blocks[13]["styles"])) == [0, 1, 2, 3],
-           f"bn-pages lays out a picture among words wrongly: {among[:3]}")
+    around = by_block(13)
+    expect([line["text"] for line in around[:2]] == [b"Words, then", bytes([PICTURE])] and around[1]["picture"] and
+           around[1]["height"] == 220 and sorted(set(blocks[13]["styles"])) == [0, 1, 2, 3],
+           f"bn-pages lays out an inline picture wrongly: {around[:3]}")
     expect([line["text"] for line in by_block(14)] == [b"one line", b"and another", b"", b"after an empty one"] and
            all(line["last"] for line in by_block(14)), "bn-pages does not end lines where the text has line ends")
     expect([(line["begin"], line["end"]) for line in by_block(15)] == [(0, 0)], "bn-pages lays out a block of nothing "
@@ -1531,23 +1531,24 @@ def check_particular(lines: list[dict], blocks: list[dict]) -> None:
     # 220 in from each side, and its lines hold eight words. One at 50% would
     # be 440 in from each side, but the limit of a fifth of the page holds it
     # to 352, so its lines are 1,056 wide and hold six.
-    # Small pictures among the words, each in a style that stands for its width: 14 pixels, as the book shows it;
-    # and 7, for a picture 10 by 28 held to the line's 20. Of nine large pictures, the ninth stays among the words,
+    # Small inline pictures, each in a style that stands for its width: 14 pixels, as the book shows it;
+    # and 7, for a picture 10 by 28 held to the line's 20. Of nine large pictures, the ninth stays in a line of text,
     # held to the line's height: 2,000 by 1,000 becomes 40 by 20.
     small = next(number for number, block in enumerate(blocks) if block["characters"].startswith(b"Small pictures"))
     styles = [style for byte, style in zip(blocks[small]["characters"], blocks[small]["styles"]) if byte == PICTURE]
     expect(styles == [PICTURE_STYLE + 56, PICTURE_STYLE + 28] and len(by_block(small)) == 1 and
-           not by_block(small)[0]["picture"], f"small pictures among the words: {styles}, {by_block(small)}")
+           not by_block(small)[0]["picture"], f"small inline pictures: {styles}, {by_block(small)}")
     nine = small + 1
     styles = [style for byte, style in zip(blocks[nine]["characters"], blocks[nine]["styles"]) if byte == PICTURE]
     expect(sum(1 for line in by_block(nine) if line["picture"]) == 8 and styles[8] == PICTURE_STYLE + 160 and
-           by_block(nine)[-1]["text"].startswith(b"Nine " + bytes([PICTURE])), "the ninth large picture among the "
-           f"words: {styles}, {[line['text'] for line in by_block(nine)]}")
+           by_block(nine)[-1]["text"].startswith(b"Nine " + bytes([PICTURE])), "the ninth large inline picture: "
+           f"{styles}, {[line['text'] for line in by_block(nine)]}")
     # The three blocks after it are kept with the one before by their own records, the next by nobody's, and the last
     # of the five by its own and by that of the block before.
     expect([by_block(nine + after)[0]["keep"] for after in range(1, 6)] == [True, True, True, False, True],
            "bn-pages does not keep a block's first line with the line before it where the block's record says so")
-    # A space is 18, a tab reaches to 144, half the line is 880, and a word of 1,584 leaves 176 of 1,760.
+    # A space is 18 wide, and a tab reaches 144. A line is 1,760 wide, so an indentation is at most 880, and the word
+    # that is 1,584 wide leaves room for 176.
     listing = next(number for number, block in enumerate(blocks) if block["characters"].startswith(b"  if a:"))
     expect([(line["indent"], line["text"][:5]) for line in by_block(listing)] ==
            [(36, b"if a:"), (72, b"b = 1"), (144, b"c = 2"), (0, b""), (880, b"d"), (176, b"abcda"), (0, b"e")],
@@ -1639,8 +1640,8 @@ def main() -> int:
         # Blocks marked as beginning with a drop cap, those whose capital is dropped, and those whose capital is
         # a picture.
         capitals = [0, 0, 0]
-        inlines = [0, 0]  # Pictures among the words drawn in their lines, and those of them in cells.
-        indented = [0, 0]  # Lines that begin further in by their spaces, and those of them in cells.
+        inlines = [0, 0]  # Inline pictures drawn in their lines, and those of them in cells.
+        indented = [0, 0]  # Indented lines, and those of them in cells.
         rows = [0, 0]  # Rows laid out side by side, and those of more than one line.
         long_words: list[int] = []  # Rows laid out in order that hold a word too wide for its cell.
         for number, chapter in chapters.items():
@@ -1681,7 +1682,7 @@ def main() -> int:
                         inlines[0] += drawn
                         inlines[1] += drawn if "cell" in block else 0
 
-        expect(inlines[0] >= 20 and inlines[1] >= 2, f"only {inlines[0]} pictures among the words are drawn in their "
+        expect(inlines[0] >= 20 and inlines[1] >= 2, f"only {inlines[0]} inline pictures are drawn in their "
                f"lines in the chapters that this test writes, {inlines[1]} of them in cells")
         expect(indented[0] >= 50 and indented[1] >= 5, f"only {indented[0]} lines begin further in by their spaces in "
                f"the chapters that this test writes, {indented[1]} of them in cells")

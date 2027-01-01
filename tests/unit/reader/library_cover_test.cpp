@@ -105,7 +105,7 @@ struct Fixture {
   alignas(4) std::array<std::uint8_t, bn::epub::kBundlePageBytes> bundlePage{};
   bn::epub::Bundle bundle{bundlePage};
   bn::reader::PagePictures pictures{storage, clock, "/cache", 4, 480};
-  std::array<std::uint8_t, bn::reader::PageMemory::kLetterBytes> bytes{};
+  std::array<std::uint8_t, bn::reader::PageMemory::kBitmapBytes> bytes{};
   LibraryCover cover;
 };
 
@@ -261,7 +261,7 @@ TEST(LibraryCover, TakesThePlaceOfThePicturesOfTheViewersPage) {
   std::span<std::uint8_t> room = fixture.bytes;
   std::uint32_t used = 0;
   fixture.bytes.fill(std::uint8_t{0});
-  ASSERT_NE(fixture.pictures.AddOwn(0, 2, 2, room, used), bn::reader::PagePictures::kNone);
+  ASSERT_NE(fixture.pictures.AddBitmap(0, 2, 2, room, used), bn::reader::PagePictures::kNone);
   fixture.Again();
   ASSERT_NO_FATAL_FAILURE(fixture.Run());
   EXPECT_FALSE(fixture.ReadTheEpub()) << "the cover is in the cache";

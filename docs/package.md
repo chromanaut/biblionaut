@@ -31,7 +31,7 @@ How it works:
   A document of the spine occupies 8 bytes more: where its record is in the ZIP file's directory, its kind, and two flags.
   So `Package` reads a book of 800 files and 400 documents in 16 KB, whatever the length of its names.
 - **It keeps no entry for a document**, only the place of its record in the directory, because an entry is 24 bytes, and a book of thousands of chapters has to fit on a device without PSRAM.
-  Code that needs the entry reads it again with `ZipArchive::ReadEntry()` ([ZIP files](zip.md)), as the code that builds a book's bundle does ([The bundle](bundle.md#a-bundle-made-from-a-book)).
+  Code that needs the entry reads it again with `ZipArchive::ReadEntry()` ([ZIP files](zip.md)), as the code that builds a book's bundle does ([The bundle](bundle.md#making-a-bundle-from-a-book)).
   From then on, the bundle holds each document's entry.
 - **It reads the ZIP directory once.**
   After it has read the package, it reads every entry of the ZIP file in the file's own order, hashes the entry's name in the same way, and looks the hash up among the files it wants: the documents of the spine, the cover, and the tables of contents.
@@ -87,7 +87,7 @@ How it works:
   - an id in the spine that the manifest lacks (left out, and counted);
   - a file that the package lists and the ZIP file lacks (kept, and marked as missing);
   - a path that names a file in another case of ASCII letters than the ZIP file does, as a book made where file names ignore case can have; if the ZIP file has a name in two cases, which the EPUB standard forbids, the first entry counts, as it does for a name that the ZIP file has twice;
-  - a cover that the package names in any of [four ways](#which-file-is-the-cover);
+  - a cover that the package identifies only by its path or its name ([Which file is the cover](#which-file-is-the-cover));
   - a container that names its package with `%20` in the path;
   - a package that stops being valid XML after its spine (`CutShort()`).
 - **Bad input**: `Package` trusts neither file.
@@ -97,32 +97,33 @@ How it works:
 
 ## Which file is the cover
 
-The two versions of EPUB name the cover in different ways, and some books use neither way correctly.
-`Package` looks for four clues (`CoverClue`), of which the first that the book has decides:
+EPUB 2 and EPUB 3 identify the cover in different ways, and some books follow neither.
+`Package` therefore looks for four clues (`CoverClue`), the strongest first:
 
-1. **The mark of EPUB 3**: the manifest marks a file with `properties="cover-image"`.
-2. **The id of EPUB 2**: `<meta name="cover">` gives the id of a picture in its `content`.
-3. **A path in place of the id**: that `content` is the path of a picture in the manifest.
-   `Package` resolves it from the folder of the package file, as it does the manifest's own paths, so the path can start with `./` or contain percent escapes.
+1. **The property of EPUB 3**: the manifest marks a file with `properties="cover-image"`.
+2. **The id of EPUB 2**: the `content` of `<meta name="cover">` is the id of a picture in the manifest.
+3. **A path instead of the id**: that `content` is the path of a picture in the manifest.
+   `Package` resolves the path from the package file's folder, like the manifest's own paths, so the path can start with `./` or contain percent escapes.
 4. **A name**: the id or the file name of a picture has a word that begins with `cover`, in any case of ASCII letters, such as `cover.jpg`, `My_Cover-2`, or `coverimage`.
 
-Of several files with the same clue, the first in the manifest is the cover.
-All but the mark count only for a picture, because some books give the id of the cover's page.
-Only the first `<meta name="cover">` whose `content` is not empty counts.
+The cover is the file with the strongest clue.
+If several files have that clue, the cover is the first of them in the manifest.
+The last three clues count only for a picture, because some books give the id of the cover's page.
+`Package` uses only the first `<meta name="cover">` whose `content` is not empty.
 
 The fourth clue is a guess, so `Package` limits it:
 
-- No ASCII letter may come directly before `cover`, which leaves out `discover`, `recover`, and `backcover`.
-  The word may go on after `cover`, as `coverimage` does, so a picture called `coverage.png` counts.
-- A picture whose id or file name has the word `back`, such as `back-cover` or `cover-back`, is not the cover.
-- An SVG file does not count, because no screen shows a drawing as the cover, and the manifest may list a picture of the cover after it.
-- The names of folders do not count.
+- An ASCII letter directly before `cover` rules the word out, as in `discover`, `recover`, and `backcover`.
+  Letters may follow `cover`, so `coverage.png` counts.
+- A picture whose id or file name has the word `back`, such as `back-cover` or `cover-back`, does not count.
+- An SVG file does not count, because no screen shows a drawing as the cover, and the manifest may list another picture of the cover after it.
+- Folder names do not count.
 
-`kCoverRules` is the version of these rules.
-A change by which `Package` finds a cover in a book where it found none raises it, and also `kImportVersion` ([Importing a chapter](chapter-import.md)), because the bundle records the cover.
-The library then looks again for the cover of each book that has none ([The library's index](library-index.md#a-cover-that-other-rules-looked-for)).
+Raise `kCoverRules`, the version of these rules, when you change them so that `Package` finds a cover in a book where it found none.
+Raise `kImportVersion` too ([Importing a chapter](chapter-import.md)), because the bundle records the cover.
+The library then looks for a cover again in books whose index record has none ([The library's index](library-index.md#a-cover-that-other-rules-looked-for)).
 
-`Package` does not read the cover's page or the package's `guide`, so a book that names only such a page has no cover.
+`Package` does not read the cover's page or the package's `guide`, so it finds no cover in a book that identifies the cover only there.
 
 ## The title, the author, and the cover alone
 
@@ -134,7 +135,8 @@ Each name is the one that a reading of the whole package gives, and so are the c
 Such a reading needs no memory for the book's files, and the caller can pass the ZIP archive's own file for the entries, because the reading opens only two of them.
 It ends well for some files that a whole reading rejects: a package without a spine, and one that stops being valid XML after the metadata.
 Such a book has its title and its author, but may have no cover.
-It also has no cover where the metadata names one after the manifest has listed a picture, unless the manifest marks the cover: the reading has kept nothing of that picture, which may be the one that the metadata names.
+The reading also finds no cover if the metadata names one but comes after the manifest, unless the manifest itself marks the cover.
+The reading does not keep the manifest's pictures, so it cannot look up the picture that the metadata names.
 The reading returns `kNotPackage` where the XML goes wrong before the end of the metadata, and `kUnreadable` where the storage fails.
 The language, the identifier, and everything else that `Package` reports are not complete after it.
 

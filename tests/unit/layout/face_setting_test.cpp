@@ -1726,7 +1726,7 @@ TEST_F(FaceSettingTest, FitsAPictureInACellWithinTheCellLessTheFirstLinesIndent)
   EXPECT_FALSE(setting_.MeasurePicture(block, {.cellRoom = 3}).widerThanCell);
 }
 
-TEST_F(FaceSettingTest, SizesAPictureAmongTheWordsByTheTextAroundItAndHoldsItToItsLine) {
+TEST_F(FaceSettingTest, SizesAnInlinePictureByTheTextAroundItAndHoldsItToItsLine) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;
   BlockOf(block);
@@ -1762,7 +1762,7 @@ TEST_F(FaceSettingTest, SizesAPictureAmongTheWordsByTheTextAroundItAndHoldsItToI
   EXPECT_FALSE(setting_.MeasureInline(block, {.height = Em(64)}, text).drawn);
 }
 
-TEST_F(FaceSettingTest, HoldsAPictureAmongTheWordsToTheNarrowerOfABlocksLinesOrToItsCell) {
+TEST_F(FaceSettingTest, HoldsAnInlinePictureToTheNarrowerOfABlocksLinesOrToItsCell) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   SegmentBlock block;
   // A band 160 CSS pixels wide and 10 high: 13 pixels high beside text of 20,

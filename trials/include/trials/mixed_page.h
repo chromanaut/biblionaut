@@ -38,8 +38,9 @@ struct PageCoverage {
         if (!face.Valid()) {
           ++unknown;
         } else if (face.Role() == draw::FaceRole::kFallback || face.Role() == draw::FaceRole::kUi) {
-          // On a file-only reader the emergency body face is Barlow.
-          // Actual interface placements were excluded above.
+          // The interface's own glyphs were counted above. A glyph of the
+          // fallback or the interface face here is book text that no font file
+          // drew.
           ++fallback;
         } else {
           ++styles[face.Style()];
@@ -97,7 +98,7 @@ struct MixedPage {
       return 0;
     }
     std::array<std::uint8_t, 40> row{};
-    if (images.Count() != 1 || images.OwnCount() != 0 || images.Width(0) != row.size() || images.Height(0) != 30) {
+    if (images.Count() != 1 || images.BitmapCount() != 0 || images.Width(0) != row.size() || images.Height(0) != 30) {
       return std::nullopt;
     }
     std::uint32_t sum = 0;

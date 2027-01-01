@@ -312,8 +312,8 @@ class BookShelf final {
   // The bundle's tables: whether, since the book was last chosen, the shelf
   // has found each of them to match its checksum, and which one it is
   // checking (epub::kBundleTables while it checks none). Nothing writes to
-  // the tables once the bundle is made, so once the shelf has found all four
-  // to match, it does not check them again when it opens the bundle again.
+  // the tables once the bundle is made, so once all of them have matched, the
+  // shelf does not check them again when it opens the bundle again.
   bool tablesChecked_ = false;
   std::size_t table_ = epub::kBundleTables;
   std::array<std::uint8_t, 4096> fileBuffer_{};

@@ -27,23 +27,21 @@ namespace bn::reader {
 // (library/library_screen.h), one book after another from the first row on, each
 // with LibraryCover.
 //
-// A book that has been opened has a bundle, which records which of its pictures is
-// the cover. The open book's bundle is open already (UseOpen()), unless the device has
-// just started in the library. LibraryCovers opens each other bundle for as long as it
-// makes that book's cover. LibraryCovers cannot use a bundle that has another version
-// of the format, or that was made from an EPUB of another size than the one on the
-// card.
+// A book that has been opened has a bundle, which records which of its pictures
+// is the cover. The caller passes the bundle of the open book (UseOpen()), and
+// LibraryCovers opens each other one for as long as it makes that book's cover.
+// After a start in the library no book is open, so LibraryCovers opens the last
+// book's bundle too.
 //
-// A book that has never been opened has no bundle. The library's index records
-// where its cover is, once the library has read its title (LibraryIndex::Add()),
-// and AddRow() then has its cover made too. The index can also have the cover of a
-// book that has been opened, where the library has read its title again since:
-// LibraryCovers makes the cover from that record where the bundle has none, or
-// cannot be used. Without such a record, the book shows no cover.
+// A book that has never been opened has no bundle. Once the library has read
+// its title, the index records where its cover is (LibraryIndex::Add()), and
+// AddRow() adds that cover to a page that has begun. If an opened book's
+// bundle is missing, unusable, or without a cover, LibraryCovers looks for the
+// cover in the index too (docs/library-cover.md, Which books have one).
 //
-// The covers of the page are in the bytes that the book viewer keeps for a page's
-// own pictures, one after another. The next page's covers take their place. A page
-// that comes again finds its covers in each book's file of pictures
+// The covers of the page are in the book viewer's memory for a page's bitmaps,
+// one after another. The next page's covers take their place. A page that comes
+// again finds its covers in each book's file of pictures
 // (draw/picture_cache.h).
 //
 // PagePictures knows one book at a time, so LibraryCovers gives it each book in
@@ -88,11 +86,12 @@ class LibraryCovers final {
 
   // The pictures that make the covers, and the bytes for them, which the panel
   // places them from. Both must outlast their use here, until Forget(). With no more
-  // than kBundleBytes, only the open book has a cover.
+  // than kBundleBytes, LibraryCovers opens no bundle, so only the book given to
+  // UseOpen() and the books that have never been opened have covers.
   void Use(PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept;
   // The open book: its bundle, which must stay open until Forget(), and the path of
-  // its EPUB. Without this, LibraryCovers opens the bundle of the page's open book
-  // itself, as it does for the others.
+  // its EPUB. If the caller does not call this, LibraryCovers opens that bundle
+  // itself, as it opens the others.
   void UseOpen(epub::Bundle& bundle, std::string_view epubPath);
   // Gives up the covers, and forgets the pictures and the open book.
   void Forget() noexcept;
@@ -144,7 +143,7 @@ class LibraryCovers final {
   struct OtherBook;
 
   bool AtOpenBook() const noexcept { return openFirst_ && row_ == 0; }
-  // The room for a picture in the row at `row_`.
+  // Returns the size of the space for a cover in the row at `row_`.
   ui::RowPictureSize RowRoom() const noexcept { return AtOpenBook() ? openSize_ : size_; }
   // Has the row's cover made, if what is known of its book says that it may have
   // one. The first such row gives every other row but the open book's its room.
@@ -158,8 +157,10 @@ class LibraryCovers final {
   void BeginCover(Source& source, std::string_view epubPath, ui::RowPictureSize room) noexcept;
   // Opens the bundle's file of the book at `row_`. Returns false if it cannot.
   bool OpenBundle() noexcept;
-  // The book at `row_` has no cover in its bundle, or no bundle that can be used:
-  // turns to the index's record of it, once, if that has one, or ends the row.
+  // Continues with the index record of the book at `row_`, because the book's
+  // bundle provided no cover. Ends the row if the record has no cover, or if
+  // LibraryCovers has used the record already. Returns false once the page is
+  // done.
   bool TryRecord() noexcept;
   // Ends the row at `row_` with `picture`, closes its book, and begins the next.
   bool EndRow(std::optional<ui::RowPicture> picture) noexcept;
@@ -180,15 +181,15 @@ class LibraryCovers final {
   epub::Bundle* openBundle_ = nullptr;
   std::string openPath_;
   std::unique_ptr<OtherBook> other_;
-  // Where the cover of the row's book is, from the index's record.
+  // The location of the row's cover in its EPUB, from the index record.
   EpubCover recorded_;
   LibraryCover cover_;
 
   std::span<const ListedBook> books_;
   LibraryIndex* index_ = nullptr;
   std::array<std::optional<ui::RowPicture>, kMostRows> rows_{};
-  std::bitset<kMostRows> due_;       // The rows whose covers are to be made,
-  std::bitset<kMostRows> inRecord_;  // and those of them made from the index's record, not from a bundle.
+  std::bitset<kMostRows> due_;       // Rows whose covers are still to be made.
+  std::bitset<kMostRows> inRecord_;  // Rows whose covers come from the index.
   std::size_t count_ = 0;
   std::size_t row_ = 0;  // Whose cover comes next, or is being made.
   bool openFirst_ = false;

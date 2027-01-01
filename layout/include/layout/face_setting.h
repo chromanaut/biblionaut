@@ -134,18 +134,18 @@
 // page drawer fits a picture wider than its cell to the cell, leaving its line
 // higher than the picture (docs/face-setting.md).
 //
-// A picture among the words that does not stand on a line of its own is as
-// large beside the text around it as the book shows it beside a text of 16
-// pixels (BookPictureSize()): a CSS pixel is a sixteenth of the size of the
-// face that the text around it is in. It keeps its shape, and is held to the
-// block's line height and to the narrower of the block's first line and its
-// other lines, or to its cell's room less the first line's indent; where it is
-// larger, it is scaled down. It stands on the baseline, and where it is higher
-// than the line is above the baseline, it reaches down from the line's top
-// (FitInline()). A picture whose size the chapter does not record is a
-// character of the text around it, which the face draws as a character it
-// lacks. A drop cap replaces the first line's indent, so the room beside it
-// limits the width of every picture among the block's words.
+// An inline picture that does not stand on a line of its own is as large beside
+// the text around it as the book shows it beside a text of 16 pixels
+// (BookPictureSize()): a CSS pixel is a sixteenth of the size of the face that
+// the text around it is in. It keeps its shape, and is held to the block's line
+// height and to the narrower of the block's first line and its other lines, or
+// to its cell's room less the first line's indent; where it is larger, it is
+// scaled down. It stands on the baseline, and where it is higher than the line
+// is above the baseline, it reaches down from the line's top (FitInline()). A
+// picture whose size the chapter does not record is a character of the text
+// around it, which the face draws as a character it lacks. A drop cap replaces
+// the first line's indent, so the room beside it limits the width of every
+// inline picture of the block.
 //
 // The hyphenator of a run's language breaks the run's words, as the code that
 // opened the chapter worked out (layout/chapter_hyphenators.h, HyphenateIn()).
@@ -191,8 +191,10 @@
 //
 // A drop cap, which a block's record marks as dropped (Dropped(), and so
 // MeasureDropped()), is as tall as the number of the block's first lines that
-// its size calls for (DroppedLines()). The file reader uses the selected
-// font directly. Bitmap images can supply a separate outline face.
+// its size calls for (DroppedLines()). Where the setting reads font files
+// (layout::RunFaceSource), the glyphs come from the file of the capital's own
+// face. Otherwise they come from the image's outlines (draw/letter.h), in the
+// outline face of the run's family nearest to its style.
 // Its size is the one at which its capitals are as tall as the block's line
 // height times one less than that number of lines, plus the height of the
 // text's capitals: the capitals of the regular face of the reader's
@@ -221,9 +223,9 @@
 // the height of the text's capitals, and as wide as that height makes it, in
 // proportion to its own size. So its top is level with the tops of the first
 // line's capitals, it stands on the baseline of the last of those lines, and
-// it is the same size beside the text at every size of the text. In an image
-// with no outline face for the reader's family, the ascent of the text's face
-// takes the place of the height of its capitals. The picture stands at the
+// it is the same size beside the text at every size of the text. Where neither
+// a font file nor an outline face gives the height of the text's capitals, the
+// ascent of the text's face takes its place. The picture stands at the
 // block's start side, and the lines beside it are narrower by its width and
 // the same gap as a letter's. It is not dropped where its size calls for no
 // line (a picture too small, too wide, or of a size that the chapter does not
@@ -286,11 +288,12 @@
 // the capitals of a smaller size), center a block that is narrower than its
 // place, or reorder text read from right to left.
 //
-// Measuring a drop cap opens the selected font or reads the image's
-// outlines for at most kMostDroppedGlyphs characters. For ordinary text,
-// measuring a block or a run looks at each step and each number once, and
-// each exact lookup scans at most draw::FontImage::kMostFaces records.
-// Choose() scans the records once per size it looks for. Used by one task.
+// Measuring a drop cap opens its font file on the font worker (the task that
+// runs FreeType), or reads the image's outline of each of its characters, at
+// most kMostDroppedGlyphs. For ordinary text, measuring a block or a run looks
+// at each step and each number once, and each exact lookup scans at most
+// draw::FontImage::kMostFaces records. Choose() scans the records once per size
+// it looks for. Used by one task.
 
 namespace bn::layout {
 
@@ -376,8 +379,9 @@ struct DroppedCapital {
   // A picture: how high it is drawn, in pixels. 0 for letters.
   std::uint16_t down = 0;
 
-  // Runtime font selection and ink, or the legacy image's outline face.
-  // Both paths record the size in pixels per em.
+  // Letters: `file` holds their face, size, and glyphs where they come from a
+  // font file. Otherwise `file` has no glyphs, and `face` is their outline face
+  // in the image, which the setting holds. `size` is in pixels per em for both.
   FileCapital file{};
   draw::OutlineFace face;
   draw::Fixed size = 0;
@@ -457,8 +461,9 @@ class FaceSetting final : public BlockSetting {
     if (!runs || !image) {
       return image;
     }
-    // A book's external faces are outside the partition checksum. Never
-    // reuse counts made with other font bytes or persist a fallback count.
+    // The checksum does not cover the book's fonts, or the card's fonts for
+    // Arabic, Devanagari, and Hebrew, so a saved page count could not show which
+    // of them it was made with.
     if (measure_.Shaper() && measure_.Shaper()->Active()) {
       return std::nullopt;
     }
@@ -525,11 +530,13 @@ class FaceSetting final : public BlockSetting {
                         std::size_t style = kMostFaces) const noexcept;
 
   // Measures a block's drop cap, and places its glyphs if it is of letters.
-  // Returns false, with the capital beside no line, if it is not dropped. It
-  // returns the file selection or holds the image's outline face for drawing.
+  // Returns false, with the capital beside no line, if it is not dropped. For
+  // letters from the image, it holds their outline face, which the drawer reads.
   [[nodiscard]] bool Dropped(const epub::SegmentBlock& block, const Capital& capital, DroppedCapital& dropped) noexcept;
 
-  // Render the measured file glyphs in order, packed at two bits per pixel.
+  // Draws a drop cap's glyphs from their font file into `picture`, one after
+  // another, each in the format of a glyph's picture. Returns false if the file
+  // or a glyph cannot be read, or if `picture` is too small.
   [[nodiscard]] bool PaintCapital(FileCapital& capital, std::span<std::uint8_t> picture) noexcept;
 
   // The markers before the first line of a block that is the first block of a
@@ -637,7 +644,9 @@ class FaceSetting final : public BlockSetting {
   // within the page's margin, in pixels: 0 for a block with no marker. Assigns
   // the block's own face its number.
   std::uint16_t ItemIn(const epub::SegmentBlock& block) noexcept;
-  // Reuse the body cap height (26.6 pixels) between pagination and drawing.
+  // How tall the capitals of the reader's family are at `step`, in 26.6 pixels,
+  // or 0 if its font file cannot be read. Keeps the last answer, because the
+  // pager and the drawer both ask, and without it each call would open the file.
   std::uint32_t FileCapHeight(std::uint16_t step) noexcept;
   // The parts of Dropped() that differ between letters and a picture. Each
   // sizes the capital, whose `lines` and `below` are those that its size calls

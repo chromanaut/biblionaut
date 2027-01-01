@@ -23,15 +23,16 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
   hyphenators_ = hyphenators;
   const auto reserve = [&]() {
 #ifdef BN_TEST_PAGE_RESTORE
-    if (startupFailure_ == StartupFailure::kLetters) {
+    if (startupFailure_ == StartupFailure::kBitmaps) {
       return false;
     }
 #endif
-    // Claim the letters before the small workspace block can split the
-    // last free span big enough for them. Keep the heap fallback's order.
-    letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-    if (!letters_ || !workspace->Reserve(WorkspaceSizesFor(panel.PageWidth()))) {
-      letters_.reset();
+    // Allocate the memory for bitmaps before the small workspace block can
+    // split the last free span that is big enough for it. Keep the heap
+    // fallback's order.
+    bitmaps_.reset(new (std::nothrow) std::uint8_t[kBitmapBytes]);
+    if (!bitmaps_ || !workspace->Reserve(WorkspaceSizesFor(panel.PageWidth()))) {
+      bitmaps_.reset();
       return false;
     }
     return true;
@@ -42,8 +43,8 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
       return false;
     }
     if (!workspace_) {
-      letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-      if (!letters_) {
+      bitmaps_.reset(new (std::nothrow) std::uint8_t[kBitmapBytes]);
+      if (!bitmaps_) {
         return false;
       }
     }
@@ -64,7 +65,7 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
       // Return every borrower before the heap can reuse any block.
       drawer.Stop();
       finder.Stop();
-      letters_.reset();
+      bitmaps_.reset();
       if (!workspace_->Unreserve()) {
         return false;
       }
@@ -74,7 +75,7 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
   if (!workspace_ && !start()) {
     return false;
   }
-  UseLetters(panel);
+  PassBitmapBytes(panel);
   panel.UsePictureRows(pictures_.get());
   return true;
 }
@@ -82,7 +83,7 @@ bool PageMemory::Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
 void PageMemory::GivePagesUp(PageFinder& finder, PageDrawer& drawer) noexcept {
   finder.Stop();
   drawer.Stop();
-  pictures_->GiveBackMemory(/*keepOwn=*/true);
+  pictures_->GiveBackMemory(/*keepBitmaps=*/true);
   out_ = true;
   ++pagesGivenUp_;
 }
@@ -92,7 +93,7 @@ void PageMemory::GiveUpAll(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer
   drawer.Stop();
   pictures_->GiveBackMemory();
   panel.GiveBackMemory();
-  letters_.reset();
+  bitmaps_.reset();
   out_ = true;
   ++memoryGivenUp_;
 }
@@ -102,11 +103,11 @@ bool PageMemory::TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
     return false;
   }
   out_ = false;
-  // The letters and the list first, from the memory that the importer used, as
-  // at the viewer's Start(), where the viewer freed them.
-  if (!letters_) {
-    letters_.reset(new (std::nothrow) std::uint8_t[kLetterBytes]);
-    UseLetters(panel);
+  // The memory for bitmaps and the list first, from the memory that the
+  // importer used, as at the viewer's Start(), where the viewer freed them.
+  if (!bitmaps_) {
+    bitmaps_.reset(new (std::nothrow) std::uint8_t[kBitmapBytes]);
+    PassBitmapBytes(panel);
   }
   const bool panelBack = panel.TakeMemoryBack();
   const bool finderStarted = finder.Start(hyphenators_, workspace_ ? &workspace_->Secondary() : nullptr);
@@ -118,12 +119,12 @@ bool PageMemory::TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer&
   }
 #endif
   const bool drawerStarted = drawer.Start(workspace_ ? &workspace_->Secondary() : nullptr);
-  return letters_ && panelBack && finderStarted && drawerStarted;
+  return bitmaps_ && panelBack && finderStarted && drawerStarted;
 }
 
-void PageMemory::UseLetters(ui::GlyphPanel& panel) noexcept {
-  if (letters_) {
-    panel.UseOwnPictures(Letters());
+void PageMemory::PassBitmapBytes(ui::GlyphPanel& panel) noexcept {
+  if (bitmaps_) {
+    panel.UseBitmaps(BitmapBytes());
   }
 }
 

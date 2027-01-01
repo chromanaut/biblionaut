@@ -28,7 +28,7 @@
 // The pager identifies a line by its block and by the character of the
 // block that the line begins with, and a page by its first line. It counts
 // characters as the segment counts them: a byte of text counts as one, and
-// so does a picture among the words.
+// so does an inline picture.
 //
 // The pager does not know what a block's record means on a page: how wide
 // its lines are, how high they are, what space is above and below it, which
@@ -59,7 +59,7 @@
 //     begins, and then down from there for its lines. Where filling it up
 //     reaches a line that starts a page, the result is that line's page,
 //     filled down.
-//   - The pager passes a picture among the words to the setter as one byte,
+//   - The pager passes an inline picture to the setter as one byte,
 //     kPictureByte. The setter puts nothing but text in a line, and this byte
 //     stands for the picture there. The pager reads the size that the chapter
 //     records for each such picture, in a step of its own. A picture that
@@ -176,10 +176,10 @@
 //     wider than the cell, so that the cell would show it smaller than the
 //     page would (DeclaredPicture::cellRoom), or where a line in one of its
 //     cells cuts a word (TextLine::cut) and the block's lines are wider on the
-//     page than in the cell. That picture is in a picture block, or among the
-//     words on a line of its own. The pager sizes a picture that fits its cell
-//     as on the page. It also lays out in order a block in a cell that does
-//     not record where its row begins. Only the row itself, together with
+//     page than in the cell. That picture is in a picture block, or is an
+//     inline picture on a line of its own. The pager sizes a picture that fits
+//     its cell as on the page. It also lays out in order a block in a cell that
+//     does not record where its row begins. Only the row itself, together with
 //     what its blocks record about their table's first row, decides which way
 //     the pager lays it out, so that every way of reaching a page agrees. If
 //     the pager has begun a row side by side and must lay it out in order
@@ -274,8 +274,8 @@ class ChapterPager final : private TextLineSink {
  public:
   // The byte that stands for a picture among a block's characters.
   static constexpr char kPictureByte = 0x1A;
-  // How many pictures among a block's words stand on lines of their own at
-  // most (PictureStandsAlone()). Those after them stay among the words, and
+  // The most inline pictures of a block that stand on lines of their own
+  // (PictureStandsAlone()). Those after them stay in their lines of text, and
   // the setting holds them to the line's height.
   static constexpr std::size_t kMostLonePictures = 8;
   // The fewest records for lines that it works with.
@@ -427,7 +427,7 @@ class ChapterPager final : private TextLineSink {
     kParagraph,   // Gathering adjacent text before offering it to the source.
     kText,        // Passing the block's text to the setter.
     // Reading the size of a picture: one that is the block's drop cap, one
-    // that its lines are as high as, or one among its words.
+    // that its lines are as high as, or an inline one.
     kPictureSize,
     kPictureByte,
     // Ending the line before a picture that stands on a line of its own, and
@@ -480,15 +480,14 @@ class ChapterPager final : private TextLineSink {
   void TakeHead() noexcept;
   void StepItems() noexcept;
   void GiveSetter(std::string_view& text, std::uint16_t style) noexcept;
-  // Passes the setter the byte that stands for a picture among the words, in
-  // `style`: on a line of its own, as high as `loneHeight`, where that is not
-  // 0.
+  // Passes the setter the byte that stands for an inline picture, in `style`:
+  // on a line of its own, as high as `loneHeight`, where that is not 0.
   void GivePicture(std::uint16_t loneHeight, std::uint16_t style) noexcept;
   // Measures a picture block or a picture alone on its line. Restarts
   // the row in order if the picture would be wider than its cell.
   void GiveSizedPicture(DeclaredPicture picture, bool block) noexcept;
-  // Passes the setter a picture among the words that does not stand on a
-  // line of its own, in the style that the setting returns for it.
+  // Passes the setter an inline picture that does not stand on a line of its
+  // own, in the style that the setting returns for it.
   void GiveInline(DeclaredPicture picture) noexcept;
   // Begins laying out the current block, with its lines as wide as the
   // record and the capital leave them. Returns false if the setter fails.
@@ -689,13 +688,12 @@ class ChapterPager final : private TextLineSink {
   ChapterLine held_;
   // The block's end records that the next block continues it.
   bool carriedOn_ = false;
-  // The pictures among the block's words that stand on lines of their own:
-  // where each is among the bytes passed to the setter, and how high its line
-  // is; how many there are, and how many of their lines the setter has
-  // returned. Whether the picture whose byte the pager is passing is one; and
-  // whether the line after the last one is yet to be ended, which the pager
-  // does before the next byte that is neither a space nor a line feed, and
-  // what it then goes on to.
+  // The block's inline pictures that stand on lines of their own: where each is
+  // among the bytes passed to the setter, and how high its line is; how many
+  // there are, and how many of their lines the setter has returned. Whether the
+  // picture whose byte the pager is passing is one; and whether the line after
+  // the last one is yet to be ended, which the pager does before the next byte
+  // that is neither a space nor a line feed, and what it then goes on to.
   struct Lone {
     std::uint32_t at = 0;
     std::uint16_t height = 0;

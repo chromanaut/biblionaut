@@ -8,7 +8,7 @@ It borrows the page and the drawing state only while writing the lines.
 
 - The viewer reports the pictures when it has made or abandoned them.
   For a page drawn ahead, it waits until the reader requests the page.
-  This includes a page whose own pictures and their records stay in memory during an import, even after the viewer closes the EPUB.
+  This includes a page whose bitmaps and their records stay in memory during an import, even after the viewer closes the EPUB.
   It also reports the cover before the sleep drawer places it.
   Only the first report that finds the EPUB gives its path, until the next book opens.
 - Once a refresh finishes, the viewer reports the page, note, or empty screen, then the panel times and anything left out.

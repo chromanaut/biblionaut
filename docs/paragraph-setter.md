@@ -13,27 +13,27 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   A line feed is such a line end, and so is a call to `EndLine()`, which adds no byte to the text.
   At the start of a line, `EndLine()` ends an empty line, as a second line feed in a row does, so a caller that wants no empty line first asks `AtLineStart()`, which is true until a word comes after the paragraph's start or a line end.
   `AtParagraphStart()` stays true through leading spaces, and becomes false with the first word or line end, even before the setter emits a line.
-- **A line's indentation** is the spaces that begin it, in a paragraph that keeps them (`ParagraphSettings::keepsIndent`): the spaces at the start of the paragraph, and those after a line feed.
-  The pager sets this for a block whose white space is kept as the book writes it, such as a code listing or a poem in a `pre`.
-  These spaces are on no line, as in any other paragraph, and the setter reports how far in they move the line's text (`TextLine::indent`).
-  So a line's text, its width, and its count of places between words are the same with the indentation as without it, and the breaker counts the indentation in how full the line is.
+- **The setter can indent a line by the spaces and tabs at its start**, if the caller sets `ParagraphSettings::keepsIndent`.
+  The pager sets it for a block that keeps its white space as written, such as a code listing or a poem in a `pre`.
+  `TextLine::indent` states how far the spaces move the line's text.
+  The spaces are still on no line, so `TextLine::width` and `TextLine::spaces` do not include them.
+  The breaker does count the indentation toward the width of the line.
   - Each space is as wide as a space in its own style.
-    A tab reaches to the next multiple of eight spaces (`kTabStop`), as CSS's `tab-size` has it by default.
-    A tab between two words is as wide as a space.
-  - A line that the text wraps onto has no indentation, and neither has a line after a call to `EndLine()`: the text writes no line end at either place.
-  - A line of only spaces is an empty line, and spaces after the paragraph's last line end add no line.
-  - An indentation takes at most half of the paragraph's narrowest line (`kIndentShare`).
-    A listing that is indented by 40 characters would otherwise leave no room for its text on a narrow page.
-  - It takes less where the line's first word would not fit after it but fits on a line by itself, so that an indentation never leaves the first word too little room.
-    The later words of the line break as in any other line, so a shorter line can end with a hyphen where the full line would not.
-    A word that is wider than a line may break in any case, and the indentation leaves room for what comes before its first break.
+    A tab reaches the next multiple of `kTabStop` spaces, which is the default of CSS's `tab-size`.
+    Between two words, a tab is as wide as one space.
+  - Only the paragraph's first line and a line after a line feed can have an indentation.
+    A line that the breaker begins has none, and neither does a line after a call to `EndLine()`.
+  - A line of only spaces is an empty line, and spaces after the paragraph's last line feed add no line.
+  - An indentation is at most 1/`kIndentShare` of the paragraph's narrowest line, so that a deeply indented line still has room for its text on a narrow page.
+  - The setter narrows an indentation further if the line's first word, or the part of it before its first break without a penalty, would not fit after the indentation.
+    If that text is wider than a line by itself, the setter leaves room only for the text before the word's first break of any kind.
 - **Words** are everything else, including a no-break space.
   A word may change style partway through and still be one word: the setter passes the hyphenator the whole word, and measures each part in its own style.
   A character is in the style its first byte arrived in.
   If a run ends partway through a character, the setter puts the bytes that complete the character in that style.
   So a word changes style only where a character begins.
   The setter splits a word in more than eight styles into parts, as it does a run of bytes too long to be one word, and splits it only where a character begins.
-- **A picture among the words** reaches the setter as a byte in a style that stands for the picture (`PictureStyle()`), whose number states the picture's width.
+- **An inline picture** reaches the setter as a byte in a style that stands for the picture (`PictureStyle()`), whose number states the picture's width.
   The measure counts each such byte as that wide, with no hyphen after it and nothing added at a line's end ([The chapter pager](chapter-pager.md)).
   The setter treats the style as any other, so a picture beside letters is part of their word, and a line ends beside it only where a line could end beside a letter.
 - **Where a line may end inside a word**:
@@ -105,14 +105,13 @@ It measures text with a `TextMeasure` that the caller provides, in whatever unit
   The setter uses the breaker's nodes, and a 4-byte record for each item that is not yet on a line that the setter has passed to the caller's `TextLineSink`.
   768 records (3 KB) are a sensible number for 256 nodes.
   When the records run out, the setter has the breaker settle lines early and pass them on.
-  The setter object itself is about 1.2 KB, most of it for the word it is working on.
-- **Flash**: 9.2 KB, as compiled for the device, of which recognizing addresses and finding where they may be broken occupies 2.5 KB.
+  Most of the setter object holds the current word and its pieces.
 - **One call's work**: a paragraph needs many calls, and a call need not accept all the text it is offered.
   Each call looks at no more than a word's worth of bytes (255), passes the hyphenator one word at most, has the measure read a word's worth of bytes at most, and passes the breaker one item at most (`ParagraphSetter::MostWorkFor`).
   The setter scans a word once, a byte at a time, for soft hyphens and for whether it is an address, in the call that first cuts the word into pieces.
   The hyphenator and the breaker bound their own work.
 - **Not done**:
-  - anything on a line that is not text, but for a picture among the words that the caller passes as a byte in a style that stands for it;
+  - anything on a line that is not text, but for an inline picture, which the caller passes as a byte in a style that stands for it;
   - the line-breaking rules of scripts written without spaces between words;
   - justifying a line, which the line placer does when the caller draws the line ([The line placer](line-placer.md)).
 

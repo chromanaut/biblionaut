@@ -1,11 +1,14 @@
 # Drawing glyphs from font files on a device
 
-The book viewer draws reading glyphs from the [built-in font files](fonts.md#built-in-font-partition).
-The render check measures the cost of drawing individual glyphs.
-It draws glyphs exactly as `bn-font build` draws them, on a device and on a desktop, and reports what each glyph costs and a checksum of each picture.
-The X4 glyph trial below also draws a subset of a book's glyphs this way.
-The standalone paragraph check times the preparation and drawing of three passages.
-Normal firmware runs none of these experiments.
+The book viewer draws a book's text from [font files in the fonts partition](fonts.md#built-in-font-partition).
+This document describes the checks and trials that measure this drawing, and that compare its results with glyphs that `bn-font` draws on a computer.
+A firmware contains one of them only if you build it with the option named here:
+
+- The *render check* (`BN_RENDER_CHECK`) draws the printable ASCII characters of a font file, one at a time and in batches, exactly as `bn-font build` draws them, on a device and on a desktop.
+  It reports the average time for a glyph, the memory that FreeType uses, and a checksum of each picture.
+- The *paragraph check* (`BN_PARAGRAPH_CHECK`) times the preparation, the layout, and the drawing of a few passages on an X4.
+- The *scripted reader* (`BN_GLYPH_TRIAL`) turns the pages of a sample book in the viewer, and reports checksums of the pages and the work of each glyph cache.
+- The *interactive reader* (`BN_LIVE_FONTS`) is a book viewer for a person to use, with its own settings, places, and caches on the card.
 
 - [What it draws](#what-it-draws)
 - [On a desktop](#on-a-desktop)
@@ -196,7 +199,7 @@ For a glyph that needs more, the rasterizer allocates its working memory from Fr
 
 ## FreeType on a device
 
-The render check, the X4 paragraph check, and the X4 glyph trial link FreeType.
+The firmware of every book viewer, and of the render, paragraph, and [shaping](fonts.md#multilingual-shaping-check) checks, contains FreeType.
 `third_party/freetype/device.cmake` compiles FreeType's own sources for the device from the download that the host build uses, with a list of modules of its own: the TrueType and CFF drivers, the auto-hinter, the smooth rasterizer, and the modules those need.
 It switches off what a firmware has no use for, such as compressed streams, the bytecode interpreter, and the formats of bitmap fonts.
 
@@ -285,9 +288,14 @@ The reader does not run during this check, so the test cannot show whether it ca
 
 ## The X4 viewer through the glyph store
 
-The [ordinary reader](building.md#install-the-reader-on-an-x4-or-x3) uses all three cache levels.
-Use the [interactive build](#interactive-reader-on-x4) for private data or the [scripted build](#built-in-fonts-on-x4) for controlled comparisons.
-The following host checks also keep older raster controls for comparison.
+The viewer keeps the glyphs that it has drawn in flash, or in RAM and on the card where flash has no room for them, and looks for a glyph there before it draws one.
+Two firmwares test this in the viewer, each with its own folder on the card, so neither changes the reader's settings and places:
+
+- In the [interactive reader](#interactive-reader-on-x4), you turn the pages of the books in `/books` with the buttons.
+- The [scripted reader](#built-in-fonts-on-x4) turns the pages of a sample book once you send it a command.
+  The same command always makes the same page turns, so you can compare two runs.
+
+The host checks that follow compare text from font files with the same text from a raster image.
 
 ### Comparing pages on the host
 
@@ -458,16 +466,12 @@ The [segment reader](segment.md) and [pager](chapter-pager.md) tests check the e
 
 ### Interactive reader on X4
 
-Use a fresh build directory and the [version 7 built-in partition](fonts.md#built-in-font-partition).
-This is a book viewer with buttons, the library, page chrome, and normal sleep and resume.
-Leave tour and fixture options off.
-There is no USB prompt.
-Leave `BN_LIVE_FONTS` off for the normal settings, positions, library and caches under `/.biblionaut`.
-Both builds read the same partition and run the same renderer.
-On switching from installed reading sizes, the reader reuses the book and saved place but counts pages again.
-The first opening can start with the saved line before the count is ready.
-A later opening can start a few lines earlier, at the beginning of the counted page containing that line.
-The instructions below use the isolated folder.
+This firmware is a book viewer with the library, the menu, and normal sleep, and it opens the books in `/books`.
+It keeps its settings, places, library, and caches in `/.bn-live` on the card, apart from the reader's own in `/.biblionaut`, so you can test a change on a card that someone reads from.
+It draws glyphs from the same partition and with the same code as the reader, and sends more lines to the diagnostic stream.
+It also shares the glyph store in flash with the reader, so raise `kGlyphRules` (`fonts/glyph_rules.h`) if your change draws glyphs differently.
+It does not [shape text or open a book's fonts](fonts.md#embedded-fonts-in-the-book-viewer).
+Build it in its own directory, without `BN_BOOK_TOUR` or `BN_BOOK_RESPONSIVENESS`.
 
 ```sh
 cmake --preset host-release
@@ -532,8 +536,13 @@ These events count requests, not the number of installed glyphs on screen.
 
 ### Built-in fonts on X4
 
-Use a fresh build directory for the [14 MiB partition](fonts.md#built-in-font-partition).
-The sample book is embedded in the application and uses its own folder on the card.
+This firmware contains a sample book, and turns its pages after you send a command over USB.
+To send one, reset the device over USB, wait for the line `BN-CACHE ready`, and write the command and a newline to the serial port within a second.
+No other start of the device opens this prompt.
+
+The firmware keeps the book, and the files that the viewer makes for it, in `/.bn-sizes` on the card.
+The glyphs that it draws go to the glyph store in flash first, which it shares with the reader.
+Build it in its own directory, with the image for the whole [fonts partition](fonts.md#built-in-font-partition).
 
 ```sh
 cmake --preset host-release
@@ -557,16 +566,16 @@ For each of the ten files it measures and requests the eight distinct glyphs of 
 Expect `hit 0 drew 8` per face on a fresh partition, `hit 8 drew 0` on the second boot, and `BN-FACES ok` both times.
 The time for each family and style includes binding the plan, measuring the sample, and comparing the results, even on a cache hit.
 
-With the card inserted, use `BN-RUNS-SD-MENU` and `BN-RUNS-SD-MENU RESUME` for the mixed-family menu book.
-The trial uses `/.bn-sizes` and shares the flash store with `BN-FACES`.
-The menu labels and the page chrome use the installed Barlow faces.
+The other commands read the sample book, and need the card.
+
 #### Live size changes on X4
 
-With `menu.epub`, send `BN-RUNS-SD-MENU` within one second of the USB prompt.
-The script changes the family and selects 29, 31 and 30 px through the Text menu.
-It turns the page and selects 31 px on the continuation.
-Send `BN-RUNS-SD-MENU RESUME` on a separate boot to check the saved book, size and place.
-Compare the positions and glyph checksums with the [mixed reading families check](#mixed-reading-families-on-x4).
+With `menu.epub` in the firmware, send `BN-RUNS-SD-MENU`.
+The script opens the book at 30 px.
+In the Text menu, it changes the typeface, and then the size to 29, 31, and 30 px.
+It turns the page, and changes the size to 31 px there.
+Then reset the device over USB and send `BN-RUNS-SD-MENU RESUME`, which checks that the same book opens with the saved typeface, size, and place.
+No desktop test makes the same choices, so compare the places in the `picture trial: page` lines, and the checksums in the `mixed page` lines, with those of an earlier run.
 
 ### Symbol coverage on the device
 
@@ -577,20 +586,22 @@ Check for runtime book pictures at the body size, no missing pictures and the sa
 
 ### T5 font checks in memory
 
-Use the same scripted build with `tools/idf --board t5`, its own build directory, `-DBN_T5_PANEL=OFF` and `-DBN_T5_LIGHT=0`.
-Only the scripted size trial substitutes two in-memory frames for the absent T5 controller.
-The reader writes its normal strips in portrait orientation.
-It never starts panel power or scans the frames.
-After copying a frame, the simulated controller reports busy for 250 ms.
-This gives the reader time to save pending glyphs and measurements on the card during the simulated refresh.
-An immediate completion skips that work, so a second run can still find an empty cache.
-Check the `card glyphs: save` records and the next run's load hits when testing SD reuse.
-Compare cache counts, rendered glyphs and saved positions.
-Use the time to the start of refresh for page turns, since the simulated interval says nothing about physical refresh time.
-For a warm comparison run the same menu command twice, then compare every `mixed page` placement and picture checksum and the `runtime page` lines.
-The resumed page must match the last book view.
-A firmware-only flash preserves the warm flash store.
-The T5 and X4 have different viewports, so compare each board against its own control.
+To run the scripted reader on a T5 with its panel off, build it with `tools/idf --board t5` in its own directory, with `-DBN_T5_PANEL=OFF` and `-DBN_T5_LIGHT=0`.
+The viewer then draws each page into a frame in memory, and the simulated refresh copies it into a second one (`MemoryLevels` in `hw/t5/platform.cpp`).
+The firmware never switches on the panel's high voltages.
+
+For a quarter of a second after a refresh starts, the simulated panel reports that it is busy, as a real one does.
+The viewer saves new measurements, and the glyphs that flash had no room for, to the card only during a refresh, so without this time the next run would find neither there.
+To time a page turn, measure from the press to the start of the refresh, because this simulated refresh does not last as long as a real one.
+
+To test the glyph cache on the card, send a command that leaves out the glyph store in flash, such as `BN-GLYPHS-RAM-SD` ([Reusing glyphs from the SD card](#reusing-glyphs-from-the-sd-card)).
+Check that the `card glyphs: save` lines of one run count saved pictures, and that the `card glyphs: load` lines of the next run count hits.
+
+To compare two runs with full caches, send the same command, such as `BN-RUNS-SD-MENU`, three times, and compare the last two runs.
+Their `mixed page` lines must have the same checksums of the placements and the pictures, and their `runtime page` lines the same `crc`, `hits`, and `drawn`.
+With ` RESUME`, the viewer must open on the last page of the run before.
+If you flash only the firmware, the device keeps the glyphs in flash.
+A page on a T5 holds more than a page on an X4, so compare each board only with its own results.
 
 The 8 MiB PSRAM profile reserves 1 MiB for pictures, 2,048 handles, 4,096 resident entries, 24 measurement tables and 48 SD index pages.
 It can retain ten plans on demand.
@@ -751,7 +762,7 @@ A late request on a crowded page can claim one of those pictures through an extr
 Each entry carries the expected metrics through the gray pass.
 The trial opens each file with misses once per resolution, borrows matching pictures from flash, and copies fresh ink into page memory if the store cannot take it.
 It never erases a flash group while the panel may still read it.
-The table and ink share 12 KiB of the existing 16 KiB allocation for the page's own pictures.
+The table and ink share 12 KiB of the existing 16 KiB allocation for the page's bitmaps.
 If the handle table or ink fills, the panel can lend unused space from the placement list.
 If a handle or a picture is unavailable, the panel draws a box at that glyph’s measured position and the trial reports a failure.
 The renderer still tries the remaining glyphs.
@@ -923,7 +934,7 @@ A page can run out of ink before it reaches the handle limit.
 | 8 to under 16 MiB | 1 MiB | 2,048 | 4,096 | 24 | 64 |
 | 16 MiB or more | 2 MiB | 3,072 | 8,192 | 32 | 64 |
 
-The larger profiles own their picture memory and leave all 16 KiB of the viewer's inline picture space available.
+The larger profiles own their picture memory and leave all 16 KiB of the viewer's memory for bitmaps available.
 They allocate measurement tables of 4 KiB per slot plus the faces and selections.
 If an allocation fails, the trial releases the partial profile and tries the next smaller one, down to the X4 profile.
 On boards with PSRAM the trial also reserves 80 KiB for the worker's scratch space and keeps its 28 KiB stack in internal RAM.
@@ -1185,7 +1196,9 @@ For `-FIFO` it clears `metrics.bin` and leaves the size paths alone.
 
 ### Checking runtime fonts across books
 
-Build the version 7 image and run the viewer with both the X4 and 8 MiB PSRAM budgets.
+The `RuntimeCoverage` tests of `bn-reader-coverage` open the EPUBs in `corpus/` in the book viewer with the built-in font files.
+The first of them reads every book twice: with the display and the memory of an X4, and with the display of a T5 and 8 MiB of PSRAM.
+`ctest --preset host-release` runs this test too, with text shaping only if the build has `BN_SHAPING_CHECK`.
 
 ```sh
 cmake --preset host-release -DBN_SHAPING_CHECK=ON
@@ -1193,44 +1206,29 @@ tools/queued cmake --build --preset host-release --target bn-reader-coverage
 tools/queued --cores 1 build/host-release/tests/bn-reader-coverage --gtest_filter='RuntimeCoverage.*'
 ```
 
-Each EPUB starts with a fresh simulated card and empty flash store.
-The test turns up to 100 pages with chrome enabled and checks that every stored picture is readable.
-It saves the final page, discards the in-memory caches, reopens the book and compares the position and all screen pixels.
-Runtime counts include shaped body glyphs, which are also reported separately.
-The test counts emergency Barlow placements in book text as fallback and excludes page chrome.
-With shaping enabled it requires the Hebrew and Arabic books to use shaped body glyphs and allows emergency fallback only for the Chinese book.
-With shaping disabled it also allows Hebrew and Arabic fallback, including the short Hebrew passages in both editions of *Moby-Dick*.
-The shaper also reports requests that preserved the word width but supplied no ink.
-The default run requires zero such requests.
-The two runs vary the simulated display, file storage and picture budget.
-The compiled word and line limits apply to both runs.
-Set `BN_COMPACT_BOOK_FONTS=ON` to exercise the smaller limits.
-Set `BN_CJK_PACK` to the [optional card image](fonts.md#optional-cjk-experiment) to include a separate turn and resume check with that image on the simulated card.
-The all-SVG spine has no readable chapter in this viewer.
+Each book starts alone on its card, and with an empty glyph store.
+The test shows up to 100 pages, and waits until the viewer has saved the place.
+Then it restarts the viewer with nothing in RAM, and opens the book again.
+It fails unless all of this is true:
 
-The December 2026 release builds checked 27 readable books, 2,611 pages at the smaller budget and 2,584 at the larger one.
-The compact and larger word and line limits gave the same placement counts for every book at each budget.
-All saved positions and final page pixels matched after a restart.
-The Arabic book placed 33,263 shaped body glyphs under each budget.
-In the small-budget simulation, reserving space for the actual number of placements in single-face words reduced its unpainted count from 48 to 7.
-Smaller picture records brought that count to zero.
-The default pack still needs the emergency face for Chinese.
+- on every page, each glyph from a font file has a picture;
+- after the restart, the viewer shows the same place and the same pixels;
+- every shaped word has ink ([Memory for shaped words](fonts.md#memory-for-shaped-words));
+- the viewer shapes text in the Hebrew and the Arabic book;
+- Barlow stands in for a font file only in the Chinese book, because the partition has no font for Chinese.
 
-The optional card test turns 100 pages of *Dream of the Red Chamber* in each configuration.
-A control gives the small display a separate 256 KiB picture area while keeping its layout and placement limit.
-The peaks below count packed pixels alone, excluding picture records and placement storage.
-An unpainted request can cover several characters.
+In each run, the test prints a line for each book, and then a line of totals.
+A line counts the glyphs of the book's text that came from font files (`runtime`), those of them in shaped words (`shaped`), and those that came from Barlow (`fallback`), and the words without ink (`unpainted`).
+The test turns no pages of `svg-in-spine.epub`, which has no chapter that the viewer can show, and fails if the viewer says the same of another book.
 
-| Simulation | Peak picture bytes | Shaped body glyphs placed | Unpainted requests |
-| --- | ---: | ---: | ---: |
-| Small display, shared placement space | 15,177 | 11,077 | 1,155 |
-| Small display, separate storage (control) | 34,371 | 23,582 | 0 |
-| Large display, 8 MiB PSRAM budget | 42,464 | 30,587 | 0 |
+Without `BN_SHAPING_CHECK`, the viewer shapes no text, so the test also lets Barlow stand in for Hebrew and Arabic.
+The limits on a shaped word and a line come from the build, and are the same in both runs: add `-DBN_COMPACT_BOOK_FONTS=ON` for those of a device without PSRAM.
 
-The small profile offers at most 1,536 placements of 12 bytes each, including space for pixels.
-Even an empty list cannot lend 34,371 bytes.
-Caching more widths or opening the font faster cannot close this gap.
-A next experiment could store overflow pictures in one page file on the card and read them back in display order, measuring the cost of both panel passes.
+The second test reads *Dream of the Red Chamber*, the Chinese book, with the [font file for Chinese](fonts.md#chinese-japanese-and-korean-text) on the card.
+To run it, build with `BN_SHAPING_CHECK`, and set the environment variable `BN_CJK_PACK` to the path of that file.
+It reads the book three times: as an X4, as an X4 that has separate memory for the glyphs of shaped words, and as a T5 with 8 MiB of PSRAM.
+It prints the most bytes that those glyphs used on one page (`peak`).
+On an X4, the glyphs of a dense page do not fit, so the test requires ink for every word only in the other two runs.
 
 ### Measuring metric seed coverage across books
 

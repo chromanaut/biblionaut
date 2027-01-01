@@ -29,13 +29,13 @@
 //   a byte whose low three bits select the kind, followed by what that kind
 //   needs: the start of a block (its kind and its page-break requests,
 //   whether it continues the block before, whose end then records that, and
-//   which of six lengths it has, each a byte; bit 3 of the first byte
-//   specifies that it keeps its spaces as written); text, from the bytes that
-//   follow; text that the target generates to a length (as a listing is
-//   written, with bit 3 of the first byte); a style; a picture;
+//   which of six lengths it has, each a byte); text, from the bytes that
+//   follow; text that the target generates to a length; a style; a picture;
 //   the end of a block; a run of small blocks; and the start or end of a
-//   link. The target passes nothing that would be out of order, and no more
-//   than 300 blocks or 4,000 characters.
+//   link. Bit 3 of that byte specifies, for a block, that it keeps its white
+//   space as written, and for generated text, that some of its lines begin
+//   with spaces and tabs. The target passes nothing that would be out of order,
+//   and stops after the item that reaches 300 blocks or 4,000 bytes of text.
 //
 //   or, for a chapter that is the input's bytes: 2 bytes, the length of its
 //   directory, which is the segment's last bytes; and the segment.
@@ -44,9 +44,9 @@
 //
 //   - every piece of the pager's work ends kOk;
 //   - a block's lines are the lines that the setter produces from the
-//     block's whole text, each with the height, the space above and the
-//     marks that the block's record and the block before it assign, and with
-//     its indentation where the block keeps its spaces as written;
+//     block's whole text, with the same indentation, and each with the height,
+//     the space above, and the marks that the block's record and the previous
+//     block assign;
 //   - the page down from a line, the page up to a line and the page around
 //     a place consist of the lines that summing heights over the whole
 //     chapter selects, each at the position that the sum yields. A page
@@ -195,7 +195,7 @@ constexpr std::uint32_t kMostSoundBlocks = 1000;
 // lines. A drop cap that is a picture stands beside zero to ten lines, chosen
 // by the height that the chapter records for its file, and is five times the
 // low byte of that file's width wide; one with no recorded size is not dropped.
-// A picture among the words that does not stand on a line of its own is as
+// An inline picture that does not stand on a line of its own is as
 // wide as its file plus its run's style; one with no recorded size is not
 // drawn.
 class Rules final : public BlockSetting {

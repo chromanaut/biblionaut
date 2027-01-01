@@ -1,7 +1,8 @@
 # Drawn pages and screens
 
 `tools/check-drawn-pages.py` draws a handful of pages of the books in `corpus/` ([Real books](real-books.md)) the way the book viewer draws them on a device, with `bn-pages --image` ([A chapter in pages](pages.md), Drawing a page).
-It also draws a page of a text written for it, whose letters have marks that hardly any of those books has, and the reader's own screens, such as the lists of its menu, with `bn-pages screen` ([Drawing a screen](pages.md#drawing-a-screen)).
+It also draws a page of `tests/drawn-pages/marks.xhtml`, a text written for this check, because few of those books contain combining marks.
+With `bn-pages screen`, it draws the reader's own screens, such as the lists of its menu ([Drawing a screen](pages.md#drawing-a-screen)).
 `bn-pages` leaves out the lines above and below a page's text, so the baseline does not cover where the viewer breaks pages with them; those lines are one of the screens.
 It compares what `bn-pages` reports about each page and screen with a baseline kept in the repository, `tests/drawn-pages/`.
 CTest runs it as `e2e.DrawnPages`, so a change that draws any of them differently fails the tests until it rewrites the baseline.
@@ -35,7 +36,7 @@ The pages:
 | `pushkin-x3` | *Красавице, которая нюхала табак*: the book's first page | X3, margin 24, justified, size 30 | Cyrillic in a heading, and a line under a link, on the X3's panel with a wider margin |
 | `austen-title-page` | *Pride and Prejudice*: the title page | X4, margin 8, ragged, size 30 | The title and author in an SVG file, drawn once, with the off-page text hidden |
 | `alice-last-page` | *Alice's Adventures in Wonderland*: chapter I, its last page, filled up from the chapter's end | X4, margin 8, ragged, size 22 | A page reached going backward, and the smallest size |
-| `marks` | `tests/drawn-pages/marks.xhtml`: its one page | X4, margin 8, justified, size 30 | Combining marks that [the line placer](line-placer.md) puts on their letters: above, below, and through a letter, two on one, over two, on a ligature, and in italic |
+| `marks` | `tests/drawn-pages/marks.xhtml`: its one page | X4, margin 8, justified, size 30 | Combining marks that [the line placer](line-placer.md) positions: above, below, and through a letter, two marks on one letter, one mark over two letters, a mark on a ligature, and marks in italic |
 
 The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 
@@ -53,7 +54,7 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `page-chrome` | Each device, size 30 | The smallest size, and a title that ends with an ellipsis |
 | `sleep-caption` | Each device, size 30 | Centered lines at the page's foot |
 | `sleep-band` | Each device, size 22 | What the band leaves out of the page under it |
-| `battery-band` | Each device, size 38 | The longest text of a band, at the largest size |
+| `battery-band` | Each device, size 38 | A longer band text, at the largest size |
 | `menu` | X4, size 30, ragged | The menu's top list |
 | `menu-contents` | X4, size 30 | Nested entries, and the entry in force |
 | `menu-text` | X4, size 30, justified | The Text page: its options, its sliders, and its sample |
@@ -74,7 +75,8 @@ The screens, whose names [Drawing a screen](pages.md#drawing-a-screen) explains:
 | `menu-books` | Each device, size 34 | The library under its tabs: the open book with a white cover, its part, and its bar, and a book of every other kind, one with a cover and one with an empty frame |
 | `menu-light` | T5, size 30 | One slider, with no mark |
 
-The first thirteen have every part that the [menu drawer](menus.md#drawing-a-menu) draws but prose, in every state, and the script draws them, and the prose of `menu-license`, on five devices:
+The first thirteen screens show every part that the [menu drawer](menus.md#drawing-a-menu) draws, except prose (`menu-license`), a row's third line, bar, and picture (`menu-books`), and a note's action (`menu-no-books`).
+"Each device" in the table means these five:
 
 - the X4 and the X3, which have a row of buttons below the page, and so a strip that says what each button does;
 - the T5, the A4, and the Metalio E-Ink 4, which have a touch panel, and so Back, a foot to tap, and buttons beside a slider.
@@ -85,14 +87,15 @@ The A4 Lite's page is the A4's, so the script leaves it out.
 The remaining screens show the book viewer's menu, the library, and its Settings and Stats tabs.
 
 The script lists the pages in `PAGES`, each with its purpose, the devices in `DEVICES`, and the screens in `SCREENS`.
-A new part, or a new state of one, goes on one of the first thirteen screens, or on a new screen drawn on each device.
+Add a new part, or a new state of a part, to one of the first thirteen screens, or to a new screen that the script draws on each device.
 Otherwise, add a page or a screen only for something that none of the others draws.
 `--rewrite` writes the new file, and removes the file of any page or screen that the script no longer lists.
 
 ## The baseline
 
 `tests/drawn-pages/` has one file for each page, named after the page, and one for each screen on each device, named `screen-`, the screen's name, and the device.
-The file's first line identifies the page: the book's path under `corpus/`, or the name of the chapter in `tests/drawn-pages/` that the script makes a book of, and the arguments the script passes `bn-pages` to reach the page and to draw it.
+The file's first line has the source of the page, and then the `bn-pages` arguments that select the page, the device, and the settings.
+The source is the book's path under `corpus/`, or the name of the chapter in `tests/drawn-pages/` from which the script makes a book.
 The rest of the file holds what `bn-pages` prints about the page:
 
 - the page and its lines;
@@ -108,7 +111,7 @@ A screen's file has the arguments that draw it on its first line, and then what 
 So a change to the size or the place of a part shows in the diff as one line for each piece of text or rectangle that moved.
 Where only one glyph inside a piece of text moved, only the checksum differs: draw the screen with `--glyphs` before and after the change to see which.
 
-This sample shows the first lines of the page with a drop cap, then the image's line and the first glyphs: the heading's "I." and the drop cap, which the page drawer fills from the drop cap's own outline (`own`):
+This sample shows the first lines of the page with a drop cap, then the image's line and the first glyphs: the heading's "I." and the drop cap, which is a [bitmap](page-pictures.md#boxes-and-bitmaps) that the page drawer fills from the letter's outline:
 
 ```
 gutenberg/pg22367-images-3.epub: page 1 block 16 --device x4 --margin 8 --justify justified --size 30
@@ -119,7 +122,7 @@ page chapter 1 from 16+0 to 17+300 lines 12 height 767 down
 image kafka-dropped-capital.png: 480x800, x4, margin 8, 4 levels: glyphs 254, pictures 0 of 0, checksum 8d97d0fe
 glyph 229 217 11 27 serif regular 38 U+0049
 glyph 243 238 6 6 serif regular 38 U+002E
-glyph 8 334 56 63 own
+glyph 8 334 56 63 bitmap
 ...
 ```
 

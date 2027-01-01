@@ -390,7 +390,7 @@ def some_words(rng: random.Random, size: int, letters: str) -> bytes:
 
 def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
     """A chapter as segment_tool.py makes one up, with its text made of the letters that the image neither kerns
-    nor joins, no picture among its words, no block in a cell, and sizes near the reader's. In a book whose body is
+    nor joins, no inline picture, no block in a cell, and sizes near the reader's. In a book whose body is
     to be sans, most of the text is in a style that names a sans face."""
     rng = random.Random(seed)
     spacings = random.Random(seed)
@@ -428,7 +428,7 @@ def make_chapter(seed: int, blocks: int, sans: bool, letters: str) -> dict:
             things.append((what, thing[1], thing[2], family, *thing[4:7], spacing))
             small = bool(thing[1] & SMALL_CAPITALS)
         elif what == "picture" and thing[2] & 1:
-            continue  # A picture among the words.
+            continue  # An inline picture.
         else:
             things.append(thing)
     chapter["things"] = things
@@ -541,7 +541,7 @@ def check_image(tool: str, bundle: Path, image: Path, work: Path) -> int:
         expect(shown is not None, f"{what}: bn-pages printed {said[-3:]!r}")
         boxes = [tuple(int(n) for n in line.split()[1:5]) for line in said if line.startswith("glyph ")]
         names = [line.split(maxsplit=5)[5] for line in said if line.startswith("glyph ")]
-        expect(not any(line.endswith(" own") for line in said if line.startswith("glyph ")), f"{what}: own pictures")
+        expect(not any(line.endswith(" bitmap") for line in said if line.startswith("glyph ")), f"{what}: bitmaps")
         width, height, levels = read_png(out)
         expect((width, height) == panel and (int(shown.group(1)), int(shown.group(2))) == panel,
                f"{what}: the PNG is {width}x{height}, and bn-pages reports {shown.group(1)}x{shown.group(2)}")

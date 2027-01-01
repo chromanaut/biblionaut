@@ -22,7 +22,7 @@ If either fails, it logs why, in a line that begins with the name of the screen 
 
 Screens can share a desk, and only one of them draws at a time, for two reasons.
 
-- **Memory**: the glyph panel allocates about 40 KB for the X4's panel, and an X4 has none to spare for a second one: it already frees the book viewer's memory to import a chapter ([The book viewer](book-viewer.md)).
+- **Memory**: an X4 has no memory to spare for a second glyph panel, because it already frees the book viewer's memory to import a chapter ([The book viewer](book-viewer.md)).
 - **Faces**: the fonts image holds at most sixteen faces at once, for everything that draws from it.
 
 The book viewer keeps the desk while it shows its menu.
@@ -42,7 +42,7 @@ Both outlive the screens that use them.
 The switcher routes input to the screen that has the panel.
 At startup the switcher opens the saved book at its saved place where the card holds its EPUB at the saved path (`BookShelf::FindBook()`), without listing the folder.
 If the device went to sleep in the library, the switcher shows the library instead, with that book first ([Waking in the library](#waking-in-the-library)).
-Without a saved book it starts in the library too, and waits for a choice.
+Without a saved book, or if the card no longer holds its EPUB, the switcher also starts in the library, and waits for a choice.
 A tour, and a test that asks for it, starts at the first book instead, and a tour ignores the saved settings.
 On a tour, once the viewer has shown its pages of a book, the switcher opens the book after it, and the tour is done where there is none.
 If a listing fails, the tour stops and logs the storage error.
@@ -60,25 +60,20 @@ The switcher finishes the save before putting the panel to sleep.
 
 The switcher and all that it owns, except the screen shared by Settings and Stats, are one block of the heap, which `app/firmware/main/app_main.cpp` limits to 128 KiB ([The largest block the heap can allocate](checks.md#the-largest-block-the-heap-can-allocate)).
 Its screens allocate the rest of their memory when they start.
-On a device without PSRAM the viewer allocates its hyphenators first, starts the desk, allocates the letters, and then tries to reserve the three blocks of the [reader workspace](import-memory.md).
+On a device without PSRAM the viewer allocates its hyphenators first, starts the desk, allocates the memory for a page's bitmaps, and then tries to reserve the three blocks of the [reader workspace](import-memory.md).
 The switcher keeps those blocks while either screen is active.
-If the viewer cannot start with the reservation, it releases the letters and the reservation and tries individual allocations.
+If the viewer cannot start with the reservation, it releases the memory for bitmaps and the reservation, and tries individual allocations.
 
 ### An empty battery
 
-Before the application switches the device off because its battery is empty, it calls the screen's `SleepOnEmptyBattery()` in place of `Sleep()` ([Switching off when the battery is low](power.md#switching-off-when-the-battery-is-low)).
-The switcher notes that on the desk (`Desk::batteryEmpty`) and then sleeps as usual, so whichever of its screens draws last says that the battery is empty ([The sleep drawer](sleep-drawer.md#the-screens)).
-That includes the library's warning about a card that the reader cannot use ([Storage](storage.md)): an ordinary sleep leaves the warning as it is, and an empty battery puts its band over the warning.
-For the drawing and controls viewers, which show no words while the device sleeps, the call is the same as `Sleep()`.
+Before the application [switches the device off because its battery is empty](power.md#switching-off-when-the-battery-is-low), it calls the screen's `SleepOnEmptyBattery()` in place of `Sleep()`.
+The switcher then sets `Desk::batteryEmpty` and sleeps as usual.
+Each of its screens reads that flag to choose the message that it shows ([The sleep drawer](sleep-drawer.md#the-screens)).
+For an ordinary sleep, the library leaves its warning about an [incompatible card](storage.md#cards-sharing-the-display-bus) unchanged.
+If the battery is empty, the library adds a band with the message at the foot of the warning's page.
+The drawing and controls viewers show no text for sleep, so for them the call does the same as `Sleep()`.
 
-`tests/unit/reader/empty_battery_test.cpp` checks this:
-
-- the application, with a battery under the limit, has the library say it before it switches the device off, for a device that starts at a press of Power and for one that starts when Power is held;
-- the words fit on the panel of every device;
-- when Power puts the device to sleep, the screen says that it is asleep;
-- the band goes over a page of a book, the library, its Stats and Settings tabs, and the warning about the card, also when the card fails after the application asked for sleep;
-- the plain page has the message as its title, and stands in for the cover and for a note, and the viewer reads nothing of the EPUB for it;
-- the viewer writes no more to the card than for an ordinary sleep.
+The tests are in `tests/unit/reader/empty_battery_test.cpp`.
 
 ## The library
 
@@ -108,22 +103,23 @@ Where the card fails to read the index, a row without a record shows only the fi
 As it enters, the library reads from [its index](library-index.md#the-order-of-the-books) when each book was read, and then lists the books.
 It keeps that order until it ends, so a book has the same place each time the library lists the folder again.
 It reads the rows of a page from the index before it draws the page.
-While the panel refreshes, it records there how far the open book has been read.
+While the panel refreshes, the library first records in the index how far the open book has been read, and then reads titles and makes covers.
 A press and a sleep request wait for that record.
 
 ### Waking in the library
 
-A device that wakes from [sleep](power.md#sleep-when-nobody-uses-the-device) starts again, so what the reader sees then depends on what the card holds.
-As the library, Settings, or Stats goes to sleep, the switcher [saves](settings.md#when-the-viewer-reads-and-saves-them) that the next start is to show the library.
-A sleep in a book saves no such thing, and the next start opens the book.
+A device restarts when it wakes from [sleep](power.md#sleep-when-nobody-uses-the-device), so the switcher can learn only from the card which screen to show.
+If the device goes to sleep in the library, Settings, or Stats, the switcher [saves](settings.md#when-the-viewer-reads-and-saves-them) that the next start must show the library.
+After a sleep in a book, the next start opens the book.
 
-The switcher starts in the library without opening the last book, so the list appears without waiting for the book.
+To show the list sooner, the switcher starts in the library without opening the last book.
 It passes the book's name to the library (`LibraryScreen::Enter()`), which shows the book as it shows an open one: first, under "Continue", with the mark on it.
-Choosing the row, pressing Back, or swiping right from the left edge opens the book at its saved place.
-Settings and Stats can be opened in between, and the library then shows the book first again.
+The reader opens the book at its saved place by choosing its row, pressing Back, or swiping right from the left edge.
+If the reader opens Settings or Stats first, the library still lists the book first afterward.
 
-The row is the same as before the sleep.
-It has the title, the author, and the percentage from the library's index, [the cover](library-cover.md) from the book's bundle, and the title of the part that the reader is in from the settings, where the switcher saves it with the sleep.
+The row looks as it did before the sleep.
+Its title, author, and percentage come from the library's index, and its [cover](library-cover.md) from the book's bundle.
+The title of the part that the reader is in comes from the settings, where the switcher saves it as the device goes to sleep.
 The list begins at its first page, whichever page it showed before the sleep.
 
 ### Titles of new books
@@ -132,7 +128,7 @@ A new book has no record in the index until the library has read its title and i
 The library reads each book once, and the index keeps the result, also for a book that it could not read.
 If the card fails, the index keeps nothing, and the library tries again when it next reads the page.
 Where another EPUB has taken the place of a book on the page, the library reads the title again, in the same way ([An EPUB replaced by another](library-index.md#an-epub-replaced-by-another)).
-It does so once more for a book without a cover after an update that can [find more covers](library-index.md#a-cover-that-other-rules-looked-for).
+After a firmware update that changes the rules for finding covers, the library also reads each book without a cover again ([A cover that other rules looked for](library-index.md#a-cover-that-other-rules-looked-for)).
 
 - **The page about to be drawn comes first.**
   The library waits up to 150 ms for its titles (`LibraryScreen::kTitleWaitUs`), about as long as three books take on an X4 (calculated from what reading a whole package and saving the settings take there).
@@ -144,10 +140,10 @@ It does so once more for a book without a cover after an update that can [find m
 
 While the page waits, each turn can spend up to 20 ms on titles or the open book's cover search, or what remains of the 150 ms wait if that is shorter.
 Afterward each turn has 5 ms (`LibraryScreen::kBackgroundTurnUs`) so the library checks for presses and follows the panel more often.
-Titles and covers yield to input arriving during their steps.
-Finishing a title returns control to the application before the optional index update, even on a fast card.
-The next available turn can write and sync one title, then returns before reading another book.
-This gives a press or sleep a chance to abandon that update and keeps the required save of the open book ahead of optional work.
+A turn also ends early if input arrives while the library reads a title or makes a cover.
+The library saves a title in a later turn than the one that read it, because the card can take long to write and sync the index.
+So the library acts on a press before it saves the title.
+If the reader then chooses a book or another page, or the device goes to sleep, the library drops the title, and reads it again when it next comes to that book.
 A card operation already under way can run past the deadline.
 While the panel refreshes, its poll counts toward the 5 ms, and a poll that uses the whole budget leaves the background work for another turn.
 [Trace level 3](turn-timing.md#slices-and-jobs) distinguishes the listing, index reads, progress save, titles, and covers.
@@ -254,7 +250,9 @@ All three tabs show one page at a time and use the panel in the same way, whatev
   The cycle logs the failure and drops the presses that wait.
   The next press starts the panel again and does nothing else, and the screen then draws its page once more.
 - **Sleep.**
-  The cycle drops the presses, draws the line that says how to wake the device, or that its battery is empty, in a band across the foot of the page, and puts the panel to sleep once that shows.
+  The cycle drops the waiting presses.
+  It draws a band across the foot of the page with the line that the screen passes to it: how to wake the device, or that the battery is empty.
+  Once the panel shows the band, the cycle puts the panel to sleep.
 
 The screen decides what to draw and when, and what to do while the panel refreshes.
 The book viewer does not use it: it draws a [sleep screen](sleep-drawer.md) of its own, and a failure can interrupt an import or a page prepared ahead ([Panel recovery](panel-recovery.md)).
@@ -273,7 +271,7 @@ The outgoing screen must finish these steps before the other starts drawing.
    Clear the panel's list of glyphs and pictures with `GlyphPanel::Clear()`.
 2. If an import borrowed the panel's memory, return it and check that the panel has its buffers again.
    If restoring them fails, report the failure and keep the next screen from drawing.
-3. Detach the outgoing screen's picture data with `UsePictureRows(nullptr)` and `UseOwnPictures({})` before its storage goes away.
+3. Detach the outgoing screen's picture data with `UsePictureRows(nullptr)` and `UseBitmaps({})` before its storage goes away.
    Clearing the list alone leaves both references in the panel.
 4. Discard layouts that depend on the outgoing screen's faces, release all held faces with `FontImage::ReleaseFaces()`, and clear the setting's face numbers with `FaceSetting::Forget()`.
    The menu's eight-face threshold applies only within the book viewer.
@@ -308,7 +306,9 @@ It checks each way back to the library, sleep, and a panel that fails.
 `tests/unit/ui/desk_test.cpp` starts a desk over a simulated panel, draws a note at it and shows the note, and checks what a desk logs when it has no valid fonts image or no panel, and which faces it chooses from images without a serif.
 `tests/unit/reader/screen_switcher_test.cpp` runs a switcher over a book and compares each of its answers to the application with the book viewer's, from the first page to sleep.
 It also checks that the switcher opens the saved book at startup when that book is the last of a hundred, and that the library then lists it first.
-It puts the device to sleep in the library, Settings, and Stats, and checks that the next start shows the library with the last book first, its row and its cover as they were, that its row and Back open the book at its place, that another book can be opened instead, and that a start after a sleep in the book opens the book.
+It puts the device to sleep in the library, Settings, and Stats, and checks that the next start shows the library with the last book first, with the same row and cover.
+From there it opens the book at its place, by its row and by Back, or opens another book.
+It checks that a start after a sleep in a book opens that book.
 It checks that the library shows the percentage of the page on the panel when the viewer has already prepared the next page.
 It goes from a book to the library, to the settings, and back to the same page, with presses that come early and with touches, and checks that a choice made before any book is open lasts through a restart.
 It checks that About in the settings names the same device as the book's menu.

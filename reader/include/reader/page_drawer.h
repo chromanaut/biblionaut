@@ -45,13 +45,15 @@ namespace bn::reader {
 // drawer draws it beside them, as the face setting lays it out
 // (layout::FaceSetting::Dropped()). It gathers the capital's characters from
 // the block's text as the pager gathered them (layout::CapitalGatherer). It
-// fills the capital from the selected file or the image's outline face.
-// Large file glyphs can use the tail of the placement list when the
-// page's picture buffer (Target::own) is too small. The lines beside it
-// begin as far in as the capital is wide or, in a block read from right to
-// left, end that far short. The drawer logs a line for each capital that
-// reports its layout and how long filling it took. It does not draw a letter
-// that has no room left, and Left() counts it.
+// fills the capital from its font file (layout::FaceSetting::PaintCapital()) or
+// from the image's outlines (draw::LetterPainter), in the page's memory for
+// bitmaps (Target::bitmaps). A capital from a font file that does not fit there
+// goes in the unused end of the panel's placement list
+// (ui::GlyphPanel::TakeSpare()). The lines beside the capital begin as far in as
+// the capital is wide or, in a block read from right to left, end that far
+// short. The drawer logs a line for each capital that reports its layout and how
+// long filling it took. It does not draw a letter that has no room left, and
+// Left() counts it.
 //
 // Where the capital is a picture, which is one that comes before any of the
 // block's characters, the drawer adds it to the page's pictures at the size
@@ -63,9 +65,9 @@ namespace bn::reader {
 // where that line is on the page, as the face setting lays them out
 // (layout::FaceSetting::Markers()): the item's own, and those of the items
 // around it whose first line it also is. It places a marker's text with the line's
-// glyphs, on its baseline. It paints a circle or a square as a picture
-// (draw::PaintMarker()) in the page's bytes for its own pictures, and does not
-// draw such a marker if no room is left there; Left() counts it. The face
+// glyphs, on its baseline. It paints a circle or a square as a bitmap
+// (draw::PaintMarker()) in the page's memory for bitmaps, and does not draw
+// such a marker if no room is left there; Left() counts it. The face
 // setting knows the margin (layout::ReadingChoices::pageMargin), so that a
 // marker reaches into it as far as the panel's edge and no further. Where an
 // item's marker would reach further, the face setting moves the item's lines
@@ -98,33 +100,34 @@ namespace bn::reader {
 // rows those pictures fill. It does not place a picture whose size the chapter
 // does not know, or that the page has no room for, and Left() counts it.
 //
-// The drawer draws a picture among the words of a line where the line placer
+// The drawer draws an inline picture in a line of text where the line placer
 // reports it (layout::GlyphSink::OnPicture()), at the size and height that
 // the setting returns for it (layout::FaceSetting::MeasureInline()), which are
 // those that the pager laid it out at. It passes the picture's byte to the
 // placer in the style that the setting returns, as the pager passed it to the
-// setter. It adds the picture to the page's own pictures, which PagePictures
-// makes in the bytes that the page has for them (PagePictures::AddOwn()), and
-// places it with the page's glyphs, as many times as the page has it. Where
-// PagePictures does not add it so (the bytes have no room left, the page has
-// PagePictures::kMostOwn such pictures, or the picture is larger than
-// PagePictures::kLargestOwn), the drawer adds the picture as a box, as it does
-// a picture that stands alone. A picture whose size the chapter does not record
-// stays a character of the text around it, which the face draws as a character
-// it lacks.
+// setter. It adds the picture as a bitmap (PagePictures::AddBitmap()), and
+// places the bitmap with the page's glyphs, as many times as the page has the
+// picture. PagePictures rejects the bitmap if the memory for bitmaps has too
+// little room, if the page already has PagePictures::kMostBitmaps of them, or
+// if the picture is larger than PagePictures::kLargestBitmap. The drawer then
+// adds the picture as a box, as it does a picture on a line of its own. A
+// picture whose size the chapter does not record stays a character of the text
+// around it, which the face draws as a character it lacks.
 //
 // What the drawer does not draw yet: a drawing, whose place it leaves empty;
 // and the line under or through a drop cap.
 //
-// Nothing here waits. Step() does one piece of the drawing and returns: it goes
-// to a block by the chapter's index or reads a piece of the chapter, passes the
-// line placer at most kFeedBytes of a block's text, or fills a strip of a
-// capital's picture. If the drawer cannot read the chapter again, it stops
-// drawing and logs a line that reports this. ReadStatus() then returns why, and
-// the page is not whole: the viewer decides whether to try again
-// (reader/book_viewer.h).
+// The drawer waits for nothing but the font worker, the task that draws glyphs
+// from font files. Step() does one piece of the drawing and returns: it goes to
+// a block by the chapter's index or reads a piece of the chapter, passes the
+// line placer at most kFeedBytes of a block's text, or fills a drop cap: all of
+// it from a font file, or a strip of it from the image's outlines. If the drawer
+// cannot read the chapter again, it stops drawing and logs a line that reports
+// this. ReadStatus() then returns why, and the page is not whole: the viewer
+// decides whether to try again (reader/book_viewer.h).
 //
-// Start() allocates the painter's memory, about 12 KB.
+// Start() allocates about 12 KB for the letter painter, but only if the fonts
+// image has outlines.
 class PageDrawer final : private layout::GlyphSink {
  public:
   // The most bytes of a block's text that the drawer passes the line placer in
@@ -134,16 +137,15 @@ class PageDrawer final : private layout::GlyphSink {
   // memory for.
   static constexpr std::size_t kWidestLetter = 255;
 
-  // Where a page is drawn: the list of its glyphs; the bytes in which the
-  // drawer makes the page's pictures that are not glyphs of the fonts image
-  // (capitals and markers), and PagePictures makes its pictures among the
-  // words, and from which the panel places them
-  // (GlyphPanel::UseOwnPictures()); and the page's pictures, whose rows the
-  // panel receives. Each must stay unchanged until the panel has shown the page
-  // or released it.
+  // Where a page is drawn. `panel` holds the list of its glyphs. `bitmaps` is
+  // the memory for its bitmaps, which the panel reads
+  // (GlyphPanel::UseBitmaps()): the drawer fills those of drop caps and
+  // markers, and PagePictures those of inline pictures. `pictures` supplies the
+  // rows of the other pictures. Each must stay unchanged until the panel has
+  // shown the page or released it.
   struct Target {
     ui::GlyphPanel& panel;
-    std::span<std::uint8_t> own;
+    std::span<std::uint8_t> bitmaps;
     PagePictures& pictures;
   };
 
@@ -273,8 +275,8 @@ class PageDrawer final : private layout::GlyphSink {
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void OnStep(const layout::GlyphSink::Step& step) noexcept override;
   void OnPicture(std::int32_t pen, std::uint16_t width) noexcept override;
-  // Measures a picture among the words that is not on a line of its own, as
-  // the pager measured it, and passes its byte to the placer next.
+  // Measures an inline picture that is not on a line of its own, as the pager
+  // measured it, and passes its byte to the placer next.
   void GiveInline(const epub::SegmentItem& item) noexcept;
   // Draws the line under or through the stretch of the line being placed, if
   // such a stretch is open: `kind` is 0 for under and 1 for through.
@@ -291,7 +293,7 @@ class PageDrawer final : private layout::GlyphSink {
   std::size_t chapter_ = 0;
   std::span<const layout::ChapterLine> lines_;
   ui::GlyphPanel* panel_ = nullptr;
-  std::span<std::uint8_t> own_;
+  std::span<std::uint8_t> bitmaps_;
   PagePictures* pictures_ = nullptr;
   std::int32_t margin_ = 0;
   std::int32_t top_ = 0;
@@ -313,8 +315,7 @@ class PageDrawer final : private layout::GlyphSink {
   std::uint32_t characters_ = 0;  // and how many of its characters the drawer has passed.
   std::string_view text_;         // What is left of the current text item: it lies in the segment reader's page;
   std::uint16_t textStyle_ = 0;   // and the style it is passed in.
-  // The picture among the words whose byte the drawer passes, and how it is
-  // drawn.
+  // The inline picture whose byte the drawer passes, and how it is drawn.
   std::uint16_t inlineNumber_ = 0;
   layout::InlinePicture inline_;
   std::int32_t baseline_ = 0;     // Of the line being placed.
@@ -335,14 +336,14 @@ class PageDrawer final : private layout::GlyphSink {
 
   // The capital that the current block begins with, if it is a drop cap.
   layout::CapitalGatherer capital_;
-  layout::DroppedCapital dropped_;   // Its layout, beside no line if it is not dropped.
-  Draw afterLetter_ = Draw::kItems;  // What the drawer does next once it has filled the letter.
-  std::size_t letterGlyph_ = 0;      // The glyph of its letters that the drawer is filling,
-  bool filling_ = false;             // which the painter has begun.
-  std::int32_t letterLeft_ = 0;      // Where their ink begins on the page,
-  std::int32_t letterBaseline_ = 0;  // and their baseline.
-  std::uint64_t fillUs_ = 0;         // How long they have taken to fill.
-  std::uint32_t ownAt_ = 0;          // Bytes of own_ that the page's letters, markers and pictures use.
+  layout::DroppedCapital dropped_;     // Its layout, beside no line if it is not dropped.
+  Draw afterLetter_ = Draw::kItems;    // What the drawer does next once it has filled the letter.
+  std::size_t letterGlyph_ = 0;        // The glyph of its letters that the drawer is filling,
+  bool filling_ = false;               // which the painter has begun.
+  std::int32_t letterLeft_ = 0;        // Where their ink begins on the page,
+  std::int32_t letterBaseline_ = 0;    // and their baseline.
+  std::uint64_t fillUs_ = 0;           // How long they have taken to fill.
+  std::uint32_t bitmapBytesUsed_ = 0;  // Of bitmaps_, by the page's drop caps, markers, and pictures.
 
   std::array<TextLine, 2> textLines_{};
 

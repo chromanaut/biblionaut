@@ -22,8 +22,8 @@ struct ImportMemory {
   ViewerDiagnostics& diagnostics;
   core::TraceStream& stream;
 
-  // Keep the panel and letters available for an import note. A busy
-  // panel can still be reading pictures from the page.
+  // Keep the panel and the memory for bitmaps available for an import note. A
+  // busy panel can still be reading pictures from the page.
   [[nodiscard]] bool AllocateBeside(core::Clock& clock, bool making) const noexcept;
 
   // Foreground only, after the panel finishes reading the note.

@@ -607,7 +607,7 @@ void PrintLine(std::uint32_t block, const ChapterLine& line) {
   // A line in a row of a table laid out side by side also shows its cell.
   const std::string cell =
       line.room != 0 ? " cell " + std::to_string(line.left) + "+" + std::to_string(line.room) : std::string();
-  // An indented line in a block that keeps its spaces shows how far in it is.
+  // A line that begins with preserved spaces also shows its indentation.
   const std::string indent = line.indent != 0 ? " indent " + std::to_string(line.indent) : std::string();
   std::printf("%u %u %u %u %u %u %s%s%s |%s\n", static_cast<unsigned>(block), static_cast<unsigned>(line.begin),
               static_cast<unsigned>(line.end), static_cast<unsigned>(line.width), static_cast<unsigned>(line.height),
@@ -1423,12 +1423,12 @@ int CountGlyphs(const Out& out) {
         return 1;
       }
       std::size_t placed = 0;
-      std::size_t own = 0;
+      std::size_t bitmaps = 0;
       std::set<std::uint32_t> onPage;
       std::string fresh;
       for (const bn::ui::GlyphPanel::Placed& glyph : drawn.image.glyphs) {
-        if (glyph.kind == bn::ui::GlyphPanel::Placed::Kind::kOwn) {
-          ++own;
+        if (glyph.kind == bn::ui::GlyphPanel::Placed::Kind::kBitmap) {
+          ++bitmaps;
         }
         if (glyph.kind != bn::ui::GlyphPanel::Placed::Kind::kGlyph) {
           continue;
@@ -1451,8 +1451,9 @@ int CountGlyphs(const Out& out) {
                              std::to_string(characterOf(found->second.face, found->second.index));
         }
       }
-      std::printf("page %zu %zu: lines %zu placed %zu distinct %zu own %zu left-out %zu new:%s\n", chapter, pageNumber,
-                  page.lines.size(), placed, onPage.size(), own, drawn.image.glyphsLeftOut, fresh.c_str());
+      std::printf("page %zu %zu: lines %zu placed %zu distinct %zu bitmaps %zu left-out %zu new:%s\n", chapter,
+                  pageNumber, page.lines.size(), placed, onPage.size(), bitmaps, drawn.image.glyphsLeftOut,
+                  fresh.c_str());
     }
   }
   return trial && !trial->Finish(options.storePath) ? 1 : 0;

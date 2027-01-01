@@ -21,11 +21,11 @@ namespace bn::reader {
 // (docs/book-viewer.md, What it does).
 //
 // The memory is the finder's and the drawer's, the page's pictures', the
-// panel's, and the bytes of the page's own pictures (Letters()). The viewer
-// passes the panel, the finder and the drawer to each call, and this class
-// owns the rest. An import that does not fit beside all of it fits beside
-// the panel's memory and the letters, which the viewer keeps so that it can
-// still draw the note that it is preparing the chapter: GivePagesUp() frees
+// panel's, and the memory for a page's bitmaps (BitmapBytes()). The viewer
+// passes the panel, the finder, and the drawer to each call, and this class
+// owns the rest. An import that does not fit beside all of it fits beside the
+// panel's memory and the memory for bitmaps, which the viewer keeps so that it
+// can still draw the note that it is preparing the chapter: GivePagesUp() frees
 // the rest. An import that does not fit beside those either has them freed
 // too (GiveUpAll()). TakeBack() allocates again what either freed, except the
 // pictures' memory, which PagePictures allocates as it needs it.
@@ -35,15 +35,15 @@ namespace bn::reader {
 // workspace and tries again with individual heap allocations.
 class PageMemory {
  public:
-  // Bytes for a page's own pictures (PageDrawer::Target::own): its drop caps,
-  // either one as large as a letter's picture can be, 255 pixels each way, or
-  // several smaller ones, its markers and its small pictures among the words.
-  static constexpr std::size_t kLetterBytes = 16384;
+  // Bytes for a page's bitmaps (PageDrawer::Target::bitmaps): its drop caps,
+  // either one as large as a letter's bitmap can be, 255 pixels each way, or
+  // several smaller ones, its markers, and its small inline pictures.
+  static constexpr std::size_t kBitmapBytes = 16384;
 
   // Allocates the memory once the panel has started: the finder's, with
-  // `hyphenators`, which outlast this; the drawer's; the letters; and the
-  // page's pictures, with what PagePictures takes. Returns false if any of it
-  // could not be allocated.
+  // `hyphenators`, which outlast this; the drawer's; the memory for bitmaps;
+  // and the page's pictures, with what PagePictures takes. Returns false if any
+  // of it could not be allocated.
   [[nodiscard]] bool Allocate(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer,
                               std::span<layout::Hyphenator> hyphenators, core::Storage& storage, core::Clock& clock,
                               std::string_view picturesFolder, std::uint32_t levels,
@@ -55,32 +55,32 @@ class PageMemory {
   bool GivesUp() const noexcept { return givesUp_; }
   bool Out() const noexcept { return out_; }
 #ifdef BN_TEST_PAGE_RESTORE
-  enum class StartupFailure : std::uint8_t { kNone, kLetters, kPictures };
+  enum class StartupFailure : std::uint8_t { kNone, kBitmaps, kPictures };
   void FailWithWorkspace(StartupFailure failure) noexcept { startupFailure_ = failure; }
   void FailDrawerRestore() noexcept { failDrawerRestore_ = true; }
 #endif
 
-  // Frees the finder's and the drawer's memory and the page's pictures'; and
-  // that and the panel's memory and the letters. Each stops the finder and the
-  // drawer.
+  // GivePagesUp() frees the memory of the finder, the drawer, and the page's
+  // pictures. GiveUpAll() also frees the panel's memory and the memory for
+  // bitmaps. Each stops the finder and the drawer.
   void GivePagesUp(PageFinder& finder, PageDrawer& drawer) noexcept;
   void GiveUpAll(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
-  // Allocates again what GivePagesUp() or GiveUpAll() freed, the letters first,
-  // from the memory that the importer used, and starts the finder and the
-  // drawer. The pictures' memory waits until a picture needs it. Returns false
-  // if any of the rest could not be allocated.
+  // Allocates again what GivePagesUp() or GiveUpAll() freed, the memory for
+  // bitmaps first, from the memory that the importer used, and starts the
+  // finder and the drawer. The pictures' memory waits until a picture needs it.
+  // Returns false if any of the rest could not be allocated.
   [[nodiscard]] bool TakeBack(ui::GlyphPanel& panel, PageFinder& finder, PageDrawer& drawer) noexcept;
 
-  // The page's pictures and its own pictures' bytes, once Allocate() has
+  // The page's pictures, and the memory for its bitmaps, once Allocate() has
   // succeeded.
   bool PictureJobWillWake() const noexcept { return pictures_ && pictures_->JobWillWake(); }
   PagePictures& Pictures() noexcept { return *pictures_; }
   // Before startup only. Share the existing allocation with a page
   // glyph source. Both spans expire when the panel returns its memory.
-  void ReserveGlyphBytes(std::size_t bytes) noexcept { glyphBytes_ = bytes <= kLetterBytes ? bytes : 0; }
-  std::span<std::uint8_t> Letters() noexcept { return {letters_.get(), letters_ ? kLetterBytes - glyphBytes_ : 0}; }
+  void ReserveGlyphBytes(std::size_t bytes) noexcept { glyphBytes_ = bytes <= kBitmapBytes ? bytes : 0; }
+  std::span<std::uint8_t> BitmapBytes() noexcept { return {bitmaps_.get(), bitmaps_ ? kBitmapBytes - glyphBytes_ : 0}; }
   std::span<std::uint8_t> GlyphBytes() noexcept {
-    return letters_ ? std::span(letters_.get(), kLetterBytes).last(glyphBytes_) : std::span<std::uint8_t>{};
+    return bitmaps_ ? std::span(bitmaps_.get(), kBitmapBytes).last(glyphBytes_) : std::span<std::uint8_t>{};
   }
 
   // How many times the viewer freed its pages' memory, and all of its memory.
@@ -88,13 +88,13 @@ class PageMemory {
   std::size_t MemoryGivenUp() const noexcept { return memoryGivenUp_; }
 
  private:
-  // The panel places its own pictures from the letters.
-  void UseLetters(ui::GlyphPanel& panel) noexcept;
+  // Passes the memory for bitmaps to the panel.
+  void PassBitmapBytes(ui::GlyphPanel& panel) noexcept;
 
   ReaderWorkspace* workspace_ = nullptr;
   std::unique_ptr<PagePictures> pictures_;
   std::size_t glyphBytes_ = 0;
-  std::unique_ptr<std::uint8_t[]> letters_;
+  std::unique_ptr<std::uint8_t[]> bitmaps_;
   std::span<layout::Hyphenator> hyphenators_;
   bool givesUp_ = false;
   bool out_ = false;

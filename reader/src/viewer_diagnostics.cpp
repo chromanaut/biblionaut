@@ -144,25 +144,25 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
     }
     stream_.SendText(line.View());
   }
-  for (std::size_t i = 0; i < pictures.OwnCount(); ++i) {
-    const PagePictures::OwnPicture own = pictures.Own(i);
+  for (std::size_t i = 0; i < pictures.BitmapCount(); ++i) {
+    const PagePictures::BitmapRecord bitmap = pictures.Bitmap(i);
     core::LogLine line;
     line.Text("book: picture ")
-        .Number(own.number + 1U)
+        .Number(bitmap.number + 1U)
         .Text(" of ")
         .Number(total)
         .Text(", ")
-        .Number(own.width)
+        .Number(bitmap.width)
         .Text("x")
-        .Number(own.height)
-        .Text(" among the words: ");
-    switch (own.state) {
+        .Number(bitmap.height)
+        .Text(", inline: ");
+    switch (bitmap.state) {
       case PagePictures::State::kKept:
-        if (own.made) {
-          line.Text(own.fileKind == core::PictureKind::kSvg ? "made from an " : "made from a ")
-              .Text(PagePictures::FileNameOf(own.fileKind))
+        if (bitmap.made) {
+          line.Text(bitmap.fileKind == core::PictureKind::kSvg ? "made from an " : "made from a ")
+              .Text(PagePictures::FileNameOf(bitmap.fileKind))
               .Text(" in ")
-              .Number(own.makingUs / 1000)
+              .Number(bitmap.makingUs / 1000)
               .Text(" ms");
         } else {
           line.Text("from the cache");
@@ -172,14 +172,14 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
         line.Text("not shown, the viewer abandoned the page");
         break;
       case PagePictures::State::kNotShown:
-        line.Text("not shown, ").Text(own.note != nullptr ? own.note : "?");
+        line.Text("not shown, ").Text(bitmap.note != nullptr ? bitmap.note : "?");
         break;
     }
     stream_.SendText(line.View());
   }
   core::LogLine line;
   line.Text("book: ")
-      .Count(pictures.Count() + pictures.OwnCount(), " picture", " pictures")
+      .Count(pictures.Count() + pictures.BitmapCount(), " picture", " pictures")
       .Text(" on the page, ready in ")
       .Number(elapsed.picturedUs / 1000)
       .Text(" ms");

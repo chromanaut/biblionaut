@@ -13,7 +13,7 @@
 //   what follows in the serif, in its italic and in a style that has no face
 //   of its own; 4, 5 and 6 give the style they stand in letter spacing, of 3,
 //   -2 and -30 pixels, for the whole line; and 7 puts what follows in a style
-//   that stands for a picture among the words, 3 to 31 pixels wide by how
+//   that stands for an inline picture, 3 to 31 pixels wide by how
 //   much text comes before it. A byte of 0 is not text either: the target
 //   passes the text to the placer in pieces, cut at each 0. The target drops
 //   text past
@@ -26,11 +26,11 @@
 // with letters that neither has. The serif stands below the baseline and
 // the italic above it. The target also assigns the style with no face of its
 // own a third vertical position, which that style does not use. The serif
-// and the italic have a no-break space, which is blank, and a p that goes below
-// the baseline. Combining marks with no advance are in the fallback, but for a
-// dot below, which is in the serif and the italic: one that the font draws into
-// its letter's rows and one that it draws above them, a tie over two letters,
-// and a stroke through the letter.
+// and the italic have a blank no-break space, a p that extends below the
+// baseline, and a combining dot below. The other combining marks are in the
+// fallback face: an acute whose bitmap is in the rows of its letter, a macron
+// above those rows, a tie over two letters, and a stroke through a letter. No
+// mark has an advance.
 //
 // What must hold for any input:
 //
@@ -46,16 +46,16 @@
 //         between words;
 //       - where a line that ends in a stretch shows a hyphen, the line
 //         includes the width that the measure finds for a hyphen there;
-//   - the pen never moves back, and the placer reports each glyph that has an
-//     advance at the pen position at that moment: the first glyph, or a picture
-//     before it, at the line's start, in a line with no space in it, and no
-//     glyph past the line's end;
-//   - a glyph with no advance is at the pen position too, or it is a mark on the
-//     last glyph with an advance, which has the mark's style and no space or
-//     picture between it and the mark: the middle of its picture is in that glyph's
-//     columns, give or take the slant of an italic over the rows between them,
-//     and its rows, unless it is a stroke through, are clear of that glyph's
-//     and of those of the marks already on it;
+//   - the pen never moves back. The placer reports each glyph that has an
+//     advance at the pen, and never past the line's end. In a line with no
+//     space, the first glyph, or a picture before it, is at the line's start;
+//   - the placer reports a combining mark, a glyph with no advance, at the pen,
+//     or moves it onto its letter: the last glyph with an advance, if it is in
+//     the same style and no space or picture is between them. If the placer
+//     moves the mark sideways, the middle of the mark is within the letter's
+//     columns, allowing for the slant of an italic. A moved mark clears the
+//     rows of the letter and of the marks already on it, unless it goes through
+//     the letter;
 //   - a justified line has the same glyphs as the same line without
 //     justification, each at the same position or further on, moved by no
 //     less than the glyph before it and by no more than the extra width;
@@ -65,14 +65,14 @@
 //     italic's;
 //   - the placer reports the same glyphs at the same positions however the
 //     text is cut into pieces;
-//   - the placer reports every pen move: from the line's start to its end,
-//     each starting where the one before ended; one move for each glyph,
-//     after the glyph, from the pen position reported with it if it has an
-//     advance; one move for each picture, after the picture, from the pen
-//     position reported with it and as far as the picture is wide; and moves
-//     over spaces that add up to the spaces and the extra width. Each move has
-//     its style's rise, none for a picture, and the moves are the same however
-//     the text is cut;
+//   - the placer reports every pen move, from the line's start to its end, each
+//     starting where the previous move ended. A glyph's move comes after the
+//     glyph, and starts at the pen position reported for it if the glyph has
+//     an advance. A picture's move comes after the picture, starts at the pen
+//     position reported for it, and is as long as the picture is wide. The
+//     moves over spaces add up to the spaces and the extra width. Each move
+//     has its style's rise, none for a picture, and the moves are the same
+//     however the text is cut;
 //   - the marks change nothing about the glyphs or the pen moves, and a
 //     line with one mark throughout carries that mark on every move;
 //   - the placer reports nothing before a line begins or after it ends.
@@ -105,8 +105,8 @@ using bn::test::ImageFace;
 constexpr std::size_t kMostText = 700;
 constexpr std::int32_t kStart = 11;
 
-// A glyph with `width` columns from `left` after the pen and `height` rows down
-// from `top`.
+// Returns a glyph whose bitmap begins `left` columns after the pen, with its
+// top `top` rows above the baseline.
 bn::test::ImageGlyph Picture(std::uint16_t advance, std::uint8_t width, std::uint8_t height, std::int8_t left,
                              std::int8_t top) {
   bn::test::ImageGlyph glyph = Block(advance, width, height);
@@ -171,7 +171,8 @@ struct Told {
   std::int32_t pen = 0;
   std::int32_t rise = 0;
   std::int32_t advance = 0;  // Quarters of a pixel.
-  // The columns and the rows of its picture, in the line.
+  // The edges of its bitmap: columns in pen positions, and rows above the
+  // line's baseline.
   std::int32_t left = 0;
   std::int32_t right = 0;
   std::int32_t bottom = 0;
@@ -235,8 +236,9 @@ Measured MeasureOf(FaceMeasure& measure, std::string_view stretch, std::uint16_t
           .hyphen = std::uint32_t{hyphens[0]} / FaceMeasure::kUnitsToAPixel};
 }
 
-// Checks where a line's marks are, the glyphs with no advance, against the
-// pen's moves, one for each glyph and others for the spaces and the pictures.
+// Checks the position of each combining mark, a glyph with no advance, against
+// its letter. `moves` has one move for each glyph, and others for the spaces
+// and the pictures.
 void CheckMarks(const std::vector<Told>& glyphs, const std::vector<Step>& moves) {
   const Told* letter = nullptr;
   std::uint16_t style = 0;  // The letter's.
@@ -262,15 +264,16 @@ void CheckMarks(const std::vector<Told>& glyphs, const std::vector<Step>& moves)
       continue;
     }
     BN_FUZZ_CHECK(letter != nullptr && style == move.style, "a mark is off the pen with no letter before it");
-    // Twice each middle, so that both are whole. A letter with no picture is as
-    // wide as it moves the pen.
+    // Twice each middle is a whole number. The width of a letter with no bitmap
+    // is its advance.
     const std::int32_t width =
         letter->right > letter->left ? letter->right - letter->left : letter->advance / FaceMeasure::kUnitsToAPixel;
     const std::int32_t across = std::abs(glyph.left + glyph.right - ((2 * letter->left) + width));
     const std::int32_t up = std::abs(glyph.bottom + glyph.top - letter->bottom - letter->top);
     BN_FUZZ_CHECK(glyph.pen == move.from || across <= width + (up / 5) + 2, "a mark is beside its letter");
-    // The font has the picture of a mark above wholly above the baseline, and
-    // that of a mark below wholly below it.
+    // In these faces, the bitmap of a mark above is wholly above the baseline,
+    // and the bitmap of a mark below is wholly below it. Only the stroke, which
+    // may overlap its letter, crosses the baseline.
     if (glyph.bottom - glyph.rise >= 0) {
       BN_FUZZ_CHECK(glyph.bottom >= top, "a mark above is in the rows of its letter or of another mark");
     } else if (glyph.top - glyph.rise <= 0) {

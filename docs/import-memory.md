@@ -8,14 +8,14 @@ It keeps no extra copy of the allocation state.
 ## Reader workspace
 
 On a device without PSRAM, the screen switcher owns a `ReaderWorkspace` that outlives the shelf and book viewer.
-After the panel starts, `PageMemory` allocates 16 KiB for the page's own pictures (the letters), then tries to reserve three blocks for the smaller import budget.
+After the panel starts, `PageMemory` allocates 16 KiB for the page's [bitmaps](page-pictures.md#boxes-and-bitmaps) (`PageMemory::BitmapBytes()`), then tries to reserve three blocks for the smaller import budget.
 On the X4 and X3 it requests about 110.6, 57.4, and 4.3 KB, including alignment padding, as calculated with the ESP32-C3 compiler.
 ESP-IDF's heap rounds each request up to one of its size classes, so the blocks occupy 114,688, 59,392, and 4,352 bytes.
-The letters fill a size class exactly.
-The device cannot supply their combined size in one block.
-Keeping the smallest block separate lets it fit in a gap that would be too small for the letters.
+The memory for bitmaps fills a size class exactly.
+The device cannot supply the three blocks as one.
+Keeping the smallest block separate lets it fit in a gap that would be too small for the memory for bitmaps.
 The page's picture records include a fixed buffer for the `scans.tmp` path so constructing them needs no further allocation.
-If any allocation fails during startup with the workspace, the viewer stops any borrowers, releases the letters and any blocks it acquired, and retries once with individual allocations.
+If any allocation fails during startup with the workspace, the viewer stops any borrowers, releases the memory for bitmaps and any blocks it acquired, and retries once with individual allocations.
 The panel receives its pointers only after startup succeeds.
 A device with PSRAM keeps its separate page and import allocations.
 
@@ -29,7 +29,7 @@ For the first picture, `PrepareDecoder` splits off the ZIP window, entry reader,
 [Section numbering](section-pages.md) borrows this space between decodes.
 Neither the decoder nor the importer can take the space while a borrower is live.
 Switching back from an import restores the original unsplit region.
-The [font worker](render-check.md#font-memory-budgets) can also rejoin the first block after a picture finishes.
+Once the page's pictures are made, the [font worker](fonts.md#built-in-font-partition) can join the two parts of the first block again, because it works in the whole block.
 `RejoinPrimary()` checks that both regions are free and that the workspace is in page use before it joins them.
 The panel can still read cached rows from the second block.
 The next decode splits the first block again.
@@ -58,7 +58,7 @@ The 8 KiB used for kerning and layout scratch becomes the pixel buffer during dr
 An SD glyph transfer uses the idle first block too, releasing its 5,632 bytes before a drawing task can start.
 The reader keeps the page’s glyph handles and ink outside this block because the panel may still need them during a decode.
 
-The panel, letters, and small pictures already on the page stay outside the workspace.
+The panel's memory and the memory for bitmaps, which holds the small pictures already on the page, stay outside the workspace.
 The workspace keeps the EPUB check separate so the shelf can repeat the check while the page buffers stay live.
 While the library shows, no book opens, so its [index](library-index.md) borrows that space for the rows of a page.
 The library also reads the titles of new books in the first block ([The title of a book that has not been opened](title-reader.md)), so the viewer frees its picture buffers as it leaves for the library.
@@ -76,7 +76,7 @@ If the picture-size reader cannot fit beside them, it uses the XML parser's memo
 
 When the importer fits beside the viewer, both keep their buffers.
 On a device without enough memory, the viewer first checks that the panel has stopped reading the page.
-It can then release the finder, drawer, and picture buffers while keeping the panel and letters for a note.
+It can then release the finder, drawer, and picture buffers, and keep the panel's memory and the memory for bitmaps so that it can draw a note.
 
 If the first attempt fails or the panel still needs the page, an import ahead stops.
 A foreground import can show a note, wait for the panel to finish reading it, release the remaining buffers, and retry once.
@@ -86,7 +86,7 @@ The viewer owns the note and decides when the panel has finished with it.
 
 `ShelfImporter::EndAndRestore()` frees the importer before calling `ImportMemory::Restore()`.
 If the viewer kept its buffers, the callback has nothing to do.
-Otherwise `PageMemory` restores the letters and panel before restarting the finder and drawer.
+Otherwise `PageMemory` allocates the memory for bitmaps and the panel's memory again before it restarts the finder and the drawer.
 The viewer stops if any of these allocations fail.
 It loads picture buffers on demand.
 

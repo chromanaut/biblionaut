@@ -31,7 +31,8 @@ bool FitsWorkspace(const epub::MemoryBudget& budget) noexcept {
          budget.packageBytes <= kSmall.packageBytes;
 }
 
-// The last book's row shows as much of the title after a sleep as it did before.
+// The settings can hold as much of the title of a part of a book as a row of the
+// library shows, so the last book's row is the same after a sleep.
 static_assert(ReaderSettings::kMostPartBytes == kLibraryPartBytes);
 
 }  // namespace
@@ -152,7 +153,7 @@ LibraryStats ScreenSwitcher::LoadLibraryStats() noexcept {
 void ScreenSwitcher::TellLibraryOpenBook() noexcept {
   LibraryIndex& index = library_.Index();
   index.ForgetOpen();
-  library_.Covers().Use(book_.Pictures(), book_.OwnPictureBytes());
+  library_.Covers().Use(book_.Pictures(), book_.BitmapBytes());
   epub::Bundle& bundle = shelf_.Bundle();
   if (shelf_.Name().empty() || !bundle.IsOpen()) {
     return;
@@ -238,8 +239,9 @@ bool ScreenSwitcher::CountSaveDue() const noexcept {
 
 void ScreenSwitcher::Sleep() noexcept {
   if (view_ == View::kLibrary) {
-    // The viewer saves nothing while the library shows. The card's warning takes
-    // the library's place, and nothing is saved on such a card.
+    // The viewer does not save the settings while the library shows, so the
+    // switcher saves them, except on a card that the library shows its warning
+    // about.
     if (!library_.CardWarning()) {
       SaveAsleepInLibrary();
     }

@@ -2831,7 +2831,7 @@ TEST(FontReader, MeasuresAndPaintsLargeCapitalsDirectlyFromTheSelectedFile) {
   EXPECT_FALSE(setting.Dropped(block, {.letters = "W", .run = run}, drop));
 }
 
-TEST(FontReader, KeepsALargeDropCapitalInThePageWhenGlyphsShareItsPictureBuffer) {
+TEST(FontReader, KeepsALargeDropCapOnThePageWhenGlyphsTakeTheMemoryForBitmaps) {
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
@@ -3558,9 +3558,12 @@ TEST(FontSources, OpensIsraelSailingWithOneMappingPageAndNoFileRam) {
   EXPECT_EQ(area.flash.Refused(), 0U);
 }
 
-// Exercise the whole pipeline, including an import on the first open.
-// Digits require the named face in the heading, ordinary body text must
-// still come from the reading partition, and Hebrew needs script fallback.
+// Opens an EPUB with a font of its own in the viewer, which imports the book
+// first, and then opens it again after a restart. The heading and the paragraphs
+// name that font. It draws the heading's Hebrew and digits. In the paragraphs,
+// the reading face draws the digits, as it draws all ordinary text, the book's
+// font draws the Hebrew, and fonts on the card draw the Arabic and the
+// Devanagari.
 void CheckEmbeddedFaces(bool compact, bool fromLibrary = false) {
   using Fonts = bn::fonts::BookFonts;
   BookWorker worker;
@@ -4135,7 +4138,7 @@ void CompareBookRuns(RunBook sample, std::size_t psram = 0,
       trial.runPictureBytes = source->runs.PageBytes();
       trial.Start();
       source->viewer = trial.viewer;
-      EXPECT_EQ(trial.viewer->OwnPictureBytes().size(), reader::BookViewer::kLetterBytes - trial.runPictureBytes);
+      EXPECT_EQ(trial.viewer->BitmapBytes().size(), reader::BookViewer::kBitmapBytes - trial.runPictureBytes);
       trial.switcher->UseGlyphSource(*source);
       trial.Settle();
     };

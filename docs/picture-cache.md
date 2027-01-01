@@ -86,7 +86,7 @@ The next time a caller needs the picture, it makes the picture again.
 The cache unlists a picture whose rows do not pass the check at the last row, in the same call: it opens the file for writing and writes the header's sector again.
 If that write fails, the next search finds the picture, and reading it finds the damage, once more.
 
-A caller can also store a picture unlisted (`FinishWrite(false)`), to show it once although a later making of it would be better, as the [page pictures](page-pictures.md#where-a-picture-comes-from) do.
+A caller can also store a picture unlisted (`FinishWrite(false)`), to show it once although a later making of it would be better, as the [page pictures](page-pictures.md#progressive-jpegs) do.
 A caller that has a mark for an unlisted picture (Resuming a read, below) can still read it, until the cache stores that picture again.
 So a caller that finds damage at the last row, after it has shown the rows before it, can read the same rows again.
 
@@ -132,7 +132,7 @@ The checksum of the rows read before the read stopped carries over, so the check
 Whatever a file holds, reading it ends in a status: `kMissing`, `kOther` (only other pictures, or a file of another owner), `kDamaged`, or `kStoreFailed`; and the cache never returns a row that is not complete.
 Each picture ends before the next one in its list begins.
 So a list that leads forward, or in which one picture runs into the next, is damaged, and the search stops there.
-A viewer makes any picture that it finds damaged again, and stores it again: the [drawing viewer](drawing-viewer.md) at once, and the book viewer as [Page pictures](page-pictures.md#what-it-does) describes.
+A viewer makes any picture that it finds damaged again, and stores it again: the [drawing viewer](drawing-viewer.md) at once, and the book viewer as [Page pictures](page-pictures.md#damaged-pictures-in-the-cache) describes.
 
 ## Tests
 

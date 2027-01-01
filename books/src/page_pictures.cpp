@@ -20,12 +20,10 @@ namespace bn::reader {
 
 namespace {
 
-// PagePictures copies the record of an own picture in and out of the page's
-// own bytes.
-static_assert(std::is_trivially_copyable_v<PagePictures::OwnPicture>);
-// The glyph panel makes a page with pictures a band of its rows at a time:
-// returning to a picture beside another, it reads this many rows of it before
-// it leaves the picture again.
+// PagePictures copies a BitmapRecord into and out of the memory for bitmaps.
+static_assert(std::is_trivially_copyable_v<PagePictures::BitmapRecord>);
+// Where two boxes are side by side, the glyph panel reads this many rows of one
+// before it goes on to the other.
 constexpr std::uint32_t kBandRows = draw::kPageBandRows;
 
 }  // namespace
@@ -115,24 +113,25 @@ void PagePictures::Clear() noexcept {
     maker->Stop();
   }
 #endif
-  // No search finds a partly written picture, so PagePictures makes it again
-  // when it next needs it. The file stays open for the next page's pictures,
-  // but not for writing: a card can jump about in a long file quickly only
-  // while it is open for reading (hw/esp32/sd_storage.cpp).
+  // The cache does not list a picture that is only partly written, so
+  // PagePictures makes it again when a page next needs it. Settle() leaves the
+  // file open for the next page only if it is open for reading, because a seek
+  // in a long file that is open for writing is slow (docs/picture-cache.md, The
+  // open file).
   cache_.Settle();
   CloseScans();
   epub_.Forget();
   reading_ = kNone;
   count_ = 0;
-  ownCount_ = 0;
-  ownBytes_ = {};
+  bitmapCount_ = 0;
+  bitmapBytes_ = {};
   at_ = 0;
   makingOn_ = false;
   ReleaseDecoder();
 }
 
-void PagePictures::GiveBackMemory(bool keepOwn) noexcept {
-  const bool keeps = keepOwn && count_ == 0 && ownCount_ != 0 && at_ == ownCount_;
+void PagePictures::GiveBackMemory(bool keepBitmaps) noexcept {
+  const bool keeps = keepBitmaps && count_ == 0 && bitmapCount_ != 0 && at_ == bitmapCount_;
   if (!keeps) {
     Clear();
   }
@@ -188,47 +187,49 @@ std::uint32_t PagePictures::AddFitted(std::uint16_t number, std::uint16_t width,
   return index;
 }
 
-std::uint32_t PagePictures::AddOwn(std::uint16_t number, std::uint16_t width, std::uint16_t height,
-                                   std::span<std::uint8_t>& own, std::uint32_t& used) noexcept {
-  if (width == 0 || height == 0 || width > pageWidth_ || width > kLargestOwn || height > kLargestOwn) {
+std::uint32_t PagePictures::AddBitmap(std::uint16_t number, std::uint16_t width, std::uint16_t height,
+                                      std::span<std::uint8_t>& bitmaps, std::uint32_t& used) noexcept {
+  if (width == 0 || height == 0 || width > pageWidth_ || width > kLargestBitmap || height > kLargestBitmap) {
     return kNone;
   }
-  for (std::size_t i = 0; i < ownCount_; ++i) {
-    const OwnPicture kept = Own(i);
+  for (std::size_t i = 0; i < bitmapCount_; ++i) {
+    const BitmapRecord kept = Bitmap(i);
     if (kept.number == number && kept.width == width && kept.height == height) {
       return kept.at;
     }
   }
   const std::size_t bytes = draw::PictureBytes(width, height);
-  constexpr std::size_t kRecord = sizeof(OwnPicture);
-  if (ownCount_ == kMostOwn || used > UINT16_MAX || own.size() < kRecord || used > own.size() - kRecord ||
-      bytes > own.size() - kRecord - used) {
+  constexpr std::size_t kRecord = sizeof(BitmapRecord);
+  if (bitmapCount_ == kMostBitmaps || used > UINT16_MAX || bitmaps.size() < kRecord ||
+      used > bitmaps.size() - kRecord || bytes > bitmaps.size() - kRecord - used) {
     return kNone;
   }
-  if (ownCount_ == 0) {
-    ownBytes_ = own;
+  if (bitmapCount_ == 0) {
+    bitmapBytes_ = bitmaps;
   }
-  std::fill_n(own.data() + used, bytes, std::uint8_t{0});
+  std::fill_n(bitmaps.data() + used, bytes, std::uint8_t{0});
   const std::uint32_t at = used;
-  own = own.first(own.size() - kRecord);
-  PutOwn(ownCount_, OwnPicture{.number = number,
-                               .width = static_cast<std::uint8_t>(width),
-                               .height = static_cast<std::uint8_t>(height),
-                               .at = static_cast<std::uint16_t>(at)});
-  ++ownCount_;
+  bitmaps = bitmaps.first(bitmaps.size() - kRecord);
+  PutBitmap(bitmapCount_, BitmapRecord{.number = number,
+                                       .width = static_cast<std::uint8_t>(width),
+                                       .height = static_cast<std::uint8_t>(height),
+                                       .at = static_cast<std::uint16_t>(at)});
+  ++bitmapCount_;
   used += static_cast<std::uint32_t>(bytes);
   return at;
 }
 
-PagePictures::OwnPicture PagePictures::Own(std::size_t index) const noexcept {
-  // The first record is last in the bytes.
-  OwnPicture picture;
-  std::memcpy(&picture, ownBytes_.data() + ownBytes_.size() - ((index + 1) * sizeof(OwnPicture)), sizeof(OwnPicture));
-  return picture;
+PagePictures::BitmapRecord PagePictures::Bitmap(std::size_t index) const noexcept {
+  // The records are in reverse order, with the first at the end of the memory.
+  BitmapRecord record;
+  std::memcpy(&record, bitmapBytes_.data() + bitmapBytes_.size() - ((index + 1) * sizeof(BitmapRecord)),
+              sizeof(BitmapRecord));
+  return record;
 }
 
-void PagePictures::PutOwn(std::size_t index, const OwnPicture& picture) noexcept {
-  std::memcpy(ownBytes_.data() + ownBytes_.size() - ((index + 1) * sizeof(OwnPicture)), &picture, sizeof(OwnPicture));
+void PagePictures::PutBitmap(std::size_t index, const BitmapRecord& record) noexcept {
+  std::memcpy(bitmapBytes_.data() + bitmapBytes_.size() - ((index + 1) * sizeof(BitmapRecord)), &record,
+              sizeof(BitmapRecord));
 }
 
 bool PagePictures::ReadingMemory() noexcept {
@@ -249,7 +250,7 @@ bool PagePictures::ReadingMemory() noexcept {
 
 void PagePictures::ReleaseDecoder() noexcept {
   if (workspace_) {
-    // The SVG maker also holds the ZIP window after reading its source.
+    // Free the maker first: a drawing's maker uses the ZIP reader's window.
     maker_.reset();
     entry_.reset();
     zipWindow_.reset();
@@ -273,8 +274,9 @@ bool PagePictures::MakingMemory() noexcept {
     rows_ = ArrayIn<std::uint8_t>(region, rowBytes);
     const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
     const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
-    // The sums share a region with the cache buffers. Until both
-    // buffers go away the region cannot reuse the space for the sums.
+    // The sums share a region with the cache's buffers, and a region reuses its
+    // space only once all of it is free. So keep the sums while the buffers are
+    // allocated.
     if (!sums_) {
       sums_ = ArrayIn<std::uint32_t>(buffers, sums);
     }
@@ -321,9 +323,9 @@ draw::DrawingMaker& PagePictures::Drawings() noexcept {
     return *maker;
   }
   static_assert(draw::DrawingMaker::kWindowBytes <= draw::PngReader::kWindowBytes);
-  // The scaler's sums hold the part of the file being read, since a drawing is
-  // not scaled. The ZIP reader has finished with its window when the drawing
-  // maker needs memory for cells.
+  // A drawing is not scaled, so its maker reads the file into the memory for
+  // the scaler's sums. It needs memory for its cells only after the end of the
+  // file, when the ZIP reader no longer needs its window.
   const draw::DrawingMaker::Memory memory{
       .window = {pictureWindow_.get(), draw::PngReader::kWindowBytes},
       .rows = {rows_.get(), RowBytesFor(pageWidth_)},
@@ -351,7 +353,7 @@ bool PagePictures::Step() noexcept {
   if (!makingOn_) {
     return false;
   }
-  if (at_ >= count_ + ownCount_) {
+  if (at_ >= count_ + bitmapCount_) {
     makingOn_ = false;
     ReleaseDecoder();
     return false;
@@ -366,17 +368,17 @@ void PagePictures::Done(const char* why) noexcept {
   Picture& picture = Current();
   picture.state = why == nullptr ? State::kKept : State::kNotShown;
   picture.note = why;
-  if (at_ < ownCount_) {
-    OwnPicture own = Own(at_);
-    own.state = picture.state;
-    own.note = why;
-    own.made = picture.made;
-    own.fileKind = picture.fileKind;
-    own.makingUs = static_cast<std::uint32_t>(std::min<std::uint64_t>(picture.makingUs, UINT32_MAX));
-    PutOwn(at_, own);
+  if (at_ < bitmapCount_) {
+    BitmapRecord bitmap = Bitmap(at_);
+    bitmap.state = picture.state;
+    bitmap.note = why;
+    bitmap.made = picture.made;
+    bitmap.fileKind = picture.fileKind;
+    bitmap.makingUs = static_cast<std::uint32_t>(std::min<std::uint64_t>(picture.makingUs, UINT32_MAX));
+    PutBitmap(at_, bitmap);
     if (why != nullptr) {
-      // Paper, whatever of its rows were read.
-      std::fill_n(ownBytes_.data() + own.at, draw::PictureBytes(own.width, own.height), std::uint8_t{0});
+      // Leave the picture's space blank, without the rows read so far.
+      std::fill_n(bitmapBytes_.data() + bitmap.at, draw::PictureBytes(bitmap.width, bitmap.height), std::uint8_t{0});
     }
   }
   ++at_;
@@ -386,7 +388,7 @@ void PagePictures::Done(const char* why) noexcept {
 void PagePictures::Stored(bool open) noexcept {
   CloseScans();
   Picture& picture = Current();
-  if (at_ >= ownCount_) {
+  if (at_ >= bitmapCount_) {
     picture.mark = open ? cache_.Where().value_or(draw::PictureCache::Mark{}) : cache_.Stored();
     Done(nullptr);
     return;
@@ -395,16 +397,16 @@ void PagePictures::Stored(bool open) noexcept {
     Done("the cache did not hold it once it was stored");
     return;
   }
-  ownRow_ = 0;
-  making_ = Making::kOwnRows;
+  bitmapRow_ = 0;
+  making_ = Making::kBitmapRows;
 }
 
-void PagePictures::OwnRowStep() noexcept {
-  const std::span<std::uint8_t> kept(kept_.get(), draw::PictureCache::RowBytesFor(ownMaking_.key));
+void PagePictures::BitmapRowStep() noexcept {
+  const std::span<std::uint8_t> kept(kept_.get(), draw::PictureCache::RowBytesFor(currentBitmap_.key));
   const draw::PictureCacheStatus read = cache_.ReadRows(kept);
-  if (read == draw::PictureCacheStatus::kDamaged && !ownMaking_.made) {
-    // Makes it again at once, over the rows read so far. One that it has just
-    // made and that reads back damaged, it leaves for the page's next visit.
+  if (read == draw::PictureCacheStatus::kDamaged && !currentBitmap_.made) {
+    // Make the picture again at once, over the rows read so far. Do this only
+    // once, because a card can damage every read.
     BeginEpub();
     return;
   }
@@ -412,28 +414,28 @@ void PagePictures::OwnRowStep() noexcept {
     Done("the cache's copy of it is damaged");
     return;
   }
-  const OwnPicture own = Own(at_);
+  const BitmapRecord bitmap = Bitmap(at_);
   const unsigned bits = draw::PictureCache::BitsFor(levels_);
   const unsigned mask = (1U << bits) - 1U;
-  std::uint8_t* const bytes = ownBytes_.data() + own.at;
-  for (std::size_t x = 0; x < own.width; ++x) {
+  std::uint8_t* const bytes = bitmapBytes_.data() + bitmap.at;
+  for (std::size_t x = 0; x < bitmap.width; ++x) {
     const std::size_t bit = x * bits;
     const unsigned level = (std::uint32_t{kept[bit / 8]} >> (8U - bits - (bit % 8))) & mask;
-    // As a glyph's picture holds it: two bits a pixel, the first in a byte's
-    // top bits.
-    const std::size_t to = ((std::size_t{ownRow_} * own.width) + x) * 2;
+    // The format of a glyph's bitmap: two bits per pixel, with the first pixel
+    // in a byte's highest bits.
+    const std::size_t to = ((std::size_t{bitmapRow_} * bitmap.width) + x) * 2;
     const unsigned shift = 6U - (to % 8);
     bytes[to / 8] =
         static_cast<std::uint8_t>((bytes[to / 8] & ~(3U << shift)) | (std::uint32_t{inkOf_.at(level)} << shift));
   }
-  ++ownRow_;
-  if (ownRow_ == own.height) {
+  ++bitmapRow_;
+  if (bitmapRow_ == bitmap.height) {
     Done(nullptr);
   }
 }
 
 void PagePictures::Fit(Picture& picture, draw::PictureSize size) noexcept {
-  // Neither side is longer than the box's.
+  // The size fits in the box, whose sides are 16-bit numbers.
   picture.width = static_cast<std::uint16_t>(size.width);
   picture.height = static_cast<std::uint16_t>(size.height);
   picture.key.width = picture.width;
@@ -454,12 +456,13 @@ bool PagePictures::BeginWrite() noexcept {
   // over an unlisted copy that an earlier box shows.
   std::array<std::uint32_t, kMostPictures> keep{};
   std::size_t needed = 0;
-  for (std::size_t i = 0; ownCount_ + i < at_; ++i) {
+  for (std::size_t i = 0; bitmapCount_ + i < at_; ++i) {
     if (pictures_[i].state == State::kKept) {
       keep[needed++] = pictures_[i].mark.at;
     }
   }
-  // A drawing has no size of its own that the cache could find it by.
+  // The cache records the original's size, by which BeginReadFitted() finds the
+  // picture for a box. A drawing has no such size.
   draw::PictureSize original;
   if (Current().fileKind != core::PictureKind::kSvg) {
     original = {.width = Pictures().Width(), .height = Pictures().Height()};
@@ -468,13 +471,14 @@ bool PagePictures::BeginWrite() noexcept {
 }
 
 void PagePictures::MakeStep() noexcept {
-  if (making_ == Making::kRecord && at_ < ownCount_) {
-    // One of the page's own pictures, made in the record that they share.
-    const OwnPicture own = Own(at_);
-    ownMaking_ = Picture{};
-    ownMaking_.number = own.number;
-    ownMaking_.width = own.width;
-    ownMaking_.height = own.height;
+  if (making_ == Making::kRecord && at_ < bitmapCount_) {
+    // The current picture is a bitmap. Make it in the record that the bitmaps
+    // share.
+    const BitmapRecord bitmap = Bitmap(at_);
+    currentBitmap_ = Picture{};
+    currentBitmap_.number = bitmap.number;
+    currentBitmap_.width = bitmap.width;
+    currentBitmap_.height = bitmap.height;
   }
   Picture& picture = Current();
   const std::uint64_t started = clock_.NowUs();
@@ -543,8 +547,8 @@ void PagePictures::MakeStep() noexcept {
     }
 
     case Making::kEpub: {
-      // The checksum's memory is where the cache gathers sectors: nothing reads
-      // or writes the cache during the search.
+      // BookEpub reads the EPUB's directory into the cache's gather buffer,
+      // which the cache does not use during the search.
       const BookEpub::Search search = epub_.Step(BookSource().epub, {gather_.get(), kGatherBytes});
       if (search == BookEpub::Search::kMore) {
         break;
@@ -612,7 +616,7 @@ void PagePictures::MakeStep() noexcept {
       CopyStep();
       picture.copyingUs += clock_.NowUs() - started;
       if (making_ == Making::kRecord) {
-        return;  // The picture is done with: its rows could not be begun.
+        return;  // CopyStep() has ended the picture.
       }
       break;
 
@@ -626,15 +630,16 @@ void PagePictures::MakeStep() noexcept {
       picture.scansLeftOut = maker.ScansLeftOut();
       picture.makingUs += clock_.NowUs() - started;
       if (!maker.Finished()) {
-        // The maker did not read the whole picture: the card may have
-        // failed, so the cache stores nothing.
+        // The maker did not read the whole picture, perhaps because the card
+        // failed, so do not keep it.
         Done(maker.Status() == draw::PictureMakeStatus::kUnreadable ? maker.ReaderStatusName()
                                                                     : draw::PictureMakeStatusName(maker.Status()));
         return;
       }
       if (keptWell_ && !picture.copied) {
-        // Made from the EPUB, whose entry may go on past what the picture's
-        // reader took of it. A copy was checked as it was written.
+        // The decoder may have stopped before the end of the entry, where the
+        // ZIP reader checks the checksum. CopyStep() has checked that of a
+        // copy.
         making_ = Making::kCheck;
         return;
       }
@@ -658,13 +663,14 @@ void PagePictures::MakeStep() noexcept {
       if (entry_->Finished()) {
         Keep();
       } else {
-        // Not the bytes that the cache would know the picture by.
+        // The entry could not be read to its end, or its bytes do not have the
+        // checksum that is in the picture's key.
         Done(epub::ZipStatusName(entry_->Status()));
       }
       return;
 
-    case Making::kOwnRows:
-      OwnRowStep();
+    case Making::kBitmapRows:
+      BitmapRowStep();
       return;
   }
   picture.makingUs += clock_.NowUs() - started;
@@ -672,12 +678,12 @@ void PagePictures::MakeStep() noexcept {
 
 void PagePictures::BeginDrawing() noexcept {
   const Picture& picture = Current();
-  // The cache's file first: it is the one that the picture cannot do without.
+  // Open the cache's file first, because every drawing needs it.
   if (!BeginWrite()) {
     Done("the cache failed to store it");
     return;
   }
-  copyHeld_ = 0;  // An abandoned copy may have left some.
+  copyHeld_ = 0;  // An abandoned copy may have left bytes there.
   draw::DrawingMaker& maker = Drawings();
   const bool recorded = maker.NeedsStore(picture.width, picture.height);
   if (recorded && !OpenScans()) {
@@ -769,10 +775,10 @@ void PagePictures::CopyStep() noexcept {
   }
   if (copyHeld_ > kMostCopyBytes - copied_ ||
       storage_.WriteAt(scansFile_, copied_, block.first(copyHeld_)) != core::StorageStatus::kOk) {
-    // Only the copy failed. Start the entry again for the first scan, and begin
-    // the picture in the cache again too: a card that rejects a write finishes
-    // every file with anything unsynced (core/storage.h), as a new book's file
-    // of pictures is here.
+    // Only the copy failed, so make the picture from its first scan. Begin it
+    // in the cache again too: once a card has rejected a write, every open file
+    // with unsynced bytes fails (core/storage.h), and the file of pictures may
+    // have some.
     Current().copyFailed = true;
     CloseScans();
     if (!OpenEntry()) {
@@ -795,8 +801,8 @@ void PagePictures::CopyStep() noexcept {
 }
 
 bool PagePictures::RestOfEntryRead() noexcept {
-  // The picture maker is done with the room for the picture's rows. A read
-  // returns nothing at the entry's end, and an error once reading has failed.
+  // The maker no longer needs the room for rows, so read into that. Read()
+  // returns 0 at the entry's end, and a negative number once a read has failed.
   static_assert(kLeastRowBytes >= kGatherBytes);
   return entry_->Read({rows_.get(), kGatherBytes}) <= 0 || entry_->Finished();
 }
@@ -804,8 +810,8 @@ bool PagePictures::RestOfEntryRead() noexcept {
 void PagePictures::Keep() noexcept {
   Picture& picture = Current();
   const std::uint64_t finishing = clock_.NowUs();
-  // Another making of a picture whose copy failed would read every scan, so
-  // the cache keeps this one for this page only.
+  // A picture whose copy failed is a soft one. Store it unlisted, so that the
+  // next visit to the page tries the copy again.
   const bool kept = keptWell_ && cache_.FinishWrite(/*listed=*/!picture.copyFailed) == draw::PictureCacheStatus::kOk;
   picture.keepingUs += clock_.NowUs() - finishing;
   if (kept) {
@@ -855,7 +861,7 @@ void PagePictures::KeepRow(std::span<const std::uint8_t> gray) noexcept {
   const std::uint64_t started = clock_.NowUs();
   Picture& picture = Current();
   if (making_ == Making::kDrawing && !recording_.Flush()) {
-    // The cache is about to use the memory in which the recording gathers.
+    // The cache is about to use the buffer in which the recording gathers.
     keptWell_ = false;
     return;
   }
@@ -874,9 +880,9 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
   const std::size_t bytes = draw::PictureCache::RowBytesFor(picture.key);
   const std::span<std::uint8_t> kept(kept_.get(), bytes);
   if (reading_ != index || y < nextRow_) {
-    // The glyph panel leaves the picture being read for another, as it does
-    // for pictures side by side, or begins another pass from the top. The
-    // picture it leaves continues later where it stands.
+    // The glyph panel has moved on to another box, or has begun another pass.
+    // Record how far the last box was read, so that its next read continues
+    // there.
     if (reading_ != kNone && reading_ != index) {
       draw::PictureCache::Mark& left = pictures_[reading_].mark;
       left = cache_.Where().value_or(left);
@@ -887,8 +893,8 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
       mark.rows = 0;
       mark.crc = 0;
     }
-    // From the top, the cache reads as much as its memory holds: most pictures
-    // have none beside them.
+    // From the first row, the cache may read as much as its buffer holds,
+    // because most boxes have no other box beside them.
     const std::uint32_t expected = mark.rows == 0 ? 0 : kBandRows;
     if (cache_.Resume(picture.key, mark, expected) != draw::PictureCacheStatus::kOk) {
       picture.state = State::kNotShown;
@@ -905,11 +911,10 @@ bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint
       cache_.End();
       reading_ = kNone;
       picture.note = "the cache's copy of it is damaged";
-      // Damage found at the last row changes nothing for the rest of this
-      // page's showing: the panel already has the rows before it, and a strip
-      // must be the same in each of the panel's passes (core::PanelPicture).
-      // The cache lists the picture no more, so the page's next visit makes it
-      // again.
+      // If only the last row shows the damage, go on returning the other rows
+      // during this visit, because each pass of the panel must get the same
+      // rows (core::PanelPicture). The cache no longer lists the picture, so
+      // PagePictures makes it again at the next visit.
       if (read != draw::PictureCacheStatus::kDamaged || nextRow_ + 1 != picture.height) {
         picture.state = State::kNotShown;
       }

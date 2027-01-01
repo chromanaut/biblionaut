@@ -16,9 +16,9 @@ namespace bn::tools {
 
 namespace {
 
-// The bytes in which the drawer makes the page's capitals and markers: as many
-// as the book viewer has (reader::BookViewer::kLetterBytes).
-constexpr std::size_t kOwnBytes = 16384;
+// The memory for the page's bitmaps, as large as the book viewer's
+// (reader::BookViewer::kBitmapBytes).
+constexpr std::size_t kBitmapBytes = 16384;
 // Where the tool caches the pictures that it makes from the EPUB, under the
 // bundle's folder: where the book viewer caches them on the card.
 constexpr std::string_view kPictures = reader::kPicturesFolder;
@@ -29,12 +29,12 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
   ImageDesk desk(panel, source.fonts);
   ui::GlyphPanel& glyphs = desk.Glyphs();
   reader::PageDrawer drawer(desk.Clock(), desk.Stream(), source.setting, source.measure);
-  std::vector<std::uint8_t> own(kOwnBytes);
+  std::vector<std::uint8_t> bitmaps(kBitmapBytes);
   if (!desk.Start() || !drawer.Start()) {
     error = "not enough memory to draw the page";
     return false;
   }
-  glyphs.UseOwnPictures(own);
+  glyphs.UseBitmaps(bitmaps);
 
   // PagePictures makes the book's pictures from its EPUB, which is beside
   // the bundle with .epub in place of .bundle, and caches them under the
@@ -55,7 +55,7 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
   pictures.Book(source.bundle, "/" + epubName + ".epub");
   glyphs.UsePictureRows(&pictures);
 
-  drawer.Begin(source.reader, source.chapter, source.lines, {.panel = glyphs, .own = own, .pictures = pictures},
+  drawer.Begin(source.reader, source.chapter, source.lines, {.panel = glyphs, .bitmaps = bitmaps, .pictures = pictures},
                source.margin, source.margin, source.height);
   while (!drawer.Step()) {
   }
@@ -78,8 +78,8 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
                               .shown = pictures.StateOf(i) == reader::PagePictures::State::kKept,
                               .note = note != nullptr ? note : ""});
   }
-  for (std::size_t i = 0; i < pictures.OwnCount(); ++i) {
-    const reader::PagePictures::OwnPicture picture = pictures.Own(i);
+  for (std::size_t i = 0; i < pictures.BitmapCount(); ++i) {
+    const reader::PagePictures::BitmapRecord picture = pictures.Bitmap(i);
     drawn.pictures.push_back({.number = picture.number,
                               .width = picture.width,
                               .height = picture.height,

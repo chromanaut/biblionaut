@@ -141,8 +141,8 @@ constexpr std::size_t kMostBytes = (kMostPairs * (kRuleBytes + kCharacterBytes))
 // what the step before left of it.
 static_assert((kPage - 1 + kMostBytes) / kPage <= ChapterImporter::kMostPagesPerStep,
               "a step can write more pages than ChapterImporter::kMostPagesPerStep");
-// And the bound that chapter_import.h and docs/chapter-import.md state for it.
-static_assert(kMostBytes < 50'176, "a step can add 49 KB or more, which chapter_import.h and the documents say not");
+// And the bound that chapter_import.h states for it.
+static_assert(kMostBytes < 50'176, "a step can add 49 KB or more, which chapter_import.h says not");
 
 }  // namespace step_pages
 

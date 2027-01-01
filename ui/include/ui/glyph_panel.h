@@ -70,11 +70,10 @@ namespace bn::ui {
 // This class reads the glyphs' pictures from the fonts image when it makes a
 // strip, so the faces of a page's glyphs must stay held until the page is shown
 // or abandoned (draw::FontImage::Hold()); a glyph whose face is not held is
-// left out of the strip. A picture that is not a glyph of the image, such as a
-// large letter filled from its outline (draw/letter.h), is placed from bytes
-// that its owner keeps (UseOwnPictures(), PlaceOwn()) and drawn as a glyph's
-// picture is; those bytes too must stay unchanged until the page is shown or
-// abandoned.
+// left out of the strip. A bitmap that is not a glyph of the image, such as a
+// large letter filled from its outline (draw/letter.h), is placed from memory
+// that the caller keeps (UseBitmaps(), PlaceBitmap()), and drawn as a glyph is.
+// That memory too must stay unchanged until the page is shown or abandoned.
 //
 // The list also holds rectangles, which need no picture and no bytes of their
 // owner's: a rectangle filled with one level of ink (PlaceInk()), as a line, a
@@ -141,16 +140,16 @@ class GlyphPanel {
   // The level of ink that is black.
   static constexpr std::uint8_t kBlack = 3;
 
-  // A glyph of the page, or a piece of a rectangle: what it is, where its top
-  // left corner goes, in the page's pixels, and its size. A glyph and an own
-  // picture have their picture at `picture`, in the fonts image or among the
-  // pictures its owner keeps. A piece of ink has its level in `ink`.
+  // A glyph of the page, a bitmap, or a piece of a rectangle: what it is, where
+  // its top left corner goes, in the page's pixels, and its size. `picture` is
+  // where the pixels of a glyph begin in the fonts image, or those of a bitmap
+  // in the memory for bitmaps. `ink` is the level of a piece of ink.
   struct Placed {
     enum class Kind : std::uint8_t {
       kGlyph,   // A glyph of the fonts image.
       kStored,  // A glyph supplied by a separate source.
-      kOwn,     // A picture that its owner keeps.
-      kSpare,   // A picture in the unused end of this page's placement list.
+      kBitmap,  // A bitmap that the caller keeps.
+      kSpare,   // A bitmap in the unused end of this page's placement list.
       kInk,     // A piece of a rectangle of ink.
       kInvert,  // A piece of an inverted rectangle.
     };
@@ -206,8 +205,12 @@ class GlyphPanel {
   };
   // Set once before the first page. The source outlives the panel.
   void UseGlyphSource(GlyphSource& source) noexcept { source_ = &source; }
-  // A shaper can need pictures before the first Handle of a word.
-  // Reserve placements for that word and close the loan before Place.
+  // Lends the glyph source the unused end of the placement list, for glyphs'
+  // pictures (GlyphSource::SpareInk()), and keeps room for `reserved` more
+  // placements. A shaper draws all of a word's glyphs before the caller places
+  // the first of them, so it calls this with the most placements that the word
+  // can need. Lends nothing if the list has no room for them. The shaper ends the
+  // loan, by offering SpareInk() nothing, before the caller places the glyphs.
   void OfferSpare(std::size_t reserved) noexcept;
 
   // Mark the end of the page content before adding the interface.
@@ -266,8 +269,8 @@ class GlyphPanel {
   // (Writing()); a page whose refresh has started finishes without it. This
   // class can place or show nothing until TakeMemoryBack() allocates the memory
   // again; TakeMemoryBack() returns false if the allocation fails.
-  // GiveBackMemory() also forgets the owner's own pictures (UseOwnPictures()),
-  // which the caller passes again.
+  // GiveBackMemory() also forgets the memory for bitmaps, which the caller
+  // passes again (UseBitmaps()).
   void GiveBackMemory() noexcept;
   [[nodiscard]] bool TakeMemoryBack() noexcept;
   // Abandons a page being written, before its refresh, and keeps the list, from
@@ -277,16 +280,19 @@ class GlyphPanel {
   // baseline `baseline` pixels down. Does not keep a glyph with no picture, or
   // with none of it on the page.
   void Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t baseline) noexcept;
-  // The bytes of PlaceOwn()'s pictures, which outlive their use here.
-  void UseOwnPictures(std::span<const std::uint8_t> pictures) noexcept { own_ = pictures; }
-  // Places a picture from those bytes, `at` bytes into them, encoded as a
-  // glyph's picture is and `width` by `height`, with its top left corner `left`
-  // pixels from the page's left edge and `top` down. Does not keep a picture
-  // with nothing to draw, or with none of it on the page.
-  void PlaceOwn(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
-                std::int32_t top) noexcept;
-  // Borrow space for large two-bit pictures until Clear(), leaving room
-  // for their placements. PlaceSpare takes a slice of those bytes.
+  // The memory that holds the bitmaps for PlaceBitmap(). It must outlive its
+  // use here.
+  void UseBitmaps(std::span<const std::uint8_t> bitmaps) noexcept { bitmaps_ = bitmaps; }
+  // Places the bitmap that begins `at` bytes into that memory. It has the
+  // format of a glyph's picture, and is `width` by `height` pixels. Its top left
+  // corner goes `left` pixels from the page's left edge and `top` down. Does not
+  // keep a bitmap with nothing to draw, or with none of it on the page.
+  void PlaceBitmap(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
+                   std::int32_t top) noexcept;
+  // Takes `bytes` for bitmaps from the unused end of the placement list, and
+  // keeps room for `placements` more. The bytes stay taken until Clear(). Returns
+  // an empty span if there is too little room, or no glyph source.
+  // PlaceSpare() places one bitmap from those bytes, as PlaceBitmap() does.
   std::span<std::uint8_t> TakeSpare(std::size_t bytes, std::size_t placements) noexcept;
   void PlaceSpare(std::span<const std::uint8_t> picture, std::uint8_t width, std::uint8_t height, std::int32_t left,
                   std::int32_t top) noexcept;
@@ -489,7 +495,7 @@ class GlyphPanel {
 
   std::size_t placementLimit_ = kMostGlyphs;
   std::unique_ptr<Placed[]> placed_;
-  std::span<const std::uint8_t> own_;
+  std::span<const std::uint8_t> bitmaps_;
   std::size_t placedCount_ = 0;
   // The glyphs marked as passing, up to but not including passingTo_.
   std::size_t passingFrom_ = 0;

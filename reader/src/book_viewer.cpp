@@ -321,12 +321,14 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   const bool touch = event.kind == core::InputEventKind::kTouch;
-  // The page at the end of the book opens the menu as a page of the book does.
+  // From the end of the book, a swipe down or a tap on the bezel opens the menu,
+  // as from a page of the book.
   const bool onPage = !menu_.IsOpen() || menu_.AtEnd();
   if (touch || (event.kind == core::InputEventKind::kBezelTap && onPage)) {
     menu_.NoteTouch();
   }
-  // A tap or a swipe that the menu resolved after its landing begins no swipe.
+  // If FollowMenu() resolved a tap or a swipe after the landing, Read() must not
+  // wait for another swipe from that landing.
   const bool landing = onPage && !recovery_.Down() && gesture->event.kind == event.kind;
   if (const auto press = input_.Read(gesture->event, landing, gesture->swipe)) {
     AddWaiting(*press);
@@ -1888,7 +1890,7 @@ void BookViewer::BeginImportAhead() noexcept {
   }
   // The panel can show a page from its spare plane without the finder.
   // Pictures placed as boxes still need the memory the viewer releases for
-  // the importer; the page's own pictures are in the letters, which it keeps.
+  // the importer; bitmaps are in memory that the viewer keeps.
   if (memory_.GivesUp() && preparation_.Written() && memory_.Pictures().Count() == 0 &&
       finder_.AheadSet(page_.Chapter(), page_.Next())) {
     keptPage_ = BookPage::OfText(finder_.AheadChapter(), finder_.AheadPage());
@@ -2104,7 +2106,7 @@ void BookViewer::BeginDrawing(std::size_t chapter, layout::ChapterPlace first) n
     chrome_.Begin(chapter, finder_.OpenRecord(), first);
   }
   drawer_.Begin(finder_.Reader(), chapter, lines,
-                {.panel = panel_, .own = memory_.Letters(), .pictures = memory_.Pictures()}, Margin(),
+                {.panel = panel_, .bitmaps = memory_.BitmapBytes(), .pictures = memory_.Pictures()}, Margin(),
                 static_cast<std::uint16_t>(Margin() + chrome_.Room()), text_.Current().pageHeight);
 }
 
@@ -2341,23 +2343,22 @@ void BookViewer::OpenMenu() noexcept {
 }
 
 bool BookViewer::AtEndOfBook() const noexcept {
-  // The reader has yet to see a page that was skipped on the way. A press of
-  // another kind made meanwhile acts on the page shown, and a tour goes on by
-  // itself.
+  // The viewer must first show a page that it skipped (needsShow_). A press of
+  // another kind acts on the page shown, and a tour continues by itself.
   return !needsShow_ && PageRoute::Forward(route_.LastAsked()) &&
          (asked_ == Asked::kNothing || PageRoute::Forward(asked_)) && !sleep_.Requested() && !tour_.Running();
 }
 
 void BookViewer::ShowEnd() noexcept {
-  BeginContents();  // The library names the part of the book shown (ShownPart()).
+  BeginContents();  // So that the library can show the part's title (ShownPart()).
   menu_.OpenEnd(chrome_.BookTitle(), route_.LastAsked() == Asked::kNextPage);
   menuChanged_ = false;
   route_.Clear();
   asked_ = Asked::kNothing;
   pressAsked_ = {};
   stats_.PassEnd();
-  // A tap made before the panel shows the page was for the next page of the book,
-  // and not for the row that appears under the finger.
+  // Drops taps until the panel shows the list. The reader means them for the next
+  // page, not for a row.
   input_.SwipedTo(ui::ScreenInput::Destination::kList);
   ShowMenu();
 }
@@ -2506,7 +2507,7 @@ void BookViewer::TextChosen(TextChoices::Change change) noexcept {
   if (change == TextChoices::Change::kNone) {
     return;
   }
-  // Pages laid out with other choices have other places.
+  // The page count holds where each page began before the choice.
   preparation_.LeaveCount();
   if (change == TextChoices::Change::kLayout) {
     finder_.Forget();
@@ -2552,7 +2553,7 @@ void BookViewer::ReleaseDesk() noexcept {
 
 void BookViewer::ReclaimDesk() noexcept {
   panel_.UsePictureRows(&memory_.Pictures());
-  panel_.UseOwnPictures(memory_.Letters());
+  panel_.UseBitmaps(memory_.BitmapBytes());
   // The library made the covers of other books with the pictures.
   if (shelf_.Bundle().IsOpen()) {
     memory_.Pictures().Book(shelf_.Bundle(), shelf_.EpubPath());

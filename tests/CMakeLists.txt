@@ -992,6 +992,12 @@ if(Python3_Interpreter_FOUND)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/check_deps.py
       ${PROJECT_SOURCE_DIR}/tools)
 
+  # Check which compiler caches a main build may delete, with a fake GitHub inventory.
+  add_test(
+    NAME e2e.RetireCcache
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/retire_ccache.py
+      ${PROJECT_SOURCE_DIR}/tools)
+
   # Tests tools/stop-conflicting-runs.py, which cancels the runs of pull
   # requests that conflict with main. The test gives it a made-up repository in
   # place of GitHub.

@@ -27,3 +27,15 @@ runs:
         START: ${{ steps.timer.outputs.start }}
         KEY: ${{ inputs.key }}
       run: echo "Save $KEY · $(($(date +%s) - START)) s." >> "$GITHUB_STEP_SUMMARY"
+
+    # A save can return success without uploading a cache. Verify the
+    # replacement in GitHub's inventory before retiring any older entries.
+    - name: Retire this target's previous compiler caches
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        KEY: ${{ inputs.key }}
+      run: |
+        if [[ $RUNNER_OS == Windows ]]; then python=python; else python=python3; fi
+        "$python" -I tools/retire-ccache.py "$KEY" || echo "::warning::Could not retire the previous compiler cache"

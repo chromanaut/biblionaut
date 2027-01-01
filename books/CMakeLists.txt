@@ -7,6 +7,7 @@
 # one of their headers does not compile. A piece that draws, or that reads the
 # saved settings, belongs in settings or in the part of its screen.
 add_library(bn_books STATIC
+  src/book_epub.cpp
   src/book_importer.cpp
   src/book_notes.cpp
   src/book_page.cpp

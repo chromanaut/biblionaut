@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "books/book_epub.h"
 #include "books/book_importer.h"
 #include "books/book_shelf.h"
 #include "books/library_index.h"
@@ -52,7 +53,7 @@ constexpr std::size_t kImportSecond =
 // Leave room for the page's letters beside the second block. Both
 // uses of this smaller allocation fit in a separate part of the heap.
 constexpr std::size_t kAuxiliary =
-    std::max(Piece(epub::kCharacterSetBytes), PagePictures::kBlockBytes + alignof(std::uint32_t) - 1);
+    std::max(Piece(epub::kCharacterSetBytes), BookEpub::kBlockBytes + alignof(std::uint32_t) - 1);
 // Holds the table of a book's paths, whatever book fits the package reader's
 // memory (BookPaths::MostBytesFor() names the books that it leaves out).
 // Small tables share this space with the picture-size reader. For larger

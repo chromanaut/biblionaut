@@ -14,6 +14,7 @@
 #include "app/screen_switcher.h"
 #include "app/viewers.h"
 #include "app_fixture.h"
+#include "books/book_epub.h"
 #include "books/card_paths.h"
 #include "books/epub_cover.h"
 #include "books/workspace.h"
@@ -285,7 +286,7 @@ TEST(PagePictures, BorrowsTheWorkspacesSmallestBlockForTheEpubUntilItFreesItsMem
   while (pictures.Step()) {
   }
   ASSERT_EQ(pictures.StateOf(0), State::kKept) << pictures.Note(0);
-  EXPECT_LE(workspace.Auxiliary().Available(), room - PagePictures::kBlockBytes);
+  EXPECT_LE(workspace.Auxiliary().Available(), room - bn::reader::BookEpub::kBlockBytes);
   pictures.GiveBackMemory();
   EXPECT_TRUE(workspace.Auxiliary().Empty());
   EXPECT_TRUE(workspace.SwitchTo(bn::reader::ReaderWorkspace::Use::kImport));

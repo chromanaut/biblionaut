@@ -8,21 +8,13 @@ A small picture among the words of a line is one of the page's own pictures inst
 
 A bundle holds no pictures.
 It records only where each picture is in the book's EPUB ([The bundle](bundle.md)): the picture's entry in the EPUB's ZIP file, from which `PagePictures` reads the picture without searching the ZIP directory.
-So `PagePictures` reads a picture that the cache does not have from the EPUB.
-The viewer gives it the path of the book's EPUB, which the [book shelf](book-shelf.md) listed.
-`PagePictures` uses the file at that path as the EPUB if its length is the EPUB length that the bundle records, and its ZIP directory has the checksum that the bundle records; otherwise it does not show the pictures that the cache does not have.
-`PagePictures` does not check the file's last-modified time: a bundle made on a computer records the computer's time for its EPUB, which a card's file system stores in another form, and the directory's checksum covers the name, size, and checksum of every file in the EPUB.
+So `PagePictures` reads a picture that the cache does not have from [the EPUB](#the-books-epub).
 With a reserved [reader workspace](import-memory.md), finishing or abandoning a page releases the ZIP window, entry reader, and maker for use by the section counter.
 The drawing maker can also use the ZIP window until decoding finishes.
-It checks the file once, a step at a time, and lists no folder.
 For the [library](library-cover.md), `PagePictures` can also make the cover of a book that has no bundle: `Book()` then takes an `EpubCover` (`books/epub_cover.h`), which holds what a bundle would record of that one picture and of the EPUB.
-It does not open the EPUB for a book whose pictures the cache already has.
-After a read of the EPUB that the card failed, it opens the file again before it reads the next picture ([Storage](storage.md)).
-It keeps the EPUB open until it gives back its memory or releases the decoder on request.
 When another worker needs the decoder's entire block, `ReleaseDecoderMemory()` closes the EPUB and returns the decoder buffers once the page's pictures are ready.
 The cache buffers stay live so the panel can still read the rows on every pass.
 The scaling sums share the cache buffers' region, which can reuse space only after its last allocation goes away, so the next decoder uses the same sums.
-The next uncached picture opens and checks the EPUB again.
 When the viewer frees its pages' memory for an import, it keeps the page's own bytes, and asks `GiveBackMemory()` to keep the records of the page's own pictures too (`keepOwn`).
 `GiveBackMemory()` keeps them only where the page has no boxes and every one of its own pictures is made, so that the viewer can still report them when it shows that page; otherwise it clears the page.
 
@@ -57,6 +49,21 @@ A drawing, which is an SVG file, needs no second look at its entry: the drawing 
 It renders a small drawing in memory.
 It records a larger one, and `PagePictures` keeps the recording in `scans.tmp`, as it keeps the copy of a progressive JPEG, and removes it in the same way.
 If `PagePictures` cannot open that file, it leaves the drawing blank.
+
+## The book's EPUB
+
+`BookEpub` (`books/book_epub.h`) finds the EPUB for `PagePictures` and keeps it open.
+The viewer gives `PagePictures` the path, which the [book shelf](book-shelf.md) listed.
+`BookEpub` opens the file there only if the file has the length that the bundle records, and its ZIP directory has the checksum that the bundle records.
+Otherwise `PagePictures` leaves out the pictures that the cache does not have.
+`BookEpub` ignores the file's last-modified time, because a bundle made on a computer records that computer's time, which a card's file system stores in another form.
+The checksum is enough, because the directory holds the name, size, and checksum of every file in the EPUB.
+
+`PagePictures` asks for the EPUB only for a picture that the cache does not have.
+`BookEpub` then checks the file once, a step at a time, and keeps it open for the book's other pictures.
+If the card fails a read, `BookEpub` opens the file again before the next picture ([Storage](storage.md)).
+It closes the file when `PagePictures` gives back its memory or releases the decoder.
+The next picture that needs the EPUB has it checked again, because the file can change while it is closed.
 
 ## What it does
 
@@ -162,12 +169,14 @@ For a picture made from a copy, the viewer reports on a separate line how long t
 The step that finishes reading a picture's header also begins storing the picture, for which the cache opens the book's file for writing and searches it: a read of the file's header, one of a list's entry, and at most eight of a picture's header ([The picture cache](picture-cache.md#the-file)).
 For the first picture of a book, it makes the file in that step instead, which writes 1 KB, or up to 16.5 KB for a book of thousands of pictures.
 
-The object occupies 2,600 bytes on the device, 240 of them the picture cache and 176 the record that the page's own pictures share while it makes each one, and its code 15.5 KB.
+The object occupies about 2.6 KB on the device, most of it the records of the pictures that a page can have.
 The record of each of the page's own pictures takes 20 bytes at the end of the page's own bytes.
 
 ## Tests
 
-The unit tests build books whose pictures are PNG, GIF, JPEG, and SVG files in an EPUB, with their bundles, and check:
+`tests/unit/reader/book_epub_test.cpp` checks the search for the EPUB, what it does with a file that is not the EPUB, and its memory.
+
+The tests in `tests/unit/reader/page_pictures_test.cpp` build books whose pictures are PNG, GIF, JPEG, and SVG files in an EPUB, with their bundles, and check:
 
 - that `PagePictures` makes a picture from its book's EPUB and returns it row by row as the levels it was made from, for a PNG and for a GIF;
 - that it uses the EPUB even though the EPUB's file was written at another time;

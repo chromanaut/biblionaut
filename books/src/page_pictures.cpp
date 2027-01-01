@@ -38,6 +38,7 @@ PagePictures::PagePictures(core::Storage& storage, core::Clock& clock, std::stri
       pageWidth_(pageWidth),
       workspace_(workspace),
       cache_(storage),
+      epub_(storage),
       keptSink_(*this),
       recording_(*this) {
   if (folder.size() <= kLongestFolder) {
@@ -70,14 +71,8 @@ void PagePictures::SetBook(epub::Bundle* bundle, const EpubCover* cover, std::st
   cache_.Close();
   bundle_ = bundle;
   cover_ = cover;
-  bookEpub_ = epubPath;
   picturesPath_ = PicturesPath(folder_, epubPath);
-  epub_ = Epub::kUnknown;
-  epubPath_.clear();
-  epubNote_ = nullptr;
-  if (epubFile_) {
-    epubFile_->Close();
-  }
+  epub_.Book(epubPath);
 }
 
 void PagePictures::NoBook() noexcept {
@@ -85,18 +80,17 @@ void PagePictures::NoBook() noexcept {
   cache_.Close();
   bundle_ = nullptr;
   cover_ = nullptr;
-  epub_ = Epub::kUnknown;
-  if (epubFile_) {
-    epubFile_->Close();
-  }
+  epub_.Book({});
 }
 
 PagePictures::Source PagePictures::BookSource() const noexcept {
   if (cover_ != nullptr) {
-    return {.bytes = cover_->epubBytes, .directoryChecksum = cover_->directoryChecksum, .pictures = cover_->pictures};
+    return {.epub = {.bytes = cover_->epubBytes, .directoryChecksum = cover_->directoryChecksum},
+            .pictures = cover_->pictures};
   }
   const epub::BundleBook& book = bundle_->Book();
-  return {.bytes = book.epubBytes, .directoryChecksum = book.epubDirectoryChecksum, .pictures = book.pictures};
+  return {.epub = {.bytes = book.epubBytes, .directoryChecksum = book.epubDirectoryChecksum},
+          .pictures = book.pictures};
 }
 
 bool PagePictures::FindFile(std::uint16_t number, epub::BundleFile& file) noexcept {
@@ -127,9 +121,7 @@ void PagePictures::Clear() noexcept {
   // while it is open for reading (hw/esp32/sd_storage.cpp).
   cache_.Settle();
   CloseScans();
-  if (epub_ == Epub::kClosed) {
-    epub_ = Epub::kUnknown;
-  }
+  epub_.Forget();
   reading_ = kNone;
   count_ = 0;
   ownCount_ = 0;
@@ -140,14 +132,15 @@ void PagePictures::Clear() noexcept {
 }
 
 void PagePictures::GiveBackMemory(bool keepOwn) noexcept {
-  if (!keepOwn || count_ != 0 || ownCount_ == 0 || at_ != ownCount_) {
+  const bool keeps = keepOwn && count_ == 0 && ownCount_ != 0 && at_ == ownCount_;
+  if (!keeps) {
     Clear();
-    epub_ = Epub::kUnknown;
-  } else {
-    epub_ = EpubFound() ? Epub::kClosed : Epub::kUnknown;
   }
   cache_.GatherIn({});
   FreeDecoder();
+  if (!keeps) {
+    epub_.Forget();
+  }
   sums_.reset();
   gather_.reset();
   kept_.reset();
@@ -157,26 +150,19 @@ bool PagePictures::ReleaseDecoderMemory() noexcept {
   if (!workspace_ || makingOn_) {
     return false;
   }
-  if (epubFile_) {
-    epub_ = EpubFound() ? Epub::kClosed : Epub::kUnknown;
+  if (epub_.Allocated()) {
     FreeDecoder();
   }
   return workspace_->RejoinPrimary();
 }
 
 void PagePictures::FreeDecoder() noexcept {
-  if (epubFile_) {
-    epubFile_->Close();
-  }
   maker_.reset();
   entry_.reset();
-  sum_.reset();
-  archive_.reset();
-  epubFile_.reset();
+  epub_.Release();
   errors_.reset();
   row_.reset();
   scaled_.reset();
-  block_.reset();
   rows_.reset();
   pictureWindow_.reset();
   zipWindow_.reset();
@@ -281,12 +267,10 @@ bool PagePictures::MakingMemory() noexcept {
   }
   auto* scratch = workspace_ ? &workspace_->Scratch() : nullptr;
   zipWindow_ = ArrayIn<std::uint8_t>(scratch, core::Inflater::kWindowBytes);
-  if (!epubFile_) {
+  if (!epub_.Allocated()) {
     pictureWindow_ = ArrayIn<std::uint8_t>(region, draw::PngReader::kWindowBytes);
     const std::size_t rowBytes = RowBytesFor(pageWidth_);
     rows_ = ArrayIn<std::uint8_t>(region, rowBytes);
-    block_ =
-        ArrayIn<std::uint8_t, alignof(std::uint32_t)>(workspace_ ? &workspace_->Auxiliary() : nullptr, kBlockBytes);
     const std::size_t sums = draw::Scaler::SumsFor(pageWidth_);
     const std::size_t errors = draw::Ditherer::ErrorsFor(pageWidth_);
     // The sums share a region with the cache buffers. Until both
@@ -297,17 +281,15 @@ bool PagePictures::MakingMemory() noexcept {
     scaled_ = ArrayIn<std::uint8_t>(region, pageWidth_);
     row_ = ArrayIn<std::uint8_t>(region, pageWidth_);
     errors_ = ArrayIn<std::int16_t>(region, errors);
-    if (zipWindow_ && pictureWindow_ && rows_ && block_ && sums_ && scaled_ && row_ && errors_) {
-      epubFile_ = MakeIn<core::BlockFile>(region, std::span{block_.get(), kBlockBytes});
-      archive_ = MakeIn<epub::ZipArchive>(region);
-      sum_ = MakeIn<epub::ZipDirectorySum>(region);
+    if (zipWindow_ && pictureWindow_ && rows_ && sums_ && scaled_ && row_ && errors_) {
+      static_cast<void>(epub_.Allocate(workspace_ ? &workspace_->Auxiliary() : nullptr, region));
     }
   }
-  if (sum_ && zipWindow_) {
+  if (epub_.Allocated() && zipWindow_) {
     entry_ = MakeIn<epub::ZipEntryReader>(scratch, std::span{zipWindow_.get(), core::Inflater::kWindowBytes});
     maker_ = MakeIn<Maker>(scratch, std::in_place_type<draw::PictureMaker>, PictureMemory(), &clock_);
   }
-  if (!epubFile_ || !archive_ || !sum_ || !entry_ || !maker_) {
+  if (!entry_ || !maker_) {
     FreeDecoder();
     if (!workspace_) {
       sums_.reset();
@@ -467,15 +449,6 @@ void PagePictures::BeginEpub() noexcept {
   making_ = Making::kEpub;
 }
 
-bool PagePictures::OpenEntry() noexcept {
-  // The EPUB stays open for all the pictures of the book. After a read that the
-  // card failed, open it again before the next.
-  if (epubFile_->Failed() && epubFile_->Reopen(storage_, epubPath_) != core::StorageStatus::kOk) {
-    return false;
-  }
-  return entry_->Open(*epubFile_, Current().entry) == epub::ZipStatus::kOk;
-}
-
 bool PagePictures::BeginWrite() noexcept {
   // The panel reads the boxes later, so the cache must not write this picture
   // over an unlisted copy that an earlier box shows.
@@ -541,7 +514,7 @@ void PagePictures::MakeStep() noexcept {
       const Source source = BookSource();
       picture.entry = file.entry;
       picture.key = draw::PictureKey{
-          .source = (std::uint64_t{source.directoryChecksum} << 32U) | file.entry.headerOffset,
+          .source = (std::uint64_t{source.epub.directoryChecksum} << 32U) | file.entry.headerOffset,
           .sourceSize = file.entry.size,
           .sourceModified = file.entry.crc32,
           .width = picture.width,
@@ -550,7 +523,8 @@ void PagePictures::MakeStep() noexcept {
           .turn = 0,
           .list = picture.number,
       };
-      cache_.Use(picturesPath_, source.pictures, (std::uint64_t{source.directoryChecksum} << 32U) | source.bytes);
+      cache_.Use(picturesPath_, source.pictures,
+                 (std::uint64_t{source.epub.directoryChecksum} << 32U) | source.epub.bytes);
       if (picture.fitted) {
         if (cache_.BeginReadFitted(picture.key) == draw::PictureCacheStatus::kOk) {
           Fit(picture, {.width = picture.key.width, .height = picture.key.height});
@@ -568,17 +542,15 @@ void PagePictures::MakeStep() noexcept {
       break;
     }
 
-    case Making::kEpub:
-      if (epub_ == Epub::kUnknown || epub_ == Epub::kClosed) {
-        epub_ = Epub::kLooking;
-        epubPath_.clear();
-      }
-      if (epub_ == Epub::kLooking || epub_ == Epub::kSumming) {
-        LookStep();
+    case Making::kEpub: {
+      // The checksum's memory is where the cache gathers sectors: nothing reads
+      // or writes the cache during the search.
+      const BookEpub::Search search = epub_.Step(BookSource().epub, {gather_.get(), kGatherBytes});
+      if (search == BookEpub::Search::kMore) {
         break;
       }
-      if (epub_ == Epub::kAbsent) {
-        Done(epubNote_);
+      if (search == BookEpub::Search::kAbsent) {
+        Done("the viewer did not find its EPUB");
         return;
       }
       if (!OpenEntry()) {
@@ -595,6 +567,7 @@ void PagePictures::MakeStep() noexcept {
       Pictures().BeginHeader(*entry_, picture.fileKind);
       making_ = Making::kHeader;
       break;
+    }
 
     case Making::kHeader: {
       draw::PictureMaker& maker = Pictures();
@@ -891,44 +864,6 @@ void PagePictures::KeepRow(std::span<const std::uint8_t> gray) noexcept {
   PackLevels(gray, draw::PictureCache::BitsFor(levels_), levels_ - 1, kept);
   keptWell_ = cache_.WriteRows(kept) == draw::PictureCacheStatus::kOk;
   picture.keepingUs += clock_.NowUs() - started;
-}
-
-void PagePictures::LookStep() noexcept {
-  const Source source = BookSource();
-  if (epub_ == Epub::kSumming) {
-    if (sum_->Step()) {
-      return;
-    }
-    if (sum_->Status() == epub::ZipStatus::kOk && sum_->Checksum() == source.directoryChecksum) {
-      epub_ = Epub::kFound;
-      return;
-    }
-    archive_->Close();
-    epubFile_->Close();
-    epub_ = Epub::kLooking;
-    return;
-  }
-  // The EPUB is checked once: a second look means that the file was not it.
-  const auto isTheEpub = [this, &source]() noexcept {
-    const std::expected<core::FileInfo, core::StorageStatus> info = storage_.Stat(bookEpub_);
-    return info && !info->isDirectory && info->size == source.bytes;
-  };
-  if (!epubPath_.empty() || bookEpub_.empty() || !isTheEpub() ||
-      epubFile_->Open(storage_, bookEpub_, core::OpenMode::kRead) != core::StorageStatus::kOk) {
-    epub_ = Epub::kAbsent;
-    epubNote_ = "the viewer did not find its EPUB";
-    epubPath_.clear();
-    return;
-  }
-  epubPath_ = bookEpub_;
-  if (archive_->Open(*epubFile_) != epub::ZipStatus::kOk) {
-    epubFile_->Close();
-    return;
-  }
-  // Computes the checksum in the memory where the cache gathers sectors:
-  // nothing reads or writes the cache while PagePictures looks for the EPUB.
-  sum_->Begin(*archive_, *epubFile_, {gather_.get(), kGatherBytes});
-  epub_ = Epub::kSumming;
 }
 
 bool PagePictures::Row(std::uint32_t index, std::uint32_t y, std::span<std::uint8_t> ink) noexcept {

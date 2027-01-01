@@ -38,7 +38,7 @@ struct Inputs {
 };
 
 TEST(PaginationKey, HasAStableEncodingAcrossBuilds) {
-  // Computed independently from the little-endian numbers for rules 6.
+  // Computed separately from the little-endian numbers, for kPaginationRules 6.
   constexpr PaginationKey kExpected{.layout = 0x9F28B19DU, .chapter = 0x5899C775U};
   EXPECT_EQ(Inputs().Key(), kExpected);
 }
@@ -136,7 +136,7 @@ TEST(PaginationKey, UsesTheSelectedTablesByLanguageNumber) {
   EXPECT_NE(passage->chapter, english->chapter);
   EXPECT_NE(passage, inputs.Key());
 
-  // The reader has no build-time identifier for a table from elsewhere.
+  // A copy of the table is not a built-in table, so it has no identifier.
   const std::vector<std::uint8_t> copy(bytes.begin(), bytes.end());
   ASSERT_EQ(tables[0].Open(copy), layout::HyphenStatus::kOk);
   EXPECT_FALSE(key("en", "", ""));

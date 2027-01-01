@@ -27,8 +27,8 @@ void ReadingOrder::MakeRoom(std::size_t books) noexcept {
 }
 
 std::uint32_t ReadingOrder::HashOf(std::string_view name, std::uint32_t bytes) noexcept {
-  // An odd multiplier spreads the size over all bits, and gives no two sizes the
-  // same number.
+  // An odd multiplier spreads the size over all bits, and gives each size a
+  // different number.
   constexpr std::uint32_t kSpread = 0x9E3779B1U;
   const std::uint64_t hash = epub::PathHash(name);
   return static_cast<std::uint32_t>(hash ^ (hash >> 32U)) ^ (bytes * kSpread);

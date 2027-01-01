@@ -11,13 +11,11 @@
 
 namespace bn::reader {
 
-// Storage that passes every call on to another Storage, and counts the
-// reads and the time spent inside it. A device check reads its card
-// through it, to report the card's share of the check's time. It counts
-// writes and syncs separately, and leaves their time out of the time of
-// the rest, so that a check that writes can report what reading cost it
-// and what writing did. It passes on removing, renaming and making a
-// directory, and does not count them.
+// Passes every call to another Storage, counts the opens, reads, writes, and
+// syncs, and measures the time of the calls. A device check uses it to report
+// how much of its time the card needed. The times of writes and syncs are
+// separate from the time of all other calls. The meter does not time Close(),
+// Remove(), Rename(), MakeDirectory(), or CloseDirectory().
 class StorageMeter final : public core::Storage {
  public:
   StorageMeter(core::Storage& storage, core::Clock& clock) noexcept : storage_(storage), clock_(clock) {}
@@ -25,18 +23,18 @@ class StorageMeter final : public core::Storage {
   struct Counts {
     std::uint32_t reads = 0;
     std::uint64_t readBytes = 0;
-    std::uint64_t timeUs = 0;  // Inside storage, for everything but writes and syncs.
-    std::uint32_t opens = 0;   // Files opened,
-    std::uint64_t openUs = 0;  // and the time that took, which is in `timeUs` as well.
+    std::uint64_t timeUs = 0;  // The time of all timed calls except writes and syncs.
+    std::uint32_t opens = 0;   // The calls of Open().
+    std::uint64_t openUs = 0;  // The time of these calls, which `timeUs` includes.
     std::uint32_t writes = 0;
     std::uint64_t writeBytes = 0;
-    std::uint64_t writeUs = 0;  // Inside storage, writing.
+    std::uint64_t writeUs = 0;  // The time of the writes.
     std::uint32_t syncs = 0;
-    std::uint64_t syncUs = 0;  // Inside storage, syncing.
+    std::uint64_t syncUs = 0;  // The time of the syncs.
   };
   const Counts& Now() const noexcept { return counts_; }
-  // The longest time that a single opening of a file has taken since the
-  // last call.
+  // Returns the time of the longest call of Open() since the last call of this
+  // function.
   std::uint64_t TakeLongestOpenUs() noexcept {
     const std::uint64_t longest = longestOpenUs_;
     longestOpenUs_ = 0;

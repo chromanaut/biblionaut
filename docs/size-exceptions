@@ -109,13 +109,6 @@ ui/include/ui/menu_drawer.h
 ui/include/ui/screen_text.h
 
 # Books:
-docs/book-importer.md
-books/include/books/book_importer.h
-books/include/books/book_shelf.h
-books/include/books/chapter_titles.h
-books/include/books/page_count.h
-books/include/books/page_finder.h
-books/include/books/shelf_importer.h
 
 # The library and the settings:
 books/include/books/library_index.h

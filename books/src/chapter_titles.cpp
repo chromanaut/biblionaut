@@ -17,11 +17,11 @@ namespace bn::reader {
 
 namespace {
 
-// An entry's start in the contents: its depth, its id's length, its
-// document, and its label's length (epub/book_bundle.h).
+// The size of an entry's fixed part in the contents: its depth, its id's
+// length, its document, and its label's length (epub/book_bundle.h).
 constexpr std::size_t kEntryHead = 6;
 
-// Whether `one` is at `other` or before it.
+// Returns whether `one` is at or before `other`.
 bool AtOrBefore(const layout::ChapterPlace& one, const layout::ChapterPlace& other) noexcept {
   return one.block < other.block || (one.block == other.block && one.into <= other.into);
 }
@@ -32,23 +32,23 @@ bool ChapterTitles::Earlier(const Entry& one, const Entry& other) noexcept {
   if (!(one.place == other.place)) {
     return AtOrBefore(one.place, other.place);
   }
-  // An entry placed here titles the page before one that could not be
-  // placed, which is here only for want of a place.
+  // An entry whose place is known takes precedence over an entry that is here
+  // only because its id was not found.
   if (one.placed != other.placed) {
     return !one.placed;
   }
-  // Among entries placed here, the last in the contents' order is the most
-  // specific; among those that could not be placed, the first is the most
-  // likely to begin here.
+  // If the places are known, the last entry in the contents is the most
+  // specific. If neither is known, the first entry is the most likely to begin
+  // here.
   return one.placed ? one.index < other.index : one.index > other.index;
 }
 
-// The segment reader that places the entries, its page, and the entries
-// gathered for it to place.
+// The entries whose ids to look for, and the segment reader that looks for
+// them.
 struct ChapterTitles::Placer {
   static_assert(kMostGatheredIdBytes >= epub::kSegmentMostName);
 
-  // Forgets the entries gathered.
+  // Forgets the gathered entries.
   void Clear() noexcept {
     count = 0;
     idBytes = 0;
@@ -58,15 +58,14 @@ struct ChapterTitles::Placer {
 
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   epub::SegmentReader reader{page};
-  // The entries gathered, in the contents' order, and their ids, one after
-  // another.
+  // The gathered entries, in the order of the contents, and their ids without
+  // separators.
   std::array<Entry, kMostGathered> entries{};
   std::array<char, kMostGatheredIdBytes> ids{};
   std::size_t count = 0;
   std::size_t idBytes = 0;
-  std::size_t placed = 0;  // How many of them are placed.
-  // The next anchor page to read; or, while it saves the places, the entry
-  // whose place is next.
+  std::size_t placed = 0;  // How many of the entries have a place.
+  // The next anchor page to read or, in State::kSaving, the next entry to save.
   std::size_t next = 0;
 };
 
@@ -161,7 +160,7 @@ void ChapterTitles::ReadStep() noexcept {
     }
     std::array<std::uint8_t, kEntryHead> head{};
     if (bundle_->ReadTable(epub::BundleTable::kContents, at_, head) != epub::BundleStatus::kOk) {
-      // The entries read so far are all there are.
+      // Continues as if the contents ended before this entry.
       complete_ = false;
       entry_ = entries;
       continue;
@@ -169,8 +168,8 @@ void ChapterTitles::ReadStep() noexcept {
     const std::uint8_t idBytes = head[1];
     const std::uint16_t document = core::LoadLe16(std::span(head).subspan<2, 2>());
     const std::uint16_t labelBytes = core::LoadLe16(std::span(head).subspan<4, 2>());
-    // A bundle holds at most 65,535 entries, so the index fits.
-    // An entry with no id points to the document's start, where it is placed.
+    // The index fits in 16 bits, because a bundle holds at most 65,535 entries.
+    // An entry without an id points to the document's start.
     const Entry entry{.labelAt = static_cast<std::uint32_t>(at_ + kEntryHead + idBytes),
                       .labelBytes = labelBytes,
                       .index = static_cast<std::uint16_t>(entry_),
@@ -222,8 +221,8 @@ void ChapterTitles::LookupStep() noexcept {
   if (places_) {
     key_ = ContentsPlaces::Key(*bundle_, readingPrevious_ ? previousDocument_ : chapter_, record_);
   }
-  // The importer saves the places of a chapter that it has just written, so
-  // it finds each of them in the segment.
+  // The importer has just written the chapter, so it finds every id in the
+  // segment and ignores the saved places.
   if (places_ && !update_) {
     if (places_->More(pending_.index)) {
       return;
@@ -237,7 +236,7 @@ void ChapterTitles::LookupStep() noexcept {
     }
   }
   if (!Gather()) {
-    // Once the entries gathered are placed, ReadStep() reads this one again.
+    // ReadStep() reads this entry again after the gathered entries have places.
     entry_ = pending_.index;
     at_ = static_cast<std::uint32_t>(pending_.labelAt - pending_.idBytes - kEntryHead);
     BeginPlacing();
@@ -250,7 +249,7 @@ bool ChapterTitles::Gather() noexcept {
   if (!placer_) {
     placer_ = MakeIn<Placer>(scratch_);
     if (!placer_) {
-      // This entry and every entry after it stay at the chapter's start.
+      // This entry and all later ones stay at the chapter's start.
       cannotPlace_ = true;
       Keep(pending_);
       return true;
@@ -344,8 +343,8 @@ void ChapterTitles::PlaceFromPage() noexcept {
   while (placer.placed < placer.count && placer.reader.NextAnchor(anchor)) {
     std::size_t at = 0;
     for (Entry& entry : std::span(placer.entries).first(placer.count)) {
-      // Entries may share an id. An entry stays where the chapter has its id
-      // first.
+      // Does not stop at the first match, because entries may share an id. If
+      // the chapter repeats an id, its first place counts.
       if (!entry.placed && anchor.name == std::string_view(placer.ids.data() + at, entry.idBytes)) {
         entry.place = {.block = anchor.block, .into = anchor.into};
         entry.placed = true;
@@ -371,8 +370,8 @@ void ChapterTitles::SaveStep() noexcept {
     return;
   }
   Placer& placer = *placer_;
-  // An entry that is not placed has no place to save, nor has one whose id is
-  // after the chapter's last block.
+  // Skips the entries whose ids were not found, or are after the chapter's last
+  // block.
   while (placer.next < placer.count &&
          (!placer.entries[placer.next].placed || placer.entries[placer.next].place.block >= placer.reader.Blocks())) {
     ++placer.next;
@@ -385,8 +384,8 @@ void ChapterTitles::SaveStep() noexcept {
   if (places_->More(entry.index)) {
     return;
   }
-  // Keep() forgets the page count saved for the entry, so a place that is
-  // saved already stays as it is.
+  // ContentsPlaces::Keep() removes the entry's saved rank, so this calls it
+  // only if the place has changed.
   if (places_->Place(key_, record_.blocks) != entry.place) {
     places_->Keep(key_, entry.place);
   }
@@ -397,7 +396,8 @@ void ChapterTitles::KeepGathered() noexcept {
   const bool started = record_.state == epub::ChapterState::kStarted && complete_ && !cannotPlace_;
   for (Entry& entry : std::span(placer_->entries).first(placer_->count)) {
     if (started && !entry.placed) {
-      // Only the chapter's start is imported, and the id is not in it.
+      // The id is not in the imported start, so the entry goes after its end
+      // and titles no page of it.
       entry.place = {.block = record_.blocks, .into = 0};
       entry.placed = true;
     }
@@ -421,8 +421,8 @@ void ChapterTitles::Keep(const Entry& entry) noexcept {
       atOrBefore_[atOrBeforeCount_++] = entry;
       return;
     }
-    // The window keeps the latest: the entry replaces the earliest kept, if
-    // it comes after it.
+    // Keeps the latest entries: `entry` replaces the window's earliest entry if
+    // it comes after that entry.
     leftOutBefore_ = true;
     Entry* earliest = &atOrBefore_[0];
     for (std::size_t i = 1; i < atOrBeforeCount_; ++i) {
@@ -439,8 +439,8 @@ void ChapterTitles::Keep(const Entry& entry) noexcept {
     after_[afterCount_++] = entry;
     return;
   }
-  // The window keeps the earliest: the entry replaces the latest kept, if it
-  // comes before it.
+  // Keeps the earliest entries: `entry` replaces the window's latest entry if
+  // it comes before that entry.
   Entry* latest = &after_[0];
   for (std::size_t i = 1; i < afterCount_; ++i) {
     if (Earlier(*latest, after_[i])) {
@@ -461,8 +461,9 @@ void ChapterTitles::Keep(const Entry& entry) noexcept {
 
 void ChapterTitles::Finish() noexcept {
   placer_.reset();
-  // The last TOC entry in the previous file need not be its last
-  // heading. Resolve that tie only when this window can inherit it.
+  // The previous document's last entry in the contents may not be the last in
+  // its text. A second pass finds the last in the text, but only if a page of
+  // this chapter can have that entry's title.
   if (inherit_ && !readingPrevious_ && !hasStart_ && !leftOutBefore_ && previousHasSeveral_ && previousHasIds_ &&
       complete_ && !cannotPlace_) {
     const std::expected<epub::BundleChapter, epub::BundleStatus> record = bundle_->ReadChapter(previousDocument_);
@@ -484,16 +485,15 @@ void ChapterTitles::Finish() noexcept {
 }
 
 bool ChapterTitles::Covers(layout::ChapterPlace place) const noexcept {
-  // At the earliest entry left out after the page, or past it, that entry
-  // or one the window does not have may be the title.
+  // An entry outside the window may title any page from firstLeftOut_ on.
   if (leftOutAfter_ && AtOrBefore(firstLeftOut_, place)) {
     return false;
   }
   if (!leftOutBefore_) {
     return true;
   }
-  // Before the earliest entry kept at or before the page, one that the window
-  // left out may be the title.
+  // An entry outside the window may title a page before the window's earliest
+  // entry.
   const auto earliest = std::ranges::min_element(std::span(atOrBefore_).first(atOrBeforeCount_), Earlier);
   return AtOrBefore(earliest->place, place);
 }
@@ -521,7 +521,8 @@ std::optional<ChapterTitles::Boundary> ChapterTitles::Edge(bool last) const noex
   if (state_ != State::kFound || !complete_ || cannotPlace_) {
     return std::nullopt;
   }
-  // The caller searched around the corresponding end of the document.
+  // The window holds the first or last entry of the document, because the
+  // caller began the search at that end.
   const Entry* edge = nullptr;
   const auto consider = [&](const Entry& entry) {
     if (edge == nullptr || (last ? Earlier(*edge, entry) : Earlier(entry, *edge))) {
@@ -546,8 +547,9 @@ std::optional<ChapterTitles::Section> ChapterTitles::SectionAt(layout::ChapterPl
     section.from = title->place;
     section.fromEntry = title->index;
   }
-  // Equal anchors identify one boundary. Even when the next entry is
-  // outside the retained window, we know its place.
+  // The section ends at the first entry after the page's start. Entries at the
+  // same place are one boundary. If that entry is outside the window,
+  // firstLeftOut_ is its place.
   const auto after = [&](const Entry& entry) {
     if (!AtOrBefore(entry.place, place) &&
         (section.until == layout::ChapterPlace{} || AtOrBefore(entry.place, section.until))) {
@@ -579,8 +581,7 @@ const ChapterTitles::Entry* ChapterTitles::TitleEntry(layout::ChapterPlace place
   if (state_ != State::kFound) {
     return nullptr;
   }
-  // The entry of the chapter that comes latest at or before the page, or the
-  // entry for a page before them all.
+  // Finds the chapter's latest entry at or before the page, or else previous_.
   const Entry* title = nullptr;
   const auto consider = [&title, place](const Entry& entry) {
     if (AtOrBefore(entry.place, place) && (title == nullptr || Earlier(*title, entry))) {
@@ -604,8 +605,7 @@ std::string_view ChapterTitles::Label(const Entry* entry) noexcept {
   }
   labelOf_ = nullptr;
   labelBytes_ = 0;
-  // A longer label is read as far as the room that the drawer asks for, and
-  // the drawer cuts it short at a whole character.
+  // The drawer shortens a longer title at a whole character.
   const std::size_t bytes = std::min<std::size_t>(entry->labelBytes, kMostTitleBytes);
   const std::span<std::uint8_t> room(reinterpret_cast<std::uint8_t*>(label_.data()), bytes);
   if (bundle_->ReadTable(epub::BundleTable::kContents, entry->labelAt, room) != epub::BundleStatus::kOk) {

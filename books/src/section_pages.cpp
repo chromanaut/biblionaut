@@ -19,8 +19,8 @@ using layout::ChapterPlace;
 struct SectionPages::Other {
   enum class Stage : std::uint8_t { kNext, kEdges, kOpen, kLoad, kRestore, kCount, kSave, kCut };
   explicit Other(core::Storage& storage) noexcept : index(storage) {}
-  // At kNext the last document is done, and the next one uses the same memory,
-  // with the file of the saved counts still open.
+  // At kNext, the previous document is finished, and the next document can use
+  // the same memory and the open file of saved counts.
   Stage stage = Stage::kNext;
   epub::BundleChapter record;
   ChapterPlace cut;
@@ -53,8 +53,8 @@ void SectionPages::Interrupt() noexcept {
 }
 
 void SectionPages::Pause() noexcept {
-  // A page turn borrows the setter. Keep the pages already counted in
-  // a long sibling, abandoning only the one it was laying out.
+  // A page turn needs the pager's scratch arrays. Keeps the pages counted so
+  // far of another document, and abandons only the page that it is laying out.
   if (other_ && other_->stage == Other::Stage::kCount) {
     if (other_->layout) {
       other_->layout->pager.reset();
@@ -85,11 +85,10 @@ void SectionPages::Fail() noexcept {
   state_ = State::kFailed;
 }
 
-// The document at the cursor could not be read, or a page of it laid out, so
-// the section has no number. The card may have failed one read, or the page
-// shown may have needed too many faces for the document's to be held too, so
-// the next page drawn tries once more. After that, or where the document has
-// more pages than a count can have, it counts no more pages until Forget().
+// Ends the work, because the document at cursor_ cannot be counted. The next
+// drawing tries a failed document once more: the card may have failed only one
+// read, or the page shown may have needed too many faces. A second failure, or
+// a document that is too long, is final until Forget().
 void SectionPages::NotCounted(bool tooLong, std::size_t page) noexcept {
   const bool last = tooLong || Kept(cursor_) == kFailedOnce;
   Keep(cursor_, last ? kNoCount : kFailedOnce);
@@ -125,8 +124,9 @@ std::optional<PageCount::Number> SectionPages::Number(BookShelf& shelf, std::siz
   if (state_ == State::kIdle || state_ == State::kFailed || document_ != document || section_ != *section ||
       key_ != key) {
     Interrupt();
-    // Where a section runs on into another document, its first and last
-    // documents identify it: no other section crosses the same boundary.
+    // Keeps the totals if the section is the same. The first and the last
+    // document identify a section that spans documents, because no other
+    // section has the same two.
     if (section->first == section->last || section->first != section_.first || section->last != section_.last) {
       totalsAt_.reset();
     }
@@ -157,11 +157,11 @@ std::optional<PageCount::Number> SectionPages::Number(BookShelf& shelf, std::siz
   if (state_ != State::kReady || !skip_ || !end_) {
     return std::nullopt;
   }
-  // The page can run on past the next heading, into a counted page of the
-  // next section. It is then the last page of its own section.
+  // A page that ends in a counted page of the next section is the last page of
+  // its own section.
   const std::size_t last = std::min(number->page, *end_);
-  // A jump to a heading between canonical page starts can show a page that
-  // ends before the section's first counted start. It opens page one.
+  // After a jump to a heading between two counted starts, the page can end
+  // before the section's first counted page. It is then page 1.
   const std::size_t within = last > *skip_ ? last - *skip_ : 1;
   return PageCount::Number{.page = before_ + within, .pages = std::max<std::size_t>(total_, 1)};
 }
@@ -176,9 +176,9 @@ SectionPages::Part SectionPages::Portion(std::size_t document) const noexcept {
   return Part::kWhole;
 }
 
-// Moves the run of kept documents to where it covers the section, no farther
-// than it has to, so that the sections around this one keep theirs. A section
-// too long for that has the documents nearest to the one shown.
+// Moves the range of remembered documents so that it covers the section, or the
+// part around the document shown if the section is too long. Moves it as little
+// as possible, to keep the documents of the sections around this one.
 void SectionPages::Frame() noexcept {
   const std::size_t end = section_.last + 1;
   std::size_t first = 0;
@@ -187,7 +187,8 @@ void SectionPages::Frame() noexcept {
   } else {
     first = std::clamp(document_ > kMostKept / 2 ? document_ - kMostKept / 2 : 0, section_.first, end - kMostKept);
   }
-  // Each document that leaves the run gives its place to one that enters.
+  // Each document that leaves the range has the same array index as a document
+  // that enters it.
   const std::size_t from = std::min(first, firstKept_);
   const std::size_t moved = std::min(std::max(first, firstKept_) - from, kMostKept);
   for (std::size_t i = 0; i < moved; ++i) {
@@ -221,8 +222,8 @@ std::optional<std::size_t> SectionPages::PagesOf(std::size_t document) const noe
   return std::size_t{piece} & ~std::size_t{kBeginning};
 }
 
-// Whether another document of the section is known to have no count. The count
-// of the document shown speaks for itself.
+// Returns whether another document of the section cannot be counted. Ignores
+// the document shown, because the caller has its count.
 bool SectionPages::Uncountable() const noexcept {
   const std::size_t end = std::min(section_.last + 1, firstKept_ + kMostKept);
   for (std::size_t document = std::max(section_.first, firstKept_); document < end; ++document) {
@@ -233,8 +234,8 @@ bool SectionPages::Uncountable() const noexcept {
   return false;
 }
 
-// Takes the totals from the document that they were for to the one shown, by
-// the pages between the two. Returns false where they are not known.
+// Adjusts before_ to the document shown by the pages between it and totalsAt_.
+// Returns false if the pages of a document between are not known.
 bool SectionPages::Move() noexcept {
   if (!totalsAt_) {
     return false;
@@ -263,7 +264,6 @@ std::optional<std::size_t> SectionPages::ReadRank(std::uint16_t index, ChapterPl
 
 bool SectionPages::SaveRank(std::size_t document, std::uint16_t index, ChapterPlace cut, PaginationKey key,
                             std::size_t pages, std::size_t rank) const noexcept {
-  // Only idle replay takes this path.
   auto& bundle = shelf_->Bundle();
   if (index >= bundle.Book().contents) {
     return false;
@@ -287,8 +287,8 @@ bool SectionPages::SaveRank(std::size_t document, std::uint16_t index, ChapterPl
 }
 
 void SectionPages::Local(const PageCount& count) noexcept {
-  // The two boundaries may occupy the same sparse slot. Keep the
-  // first rank even when replaying the second evicts its starts.
+  // Keeps the first rank once it is known, because laying out the pages around
+  // the second boundary can evict the starts around the first from the count.
   if (!skip_) {
     skip_ = count.StartsBefore(section_.from);
   }
@@ -340,7 +340,8 @@ void SectionPages::Add(std::size_t pages) noexcept {
 }
 
 void SectionPages::Advance() noexcept {
-  // At most one pass over the pieces kept. The first miss yields.
+  // Adds the documents whose pages are remembered, and stops at the first other
+  // document.
   while (cursor_ <= section_.last) {
     if (cursor_ == document_) {
       ++cursor_;
@@ -378,8 +379,8 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
     if (state_ != State::kLocal) {
       return;
     }
-    // A distant boundary in a sparse count can share a slot with the
-    // pages being read. Replay it without evicting their starts.
+    // Lays out the missing pages into a copy, because adding them to `count`
+    // could evict the starts near the page shown.
     if (!replay_) {
       replay_ = MakeIn<PageCount>(Scratch(), count);
       if (!replay_) {
@@ -418,15 +419,16 @@ void SectionPages::Step(PageFinder& finder, const PageCount& count, std::uint64_
   ReadOther(finder, until);
 }
 
-// Adds the pages of the document at the cursor, and goes on to the next one
-// whose pages it does not know.
+// Adds the pages of the document at cursor_, and continues with the next
+// document whose pages are not known.
 void SectionPages::Finish(std::size_t pages) noexcept {
   const bool whole = Portion(cursor_) == Part::kWhole;
   KeepPages(cursor_, pages);
   Add(pages);
   Advance();
-  // The region can lend the memory of the titles or of a count again only once
-  // all of it is free.
+  // Keeps the objects, and the open index, for the next document only if this
+  // one allocated neither titles nor a layout. The region can allocate their
+  // memory again only after all of its objects are freed.
   if (other_ && state_ == State::kOther && whole && !other_->layout) {
     other_->stage = Other::Stage::kNext;
   } else {
@@ -434,9 +436,9 @@ void SectionPages::Finish(std::size_t pages) noexcept {
   }
 }
 
-// The current document stays open while a sibling is counted. Only the
-// idle pager's scratch arrays are lent, and only on an index miss or
-// when a boundary falls inside a sparse stretch.
+// Does a step for the document at cursor_. The document shown stays open. The
+// step uses the finder's pager memory only to lay out pages: if the card has no
+// count, or if a boundary is between two saved starts.
 void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
   using Stage = Other::Stage;
   const auto part = Portion(cursor_);
@@ -557,8 +559,8 @@ void SectionPages::ReadOther(PageFinder& finder, std::uint64_t until) noexcept {
             Finish(part == Part::kSuffix ? summary.pages - *rank : *rank);
             return;
           }
-          // The heading falls inside a sparse stretch. Restore only on
-          // this path, then replay the missing starts in idle time.
+          // The heading is between two saved starts. Loads the count, and then
+          // lays out the missing pages.
           work.stage = Stage::kRestore;
         }
       } else {

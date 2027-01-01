@@ -23,8 +23,9 @@ void PageCount::Begin(std::size_t chapter) noexcept {
 }
 
 void PageCount::Reset() noexcept {
-  // Field by field: a whole PageCount is too large a temporary for the
-  // device's stack. Compaction clears the slots before their first use.
+  // Assigns each field, because a temporary PageCount is too large for the
+  // device's stack. kept_ keeps its old contents: AddToChapter() clears the
+  // slots before the count first uses them.
   chapter_.reset();
   next_ = {};
   pages_ = 0;
@@ -79,8 +80,8 @@ std::size_t PageCount::KeptFor(std::size_t pages) noexcept {
 }
 
 bool PageCount::ValidStretch(std::uint32_t packed, ChapterPlace after, std::size_t length) noexcept {
-  // Even if every block were full and every page advanced just one
-  // character, each stretch must have room for its missing starts.
+  // Each page of the stretch needs at least one character, even if every block
+  // is as long as it can be.
   const auto limit = [](ChapterPlace place) {
     return std::uint64_t{place.block} * epub::kSegmentMostBlockCharacters + place.into;
   };
@@ -148,8 +149,7 @@ bool PageCount::Fits(const ChapterPage& page) const noexcept {
 std::size_t PageCount::StretchAt(std::uint32_t packed) const noexcept {
   const auto* const kept = kept_.data();
   const auto upTo = static_cast<std::size_t>(std::upper_bound(kept, kept + Kept(), packed) - kept);
-  // Every chapter's first page begins at its first line, so no page begins
-  // before the first page.
+  // No page begins before the first start, so stretch 0 is the lowest.
   return std::max<std::size_t>(upTo, 1) - 1;
 }
 
@@ -207,8 +207,8 @@ void PageCount::Remember(const ChapterPage& page) noexcept {
   if (state_ != State::kDone || apart_ == 1 || !page.found || !page.filledDown || page.cutShort) {
     return;
   }
-  // Up can fill a different page. Even Down after a jump can start inside
-  // a counted page. Only an exact match establishes the next boundary.
+  // After a jump, a page filled downward can also begin inside a counted page.
+  // Only a page that begins at a counted start gives the next start.
   const auto asked = Next(page.next);
   if (asked && asked->first == page.first) {
     Add(page.next, page, next_);
@@ -224,8 +224,9 @@ void PageCount::Add(ChapterPlace target, const ChapterPage& page, ChapterPlace e
     LayoutFailed();
     return;
   }
-  // After the first page we always request an exact line start. A page
-  // that contradicts a known boundary makes the numbers unreliable.
+  // For every page after the first, Next() returns the start of a line, so the
+  // page must begin exactly there. If it does not, or if it contradicts a known
+  // start, the numbers would be wrong.
   if ((pages_ != 0 && page.first != asked->first) || !Before(page.first, page.next) || Before(end, page.next) ||
       (Done() && end != next_)) {
     state_ = State::kFailed;
@@ -239,7 +240,6 @@ void PageCount::Add(ChapterPlace target, const ChapterPage& page, ChapterPlace e
 }
 
 void PageCount::AddToChapter(const ChapterPage& page, ChapterPlace end) noexcept {
-  // Where the page begins, as the finder reports a page that Down shows.
   const std::optional<std::uint32_t> begins = Pack(page.first);
   if (!begins) {
     state_ = State::kTooLong;
@@ -247,12 +247,12 @@ void PageCount::AddToChapter(const ChapterPage& page, ChapterPlace end) noexcept
   }
   const std::size_t capacity = apart_ == 1 ? kMostKept : kSparse;
   if (pages_ == capacity * apart_) {
-    // No room for another: keep every second one of those kept.
+    // The array is full, so this keeps only every second start.
     for (std::size_t i = 1; i < capacity / 2; ++i) {
       kept_[i] = kept_[i * 2];
     }
     if (apart_ == 1) {
-      // The last slots no longer hold chapter starts. Clear their tags.
+      // From here on, the end of the array holds the slots.
       ClearSlots();
     }
     apart_ *= 2;
@@ -265,14 +265,14 @@ void PageCount::AddToChapter(const ChapterPage& page, ChapterPlace end) noexcept
   if (next_ == end) {
     state_ = State::kDone;
   } else if (pages_ == kMostPages) {
-    // A further page would exceed the limit. No need to lay it out.
+    // The chapter has at least one more page, so it is too long.
     state_ = State::kTooLong;
   }
 }
 
 void PageCount::AddToStretch(std::size_t which, ChapterPlace next, ChapterPlace end) noexcept {
-  // The page after begins in the stretch too, unless the pager laid this page
-  // out otherwise than it did when the whole chapter was counted.
+  // The next page must begin in the same stretch. If not, the pager did not lay
+  // out this page as it did in the first count.
   const std::uint32_t begins = PackOrLast(next);
   if (begins >= (which + 1 < Kept() ? kept_[which + 1] : PackOrLast(end))) {
     state_ = State::kFailed;
@@ -297,8 +297,8 @@ std::optional<PageCount::Number> PageCount::NumberOf(std::size_t chapter, const 
   if (const auto number = StartsBefore(page.next)) {
     return Number{.page = *number, .pages = pages_};
   }
-  // The pages around the page's end are still to be laid out again. A page that
-  // begins where a counted page does is that page, wherever it ends.
+  // The starts around the page's end are missing. A page that begins at a
+  // counted start is that counted page, wherever it ends.
   const std::size_t which = StretchAt(first);
   const std::size_t number = (which * apart_) + 1;
   if (first == kept_[which]) {

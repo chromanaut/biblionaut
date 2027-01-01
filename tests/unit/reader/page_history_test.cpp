@@ -33,8 +33,8 @@ TEST(PageHistory, RepeatsTheOriginalLayoutOfTheNewestMatchingPage) {
   EXPECT_FALSE(history.Before(3, kFirst));
   EXPECT_FALSE(history.Before(5, kNext));
 
-  // Another layout ended at the same line. Showing the older range again
-  // leaves the newer one first in the search.
+  // Another page ends at the same line. The first page does not become the
+  // newest when the panel shows it again.
   ChapterPage up = kPage;
   up.first.into = 1;
   up.filledDown = false;

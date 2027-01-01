@@ -15,8 +15,7 @@ using bn::reader::KeptWhite;
 using bn::reader::LevelOf;
 using bn::reader::PackLevels;
 
-// What the panel and the cache should receive, worked out one pixel at a time
-// without skipping any.
+// A second implementation, which calculates the level of every pixel.
 std::vector<std::uint8_t> PlainLevels(const std::vector<std::uint8_t>& grays, unsigned bits, unsigned top) {
   std::vector<std::uint8_t> kept(((grays.size() * bits) + 7) / 8, 0);
   for (std::size_t x = 0; x < grays.size(); ++x) {
@@ -26,11 +25,9 @@ std::vector<std::uint8_t> PlainLevels(const std::vector<std::uint8_t>& grays, un
   return kept;
 }
 
-// The gray of level `level` of `top` + 1, as the ditherer leaves a pixel.
+// Returns the gray that the ditherer writes for a level from 0 to `top`.
 std::uint8_t GrayOf(unsigned level, unsigned top) { return static_cast<std::uint8_t>((level * 255U) / top); }
 
-// Rows of the kinds a page has: all of one level; white with a little on
-// it; runs of white, of black and of anything; every pixel its own.
 enum class Kind : std::uint8_t { kWhite, kBlack, kSparse, kRuns, kNoise, kAnyGray };
 constexpr Kind kKinds[] = {Kind::kWhite, Kind::kBlack, Kind::kSparse, Kind::kRuns, Kind::kNoise, Kind::kAnyGray};
 
@@ -49,11 +46,11 @@ std::vector<std::uint8_t> RowOf(Kind kind, std::size_t width, unsigned top, std:
         row[x++] = 0;
         break;
       case Kind::kSparse:
-        // One pixel in twenty is something else.
+        // One pixel in twenty has a random level.
         row[x++] = chance < 5 ? GrayOf(level, top) : 255;
         break;
       case Kind::kRuns: {
-        // A run of white, of black, or of pixels of one level.
+        // A run of white, of black, or of one random level.
         const std::size_t end = std::min(width, x + run);
         for (; x < end; ++x) {
           row[x] = chance < 40 ? 255 : chance < 80 ? 0 : GrayOf(level, top);
@@ -64,8 +61,8 @@ std::vector<std::uint8_t> RowOf(Kind kind, std::size_t width, unsigned top, std:
         row[x++] = GrayOf(level, top);
         break;
       case Kind::kAnyGray:
-        // A gray that is no level's gray, which a row that the ditherer made
-        // never has: the result still matches what each pixel gives.
+        // Any gray, although the ditherer writes only the grays of levels. The
+        // result must still match.
         row[x++] = static_cast<std::uint8_t>(gray);
         break;
     }
@@ -77,7 +74,7 @@ constexpr std::size_t kWidths[] = {0, 1, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 33, 6
 
 TEST(GrayRows, PacksOnlyWhatThereIsRoomFor) {
   std::vector<std::uint8_t> row(40, 255);
-  row[20] = 85;  // Beyond the bytes given.
+  row[20] = 85;  // After the pixels that fit.
   std::vector<std::uint8_t> kept(3, 0);
   PackLevels(row, 2, 3, kept);
   EXPECT_EQ(kept, (std::vector<std::uint8_t>{0xFF, 0xFF, 0xFF}));
@@ -89,8 +86,8 @@ struct Depth {
   unsigned bits;
   unsigned top;
 };
-// Every number of bits the cache keeps a pixel in, with levels that fill
-// it and levels that do not.
+// Each number of bits per pixel, with the most levels that the bits allow, and
+// with fewer.
 constexpr Depth kDepths[] = {{1, 1}, {2, 3}, {2, 2}, {4, 15}, {4, 4}, {4, 7}, {8, 255}, {8, 16}};
 
 TEST(GrayRows, PacksTheLevelsOfARowTheSameAsPixelByPixel) {

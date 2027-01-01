@@ -13,7 +13,8 @@
 namespace bn::reader {
 namespace {
 
-// Feed fixed-width numbers in file order, independent of padding and host byte order.
+// A CRC-32 over little-endian 32-bit numbers, so that padding and the host's
+// byte order do not affect it.
 class KeySum {
  public:
   KeySum& Add(std::uint32_t value) noexcept {
@@ -29,7 +30,8 @@ class KeySum {
   std::uint32_t sum_ = 0;
 };
 
-// Decompose each set of choices so a new field requires a decision here.
+// The structured bindings here and in LayoutKey() fail to compile when a struct
+// gains a field, so that whoever adds one decides whether the key covers it.
 void AddGaps(KeySum& sum, const layout::HyphenGaps& gaps) noexcept {
   const auto& [hyphen, inARow, beforeLastLine] = gaps;
   sum.Add(hyphen).Add(inARow).Add(beforeLastLine);
@@ -40,8 +42,8 @@ std::uint32_t LayoutKey(std::uint32_t fonts, const layout::ReadingChoices& choic
                justifiedHyphens] = choices;
   KeySum sum;
   sum.Add(kPaginationRules).Add(fonts);
-  // The image checksum covers the family table. Keep the original
-  // encoding for family zero, including images without names.
+  // Family 0 adds nothing to the role's number, so an image without named
+  // families gives the role's number alone.
   sum.Add(std::to_underlying(kind) | (std::uint32_t{family} << 8U)).Add(size).Add(std::to_underlying(body));
   sum.Add(pageWidth).Add(pageHeight).Add(pageMargin).Add(std::to_underlying(justification));
   const auto& [mostMargin, mostIndent, mostSpace, leastLineHeight, mostLineHeight, mostLetterSpacing,
@@ -53,8 +55,8 @@ std::uint32_t LayoutKey(std::uint32_t fonts, const layout::ReadingChoices& choic
   return sum.Sum();
 }
 
-// Use addresses only to recognize the table in flash. Its identifier is the
-// same wherever the linker put it.
+// Recognizes a built-in table by its address. The identifier does not depend on
+// where the linker placed the table.
 std::optional<std::uint32_t> TableId(const layout::Hyphenator& hyphenator) noexcept {
   const auto table = hyphenator.Table();
   for (const auto& patterns : hyphenation::BuiltIn()) {
@@ -79,8 +81,8 @@ std::optional<PaginationKey> MakePaginationKey(std::uint32_t fonts, const layout
   sum.Add(book.epubBytes).Add(book.epubDirectoryChecksum).Add(book.packageChecksum);
   sum.Add(static_cast<std::uint32_t>(chapter)).Add(std::to_underlying(record.state));
   sum.Add(record.segmentBytes).Add(record.directoryChecksum).Add(record.blocks).Add(record.characters);
-  // Language zero includes the book's fallback. Only the slots with a table
-  // contribute, so an unused language or a different spelling costs nothing.
+  // Adds only the numbers that have a table, so a language without one, or a
+  // different spelling of a tag, does not change the key.
   for (std::uint8_t language = 0; language < layout::ChapterHyphenators::kNumbers; ++language) {
     if (const auto* hyphenator = hyphenators.For(language)) {
       const auto id = TableId(*hyphenator);

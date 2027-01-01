@@ -62,7 +62,7 @@ TEST(ReadingOrder, PutsTheOpenBookBeforeEveryOther) {
 
 TEST(ReadingOrder, KeepsTheBooksReadLastWhereThereAreMoreThanItHasRoomFor) {
   constexpr std::size_t kBooks = 2 * ReadingOrder::kMostBooks;
-  // The numbers from 1 on, in an order that is not theirs.
+  // The numbers from 1 to kBooks, out of order.
   std::vector<std::uint32_t> numbers;
   numbers.reserve(kBooks);
   for (std::size_t book = 0; book < kBooks; ++book) {

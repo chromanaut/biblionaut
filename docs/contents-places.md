@@ -1,64 +1,69 @@
-# Saved contents locations
+# Saved places of contents entries
 
-`ContentsPlaces` stores the imported position of a table of contents entry and, when needed, a page count before that position.
-The cache sits beside the [bundle](bundle.md) with `.toc` appended to its name.
-The bundle and [page index](page-index.md) keep their own formats.
-The reader can still use either without this file.
+An entry of a book's table of contents points to a document, and usually to an id in it.
+To find where the id is in the imported chapter, the firmware has to search the [segment](segment.md)'s anchor pages.
+The [book viewer](book-viewer.md) needs these places to find the page of an entry, to title a page, and to [number pages by section](section-pages.md).
 
-## Writing and reading
+`ContentsPlaces` (`books/contents_places.h`) saves the places on the card, so that the viewer does not have to repeat the searches.
+It can also save an entry's *rank*: how many of the chapter's pages begin before the entry's place.
 
-After a whole chapter with anchors commits, the [shelf importer](shelf-importer.md) lends its idle ZIP window to `ChapterTitles`.
-It walks the contents for that document, finds the ids of up to 48 entries in one reading of the document's anchor pages, and saves the locations it finds.
-An entry pointing to the start of a document needs no search.
-A missing id and an id beyond the text use the usual lookup rules.
-A page that waits for the chapter's import waits for this scan too.
-For the longest document of *Ulysses*, with 64 entries, the scan reads the card 8 times and writes 4 sectors.
-The reader can abandon the scan at any step without losing the imported chapter.
-The locations that the scan has not written by then stay unsaved.
-The scan ends before another import can use the ZIP window.
+The file is beside the book's [bundle](bundle.md), and has the bundle's name with `.toc` appended.
+It holds only hints.
+If the file or an entry is missing or damaged, the viewer searches the anchor pages.
 
-The viewer consults the same locations when choosing a contents entry, finding a title, or trimming a neighboring document for [section numbering](section-pages.md).
-A miss falls back to the segment's anchors, which the viewer reads the same way.
-An existing bundle needs no conversion.
-A document imported before this cache was available can still require anchor searches.
+## When the places are saved
 
-Most page counts already give the exact number of starts before any heading.
-For a gap in a sparse count the reader can replay the missing starts in idle time and remember the exact rank at that heading.
-If the file is too short to hold that entry, the viewer first extends it, one sector per turn.
-The next lookup accepts the rank only for a matching place, both parts of the [pagination key](pagination-key.md), page total, and the range permitted by the retained starts.
-An entry keeps one rank, so another layout can replace it without changing the heading location or the page counts saved for other layouts.
-No section total is stored.
+After the [shelf importer](shelf-importer.md) has committed a whole chapter with ids, it runs [`ChapterTitles`](page-chrome.md#the-title-of-a-pages-part) in the memory of the ZIP window, which the import has finished using.
+`ChapterTitles` finds the ids of all the entries that point into the chapter, and saves their places.
+It does not save a place for an id that the chapter does not have, or for an id after the chapter's text.
+An entry without an id needs no place, because it points to the chapter's start.
 
-## File format and recovery
+This scan is part of the import, so a reader who waits for the chapter waits for the scan too.
+If the reader interrupts it, the chapter stays imported, and the places that the scan has not written stay unsaved.
+The viewer itself saves a place only together with a rank.
 
-Each group of 20 consecutive entries in contents order occupies one 512-byte sector.
+## When the ranks are saved
+
+A [page count](page-preparation.md#counting) usually knows the rank of an entry.
+The count of a long chapter keeps only some of the page starts, so an entry can be between two of them.
+In that case, the viewer lays out the missing pages while it is idle, and saves the rank.
+
+The viewer uses a saved rank only if the entry's place, the [pagination key](pagination-key.md), and the chapter's page count match.
+The rank must also be possible between the two starts that the count has.
+The file has room for one rank for each entry, so a rank for another layout replaces it.
+
+## The file
+
+Each group of 20 entries, in the order of the contents, has one 512-byte sector.
 Numbers are little-endian.
-The sector uses the [slot format](storage.md), kind `BNTP`, version 1, with the zero-based group number in the sequence field.
-Bytes 12 through 491 hold twenty 24-byte rows.
-The last four bytes hold the CRC-32 of the preceding 508 bytes.
+The sector is a [slot](storage.md) of kind `BNTP`, version 1, and its sequence field holds the number of the group, from 0.
+Bytes 12 to 491 hold 20 rows of 24 bytes, and the last four bytes hold the CRC-32 of the first 508.
 
 | Offset in a row | Bytes | Value |
 | ---: | ---: | --- |
-| 0 | 4 | Location key |
-| 4 | 4 | Block number plus one, or zero for an absent entry |
-| 8 | 4 | Character offset |
-| 12 | 4 | Layout key |
-| 16 | 4 | Chapter key |
-| 20 | 2 | Document page total, or zero for an absent rank |
-| 22 | 2 | Number of starts strictly before the heading |
+| 0 | 4 | Place key |
+| 4 | 4 | Block number plus 1, or 0 for no place |
+| 8 | 4 | Characters into the block |
+| 12 | 4 | Layout checksum of the pagination key |
+| 16 | 4 | Chapter checksum of the pagination key |
+| 20 | 2 | Page count of the chapter, or 0 for no rank |
+| 22 | 2 | Rank |
 
-The location key covers the EPUB directory, package, and contents table checksums, document number, segment directory checksum, block count, and both import versions.
-The reader checks the block and character limits before using a position.
-As with the page index, a checksum cannot prove a position is an actual line.
+The place key is a checksum of the book and the chapter as the bundle records them: the EPUB's directory, its package document, the contents, the document's number, the segment's directory and block count, and both versions of the import.
+If a later import changed the chapter, the key does not match, and the viewer ignores the place.
 
-An import fills gaps one sector per turn and combines changes to entries in the same sector.
-A torn write can discard the hints of that group.
-If the card cannot extend the file, the location or rank stays unsaved, and nothing waits for it.
-A missing file, failed read, or damaged sector never invalidates the bundle or its completed page counts.
-[Clearing a tour cache](book-viewer.md#clearing-the-cache-for-a-cold-tour) also removes this file.
+`ContentsPlaces` holds one sector in memory, and writes all changes to that sector together.
+If the file is too short for a group, it first extends the file by one sector in each step.
+If that fails, for example on a full card, the place or the rank stays unsaved.
+A power loss during a write can destroy the hints of that one group.
+
+[Clearing a book's cache](book-viewer.md#clearing-the-cache-for-a-cold-tour) deletes this file too.
 
 ## Tests
 
-Run `build/host/tests/reader_tests --gtest_filter='ContentsPlaces.*:ChapterTitles.*:BookViewer.*Heading*:BookViewer.ImportsTheChapterOfAChosenEntry*:BookViewer.GoesToThePlaceSaved*:TourCache.*'`.
-The tests cover group boundaries, interrupted writes, damaged or stale entries, sparse ranks on restart, and clearing a book's cache.
-They also compare the saved locations with a separate search for each id, and check that the viewer reads no anchor page where every location is saved.
+```
+./build/host/tests/reader_tests --gtest_filter='ContentsPlaces.*:ChapterTitles.*:BookViewer.*Heading*'
+```
+
+`tests/unit/reader/shelf_importer_test.cpp` tests the file, and `tests/unit/reader/chapter_titles_test.cpp` compares the saved places with a separate search for each id.
+The `BookViewer` tests cover ranks after a restart and after damage to the file.

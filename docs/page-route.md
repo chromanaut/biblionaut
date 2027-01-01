@@ -1,35 +1,51 @@
 # The page route
 
-The [book viewer](book-viewer.md) owns the page on the panel.
-`reader::PageRoute` holds the requests made since that page was shown.
-The last leg leads to the pending page.
-Earlier legs lead to pages skipped by subsequent presses.
+A reader can press again before the page that they requested is on the panel.
+If the press is the opposite of that request, the [book viewer](book-viewer.md) returns to the page where the request began.
+Otherwise, it skips the requested page and continues from there.
+For this, `PageRoute` (`books/page_route.h`) records the requests that the viewer has begun since the panel last showed a page of the book.
 
-## Taking a press
+Each request is a *leg* of the route, with its [goal](page-finder.md) for the page finder.
+The last leg leads to the pending page, which the viewer is finding, drawing, or showing.
+The earlier legs lead to the pages that later presses skipped.
 
-A menu request waits for the page to reach the panel.
-If the book has yet to show its first page, another turn can skip a page only once it has been drawn.
-With a page to return to, the opposite turn can reverse even during a search or when all sixteen slots are occupied.
-A page turn reverses another page turn and a chapter turn reverses another chapter turn.
+## A press while a page is pending
 
-The route returns the last skipped leg if one exists.
-Otherwise the viewer can keep the displayed page or draw it again when the menu or an import note has replaced it.
-The viewer also handles turns that lead beyond the book, using the same skipped destinations.
+`Pending()` decides what the viewer does with the press:
 
-## Goals and history
+- **Reverse**: the press is the opposite of the last leg.
+  Next page and previous page are opposites, and so are next chapter and previous chapter.
+  If the panel has shown a page of this book, the viewer can always reverse, even while it searches for the page or when the route is full.
+- **Advance**: the viewer skips the pending page, and begins a new leg from it.
+  This needs room in the route, and the finder must have found the page.
+  If the panel has not shown a page of this book yet, the viewer skips a page only after it has drawn the page.
+- **Wait**: the viewer keeps the press until the pending page is ready.
+  A press that opens the menu always waits until the panel shows the page.
 
-The route translates each turn into a [finder goal](page-finder.md).
-A note ends its chapter, so Down starts the next chapter.
-For Up, [page history](page-history.md) can repeat the original layout of a page the panel showed.
-Where it cannot, the viewer replaces the goal with that of a [counted page](page-preparation.md#the-page-that-holds-a-line) if it can.
-When the viewer tries a new body class, the route bypasses history and asks the finder to fill the previous page up to the current page's start.
-This preserves history if the viewer rejects the new layout.
-Before clearing the route, the viewer checks whether a single request for the next page led to the new page.
-Only that turn can contribute to [reading pace](reading-stats.md).
-Normal turns clear the pending route when the page reaches the panel and keep the history.
-Opening another book or changing the layout clears the history too.
+To reverse, the viewer calls `Back()`, which removes the last leg and returns the previous leg, which leads to the last skipped page.
+If the route has no other leg, the viewer stays on the [displayed page](displayed-page.md), and draws it again if a menu or a notice covers it.
+The viewer also uses `Back()` if a request finds no page, such as a turn past the start of the book.
+
+When the panel shows a page, the viewer clears the route.
+It first checks whether the route is a single request for the next page, because only such a turn counts for the [reading pace](reading-stats.md).
+
+## From a request to a goal
+
+`Append()` adds a leg, and makes its goal from the request and the current page.
+
+- A note about a chapter counts as the chapter's last page, so the next page after it is the start of the next chapter.
+- For the previous page, the [page history](page-history.md) gives the goal that shows a page as the reader saw it before.
+  If the history has no such page, the goal is the page that ends where the current page begins, or the end of the previous chapter.
+  The viewer replaces that goal with a [counted page](page-preparation.md#the-page-that-holds-a-line) if it can.
+- While the viewer tries another [body class](face-setting.md) for the book, the route does not use the history, because the recorded pages have another layout.
+  It keeps the history, which is still valid if the viewer rejects the new class.
+
+The viewer clears the history when it opens a book or changes the layout.
 
 ## Tests
 
-`tests/unit/reader/page_route_test.cpp` checks the bounds, reversal, menu and first-page rules, notes, and reuse of history.
-The viewer tests check that rapid presses, recovery, and cancellation show and save the expected page.
+```
+./build/host/tests/reader_tests --gtest_filter='PageRoute.*'
+```
+
+The `BookViewer` tests cover fast presses, recovery after a failure, and canceled imports.

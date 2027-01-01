@@ -1,11 +1,10 @@
-# books: the books on the card and what the reader does with them, with nothing
-# on a screen. It holds the shelf and the library's index, the importer, the
-# search for a page, a book's place, a page's pictures, and the reading
-# statistics.
+# books: what the firmware does with the books on the card, without a screen.
+# It holds the shelf and the library's index, the importer, the search for a
+# page, a book's place, a page's pictures, and the reading statistics.
 #
-# It does not link ui, or any part with a screen, so a file of it that includes
-# one of their headers does not compile. A piece that draws, or that reads the
-# saved settings, belongs in settings or in the part of its screen.
+# It does not link ui, or any part with a screen, so a file here that includes
+# one of their headers does not compile. Put a piece that draws, or that reads
+# the saved settings, into settings or into the part with its screen.
 add_library(bn_books STATIC
   src/book_epub.cpp
   src/book_importer.cpp
@@ -46,9 +45,9 @@ add_library(bn_books STATIC
   src/tour_cache.cpp
   src/workspace.cpp)
 target_include_directories(bn_books PUBLIC include)
-# A definition that a header of these parts reads goes on bn_books, which passes
-# it to every part above. Set on one of those alone, it would leave the
-# libraries with different versions of the same header.
+# Headers of this part read these definitions. Set them here, so that bn_books
+# passes them to every part above it. If only one part had a definition, the
+# libraries would compile different versions of the same header.
 if(BN_LIVE_FONTS)
   target_compile_definitions(bn_books PUBLIC BN_LIVE_FONTS=1)
 elseif(BN_GLYPH_TRIAL)

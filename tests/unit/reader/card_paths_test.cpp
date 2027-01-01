@@ -10,7 +10,8 @@ namespace {
 
 using bn::reader::BundleName;
 
-// The checksums are Python's zlib.crc32 of each path in lower case.
+// The expected checksums come from Python's zlib.crc32 of each path in lower
+// case.
 TEST(CardPaths, TakesAFileForABookByItsEndingInAnyCaseUnlessItIsHidden) {
   EXPECT_TRUE(bn::reader::IsBookName("Dune.epub"));
   EXPECT_TRUE(bn::reader::IsBookName("Dune.EPUB"));
@@ -31,7 +32,7 @@ TEST(CardPaths, NamesABookAsItsFileIsNamedWithoutTheEnding) {
 TEST(BundleName, IsTheEpubsNameAndTheChecksumOfItsPath) {
   EXPECT_EQ(BundleName("/books/Dune.epub"), "Dune~5dc9a6b3.bundle");
   EXPECT_EQ(BundleName("/books/a.b.epub"), "a.b~37581491.bundle");
-  // A name that does not end in .epub keeps its whole name.
+  // A name without .epub stays whole.
   EXPECT_EQ(BundleName("/books/notes.txt"), "notes.txt~2cd775c8.bundle");
 }
 
@@ -48,9 +49,10 @@ TEST(BundleName, TellsApartTwoEpubsOfOneNameInTwoFolders) {
 TEST(BundleName, CutsALongNameBetweenTwoCharacters) {
   std::string accents;
   for (int i = 0; i < 40; ++i) {
-    accents += "\xC3\xA9";  // é, two bytes.
+    accents += "\xC3\xA9";  // U+00E9, two bytes.
   }
-  // 'a' and 31 of the accents are 63 bytes; the 32nd would end past 64.
+  // 'a' and 31 accented letters are 63 bytes. Another letter would end past
+  // kBundleNameStart.
   const std::string name = BundleName("/books/a" + accents + ".epub");
   EXPECT_EQ(name, "a" + accents.substr(0, 62) + "~298d85f1.bundle");
   EXPECT_LE(name.size(), bn::reader::kBundleNameStart + 16);

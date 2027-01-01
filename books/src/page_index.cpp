@@ -77,7 +77,7 @@ PageIndexStatus PageIndex::Load(std::string_view epubPath, PageIndexEntry entry,
 
 PageIndexStatus PageIndex::Summarize(std::string_view epubPath, PageIndexEntry entry, layout::ChapterPlace cut,
                                      PageSummary& summary) noexcept {
-  // Only a summary leaves the file open with no work in progress.
+  // Only a summary leaves the file open after its operation has ended.
   const bool open = file_.IsOpen() && stage_ == Stage::kIdle && entry.documents == entry_.documents &&
                     entry.key.layout == entry_.key.layout;
   if (!open) {
@@ -152,8 +152,8 @@ PageIndexStatus PageIndex::Directory() noexcept {
   bool any = false;
   const std::uint32_t offset = Group(entry_) * kPair;
   if (file_.Size() > offset) {
-    // If a file ends partway through a pair, consider the same bytes
-    // that a save will leave after padding the directory with zeros.
+    // If the file ends within the pair, treats the missing bytes as zeros. A
+    // save writes zeros there.
     const auto available = std::min(kPair, file_.Size() - offset);
     if (available < kPair) {
       slots_.fill(0);
@@ -178,7 +178,7 @@ PageIndexStatus PageIndex::Directory() noexcept {
   return Locate();
 }
 
-// Finds the chapter's record in the sector of the directory that it holds.
+// Finds the chapter's record in the directory sector that slots_ holds.
 PageIndexStatus PageIndex::Locate() noexcept {
   record_ = LoadLe32(DirectorySlot(), OffsetAt(entry_));
   if (record_ < DirectoryBytes(entry_) || record_ % kSector != 0 || record_ > file_.Size()) {
@@ -190,7 +190,8 @@ PageIndexStatus PageIndex::Locate() noexcept {
 }
 
 PageIndexStatus PageIndex::Read() noexcept {
-  // Bound the offset before adding it, even on a card just short of 4 GB.
+  // Subtracts instead of adding to record_, because the sum could overflow in a
+  // file of almost 4 GB.
   if ((part_ + 1) * kSector > file_.Size() - record_) {
     return Miss();
   }
@@ -226,8 +227,8 @@ PageIndexStatus PageIndex::Read() noexcept {
       }
       continue;
     }
-    // Carry the last word across sectors. A summary is subject to the
-    // same validation as a load, even after we have passed the heading.
+    // previous_ may be from the previous sector. A summary checks the starts
+    // after the heading too, so that it rejects the same records as a load.
     if (first + i != 0 && !PageCount::ValidStretch(previous_, PageCount::Unpack(start), apart)) {
       return Miss();
     }
@@ -245,8 +246,8 @@ PageIndexStatus PageIndex::Read() noexcept {
     return Status::kMore;
   }
   if (source_) {
-    // A retry can see the previous attempt's directory write even if
-    // its final sync failed. Confirm durability before reporting success.
+    // The record may come from a save whose last sync failed, so the index
+    // syncs the file before it returns kOk.
     stage_ = Stage::kFinish;
     return Status::kMore;
   }
@@ -275,8 +276,8 @@ PageIndexStatus PageIndex::Miss() noexcept {
   if (!source_) {
     return Finish(Status::kMiss);
   }
-  // Append on a fresh sector. A failed append may have left a partial
-  // sector behind. Only the chapter directory ever changes in place.
+  // Appends the record at the next sector boundary, because a failed save may
+  // have left part of a sector at the end of the file.
   const std::uint64_t size = std::max(file_.Size(), DirectoryBytes(entry_));
   const std::uint64_t record = ((size + kSector - 1) / kSector) * kSector;
   kept_ = source_->Kept();

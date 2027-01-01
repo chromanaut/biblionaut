@@ -11,8 +11,9 @@
 
 namespace bn::reader {
 
-// A group of objects with a common lifetime. Rewind only when the last
-// owner has destroyed its object. The backing storage never moves.
+// Allocates objects one after another in a block of memory, which must outlast
+// all of them. The region reuses its space only after every object in it is
+// destroyed.
 class WorkspaceRegion final {
  public:
   WorkspaceRegion() = default;
@@ -50,9 +51,8 @@ class WorkspaceRegion final {
   std::size_t live_ = 0;
 };
 
-// Standalone readers and devices with PSRAM use ordinary new and delete.
-// A region always outlives its owners. No allocation can spill from a
-// region onto the heap.
+// Destroys an object and releases its space in `region`, or deletes the object
+// if there is no region.
 template <class T>
 struct WorkspaceDelete {
   WorkspaceRegion* region = nullptr;
@@ -74,6 +74,9 @@ struct WorkspaceDelete {
 template <class T>
 using WorkspacePtr = std::unique_ptr<T, WorkspaceDelete<T>>;
 
+// Creates a T in `region`, or on the heap if `region` is null. Returns null if
+// there is too little room. If the region is full, MakeIn() does not use the
+// heap instead.
 template <class T, class... Args>
 WorkspacePtr<T> MakeIn(WorkspaceRegion* region, Args&&... args) noexcept {
   if (region == nullptr) {
@@ -83,6 +86,7 @@ WorkspacePtr<T> MakeIn(WorkspaceRegion* region, Args&&... args) noexcept {
   return WorkspacePtr<T>(at ? ::new (at) T(std::forward<Args>(args)...) : nullptr, WorkspaceDelete<T>{region});
 }
 
+// Creates an array in the same way. Its elements are not initialized.
 template <class T, std::size_t Alignment = alignof(T)>
 WorkspacePtr<T[]> ArrayIn(WorkspaceRegion* region, std::size_t count) noexcept {
   static_assert(std::is_trivially_destructible_v<T>);
@@ -97,74 +101,93 @@ WorkspacePtr<T[]> ArrayIn(WorkspaceRegion* region, std::size_t count) noexcept {
   return WorkspacePtr<T[]>(at ? ::new (at) T[count] : nullptr, WorkspaceDelete<T[]>{region});
 }
 
-// How large a workspace's three blocks are, and how each use divides the first
-// two, in bytes. Code above every piece that borrows from the workspace adds
-// these up (reader/workspace_sizes.h), so the workspace knows none of them.
+// The sizes of a workspace's three blocks, and how each use divides the first
+// two, in bytes. The reader part computes them (reader/workspace_sizes.h) from
+// the sizes of the classes that use the workspace, so that this header does not
+// include those classes.
 struct WorkspaceSizes {
   std::size_t first = 0;   // The first block.
   std::size_t second = 0;  // The second block.
-  std::size_t small = 0;   // The third block, which Auxiliary() has in both uses.
-  // For pages, the part of the first block that PrepareDecoder() splits off as
+  std::size_t small = 0;   // The third block, which Auxiliary() returns in both uses.
+  // For pages: the part of the first block that PrepareDecoder() makes
   // Scratch().
   std::size_t scratch = 0;
-  // For an import, the part of the first block that Primary() has. Paths() has
-  // the rest.
+  // For an import: the part of the first block for Primary(). Paths() has the
+  // rest.
   std::size_t importer = 0;
-  // For pages, the parts of the second block that Secondary() and Check() have.
-  // PictureBuffers() has what is between them.
+  // For pages: the parts of the second block for Secondary() and Check().
+  // PictureBuffers() has the space between them.
   std::size_t layout = 0;
   std::size_t check = 0;
 
-  // Minimum first block for page decoding, including Scratch().
-  // Zero disables borrowing any surplus.
+  // For pages: how much of the first block PageCache() must leave, including
+  // Scratch(). If this is 0, PageCache() returns an empty span.
   std::size_t decoder = 0;
 
-  // Whether there are three blocks, and each part fits in its block.
+  // Returns whether each block has a size, and each part fits in its block.
   bool Fit() const noexcept {
     return first > 0 && second > 0 && small > 0 && scratch <= first && decoder <= first && importer <= first &&
            layout <= second && check <= second - layout;
   }
 };
 
-// The screen switcher owns the workspace blocks. The viewer can change their
-// use only between page and import lifetimes, after every borrower has
-// returned.
+// The memory that a device without PSRAM reserves at startup, and uses either
+// for the pages of a book or for an import. docs/import-memory.md lists what
+// borrows from each region.
+//
+// The screen switcher owns the workspace. SwitchTo() changes its use, and fails
+// while any object is still in a region. Used by one task.
 class ReaderWorkspace final {
  public:
   enum class Use : std::uint8_t { kPages, kImport };
-  // Allocates the blocks, for pages. Returns false, and allocates nothing, if
-  // they are allocated already, the sizes do not fit (WorkspaceSizes::Fit()) or
-  // the heap has no room.
+  // Allocates the blocks, and divides them for pages. Returns false and
+  // allocates nothing if the workspace is already reserved, if the sizes do not
+  // fit (WorkspaceSizes::Fit()), or if the heap has too little room.
   [[nodiscard]] bool Reserve(const WorkspaceSizes& sizes) noexcept;
   [[nodiscard]] bool SwitchTo(Use use) noexcept;
-  // Drop a reservation after a failed startup, once all borrowers have returned.
+  // Frees the blocks. Returns false if an object is still in a region.
   [[nodiscard]] bool Unreserve() noexcept;
   bool Reserved() const noexcept { return primary_ != nullptr; }
   std::size_t Bytes() const noexcept { return sizes_.first + sizes_.second + sizes_.small; }
 
-  // Either ZIP / image decoding or a section lookup, never both.
+  // For one borrower at a time: the decoder of a picture, a search for the
+  // sections of a book, or the library's title reader. Before PrepareDecoder(),
+  // this is the same region as Primary().
   WorkspaceRegion& Scratch() noexcept { return split_ ? scratch_ : first_; }
+  // Splits Scratch() from Primary(), if they are still joined. Returns false
+  // if the workspace is not in use for pages, or if an object is in Scratch().
   [[nodiscard]] bool PrepareDecoder() noexcept;
-  // Rejoin the decoder and scratch regions once both are idle. Layout
-  // and the buffers that serve cached picture rows can stay live.
+  // Joins Scratch() and Primary() again. Returns false if the workspace is not
+  // in use for pages, or if an object is in one of them. The other regions may
+  // hold objects.
   [[nodiscard]] bool RejoinPrimary() noexcept;
-  // Optional page data in the part of the import block that decoding
-  // never needs. Request it while Primary is idle and joined. The bytes
-  // survive decoder splits, but SwitchTo and Unreserve invalidate them.
-  // Reacquire the span before each use. A new grant starts zeroed.
+  // Returns the last `bytes` bytes of the first block, for optional data about
+  // pages. Returns an empty span if the rest of the block would be smaller than
+  // `minimumPrimary`, or than a picture's decoder needs
+  // (WorkspaceSizes::decoder).
+  //
+  // The first call must come while Primary() is empty and not split, and clears
+  // the memory. Later calls must request the same size, and return the same
+  // memory. SwitchTo() and Unreserve() invalidate the span, so call PageCache()
+  // again before each use.
   std::span<std::uint8_t> PageCache(std::size_t bytes, std::size_t minimumPrimary) noexcept;
+  // For pages, the decoder of a picture, the glyph source, or the library's
+  // title reader. For an import, the importer, and the memory of the XML parser
+  // and the chapter importer.
   WorkspaceRegion& Primary() noexcept { return first_; }
-  // Layout and the painter, or an import's buffers.
+  // For pages, the layout and the painter. For an import, the inflater's
+  // window, and the memory of the package reader and the table of rules.
   WorkspaceRegion& Secondary() noexcept { return second_; }
-  // The buffers that a page's pictures are read and made with, while the workspace
-  // is for pages. They have a region of their own because the viewer frees them
-  // while the layout stays, and a region reuses its space only once all of it is
-  // free.
+  // For pages, the buffers with which PagePictures reads and makes pictures.
+  // They have a separate region because the viewer frees them while the layout
+  // stays in Secondary().
   WorkspaceRegion& PictureBuffers() noexcept { return pictureBuffers_; }
-  // The EPUB file block while decoding pictures, or the chapter's
-  // character set during import. Neither needs a large allocation.
+  // For pages, the buffer for the EPUB's file while PagePictures makes a
+  // picture. For an import, the characters of a chapter.
   WorkspaceRegion& Auxiliary() noexcept { return auxiliary_; }
+  // For pages, the book shelf's check of an EPUB, or the library's index.
   WorkspaceRegion& Check() noexcept { return check_; }
+  // For an import, the table of a book's paths and the picture-size reader.
   WorkspaceRegion& Paths() noexcept { return paths_; }
 
  private:

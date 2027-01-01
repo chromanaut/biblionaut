@@ -17,82 +17,39 @@ namespace bn::reader {
 class BookShelf;
 class ContentsPlaces;
 
-// Finds the title of the part of a book that a page is in, from the entries
-// of the book's table of contents that its bundle keeps
-// (epub/book_bundle.h), for the line below the page.
+// Finds the entry of the table of contents that titles a page, and the section
+// of the book that the page belongs to. docs/page-chrome.md explains the rules
+// for titles, and docs/section-pages.md explains sections.
 //
-// A page's title is the label of the entry of the chapter's document that is
-// placed latest at or before the page's first line. Among entries placed at
-// the same line, it is the last in the contents' order, because a nested
-// entry that begins where its parent does is the more specific. Where none of
-// the chapter's entries is placed at or before the page, the title is the
-// label of the last entry in reading order in the latest earlier
-// document with entries, where there is one.
+// Call Begin() with a page's place, optionally UsePlaces(), and then Step()
+// until it returns false. A chapter can have any number of entries, so the
+// result covers only the pages around that place. Call Serves() before you use
+// the result for another page, and Begin() again if it returns false.
 //
-// To find the titles around a page, it reads the contents once, and finds
-// where in the chapter the id that each entry of the chapter's document
-// points to is. It takes the place that ContentsPlaces has saved for an
-// entry (UsePlaces()), and finds the others with a segment reader of its own.
-// Where it saves the places it finds, for the importer, it finds them all.
-// It allocates the reader, its page and the ids it looks for only then, about
-// 7.2 KB on the device, and frees them afterward. An entry with no id is
-// placed at the chapter's start. So is an entry that it cannot place: one
-// whose id the chapter does not have, or could not be read, or any entry with
-// an id where the memory is not free. At the chapter's start, an entry that
-// it placed there comes after every entry that it could not place, so it
-// titles the page; and among the entries that it could not place, the first
-// in the contents' order comes last, so that it titles the page where none
-// was placed there. Where only the chapter's start is imported
-// (epub::ChapterState::kStarted), an entry whose id the start does not have is
-// placed after the start, and titles no page of it. Once the whole chapter is
-// imported, the caller begins again.
+// A step reads at most kEntriesPerStep entries of the contents, looks up or
+// saves the place of one entry, or does one step of a segment reader. The
+// search allocates the reader only if it needs a place that is not saved, and
+// frees the reader at the end of the pass over the contents.
 //
-// It looks for the ids of many entries at once. It gathers entries from the
-// contents, at most kMostGathered of them and at most kMostGatheredIdBytes of
-// ids, and then reads the chapter's anchor pages from the first, comparing
-// each id there with those it gathered, until it has placed every entry or
-// has read every page. The order of the ids therefore does not matter, and an
-// id that the chapter has more than once is where the chapter has it first.
-// The contents and the segment share the file's buffer, and gathering first
-// means that the buffer changes between them once for each time it gathers,
-// not once for each entry. An anchor page that it cannot read ends the
-// reading: the entries not placed by then stay at the chapter's start, and
-// the titles serve no page, so the caller begins again with the next page.
-//
-// A document can have any number of entries, so it keeps a window of them
-// around the page: of the entries placed at or before the page, the
-// kEntriesBefore placed latest, and of those placed after it, the
-// kEntriesAfter placed earliest. The titles found serve each page whose title
-// the window decides (Serves()): a page before the earliest entry after the
-// page that the window left out, and, where it left out entries at or before
-// the page, at or after the earliest entry that it kept there. For any other
-// page, the caller begins again, around that page. Each time, it reads the
-// contents and places every entry of the chapter's document, so reading a
-// document of more entries than the window holds from its start to its end
-// costs that work about once more for each kEntriesAfter entries.
-//
-// The work goes a step at a time. A step reads the heads of at most
-// kEntriesPerStep entries of the contents, looks up or saves the place of one
-// entry, or takes one step of the segment reader. The step that reads an
-// anchor page also compares the page's ids, at most 512, with those gathered.
+// If the chapter does not have an entry's id, the entry counts as an entry at
+// the chapter's start. If only the start of the chapter is imported, that entry
+// titles no page. If a read or the allocation of the reader fails, the search
+// still ends, and Serves() then returns false for every page.
 //
 // Used by one task.
 class ChapterTitles {
  public:
-  // The most entries of a chapter that it keeps: placed at or before the
-  // page, and placed after it.
+  // The most entries kept at or before the page's start, and after it.
   static constexpr std::size_t kEntriesBefore = 8;
   static constexpr std::size_t kEntriesAfter = 24;
   // The most entries of the contents that a step reads.
   static constexpr std::size_t kEntriesPerStep = 16;
-  // The most entries whose ids it looks for in one reading of the anchor
-  // pages, and the most bytes of their ids, which hold the longest id.
+  // The most ids to look for in one pass over the anchor pages, and the most
+  // bytes of those ids. An id of the greatest length fits.
   static constexpr std::size_t kMostGathered = 48;
   static constexpr std::size_t kMostGatheredIdBytes = 640;
-  // The most bytes of a title that it reads. The line below the page shows the
-  // title, so this is the room that the line's drawer asks for, which cuts a
-  // longer title short at a whole character. PageChrome, which passes the title to
-  // the drawer, checks that the two are equal.
+  // The most bytes of a title that TitleAt() reads. PageChrome checks that this
+  // equals the size of the footer drawer's buffer for a title.
   static constexpr std::size_t kMostTitleBytes = 161;
 
   explicit ChapterTitles(WorkspaceRegion* scratch = nullptr) noexcept;
@@ -100,42 +57,52 @@ class ChapterTitles {
   ChapterTitles(const ChapterTitles&) = delete;
   ChapterTitles& operator=(const ChapterTitles&) = delete;
 
-  // Begins finding the titles around the page that begins at `place` in
-  // `chapter`, whose record is `record`, in the open `bundle`, whose file is
-  // `file`; then Step(). The bundle must stay open, with nothing else in
-  // progress in it, until the work is over or Forget(). Forgets the titles
-  // found before. With inherit off, find just the local boundaries for
-  // a neighbouring file without looking up its predecessor's anchors.
+  // Begins the search for the entries around the page that begins at `place` in
+  // `chapter`, whose record is `record`. `bundle` must stay open, and do no
+  // other work, until Step() returns false or you call Forget(). `file` is the
+  // bundle's file.
+  //
+  // A page before the chapter's first entry has the title of an entry in an
+  // earlier document. To find the right entry there, the search may need the
+  // ids of that document. Pass false for `inherit` if you need only the entries
+  // of this chapter.
   void Begin(epub::Bundle& bundle, core::BlockFile& file, std::size_t chapter, const epub::BundleChapter& record,
              layout::ChapterPlace place, bool inherit = true) noexcept;
-  // Optional cache for this scan. Only import writes positions.
+  // Uses the saved places of this search's entries (books/contents_places.h).
+  // With `update`, the search finds every id in the chapter instead, and saves
+  // the places. Only the importer does this. Call this after Begin().
   void UsePlaces(core::Storage& storage, const BookShelf& shelf, bool update = false) noexcept;
-  // Does one step of the work. Returns false once the work is over.
+  // Does one step of the search. Returns false once the search is over.
   bool Step() noexcept;
-  // Stops the work, frees the segment reader and forgets the titles.
+  // Stops the search, frees the segment reader, and forgets the result.
   void Forget() noexcept;
 
-  // Whether the titles are those of a chapter of which only the start was
-  // imported.
+  // Returns whether only the start of the chapter was imported when the search
+  // began. Once the whole chapter is imported, call Begin() again.
   bool OfStart() const noexcept { return ofStart_; }
-  // Whether the titles found serve the page that begins at `place` in
-  // `chapter`, or the titles being found are those around that page.
+  // Returns whether the result covers the page that begins at `place` in
+  // `chapter`. During the search, returns whether that page is the page passed
+  // to Begin().
   bool Serves(std::size_t chapter, layout::ChapterPlace place) const noexcept;
-  // The title of the page that begins at `place` in the chapter whose titles
-  // were found, as much of it as kMostTitleBytes holds. Empty where there is
-  // none, or it cannot be read. For a page that the titles found do not
-  // serve, it may be another part's title. The text stays valid until the
-  // next call, and it reads the bundle only when the title is another
-  // entry's.
+  // Returns the title of the page that begins at `place`, or its first
+  // kMostTitleBytes bytes. Returns an empty text if the page has no title, or
+  // if the title cannot be read. Call Serves() first. The text is valid until
+  // the next call. Reads the bundle unless the last call returned the same
+  // entry's title.
   std::string_view TitleAt(layout::ChapterPlace place) noexcept;
-  // The entry that gives that page its title, by its number in the contents'
-  // order, or none where the page has no title.
+  // Returns the number of that page's entry in the order of the contents, or
+  // nothing if the page has no title.
   std::optional<std::size_t> EntryAt(layout::ChapterPlace place) const noexcept;
 
-  // The documents whose page starts belong to the entry at the first
-  // line. Both document indices are inclusive. A cut in this document is
-  // a place, with {} for an open end. Cuts in another document need its
-  // anchors, which the counter resolves in the background.
+  // A section: the pages that one entry titles, or the untitled pages of one
+  // document before its first entry. It extends from `from` in document `first`
+  // to `until` in document `last`.
+  //
+  // `from` and `until` are places in the chapter of the search, and {} means
+  // that the section reaches the document's start or end. `fromEntry` and
+  // `untilEntry` are the entries at those places. If the section can begin or
+  // end within another document, `trimFirst` or `trimLast` is true, and the
+  // caller must find the place there with Edge().
   struct Section {
     std::size_t first = 0;
     std::size_t last = 0;
@@ -147,29 +114,34 @@ class ChapterTitles {
     bool trimLast = false;
     bool operator==(const Section&) const noexcept = default;
   };
+  // Returns the section of the page that begins at `place`, or nothing if the
+  // result does not cover that page.
   std::optional<Section> SectionAt(layout::ChapterPlace place) const noexcept;
-  // First or last entry in this document, in reading order. Used at
-  // either end of a section that crosses documents.
+  // The first or the last entry of the chapter in reading order. It is the
+  // place where a section begins or ends in another document. To find it, begin
+  // the search at the same end of that document.
   struct Boundary {
     layout::ChapterPlace place;
     std::uint16_t index = UINT16_MAX;
   };
+  // Returns the last entry, or the first if `last` is false. Returns nothing if
+  // the document has no entries or the search failed.
   std::optional<Boundary> Edge(bool last) const noexcept;
 
  private:
   enum class State : std::uint8_t {
     kNone,
-    kReading,  // Reading the contents;
-    kLookup,   // looking up an entry's saved place, or gathering the entry;
-    kOpening,  // opening the segment, to place the entries gathered;
-    kPlacing,  // reading an anchor page, to place them;
-    kSaving,   // saving their places.
-    kFound,
+    kReading,  // Reading the contents.
+    kLookup,   // Looking up the saved place of pending_, or gathering it.
+    kOpening,  // Opening the segment.
+    kPlacing,  // Reading an anchor page.
+    kSaving,   // Saving the places of the gathered entries.
+    kFound,    // The search is over.
   };
 
-  // An entry of the contents: where its label and its id are in the
-  // contents, which it is in the contents' order, where it is placed in the
-  // chapter, and whether it was placed there or could not be placed.
+  // An entry of the contents: where its label is in the contents, the label's
+  // length, its number, the length of its id, and its place. `placed` is false
+  // if its id was not found, and `place` is then the chapter's start.
   struct Entry {
     std::uint32_t labelAt = 0;
     std::uint16_t labelBytes = 0;
@@ -180,9 +152,7 @@ class ChapterTitles {
   };
   struct Placer;
 
-  // Whether `one` comes before `other` in the order in which the latest at or
-  // before a page titles it: by place, and at the same place as the class
-  // comment says.
+  // Returns whether `other` titles a page that begins at or after both entries.
   static bool Earlier(const Entry& one, const Entry& other) noexcept;
 
   void ReadStep() noexcept;
@@ -190,81 +160,84 @@ class ChapterTitles {
   void OpenStep() noexcept;
   void PlaceStep() noexcept;
   void SaveStep() noexcept;
-  // Gathers `pending_`. Returns false if there is no room for it before the
-  // entries gathered are placed.
+  // Adds `pending_` to the entries whose ids to look for. Returns false if
+  // there is no room. The caller must then find the gathered ids first.
   bool Gather() noexcept;
-  // Begins placing the entries gathered, by opening the segment if it is not
-  // open.
+  // Begins looking for the gathered ids. Opens the segment if it is not open.
   void BeginPlacing() noexcept;
-  // Begins reading the next anchor page, or ends the placing if every entry
-  // gathered is placed or there is no other page.
+  // Begins reading the next anchor page. Ends the pass if every id is found, or
+  // if there is no other page.
   void NextPage() noexcept;
-  // Places the entries gathered whose ids the anchor page just read has.
+  // Compares the ids of the anchor page with the gathered ids.
   void PlaceFromPage() noexcept;
-  // Ends the placing: saves the places first, where the caller asked for that.
+  // Ends the pass, and begins saving the places if UsePlaces() requested it.
   void EndPlacing() noexcept;
-  // Adds the entries gathered to the window, placed or not, and goes back to
-  // reading the contents.
+  // Adds the gathered entries to the window, and returns to reading the
+  // contents.
   void KeepGathered() noexcept;
-  // The segment cannot be opened: no entry with an id can be placed.
+  // Records that the segment cannot be opened, so no id can be found.
   void CannotPlace() noexcept;
-  // Adds `entry`, placed, to the window, or leaves it out.
+  // Adds `entry` to the window if it is near enough to the page.
   void Keep(const Entry& entry) noexcept;
-  // Whether the window serves the page that begins at `place`.
+  // Returns whether the window decides the title of the page at `place`.
   bool Covers(layout::ChapterPlace place) const noexcept;
   void Finish() noexcept;
-  // The entry that gives the page that begins at `place` its title, or null.
+  // Returns the entry that titles the page at `place`, or null.
   const Entry* TitleEntry(layout::ChapterPlace place) const noexcept;
-  // The label of `entry`, or none for null.
+  // Reads the label of `entry`. Returns an empty text for null.
   std::string_view Label(const Entry* entry) noexcept;
 
-  // The members are in the order that wastes the least room between them.
+  // The members are in an order that needs little padding.
   epub::Bundle* bundle_ = nullptr;
   core::BlockFile* file_ = nullptr;
   std::size_t chapter_ = 0;
-  std::size_t entry_ = 0;  // The next entry of the contents to read,
+  std::size_t entry_ = 0;  // The next entry of the contents to read.
   WorkspaceRegion* scratch_;
   core::Storage* storage_ = nullptr;
   const BookShelf* shelf_ = nullptr;
   WorkspacePtr<ContentsPlaces> places_;
   bool update_ = false;
   std::uint32_t key_ = 0;
-  WorkspacePtr<Placer> placer_;  // and what places the entries.
-  // How many entries the window keeps at or before the page, and after it.
+  WorkspacePtr<Placer> placer_;  // Exists only while there are ids to find.
+  // The number of entries in atOrBefore_ and after_.
   std::size_t atOrBeforeCount_ = 0;
   std::size_t afterCount_ = 0;
-  // The entry whose label is the title last read, and the title's length.
+  // The entry whose title label_ holds, and the title's length.
   const Entry* labelOf_ = nullptr;
   std::size_t labelBytes_ = 0;
   std::uint32_t at_ = 0;  // Where the next entry of the contents is.
-  // The page that it finds the titles around, and the earliest place of an
-  // entry after the page that the window left out.
+  // Where the page of the search begins, and the earliest entry after the page
+  // that is not in the window.
   layout::ChapterPlace target_;
   layout::ChapterPlace firstLeftOut_;
   std::uint16_t firstLeftOutIndex_ = UINT16_MAX;
-  Entry previous_;  // The entry for a page before all of the chapter's,
-  Entry pending_;   // and the entry being looked up.
+  Entry previous_;  // Titles a page before the chapter's first entry.
+  Entry pending_;   // The entry that LookupStep() works on.
   epub::BundleChapter record_{};
-  // The entries that the window keeps at or before the page, and after it.
+  // The window: the last entries at or before the page, and the first after it.
   std::array<Entry, kEntriesBefore> atOrBefore_{};
   std::array<Entry, kEntriesAfter> after_{};
   std::uint16_t previousDocument_ = 0;  // The document that previous_ points into.
+  // The next document with entries, or the number of documents if there is
+  // none, and whether one of its entries has no id.
   std::size_t nextDocument_ = 0;
   bool nextHasStart_ = false;
+  // Whether an entry of the previous document has an id, and whether that
+  // document has more than one entry.
   bool previousHasIds_ = false;
   bool previousHasSeveral_ = false;
   bool inherit_ = false;
-  bool ofStart_ = false;  // Only the start of the chapter is imported.
-  bool readingPrevious_ = false;
-  bool hasStart_ = false;
-  bool complete_ = false;
+  bool ofStart_ = false;
+  bool readingPrevious_ = false;  // Whether this is the second pass, over the previous document.
+  bool hasStart_ = false;         // Whether an entry is at the chapter's start.
+  bool complete_ = false;         // Whether every read has succeeded.
   State state_ = State::kNone;
   bool hasPrevious_ = false;
-  bool cannotPlace_ = false;  // The placer could not be allocated, or the segment opened.
-  // Whether the window left out entries at or before the page, and after it.
+  bool cannotPlace_ = false;  // Whether allocating the placer or opening the segment failed.
+  // Whether the chapter has entries before the window, and after it.
   bool leftOutBefore_ = false;
   bool leftOutAfter_ = false;
-  std::array<char, kMostTitleBytes> label_{};  // The title last read.
+  std::array<char, kMostTitleBytes> label_{};
 };
 
 }  // namespace bn::reader

@@ -25,11 +25,12 @@ ChapterPage PageOf(ChapterPlace first, ChapterPlace next) {
 
 constexpr ChapterPlace kEnd{.block = 30, .into = 0};
 
-// A page of the one character at `first`, which is on one counted page only.
+// Returns a page that holds only the character at `first`, and so is within one
+// counted page.
 ChapterPage OneCharacterAt(ChapterPlace first) { return PageOf(first, {.block = first.block, .into = first.into + 1}); }
 
-// The number of `page` of `chapter`, as the line below the page shows it: empty
-// where there is none.
+// Returns the number of `page` as the footer shows it, or an empty text if the
+// page has no number.
 std::string PageShown(const PageCount& count, std::size_t chapter, const ChapterPage& page) {
   std::array<char, 24> out{};
   return std::string(PageCount::Write(count.NumberOf(chapter, page), out));
@@ -38,14 +39,15 @@ std::string Shown(const PageCount& count, std::size_t chapter, ChapterPlace firs
   return PageShown(count, chapter, OneCharacterAt(first));
 }
 
-// Where the next page to lay out begins, while the chapter's first is shown.
+// Returns where the next page to lay out begins while the reader is on the
+// chapter's first page.
 std::optional<ChapterPlace> NextFirst(const PageCount& count) {
   const std::optional<PageCount::Page> next = count.Next({});
   return next ? std::optional<ChapterPlace>(next->first) : std::nullopt;
 }
 
-// Three pages: from the start, from 10 characters into block 12, and from
-// block 25.
+// Counts three pages, which begin at the chapter's start, 10 characters into
+// block 12, and at block 25.
 void CountThree(PageCount& count) {
   count.Begin(4);
   count.Add({}, PageOf({}, {.block = 12, .into = 10}), kEnd);
@@ -88,8 +90,7 @@ TEST(PageCount, NumbersAPageThatBeginsWhereACountedPageBegins) {
 TEST(PageCount, NumbersAnotherPageAsTheCountedPageThatHoldsItsLastLine) {
   PageCount count;
   CountThree(count);
-  // Pages that end before the second counted page's first line, at it, and
-  // past it.
+  // Pages that end before, at, and after the start of the second counted page.
   EXPECT_EQ(PageShown(count, 4, PageOf({.block = 5}, {.block = 12, .into = 9})), "1/3");
   EXPECT_EQ(PageShown(count, 4, PageOf({.block = 5}, {.block = 12, .into = 10})), "1/3");
   EXPECT_EQ(PageShown(count, 4, PageOf({.block = 5}, {.block = 12, .into = 11})), "2/3");
@@ -104,7 +105,7 @@ TEST(PageCount, NumbersThePageThatEndsTheChapterAsItsLastWhereverItBegins) {
                                    ChapterPlace{.block = 25}, ChapterPlace{.block = 29}}) {
     EXPECT_EQ(PageShown(count, 4, PageOf(first, kEnd)), "3/3") << first.block << "+" << first.into;
   }
-  // No page runs past the chapter's end.
+  // A page cannot end after the chapter does.
   EXPECT_EQ(PageShown(count, 4, PageOf({.block = 25}, {.block = 30, .into = 1})), "");
 }
 
@@ -114,7 +115,7 @@ TEST(PageCount, SaysWhereThePagesAroundALineBegin) {
   count.Begin(4);
   EXPECT_FALSE(count.StartAt({}));
   EXPECT_FALSE(count.StartBefore({.block = 5}));
-  // It knows the pages counted so far before it has counted them all.
+  // An unfinished count knows the pages counted so far.
   count.Add({}, PageOf({}, {.block = 12, .into = 10}), kEnd);
   EXPECT_EQ(count.StartAt({.block = 12, .into = 9}), ChapterPlace{});
   EXPECT_FALSE(count.StartAt({.block = 12, .into = 10}));
@@ -130,7 +131,7 @@ TEST(PageCount, SaysWhereThePagesAroundALineBegin) {
   EXPECT_EQ(count.StartBefore({.block = 25}), (ChapterPlace{.block = 12, .into = 10}));
   EXPECT_EQ(count.StartBefore({.block = 25, .into = 1}), ChapterPlace{.block = 25});
   EXPECT_EQ(count.StartBefore(kEnd), ChapterPlace{.block = 25});
-  // A page that the pager could not lay out leaves no start to rely on.
+  // A count that failed returns no starts.
   count.Begin(4);
   count.Add({}, PageOf({}, {.block = 3}), kEnd);
   count.LayoutFailed();
@@ -206,9 +207,8 @@ TEST(PageCount, RejectsOutOfOrderStartsAndPagesPastTheEnd) {
   EXPECT_FALSE(count.NumberOf(4, OneCharacterAt({.block = 31})));
 }
 
-// A chapter whose pages begin where `starts` says, the first at its start, and
-// what the book viewer does to count it: it lays out the page that the count
-// asks for, and passes it on.
+// A chapter whose pages begin at `starts`, and its count. Lays out the pages
+// that the count requests, as the book viewer does.
 class Counted {
  public:
   explicit Counted(std::vector<ChapterPlace> starts) : starts_(std::move(starts)) {
@@ -217,8 +217,8 @@ class Counted {
     count.Begin(0);
   }
 
-  // Lays out the next page while the page that begins at `shown` is shown.
-  // Returns false where the count asks for none.
+  // Lays out one page for the count while the page at `shown` is shown. Returns
+  // false if the count requests none.
   bool Step(ChapterPlace shown) {
     const std::optional<PageCount::Page> next = count.Next(shown);
     if (!next) {
@@ -235,21 +235,20 @@ class Counted {
     ++laidOut;
     return true;
   }
-  // Counts the whole chapter.
   void CountChapter() {
     while (!count.Done() && Step({})) {
     }
   }
-  // Lays out what the page that begins at `shown` still needs, and returns how
-  // many pages that took.
+  // Lays out every page that the count requests for the page at `shown`, and
+  // returns how many.
   std::size_t Settle(ChapterPlace shown) {
     const std::size_t before = laidOut;
     while (Step(shown)) {
     }
     return laidOut - before;
   }
-  // The number of the page that begins at `first`: how many pages begin at or
-  // before it.
+  // Returns the number of the page at `first`, which is how many pages begin at
+  // or before it.
   std::size_t NumberOf(ChapterPlace first) const {
     const auto before = [](ChapterPlace a, ChapterPlace b) {
       return a.block != b.block ? a.block < b.block : a.into < b.into;
@@ -267,8 +266,8 @@ class Counted {
   ChapterPlace end_;
 };
 
-// A chapter of `pages` pages, each of which begins a block. About 4 KB of it is
-// the count, more than a test's stack should hold.
+// Returns a chapter of `pages` pages, each of which begins a block. It is on
+// the heap because the count is large for a stack.
 std::unique_ptr<Counted> OnePageABlock(std::size_t pages) {
   std::vector<ChapterPlace> starts;
   starts.reserve(pages);
@@ -279,8 +278,8 @@ std::unique_ptr<Counted> OnePageABlock(std::size_t pages) {
 }
 
 TEST(PageCount, SaysWhereThePagesOfALongChapterBeginOnceItKnows) {
-  // Every fourth page is kept. The pages between are known once they have been
-  // laid out again.
+  // The count keeps every fourth start, and learns the others when the test
+  // lays out the pages again.
   const auto chapter = OnePageABlock(2000);
   chapter->CountChapter();
   const PageCount& count = chapter->count;
@@ -293,7 +292,8 @@ TEST(PageCount, SaysWhereThePagesOfALongChapterBeginOnceItKnows) {
   EXPECT_EQ(count.StartAt({.block = 101, .into = 5}), ChapterPlace{.block = 101});
   EXPECT_EQ(count.StartAt({.block = 102}), ChapterPlace{.block = 102});
   EXPECT_FALSE(count.StartAt({.block = 102, .into = 1}));
-  // A page that ends past those has no number, unless it begins where one does.
+  // A page that ends after the known starts has a number only if it begins at a
+  // known start.
   EXPECT_EQ(PageShown(count, 0, PageOf({.block = 101}, {.block = 102, .into = 1})), "102/2000");
   EXPECT_EQ(PageShown(count, 0, PageOf({.block = 100, .into = 5}, {.block = 102, .into = 1})), "");
   EXPECT_EQ(count.StartBefore({.block = 102}), ChapterPlace{.block = 101});
@@ -347,9 +347,9 @@ TEST(PageCount, NeedsNoSecondLayoutWalkingForwardAtAnySpacing) {
 }
 
 TEST(PageCount, NumbersTheTargetAndPagesBeforeItWhateverTheChaptersLength) {
-  // Chapters of each distance between the pages kept, up to the longest, with
-  // pages that begin partway down a block or some blocks on, read by turning
-  // pages both ways and by jumping.
+  // Chapters for every distance between kept starts, up to the longest chapter.
+  // Pages begin inside blocks and several blocks apart. The test turns pages in
+  // both directions, and jumps.
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same chapters every run, so that a failure can be found again.
   std::mt19937 random(20261217);
   const auto draw = [&random](std::size_t below) { return static_cast<std::size_t>(random()) % below; };
@@ -383,12 +383,13 @@ TEST(PageCount, NumbersTheTargetAndPagesBeforeItWhateverTheChaptersLength) {
       } else {
         at = at == 0 ? 0 : at - 1;
       }
-      // Where the page shown begins: where a counted page does, or a little on.
+      // The page shown begins at a counted start, or one character after it.
       ChapterPlace shown = chapter->Starts()[at];
       shown.into += static_cast<std::uint32_t>(draw(2));
       const std::size_t laidOut = chapter->Settle(shown);
       EXPECT_LE(laidOut, (jumped || turn == 0 ? 2 : 1) * (PageCount::kMostApart - 1));
-      // Only the prefix through the target and the preceding stretch are needed.
+      // The count must know the starts up to the target, and the previous
+      // stretch.
       for (std::size_t page = at < 2 ? 0 : at - 2; page <= at; ++page) {
         for (std::uint32_t on = 0; on <= (page == at ? shown.into - chapter->Starts()[at].into : 1U); ++on) {
           ChapterPlace first = chapter->Starts()[page];
@@ -406,8 +407,8 @@ TEST(PageCount, NumbersTheTargetAndPagesBeforeItWhateverTheChaptersLength) {
 }
 
 TEST(PageCount, NumbersAnyPageOnceItKnowsTheStartsUpToItsEnd) {
-  // Pages of up to three counted pages' length that begin anywhere, one after
-  // another and after jumps.
+  // Pages that begin anywhere and are up to three counted pages long, in order
+  // and after jumps.
   // NOLINTNEXTLINE(bugprone-random-generator-seed): the same pages every run, so that a failure can be found again.
   std::mt19937 random(20261226);
   const auto draw = [&random](std::size_t below) { return static_cast<std::size_t>(random()) % below; };
@@ -441,8 +442,8 @@ TEST(PageCount, NumbersAnyPageOnceItKnowsTheStartsUpToItsEnd) {
 }
 
 TEST(PageCount, KeepsThePagesOfAStretchWhereTheReaderTurnsBackBeforeItHasThemAll) {
-  // Every sixteenth page is kept, and the page shown changes after five of its
-  // stretch's fifteen are laid out again.
+  // The count keeps every sixteenth start. The page shown changes after the
+  // test has laid out five of its stretch's fifteen pages again.
   const auto chapter = OnePageABlock(PageCount::kMostPages);
   chapter->CountChapter();
   const ChapterPlace shown{.block = 1607, .into = 0};
@@ -450,7 +451,7 @@ TEST(PageCount, KeepsThePagesOfAStretchWhereTheReaderTurnsBackBeforeItHasThemAll
     ASSERT_TRUE(chapter->Step(shown));
   }
   EXPECT_EQ(Shown(chapter->count, 0, shown), "");
-  // The stretch after the next: the count has nothing that it needs yet.
+  // For a page two stretches later, the count has none of the starts.
   EXPECT_EQ(chapter->Settle({.block = 1640, .into = 0}), 23U);
   EXPECT_EQ(chapter->Settle(shown), 17U);
   EXPECT_EQ(Shown(chapter->count, 0, shown), "1608/15360");
@@ -461,7 +462,8 @@ TEST(PageCount, KeepsTheTotalAndPartialStretchWhenALookupFails) {
   chapter->CountChapter();
   PageCount& count = chapter->count;
   const ChapterPlace target{.block = 10};
-  // Every fourth page is kept. Recover the start at 9, then fail at 10.
+  // The count keeps every fourth start. The test lays out the page that gives
+  // the start at block 9, and fails to lay out the next.
   ASSERT_TRUE(chapter->Step(target));
   count.LayoutFailed();
   EXPECT_TRUE(count.Done());
@@ -503,7 +505,7 @@ TEST(PageCount, FailsWhereAPageLaidOutAgainRunsPastItsStretch) {
   const ChapterPlace shown{.block = 5, .into = 0};
   ASSERT_TRUE(chapter->count.Next(shown).has_value());
   EXPECT_TRUE(chapter->count.NumberOf(0, OneCharacterAt({.block = 4})).has_value());
-  // The next page that the count keeps begins at block 6.
+  // The next kept start is at block 6, so this page skips the start at block 5.
   chapter->count.Add(shown, PageOf({.block = 4}, {.block = 6, .into = 0}), chapter->End());
   chapter->count.Resume();
   EXPECT_FALSE(chapter->count.Done());
@@ -524,8 +526,8 @@ TEST(PageCount, GivesUpOnAChapterOfMorePagesThanItCounts) {
 }
 
 TEST(PageCount, KeepsNothingOfALongChapterForTheNext) {
-  // The second chapter's pages begin elsewhere than the first's, so a place
-  // left over from the first would give a page of the second a wrong number.
+  // The two chapters have different starts, so a start that remained from the
+  // first would give a page of the second a wrong number.
   const auto chapter = OnePageABlock(2000);
   chapter->CountChapter();
   static_cast<void>(chapter->Settle({.block = 6, .into = 0}));

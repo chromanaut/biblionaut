@@ -10,38 +10,62 @@
 
 namespace bn::reader {
 
-// An import the reader is waiting for. The viewer responds to requests for
-// memory and the bundle file, and chooses the page to show after recovery.
-// See docs/foreground-import.md.
+// Runs an import for which the reader is waiting, of a chapter or of a new
+// bundle (docs/foreground-import.md). Begin it, or take over an import ahead,
+// and then call Step() and do what each result requires until the result is
+// kReady, kBundleEnded, kUnreadable, or kNoMemory. Used by one task.
 class ForegroundImport final {
  public:
   ForegroundImport(BookShelf& shelf, ShelfImporter& importer) noexcept : shelf_(shelf), importer_(importer) {}
-  // With `start`, the reader waits only for the start of the chapter, where
-  // that is worthwhile (WantedStart).
+  // BeginChapter() begins importing chapter `chapter`, or only its start
+  // (ShelfImporter::BeginChapter()). BeginBundle() begins making the bundle of
+  // the book that the shelf could not open. TakeOver() continues the import of
+  // a chapter that ImportAhead began, and calls ShelfImporter::StopAfter().
+  // `now` is when the reader began to wait.
   void BeginChapter(std::size_t chapter, std::uint64_t now, WantedStart start = {}) noexcept;
   void BeginBundle(std::string_view madeBy, std::uint64_t now) noexcept;
   void TakeOver(std::uint64_t now, const WantedStart& start = {}) noexcept;
 
+  // Return whether the import makes a bundle, whether the viewer canceled it,
+  // and whether it failed.
   bool Making() const noexcept { return making_; }
   bool Canceled() const noexcept { return outcome_ == Outcome::kCanceled; }
   bool Failed() const noexcept { return outcome_ == Outcome::kFailed; }
+  // Call NeedRoom() if the importer does not fit in the free memory. Step() then
+  // does nothing until RoomAvailable().
   bool WaitingForRoom() const noexcept { return stage_ == Stage::kRoom; }
   void NeedRoom() noexcept { stage_ = Stage::kRoom; }
+  // NoteDue() returns whether the reader has waited for `delay` microseconds
+  // without a note. Call NoteDrawn() after drawing one.
   void NoteDrawn() noexcept { noteDrawn_ = true; }
   bool NoteDue(std::uint64_t now, std::uint64_t delay) const noexcept {
     return !noteDrawn_ && !Canceled() && stage_ == Stage::kImporting && now - beganUs_ >= delay;
   }
 
-  // The viewer must allocate on kAllocate and close the finder on kLend,
-  // then step again. kEnd asks it to call End with the page restoration.
+  // The result of a call, and what the caller must do:
+  //
+  //   kMore         call Step() again
+  //   kAllocate     allocate the importer, and then call Step(), or NeedRoom()
+  //                 if that fails
+  //   kLend         stop all other reads of the bundle, and then call Step()
+  //   kEnd          call End()
+  //   kReady        nothing: the import has ended, and the bundle is open
+  //   kBundleEnded  nothing: the making of a bundle has ended
+  //   kUnreadable   nothing: the shelf could not open the bundle again, for the
+  //                 reason that WhyUnreadable() returns
+  //   kNoMemory     nothing: the memory of the pages could not be allocated
   enum class Work : std::uint8_t { kMore, kAllocate, kLend, kEnd, kReady, kBundleEnded, kUnreadable, kNoMemory };
   [[nodiscard]] Work Step() noexcept;
-  // Continue after the viewer retries allocation without the panel buffers.
+  // Call this after NeedRoom(), when you have tried to allocate the importer
+  // again. If `allocated` is false, the import fails.
   [[nodiscard]] Work RoomAvailable(bool allocated) noexcept;
-  // Cancellation during a reopen changes the destination but cannot end
-  // the importer again or interrupt the shelf's recovery.
+  // Cancels the import. If the shelf is opening the bundle again, returns kMore,
+  // because the shelf has to finish first.
   [[nodiscard]] Work Cancel() noexcept;
 
+  // Frees the importer, and then calls `restore`, which allocates the memory of
+  // the pages again and returns false if it cannot
+  // (ShelfImporter::EndAndRestore()).
   template <typename Restore>
   [[nodiscard]] Work End(Restore restore) noexcept {
     const auto result = importer_.EndAndRestore(restore);
@@ -57,6 +81,7 @@ class ForegroundImport final {
     }
     return BeginReopen();
   }
+  // Returns the reason for kUnreadable.
   std::string_view WhyUnreadable() const noexcept { return why_; }
 
  private:

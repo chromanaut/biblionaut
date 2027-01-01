@@ -1,42 +1,53 @@
 # Foreground imports
 
-A reader may be waiting for a chapter or for a new bundle.
-`reader::ForegroundImport` coordinates that wait and shares one [shelf importer](shelf-importer.md) with [imports ahead](import-ahead.md).
-The [viewer](book-viewer.md) keeps control of the display and the page to visit next.
+`ForegroundImport` (`books/foreground_import.h`) runs an import for which the reader is waiting: a chapter that the next page needs, or the bundle of a new book.
+It steps the same [shelf importer](shelf-importer.md) as an [import ahead](import-ahead.md).
+Its results tell the [book viewer](book-viewer.md) when to allocate memory, when to stop reading the [bundle](bundle.md), and when the import is over.
+The viewer controls the panel, and chooses the page to show afterward.
 
-## Starting and making room
+## Starting
 
-The viewer passes on how much of the chapter the page needs, as the [page finder](page-finder.md#the-start-of-a-chapter) works it out, so for the first page of a long chapter the reader waits only for [its start](chapter-import.md#the-start-of-a-chapter).
-Taking over a chapter in progress starts the wait timer at the press and keeps the work already done.
-The importer then stops as soon as it has enough of the chapter for the page.
-A new chapter needs the importer straight away.
-A bundle needs it only after the shelf importer finds the EPUB.
-Before the shelf lends the bundle for update, the viewer closes the finder.
+The [page finder](page-finder.md#the-start-of-a-chapter) computes how much of a chapter the page needs.
+For the first page of a long chapter, the reader therefore waits only for [its start](chapter-import.md#the-start-of-a-chapter).
 
-If allocation fails beside the panel, the viewer shows a note before giving up the remaining page buffers.
-The viewer [retries allocation](import-memory.md) once the panel has finished reading the note.
-Otherwise a note is due only if the wait reaches the threshold and the viewer has yet to draw one.
+If an import ahead is already importing the chapter, `TakeOver()` continues that import, and stops it when it has imported enough for the page.
+If the page is at an element's id, the import continues to the end of the chapter, because the importer may have passed that element already.
+`ForegroundImport` then measures the reader's wait from the press, not from the start of the import ahead.
 
-If the place of the page shown falls due during a chapter's import, the viewer [saves it](reading-progress.md#saving) between the import's steps, once the panel is at rest.
-The save has at most one file open at a time beside the importer's.
-It waits while the importer commits the chapter.
-A card that rejects this write also [finishes the bundle's file](storage.md#writes-that-the-card-rejects), if the importer has written to it since the last sync, so the import then fails as it does where the card rejects a write of its own.
-The viewer shows the note for that failure, and imports the chapter once the reader has opened and closed the menu.
+## Memory and the note
 
-## Returning the bundle
+For a chapter, the viewer allocates the importer immediately.
+For a bundle, it waits until the shelf importer has found the EPUB (`Work::kAllocate`).
+The viewer first tries to allocate the importer while it keeps the panel's buffers.
+If that fails, it shows a note, and calls `NeedRoom()`.
+It [frees the panel's buffers and tries again](import-memory.md) when the panel has received the note.
 
-Both kinds of import call `ShelfImporter::EndAndRestore()`.
-The importer releases the file and its memory first.
-The viewer then restores any borrowed page memory.
-Failure here stops the viewer before it can use missing buffers.
+If the allocation succeeds, the viewer shows the note only after the reader has waited for a while (`NoteDue()`).
+A note needs a separate refresh of the panel, so the viewer shows none for a short import.
 
-An interrupted commit can leave the chapter records uncertain.
-The shelf reopens the bundle in steps before the viewer uses it again.
-Cancellation at this point changes what happens after recovery and lets the reopen finish.
-The viewer decides whether to resume the search, return to a skipped or displayed page, show a failure note, or sleep.
-A newly made bundle follows the usual book opening path.
+Before the shelf lends the bundle's file (`Work::kLend`), the viewer closes the page finder, which reads the bundle.
 
-## Checks
+## Saving the place during an import
 
-The `ForegroundImport` tests in `tests/unit/reader/shelf_importer_test.cpp` interrupt a failed commit during recovery and simulate a failed restoration after cancellation.
-The viewer's import tests exercise real page turns, bundle creation, and notes.
+If the reader's place is [due to be saved](reading-progress.md#saving), the viewer saves it between two steps of the import, when the panel is idle.
+It does not save while the importer commits a chapter.
+
+If the card rejects this write, the importer's next access to the bundle's file [can fail too](storage.md#writes-that-the-card-rejects).
+The import then fails, and the viewer shows a note.
+The viewer tries the import again when the reader opens and closes the menu.
+
+## Ending
+
+`End()` frees the importer, and then calls the viewer's function that allocates the memory of the pages again.
+If that allocation fails, the viewer stops, because it cannot show a page without the memory.
+
+If a commit was interrupted or failed, the shelf then opens the bundle again, in steps.
+`Cancel()` does not stop these steps, because the viewer needs the bundle for any page that it shows next.
+
+After that, the viewer looks for the page again, returns to an earlier page, shows a note about the failure, or sleeps.
+If the import made a bundle, the viewer then opens the book in the usual way.
+
+## Tests
+
+The `ForegroundImport` tests in `tests/unit/reader/shelf_importer_test.cpp` cancel an import while the shelf opens the bundle again after a failed commit, and make the allocation of the pages' memory fail.
+The book viewer's tests cover the notes, the new bundles, and the page after an import.

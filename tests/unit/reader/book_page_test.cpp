@@ -72,8 +72,7 @@ TEST(BookPage, IsTheSameTextOnlyWithTheSameChapterAndTheSamePlaces) {
   EXPECT_FALSE(page.SameText(BookPage::OfText(5, Lines(3, 9))));
   EXPECT_FALSE(page.SameText(BookPage::OfText(4, Lines(2, 9))));
   EXPECT_FALSE(page.SameText(BookPage::OfText(4, Lines(3, 8))));
-  // Two notes at one place are not the same text, and neither are two pages
-  // that do not exist.
+  // A page without text is not the same text as any page, even itself.
   const BookPage note = BookPage::OfNote(4, BookNote::kRefused, {});
   EXPECT_FALSE(note.SameText(note));
   EXPECT_FALSE(BookPage().SameText(BookPage()));

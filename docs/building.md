@@ -287,6 +287,7 @@ cmake --build --preset host-release --target fonts
 tools/idf -DBN_BOOK_VIEWER=ON build
 ```
 
+To use your own serif or sans on a device, see [Choose reading fonts for a device](fonts.md#choose-reading-fonts-for-a-device).
 The `fonts` target builds the [reader partition](fonts.md#built-in-font-partition) with thirteen reading and symbol files, their measurement plans, fifteen script fonts, and Barlow for the interface.
 The reader draws book text on demand with FreeType.
 Portions of this software are copyright The FreeType Project (https://freetype.org).

@@ -144,7 +144,26 @@ add_custom_command(OUTPUT "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts
   DEPENDS bn-font bn-builtin-pack ${bn_builtin_presets} ${BN_FONT_FILES_noto} ${BN_FONT_FILES_barlow}
           ${bn_builtin_licenses} "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
   VERBATIM)
-add_custom_target(fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt")
+add_custom_target(builtin-fonts DEPENDS "${bn_builtin_dir}/fonts.bin" "${bn_builtin_dir}/fonts-update.bin" "${bn_builtin_dir}/fonts-notices.txt")
+
+# User files live outside the download cache and can change independently
+# of the preset. Repack on each explicit request. Tests keep the Noto pack.
+set(BN_READING_FONTS "" CACHE FILEPATH "Preset for the reader's serif and/or sans family")
+if(BN_READING_FONTS)
+  set(bn_reading_dir "${CMAKE_BINARY_DIR}/reading")
+  add_custom_target(fonts
+    BYPRODUCTS "${bn_reading_dir}/fonts.bin" "${bn_reading_dir}/fonts-update.bin"
+               "${bn_reading_dir}/fonts.crc" "${bn_reading_dir}/fonts-notices.txt"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${bn_reading_dir}"
+    COMMAND bn-builtin-pack --reading "${BN_READING_FONTS}" "${bn_presets}" "${BN_FONTS_DIR}" "${bn_reading_dir}"
+    COMMAND ${CMAKE_COMMAND} -DSCRIPT_FONTS=ON -DCUSTOM_READING=ON "-DLICENSES=${bn_builtin_licenses}"
+            "-DOUT=${bn_reading_dir}/fonts-notices.txt" -P "${CMAKE_CURRENT_SOURCE_DIR}/notices.cmake"
+    DEPENDS bn-builtin-pack "${BN_READING_FONTS}" ${BN_FONT_FILES_noto} ${BN_FONT_FILES_barlow} ${bn_builtin_licenses}
+    VERBATIM)
+else()
+  add_custom_target(fonts)
+  add_dependencies(fonts builtin-fonts)
+endif()
 
 if(BN_SHAPING_CHECK)
   add_executable(bn-shape shape_main.cpp shaping_trial.cpp)

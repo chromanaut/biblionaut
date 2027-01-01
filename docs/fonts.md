@@ -8,6 +8,7 @@ The desktop and the command-line tools use the file size to read a regular file 
 If the size is unavailable, they read blocks until the end of the file.
 
 - To try the reader, follow the [desktop walkthrough](../README.md#try-it-on-your-desktop).
+- To choose device typefaces, see [Choose reading fonts for a device](#choose-reading-fonts-for-a-device).
 - To choose desktop typefaces, start with the [built-in presets](#the-presets) or [make a custom image](#making-the-image).
 - To install an image, see [fonts on a device](#fonts-on-a-device) or the [complete X4 and X3 setup](building.md#install-the-reader-on-an-x4-or-x3).
 
@@ -59,7 +60,7 @@ They are U+F730 to U+F739, where the Adobe Glyph List puts them (`zerooldstyle` 
 ## Built-in font partition
 
 The book viewer reads ten reading faces and three symbol faces directly from TrueType files.
-Noto Serif and Noto Sans each supply regular, bold, italic, and bold italic.
+By default, Noto Serif and Noto Sans each supply regular, bold, italic, and bold italic.
 Noto Sans Mono supplies regular and bold.
 Build the version 7 partition with `cmake --build --preset host-release --target fonts`.
 Use `builtin/fonts.bin` on first installation to initialize all 14 MiB including the empty glyph store.
@@ -155,6 +156,62 @@ Its [memory budget](render-check.md#font-memory-budgets) sets separate limits fo
 The [SD cache](render-check.md#reusing-glyphs-from-the-sd-card) looks for pictures on the card only when both RAM and flash miss.
 Its [range indexes](render-check.md#sd-cache-layout) locate a picture directly and share group reads across glyphs on the page.
 Neither the files nor the plans take up space in the application image.
+
+### Choose reading fonts for a device
+
+To replace the serif, the sans, or both, save a [preset](#making-the-image) such as `fonts/reading.preset`.
+Git ignores personal presets and fonts in that directory.
+Give each replacement a distinct name and four TrueType files.
+Paths are relative to the preset and can contain spaces.
+
+```text
+family serif My Serif
+serif regular     My Serif/Regular.ttf
+serif italic      My Serif/Italic.ttf
+serif bold        My Serif/Bold.ttf
+serif bold-italic My Serif/Bold Italic.ttf
+```
+
+For the sans, use `family sans` and four `sans` lines.
+Each role you omit keeps its Noto family.
+The reader keeps Barlow for the interface, Noto Sans Mono, the script fonts, and all three symbol fonts.
+The selected sans also supplies common characters in mixed-script text.
+A replacement with fewer characters may leave gaps.
+
+```sh
+cmake --preset host-release -DBN_READING_FONTS="$PWD/fonts/reading.preset"
+cmake --build --preset host-release --target fonts
+```
+
+Each request rebuilds the custom pack in `build/host-release/reading` so it picks up changes to the files.
+The packer checks the page limits, reopens each face, and writes the thirteen file checksums to `fonts.crc` in directory order.
+The notices cover the bundled fonts only.
+Check the terms of your own fonts before sharing an image.
+
+For an A4 with Biblionaut already installed, build the reader with those checksums and check the image offline.
+For [another board](building.md#other-boards), change the board and any required panel options.
+
+```sh
+pack="$PWD/build/host-release/reading"
+tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON \
+  -DBN_FONT_CHECKSUMS="$pack/fonts.crc" -DBN_FONTS_IMAGE="$pack/fonts.bin" \
+  build bn_fonts_image
+```
+
+Once the [reader is idle](building.md#when-to-reset-or-flash), use its [configured device name](building.md#which-device) to install both together.
+
+```sh
+tools/idf --board eegoreada4 --device a4 reader-flash
+```
+
+`reader-flash` writes the app and the selected font image in one operation, leaving the bootloader and partition table alone.
+The build checks the image against the local reader configuration and cannot tell which app is already on a device.
+Use `fonts-flash` alone only if the installed app already has the matching checksums.
+For an existing v7 partition, select `fonts-update.bin` to keep its glyph store.
+
+To go back to Noto, configure the host with `-DBN_READING_FONTS=` and rebuild `fonts`.
+Repeat the reader commands with `pack="$PWD/build/host-release/builtin"` and an empty `-DBN_FONT_CHECKSUMS=`.
+Both builds remember their settings until you change them.
 
 ## Embedded fonts in the book viewer
 
@@ -1312,7 +1369,7 @@ cmake --build --preset host-release --target fonts
 tools/idf --device x4 -DBN_BOOK_VIEWER=ON -DBN_FONTS_IMAGE="$PWD/build/host-release/builtin/fonts.bin" fonts-flash
 ```
 
-For a book viewer, `fonts-flash` checks the image size, raster signature and version 7 directory marker before flashing.
+For a book viewer, the build checks the selected image’s size, raster signature, v7 directory, font checksums, measurements, and plans before flashing.
 Use the full image when replacing an older raster partition.
 Use `fonts-update.bin` to retain the glyph store on subsequent updates.
 The hardware layer provides the partition to the rest of the firmware as a `core::ByteMap` (`hw::SystemFonts()`): it reads a range of the partition by mapping it, and the mapping occupies every 64 KB page that the range touches.

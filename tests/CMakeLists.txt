@@ -711,7 +711,7 @@ if(BN_FONT_TOOL)
       "BN_TEST_HEBREW_BOOK=\"${BN_ROOT}/corpus/idpf-epub3-samples/israelsailing.epub\""
       "BN_TEST_EMBEDDED_FACE=\"${CMAKE_BINARY_DIR}/hebrew.bin\"")
   endif()
-  add_dependencies(font_reader_tests reader-plan reader-book test-font-pack fonts)
+  add_dependencies(font_reader_tests reader-plan reader-book test-font-pack builtin-fonts)
   foreach(image IN ITEMS fonts.bin fonts-update.bin installed.bnfn)
     add_test(NAME e2e.RuntimeImage.${image} COMMAND ${CMAKE_COMMAND}
       "-DIMAGE=${CMAKE_BINARY_DIR}/builtin/${image}" "-DOUT=${CMAKE_CURRENT_BINARY_DIR}/check-${image}"
@@ -731,7 +731,7 @@ if(BN_FONT_TOOL)
     if(BN_SHAPING_CHECK)
       target_compile_definitions(bn-reader-coverage PRIVATE BN_TEST_BOOK_FONTS=1)
     endif()
-    add_dependencies(bn-reader-coverage reader-plan fonts)
+    add_dependencies(bn-reader-coverage reader-plan builtin-fonts)
     # Exercise the production pack on both memory budgets, without the
     # cost of thousands of page turns in every sanitizer configuration.
     if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
@@ -824,6 +824,11 @@ if(BN_DESKTOP_WINDOW)
 endif()
 
 find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND AND TARGET font_reader_tests)
+  add_test(NAME e2e.RuntimeImage.Custom
+    COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/e2e/reading_fonts.py"
+            $<TARGET_FILE:bn-builtin-pack> "${BN_FONTS_DIR}" "${CMAKE_BINARY_DIR}/builtin" "${CMAKE_COMMAND}")
+endif()
 # The scripts for the device and the heavy checks, which run on macOS and
 # Linux: bn-symbolize runs ESP-IDF's tools, tools/queued makes those checks
 # take turns with a computer's processors, tools/device-port finds a device

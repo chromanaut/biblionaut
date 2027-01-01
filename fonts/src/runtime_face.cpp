@@ -20,9 +20,7 @@
 namespace bn::fonts {
 namespace {
 // Pinned independently of the partition, in directory order.
-constexpr std::array<std::uint32_t, draw::BuiltinFace::kFiles.size()> kChecksums{
-    0xAEA5212AU, 0x6C120892U, 0x907FCBA0U, 0xCE296737U, 0x517608F7U, 0x12823D7AU, 0x68273EA8U,
-    0x19AF884CU, 0x6F104B2AU, 0x58F33DC5U, 0x754A8EC0U, 0xF754365EU, 0xFE3D4EA8U};
+constexpr std::array<std::uint32_t, draw::BuiltinFace::kFiles.size()> kChecksums{BN_BUILTIN_CHECKSUMS};
 
 bool MatchesFile(const auto& entry, draw::FaceId id) noexcept {
   if (entry.role != id.family.kind || entry.style != id.style) {

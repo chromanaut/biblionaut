@@ -4,8 +4,8 @@ namespace bn::hw {
 
 namespace {
 
-// Pulses the gate clock, so that the latched codes are driven for `highUs`,
-// with the start line low at the rising edge if `start` is true.
+// Pulses the gate clock, high for `highUs` and then low for `gapUs`. If `start`
+// is true, the start line is low at the rising edge.
 void GatePulse(PanelLines& lines, bool start, std::uint32_t highUs, std::uint32_t gapUs) noexcept {
   if (start) {
     lines.SetStart(false);
@@ -25,13 +25,11 @@ void GatePulse(PanelLines& lines, bool start, std::uint32_t highUs, std::uint32_
 std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t rows, std::span<std::uint8_t> first,
                          std::span<std::uint8_t> second, std::span<const std::uint8_t> idle, const FrameTiming& timing,
                          RowLateness* summary) noexcept {
-  // The codes for row `row` are made in `first` if the row is even and in
-  // `second` if it is odd: one row's codes are sent from one buffer while
-  // the next row's codes wait in the other.
+  // One buffer holds the codes that are being sent, and the other the codes of
+  // the next row.
   const auto codesOf = [first, second](std::uint32_t row) { return row % 2 == 0 ? first : second; };
 
-  // Drive nothing until the first row: latch codes that drive nothing, shift
-  // the first row's codes in behind them, and make the second row's.
+  // Latch codes that drive nothing until the first row.
   lines.ShiftRow(idle);
   if (!lines.WaitShifted()) {
     return 0;
@@ -45,9 +43,9 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
     source.Row(1, codesOf(1));
   }
 
-  // Pass the start, and the gate driver's outputs before the first row, with
-  // nothing driven. The start goes with the first rising edge of the frame,
-  // whichever edge that is.
+  // Step through the gate driver's outputs before the first row. The start line
+  // must be low at the first rising edge of the frame. If there are no such
+  // outputs, that is the first row's edge.
   bool started = false;
   for (std::uint16_t passed = 0; passed < timing.rowsBeforeFirst; ++passed) {
     GatePulse(lines, !started, timing.gapUs, timing.gapUs);
@@ -61,8 +59,8 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
       return late;
     }
     lines.Latch();
-    // This row's edge: the gate driver moves onto the row, which is driven
-    // with the codes just latched while the next row is shifted in.
+    // This rising edge selects the row, and the panel drives it with the codes
+    // just latched.
     if (!started) {
       lines.SetStart(false);
     }
@@ -72,10 +70,10 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
       lines.SetStart(true);
       started = true;
     }
-    // Begin sending the next row, which is already made, at once, so that
-    // sending begins at the rising edge however long making takes. Then make
-    // the row after it in this row's buffer, whose codes are latched and no
-    // longer being sent.
+    // Send the next row first, so that the transfer begins at the rising edge
+    // even if making a row takes long. Then make the row after the next one. It
+    // goes into the current row's buffer, which is free because the source
+    // driver has latched its codes.
     if (row + 1 < rows) {
       lines.ShiftRow(codesOf(row + 1U));
       if (row + 2 < rows) {
@@ -89,7 +87,8 @@ std::uint32_t ClockFrame(PanelLines& lines, FrameRows& source, std::uint16_t row
     lines.WaitUntil(deadline);
     lines.SetGateClock(false);
     const std::uint64_t next = lines.NowUs() + timing.gapUs;
-    // Use the existing clock sample. Do the accounting with the gate low.
+    // Count while the gate clock is low, so that the count does not lengthen
+    // the row.
     if (ready > deadline) {
       ++late;
       if (summary != nullptr) {

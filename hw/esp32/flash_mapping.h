@@ -5,10 +5,14 @@
 
 namespace bn::hw {
 
-// The C3 ROM requests a list of page numbers and a mapping record. Either
-// can be 20 bytes. Allow one more small request than the font map limit,
-// plus a list large enough for all 128 MMU pages. The caller serializes
-// access. Inline the two operations into the IRAM callbacks.
+// A fixed pool for the two blocks that the ESP32-C3's ROM allocates for a flash
+// mapping: a list of page numbers and a mapping record. Either can be 20 bytes.
+// The pool has one more small slot than the limit on font mappings, and one
+// slot for a list of all 128 MMU pages. docs/fonts.md explains it (Fonts on a
+// device).
+//
+// The caller serializes access. Allocate() and Release() are inline because the
+// ROM's callbacks, which call them, run from IRAM.
 class FlashMappingPool final {
  public:
   static constexpr std::size_t kMappings = 32;
@@ -50,8 +54,9 @@ class FlashMappingPool final {
     return result;
   }
 
-  // Only a pointer outside the pool can be a record that ESP-IDF allocated
-  // on the heap before board startup. Never pass an invalid slot to free.
+  // kOutside means that the pointer is not in the pool, so ESP-IDF allocated it
+  // on the heap before InstallFlashMappingPool(), and the caller frees it
+  // there. Never free a pointer for which Release() returns kInvalid.
   enum class ReleaseResult : std::uint8_t { kReleased, kInvalid, kOutside };
 
 #if defined(__GNUC__)
@@ -91,6 +96,8 @@ class FlashMappingPool final {
   Statistics stats_;
 };
 
+// Makes the ESP32-C3's ROM use a pool for every flash mapping from now on. Does
+// nothing on other chips. Call it at board startup.
 void InstallFlashMappingPool() noexcept;
 
 }  // namespace bn::hw

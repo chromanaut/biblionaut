@@ -26,7 +26,8 @@ constexpr std::uint8_t kWhite = 3;
 
 constexpr GhostStrengths kStrengths{.first = 300, .limit = 1000, .fade = 0, .grayAfterBlack = 1200};
 
-// A panel that goes from one picture to the next, each a level per pixel.
+// A panel that changes from one image to the next. An image is one level for
+// each pixel.
 struct Panel {
   explicit Panel(Levels first, const GhostStrengths& strengths = kStrengths)
       : levels(std::move(first)), ghosts(strengths, levels.size()) {}
@@ -69,7 +70,8 @@ TEST(PanelGhosts, ATraceGrowsByLessEachTimeUpToTheLimit) {
     lastStep = step;
     panel.Refresh({kBlack});
   }
-  // The second is 30% of the 700 that were left, and so on.
+  // Each refresh from black to white adds 30% of the difference to the limit:
+  // the second adds 30% of 700.
   EXPECT_GE(last, kStrengths.limit - 2);
 }
 
@@ -99,7 +101,7 @@ TEST(PanelGhosts, APixelThatStaysWhiteKeepsItsTraceUnlessThePanelDrivesIt) {
   EXPECT_EQ(driven.Now(), Ghosts{270});
   driven.Refresh({kWhite});
   EXPECT_EQ(driven.Now(), Ghosts{243});
-  // Under black, the trace stays as it is.
+  // While the pixel is black, its trace does not change.
   driven.Refresh({kBlack});
   driven.Refresh({kBlack});
   EXPECT_EQ(driven.Now(), Ghosts{243});
@@ -112,28 +114,29 @@ TEST(PanelGhosts, AHalfAndAFullRefreshClearEveryTrace) {
     panel.Refresh({kWhite, kBlack}, mode);
     EXPECT_EQ(panel.Now(), Ghosts(2, 0));
     EXPECT_EQ(panel.Before(), Ghosts(2, 300));
-    // The black pixel carries nothing into the next page.
+    // The black pixel has no trace on the next page.
     panel.Refresh({kWhite, kWhite});
     EXPECT_EQ(panel.Now(), (Ghosts{0, 300}));
   }
 }
 
 TEST(PanelGhosts, AGrayIsDarkerWhereTheEarlierPictureWasBlack) {
-  // Black text on white, and a picture of light and dark gray over it. The fast
+  // An image in light and dark gray follows black text on white. The fast
   // refresh draws both grays as black.
   Panel panel({kBlack, kWhite, kBlack, kWhite, kBlack});
   panel.Refresh({kBlack, kBlack, kBlack, kBlack, kBlack});
   EXPECT_EQ(panel.Now(), Ghosts(5, 0));
   panel.GrayPass({kLight, kLight, kDark, kDark, kBlack});
   EXPECT_EQ(panel.Now(), (Ghosts{1200, 0, 1200, 0, 0}));
-  // The text goes with the picture: what is left is what any gray leaves.
+  // The next refresh removes the text's trace along with the image. Every pixel
+  // then has the trace that any gray leaves.
   panel.Refresh({kWhite, kWhite, kWhite, kWhite, kWhite});
   EXPECT_EQ(panel.Now(), Ghosts(5, 300));
 }
 
 TEST(PanelGhosts, AGrayPassAfterAHalfRefreshMakesItsGraysAlike) {
   Panel panel({kBlack, kWhite});
-  // A fast refresh first, before which one pixel was black.
+  // One pixel was black before the first fast refresh.
   panel.Refresh({kBlack, kWhite});
   panel.Refresh({kBlack, kBlack}, RefreshMode::kHalf);
   panel.GrayPass({kLight, kLight});

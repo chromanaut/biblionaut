@@ -14,36 +14,32 @@ namespace bn::hw {
 
 namespace {
 
-// How long the loop waits for its next turn when the application has work
-// pending.
+// The loop's wait while the application has work pending.
 constexpr TickType_t kBusyTicks = pdMS_TO_TICKS(10);
 
-// How long the loop waits when the application has no work. A chip that can
-// sleep does so only if nothing is due for longer than
-// CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP ticks, which sdkconfig.power sets
-// to the minimum, two. Three ticks is the shortest wait that is always
-// longer.
+// The loop's wait while the application has no work. The chip sleeps only if
+// nothing is due for longer than CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP ticks,
+// which sdkconfig.power sets to the minimum, two. Three ticks is the shortest
+// wait that is always longer.
 constexpr TickType_t kIdleTicks = pdMS_TO_TICKS(30);
 
 // The task that waits in WaitForTurn(): null until it first waits there.
 std::atomic<TaskHandle_t> loopTask{nullptr};
 
-// The light sleep mark, in RTC memory, which keeps its contents through a
-// restart and loses them when the power goes: after power comes on it holds
-// noise, which matches neither word. It also survives the reset of the RTC
-// watchdog, which resets the chip's RTC part as well: an X4 that the RTC
-// watchdog reset inside a light sleep reported the mark at its next start.
-// The sleep callbacks write it, in the idle task, and the first call of
-// SleepMarkAtStart() reads it at start, before the chip can first sleep, so
-// no two tasks reach it at once.
-// It is not an atomic, which would be initialized at start and so erase
-// what the previous run left.
+// The light sleep mark. RTC memory keeps its contents through a restart, even
+// one by the RTC watchdog, which also resets the chip's RTC part (seen on an
+// X4). After the power comes on, it holds noise, which matches neither word.
+//
+// The mark is not an atomic, because the initialization of an atomic at start
+// would erase it. It needs no lock: SleepMarkAtStart() first reads it before
+// the chip can sleep, and after that only the sleep callbacks in the idle task
+// write it.
 RTC_NOINIT_ATTR std::uint32_t lightSleepMark;
 constexpr std::uint32_t kMarkAsleep = 0x534C4550;  // "SLEP"
 constexpr std::uint32_t kMarkAwake = 0x57414B45;   // "WAKE"
 
-// Reads the mark, then clears it, so that a run in which no light sleep
-// sets it leaves no mark for the next.
+// Clears the mark after reading it, so that a run that never sleeps leaves no
+// mark for the next run.
 SleepMark ReadSleepMark() noexcept {
   const std::uint32_t mark = lightSleepMark;
   lightSleepMark = 0;
@@ -66,8 +62,7 @@ SleepMark SleepMarkAtStart() noexcept {
 }
 
 AwakeHold::AwakeHold(const char* name) noexcept {
-  // Each fails if there is no memory for its lock, and the hold then works
-  // without that lock.
+  // If ESP-IDF has no memory for a lock, the hold works without that lock.
   if (esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, name, &speed_) != ESP_OK) {
     speed_ = nullptr;
   }
@@ -105,7 +100,7 @@ void AwakeHold::Release() noexcept {
 void KeepPinThroughSleep(gpio_num_t pin) noexcept { (void)gpio_sleep_sel_dis(pin); }
 
 // At start, ESP-IDF gives every pin a state for light sleep: off, and without a
-// pull. This changes the pull of that state alone.
+// pull. These functions change only the pull of that state.
 void KeepPullUpThroughSleep(gpio_num_t pin) noexcept { (void)gpio_sleep_set_pull_mode(pin, GPIO_PULLUP_ONLY); }
 void KeepPullDownThroughSleep(gpio_num_t pin) noexcept { (void)gpio_sleep_set_pull_mode(pin, GPIO_PULLDOWN_ONLY); }
 
@@ -114,8 +109,8 @@ void WaitForTurn(bool idle) noexcept {
   if (loopTask.load(std::memory_order_relaxed) == nullptr) {
     loopTask.store(xTaskGetCurrentTaskHandle(), std::memory_order_relaxed);
   }
-  // With work pending, the chip stays awake and at full speed between turns
-  // as well as during them. With no work, it follows its power mode.
+  // While work is pending, the chip stays awake and at full speed between turns
+  // too.
   if (idle) {
     working.Release();
   } else {

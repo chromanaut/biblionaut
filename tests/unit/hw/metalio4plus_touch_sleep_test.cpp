@@ -11,9 +11,9 @@
 #include "metalio4plus/touch_sleep.h"
 #include "parts/tca9555.h"
 
-// How the E-Ink 4 Plus puts its touch controller into hibernation and wakes it,
-// compiled as the firmware compiles it, over a model of the expander, whose P12
-// resets the controller, and of the controller.
+// Tests how the E-Ink 4 Plus's code puts the touch controller into hibernation
+// and wakes it, over a model of the controller and of the expander, whose P12
+// resets the controller. idf_model.h replaces ESP-IDF.
 
 namespace bn::hw {
 namespace {
@@ -28,8 +28,8 @@ constexpr std::uint8_t kPowerMode = 0xA5;
 constexpr std::uint8_t kHibernate = 0x03;
 
 constexpr std::uint64_t kTickUs = 10'000;
-// The datasheet's shortest reset, and how long after one the controller on the
-// device returned its chip ID.
+// The shortest reset that the datasheet allows, and the time after a reset
+// until the device's controller returned its chip ID.
 constexpr std::uint64_t kShortestResetUs = 5'000;
 constexpr std::uint64_t kStartsInUs = 1'580'000;
 constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
@@ -44,8 +44,8 @@ class Metalio4PlusTouchSleepTest : public ::testing::Test {
   void TearDown() override { idf::Hw() = {}; }
 
  public:
-  // Whether the expander drives the reset line low. A line that is an input is
-  // pulled up.
+  // Returns whether the expander drives the reset line low. The line is pulled
+  // up while it is an input.
   bool InReset() const { return (registers[kConfiguration1] & kReset) == 0 && (registers[kOutputs1] & kReset) == 0; }
 
   bool Write(std::uint8_t reg, std::uint8_t value) {
@@ -83,18 +83,19 @@ class Metalio4PlusTouchSleepTest : public ::testing::Test {
     if (idf::I2cAddress() != metalio4plus::kTouch || InReset() || idf::NowUs() >= answersUntilUs) {
       return false;
     }
-    // Until it has started, the controller acknowledges its address and no more.
+    // Until the controller has started, it acknowledges its address but does
+    // not return its chip ID.
     value = reg == metalio4plus::kTouchChipId && idf::NowUs() >= answersFromUs ? metalio4plus::kFt6336uId : 0;
     return true;
   }
 
-  // Waits until `us` after a tick.
+  // Waits until `us` after the next tick.
   static void WaitUntilAfterTick(std::uint64_t us) { idf::WaitUs(kTickUs - (idf::NowUs() % kTickUs) + us); }
 
-  // The expander's registers, with every line of port 1 an input whose output
-  // would be high, as the device's expander has them.
+  // The expander's registers, with the device's values: every line of port 1 is
+  // an input, and the output bit of the reset line is high.
   std::array<std::uint8_t, 8> registers = {0x80, 0xA7, 0x00, 0xA7, 0x00, 0x00, 0xF0, 0xFF};
-  unsigned changesLeft = 1000;  // The writes that the expander still takes.
+  unsigned changesLeft = 1000;  // How many more writes the expander accepts.
   std::uint64_t resetFromUs = 0;
   std::uint64_t shortestResetUs = kNever;
   int resets = 0;
@@ -118,12 +119,12 @@ TEST_F(Metalio4PlusTouchSleepTest, ResetsTheControllerForAtLeastItsShortestReset
 }
 
 TEST_F(Metalio4PlusTouchSleepTest, WakesTheControllerWithoutWaitingForItToStart) {
-  answersUntilUs = 0;  // In hibernation.
+  answersUntilUs = 0;  // The controller is in hibernation.
   const std::uint64_t from = idf::NowUs();
   EXPECT_TRUE(metalio4plus::ResetTouch(expander));
   EXPECT_LE(idf::NowUs() - from, 3 * kTickUs);
 
-  // It starts by itself, and nothing resets it again.
+  // The controller starts by itself, and the code does not reset it again.
   idf::WaitUs(kStartsInUs);
   std::uint8_t id = 0;
   ASSERT_TRUE(ReadI2cPart(nullptr, metalio4plus::kTouch, metalio4plus::kTouchChipId, &id, 1));
@@ -146,7 +147,7 @@ TEST_F(Metalio4PlusTouchSleepTest, ReportsAnExpanderThatRefusesTheReset) {
   changesLeft = 0;
   EXPECT_FALSE(metalio4plus::ResetTouch(expander));
   EXPECT_EQ(resets, 0);
-  changesLeft = 2;  // The line goes low, and does not come back.
+  changesLeft = 2;  // The line goes low, and the expander loses the change that raises it.
   EXPECT_FALSE(metalio4plus::ResetTouch(expander));
 }
 

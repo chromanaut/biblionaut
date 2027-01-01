@@ -17,8 +17,8 @@ using bn::hw::BusySpell;
 using bn::hw::BusyWatch;
 using State = bn::hw::BusyWatch::State;
 
-// A spell whose every value is derived from `id`, so that a spell read half
-// from one spell and half from another shows.
+// Returns a spell in which every value comes from `id`, so that a test can
+// detect a read that mixes two spells.
 BusySpell SpellOf(std::uint32_t id, std::int64_t maxUs = 1'000'000) {
   return BusySpell{.span = static_cast<bn::core::SpanId>(id % 200),
                    .argument = id,
@@ -37,11 +37,11 @@ TEST(BusyWatch, LetsOnlyTheHandlerOrTheTaskTakeASpellsEnd) {
   BusyWatch watch;
   BusySpell taken;
   EXPECT_EQ(watch.Now(), State::kNone);
-  EXPECT_FALSE(watch.TakeEnd(taken));  // Nothing expected.
+  EXPECT_FALSE(watch.TakeEnd(taken));  // No spell is expected.
   EXPECT_FALSE(watch.StopExpecting());
 
-  // The handler takes the end: when the task then gives up, StopExpecting()
-  // finds nothing.
+  // The handler takes the end, so the task's later StopExpecting() returns
+  // false.
   watch.Expect(SpellOf(5));
   EXPECT_EQ(watch.Now(), State::kExpecting);
   ASSERT_TRUE(watch.TakeEnd(taken));
@@ -52,13 +52,14 @@ TEST(BusyWatch, LetsOnlyTheHandlerOrTheTaskTakeASpellsEnd) {
   watch.Reported();
   EXPECT_EQ(watch.Now(), State::kNone);
 
-  // The task gives up first: the handler then finds nothing.
+  // The task stops waiting first, so the handler's later TakeEnd() returns
+  // false.
   watch.Expect(SpellOf(6));
   EXPECT_TRUE(watch.StopExpecting());
   EXPECT_EQ(watch.Now(), State::kNone);
   EXPECT_FALSE(watch.TakeEnd(taken));
 
-  // Announcing another spell abandons one that is still expected.
+  // A new spell replaces one that the watch still expects.
   watch.Expect(SpellOf(7));
   watch.Expect(SpellOf(8));
   ASSERT_TRUE(watch.TakeEnd(taken));
@@ -72,12 +73,13 @@ TEST(BusyWatch, ReportsASpellPendingUntilItsEndIsReportedOrItIsOverdue) {
   watch.Expect(BusySpell{.span = {}, .argument = 0, .sinceTrace = 0, .sinceUs = 1'000, .maxUs = 500});
   EXPECT_TRUE(watch.Pending(1'000));
   EXPECT_TRUE(watch.Pending(1'500));
-  // Once overdue, the spell is given up and is not pending again.
+  // Once the spell is overdue, the watch drops it, and it is never pending
+  // again.
   EXPECT_FALSE(watch.Pending(1'501));
   EXPECT_EQ(watch.Now(), State::kNone);
   EXPECT_FALSE(watch.Pending(1'000));
 
-  // While the handler is reporting it, the spell is pending whatever the time.
+  // While the handler reports the spell, it is pending at any time.
   watch.Expect(BusySpell{.span = {}, .argument = 0, .sinceTrace = 0, .sinceUs = 1'000, .maxUs = 500});
   BusySpell taken;
   ASSERT_TRUE(watch.TakeEnd(taken));
@@ -86,8 +88,8 @@ TEST(BusyWatch, ReportsASpellPendingUntilItsEndIsReportedOrItIsOverdue) {
   EXPECT_FALSE(watch.Pending(9'000));
 }
 
-// A BUSY line and the time, for a task that looks for a spell's beginning. Time
-// passes only while the task waits.
+// A BUSY line and the time, for a task that waits for a spell to begin. The
+// time advances only while the task waits.
 struct Line {
   std::uint32_t nowUs = 0;
   std::uint32_t risesAtUs = 0;
@@ -99,14 +101,13 @@ struct Line {
 
 TEST(BusyWatch, WaitsForASpellToBeginNoLongerThanTheSpellTakesTo) {
   BusyWatch watch;
-  // BUSY shows the controller at work at the first look, soon after, and at
-  // the last look of all.
+  // BUSY rises before the first check, soon after it, and just before the last.
   for (const std::uint32_t rises : {0U, 12U, 1'000U}) {
     watch.Expect(SpellOf(1));
     Line line{.nowUs = 0, .risesAtUs = rises};
     EXPECT_TRUE(line.AwaitBegin(watch, 1'000)) << rises;
     EXPECT_LT(line.nowUs, rises + 10) << rises;
-    // The spell's end is still to come.
+    // The spell has not ended yet.
     EXPECT_EQ(watch.Now(), State::kExpecting) << rises;
   }
 }
@@ -125,8 +126,8 @@ TEST(BusyWatch, GivesUpASpellThatNeverBegins) {
 TEST(BusyWatch, CountsASpellWhoseEndTheHandlerTookAsBegun) {
   BusyWatch watch;
   BusySpell taken;
-  // The whole spell passed before the task looked, and the handler has
-  // reported its end, or is reporting it.
+  // The spell ended before the task's first check, and the handler has reported
+  // the end, or is reporting it.
   for (const bool reported : {true, false}) {
     watch.Expect(SpellOf(1));
     ASSERT_TRUE(watch.TakeEnd(taken));
@@ -140,7 +141,7 @@ TEST(BusyWatch, CountsASpellWhoseEndTheHandlerTookAsBegun) {
       watch.Reported();
     }
   }
-  // The spell passes between two looks.
+  // The spell begins and ends between two checks.
   watch.Expect(SpellOf(2));
   EXPECT_TRUE(watch.AwaitBegin(
       1'000, [] { return false; },
@@ -151,39 +152,41 @@ TEST(BusyWatch, CountsASpellWhoseEndTheHandlerTookAsBegun) {
       }));
 }
 
-// The panel's driver and its BUSY interrupt's handler on two threads, as on a
-// chip with two cores. The driver announces spell after spell, and then
-// continues in one of the four ways a driver does. It gives up waiting as soon
-// as it has announced the spell, racing the handler for its end, and continues
-// without the handler's signal if the handler has the end, as WaitUntilIdle()
-// does. Or it waits for the handler's signal, as for the semaphore. Or it polls
-// the watch until the end has been reported, as Busy() does. Or it looks for
-// the spell to begin and never sees BUSY show it, so that only the handler can
-// tell it that the spell began. The handler takes
-// every end it can, signals with the spell it took, and releases the end.
-// Exactly one of the two must take each spell's end, the handler must read each
-// spell whole, and the driver must never mistake a signal for one spell for
-// another's, nor wait in vain for one. Under ThreadSanitizer (the threads
-// preset), a read or a write that nothing orders fails the test as well.
+// Runs the panel's driver and the handler of its BUSY interrupt on two threads,
+// as on a chip with two cores. The driver announces many spells. After each
+// one, it continues in one of four ways:
+//
+// - It stops waiting immediately, and so races the handler for the spell's end.
+//   If the handler has the end, the driver continues without the handler's
+//   signal, as in WaitUntilIdle().
+// - It waits for the handler's signal, as a driver waits for the semaphore.
+// - It polls the watch until the handler has reported the end, as in Busy().
+// - It waits for the spell to begin, but BUSY never shows the spell, so only
+//   the handler can show that the spell began.
+//
+// The handler takes every end that it can, signals with the spell's number, and
+// releases the end. Exactly one side must take each end, the handler must read
+// each spell whole, and the driver must receive the signal of the right spell.
+// With ThreadSanitizer (the threads preset), a data race also fails the test.
 //
 // The handler reads the spell's fields where it uses them, into arrays that
-// exist before it starts. When a handler copied the spell with one memcpy to
-// its own storage, the copy hid from ThreadSanitizer the orderings that the
-// planted faults removed (docs/checks.md, Two tasks at once).
+// exist before it starts. A single memcpy of the spell into the handler's own
+// storage hides missing memory orderings from ThreadSanitizer (docs/checks.md,
+// Two tasks at once).
 TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
   constexpr std::uint32_t kSpells = 5000;
-  // How long the driver waits for a signal before it treats the spell as
-  // lost: far more than the handler ever takes.
+  // How long the driver waits for a signal before it treats the spell as lost.
+  // The handler needs far less.
   constexpr auto kLostAfter = std::chrono::seconds(5);
   BusyWatch watch;
-  // The handler's signal, standing in for its semaphore: the spell whose end it
-  // reported, or 0 if it has reported none since the driver last cleared the
+  // Replaces the handler's semaphore: the number of the spell whose end the
+  // handler reported, or 0 if it has reported none since the driver cleared the
   // signal.
   std::atomic<std::uint32_t> signal{0};
   std::atomic<bool> finished{false};
-  // Which spells' ends each side took, and how many spells the handler read
-  // wrong. Until the handler is joined, only the handler uses `handled` and
-  // `torn`, and only the driver uses `stopped`.
+  // The spells whose ends each side took, and how many spells the handler read
+  // incorrectly. Until the driver joins the handler's thread, only the handler
+  // uses `handled` and `torn`, and only the driver uses `stopped`.
   std::vector<std::uint8_t> handled(kSpells + 1, 0);
   std::vector<std::uint8_t> stopped(kSpells + 1, 0);
   std::uint32_t torn = 0;
@@ -209,19 +212,19 @@ TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
   std::uint32_t wrongSignals = 0;
   bool lost = false;
   for (std::uint32_t id = 1; id <= kSpells && !lost; ++id) {
-    // As a driver announces a spell: it waits past any handler still reporting
-    // the last spell, clears that spell's signal, and then announces the spell.
+    // Announce a spell as a driver does: wait until the handler has reported
+    // the last spell, clear that spell's signal, and announce the new one.
     watch.Clear();
     signal.store(0, std::memory_order_relaxed);
     watch.Expect(SpellOf(id));
     const auto lostAt = std::chrono::steady_clock::now() + kLostAfter;
     switch (id % 4) {
       case 0:
-        // Given up at once, unless the handler already has the end.
+        // Stop waiting immediately, unless the handler already has the end.
         stopped[id] = watch.StopExpecting() ? 1 : 0;
         break;
       case 1: {
-        // Waits for the handler's signal, which must be this spell's.
+        // Wait for the handler's signal, which must be for this spell.
         std::uint32_t got = 0;
         while (!lost && (got = signal.load(std::memory_order_acquire)) == 0) {
           lost = std::chrono::steady_clock::now() > lostAt;
@@ -231,11 +234,12 @@ TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
         break;
       }
       case 2:
-        // Given up after a few looks, unless the handler has the end by then.
+        // Stop waiting after a few checks, unless the handler has the end by
+        // then.
         stopped[id] = watch.AwaitBegin(20, [] { return false; }, [](std::uint32_t) {}) ? 0 : 1;
         break;
       default:
-        // Waits until the watch alone shows the end reported.
+        // Poll the watch until the handler has reported the end.
         while (!lost && watch.Now() != State::kNone) {
           lost = std::chrono::steady_clock::now() > lostAt;
           std::this_thread::yield();
@@ -250,7 +254,7 @@ TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
   handler.join();
 
   EXPECT_FALSE(lost) << "the driver timed out waiting for a spell's end";
-  // Exactly one of the two took each spell's end.
+  // Exactly one side took each spell's end.
   std::size_t notOnce = 0;
   std::size_t byHandler = 0;
   std::size_t byDriver = 0;
@@ -262,7 +266,7 @@ TEST(BusyWatch, NeverLetsATaskAndAHandlerOnTwoThreadsBothTakeASpellsEnd) {
   EXPECT_EQ(notOnce, 0u);
   EXPECT_EQ(torn, 0u);
   EXPECT_EQ(wrongSignals, 0u);
-  // Both kinds of ending happened, or the race was not run.
+  // Without ends on both sides, the two threads did not race.
   EXPECT_GT(byDriver, 0u);
   EXPECT_GE(byHandler, std::size_t{kSpells / 2});
 }

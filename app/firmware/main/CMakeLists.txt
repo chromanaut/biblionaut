@@ -1,20 +1,16 @@
-# Firmware entry point: app_main().
+# The component with the firmware's entry point, app_main(). The project file
+# (app/firmware/CMakeLists.txt) explains the switches.
 #
-# esp_partition, esp_timer and spi_flash are for the partition check
-# (BN_PARTITION_CHECK below). They are listed whether or not the check is
-# built, because ESP-IDF resolves what a component requires before the
-# project's options are known, and every firmware has those three anyway.
-# esp_driver_gptimer and soc are listed for the render check (BN_RENDER_CHECK
-# below) on the same grounds. The check also reads a register of the RISC-V
-# processor through ESP-IDF's riscv component, which is not listed: only a
-# board with such a processor has that component, and ESP-IDF gives it to
-# every component of that board's build.
+# PRIV_REQUIRES lists every component that the code of any switch needs, such as
+# esp_driver_gptimer for the render check, because ESP-IDF resolves the list
+# before it knows the project's options. The render check also uses ESP-IDF's
+# riscv component. Do not list riscv: only a board with a RISC-V processor has
+# that component, and ESP-IDF gives it to every component of such a build.
 #
-# A render check can run some of its code from RAM, to measure how much of a
-# step's time is the processor fetching code from flash (see
-# BN_RENDER_CHECK_STEMS_IN_RAM, BN_RENDER_CHECK_FREETYPE_IN_RAM and
-# BN_RENDER_CHECK_FUNCTIONS_IN_RAM in the project file). A linker fragment written here names the object files of
-# this component whose code and constants the linker places in RAM.
+# For the switches that run the render check's code from RAM
+# (BN_RENDER_CHECK_STEMS_IN_RAM and the two after it), this file writes a linker
+# fragment. The fragment names the object files and functions of this component
+# whose code and constants the linker places in RAM.
 set(bn_main_fragments "")
 if(NOT CMAKE_BUILD_EARLY_EXPANSION AND (BN_RENDER_CHECK_STEMS_IN_RAM OR BN_RENDER_CHECK_FREETYPE_IN_RAM
                                          OR BN_RENDER_CHECK_FUNCTIONS_IN_RAM))
@@ -51,22 +47,22 @@ idf_component_register(
                 soc spi_flash
   ${bn_main_fragments})
 
-# The project defines bn_checks, bn_app, bn_core and bn_core_runtime after
-# it registers the components. CMake resolves the names when it generates
-# the build. bn_checks and bn_app pass on the libraries whose headers the
-# checks and the viewers include, which app_main.cpp needs for its limit on
-# the objects that the application allocates whole.
+# The project defines bn_checks, bn_app, bn_core, and bn_core_runtime after it
+# registers the components. That works because CMake resolves the names only when
+# it generates the build. app_main.cpp limits the sizes of the checks and the
+# viewers, so it includes their headers, and bn_checks and bn_app pass on the
+# libraries that those headers need.
 target_link_libraries(${COMPONENT_LIB} PRIVATE bn_checks bn_app bn_core)
-# The IDF component does not inherit the libraries' private bn_options.
-# Give its trace producers the same level as the reader.
+# This component does not inherit the libraries' private bn_options, so give its
+# code the same trace level as theirs.
 if(DEFINED BN_TRACE_LEVEL AND NOT BN_TRACE_LEVEL STREQUAL "")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_TRACE_LEVEL=${BN_TRACE_LEVEL})
 endif()
-# What both entry points share (app/include), included as "app/<file>.h".
+# The headers that both entry points share, included as "app/<file>.h".
 target_include_directories(${COMPONENT_LIB} PRIVATE "${BN_ROOT}/app/include")
 
-# The operator new / delete replacements go into this component as objects,
-# and app_main() references them, so they are always part of the image.
+# The replacements of operator new and delete join this component as object
+# files, and app_main() references them, so the linker always keeps them.
 target_sources(${COMPONENT_LIB} PRIVATE $<TARGET_OBJECTS:bn_core_runtime>)
 
 if(BN_IMPORT_JOB_CHECK)
@@ -79,7 +75,7 @@ if(BN_IMPORT_JOB_CHECK)
 endif()
 
 if(BN_PICTURE_JOB_CHECK)
-  # Two real covers, including the exact compressed bytes the reader sees.
+  # Two covers from the books in corpus/, with their compressed bytes unchanged.
   foreach(sample IN ITEMS "pg11-images-3.epub;7981341119032183217_cover.jpg;sample.jpg"
                           "pg1012-images-3.epub;963563647449578519_1012-cover.png;sample.png")
     list(GET sample 0 book)
@@ -114,8 +110,6 @@ if(bn_book_shaping)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_BOOK_SHAPING=1)
 endif()
 
-# A firmware that times paragraph preparation and does nothing else (see
-# BN_PARAGRAPH_CHECK in the project file).
 if(BN_PARAGRAPH_CHECK)
   message(WARNING "This firmware times paragraph preparation and does not start the reader. "
                   "Configure with -DBN_PARAGRAPH_CHECK= for a normal build.")
@@ -126,8 +120,6 @@ if(BN_PARAGRAPH_CHECK)
   target_link_libraries(${COMPONENT_LIB} PRIVATE bn_fonts)
 endif()
 
-# A firmware that crashes on purpose (see BN_CRASH_TEST in the project file).
-# Only such a build compiles its code, crash_test.cpp.
 if(BN_CRASH_TEST)
   set(bn_crash_kinds fault abort oom stack hang)
   list(FIND bn_crash_kinds "${BN_CRASH_TEST}" bn_crash_kind)
@@ -141,24 +133,18 @@ if(BN_CRASH_TEST)
     BN_CRASH_TEST=${bn_crash_kind} "BN_CRASH_TEST_NAME=\"${BN_CRASH_TEST}\"")
 endif()
 
-# A firmware that checks the panel's planes (see BN_PLANE_CHECK in the
-# project file).
 if(BN_PLANE_CHECK)
   message(WARNING "This firmware reads the panel's planes back whenever it comes to rest. "
                   "Configure with -DBN_PLANE_CHECK=OFF for a normal build.")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PLANE_CHECK=1)
 endif()
 
-# A firmware that checks the SD card (see BN_STORAGE_CHECK in the project
-# file).
 if(BN_STORAGE_CHECK)
   message(WARNING "This firmware writes to the SD card at start and at each press of Power. "
                   "Configure with -DBN_STORAGE_CHECK=OFF for a normal build.")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_STORAGE_CHECK=1)
 endif()
 
-# A firmware that reads the books on the SD card (see BN_BOOK_CHECK in the
-# project file).
 if(BN_BOOK_CHECK)
   if(BN_STORAGE_CHECK)
     message(FATAL_ERROR "BN_BOOK_CHECK and BN_STORAGE_CHECK would get in each other's way on the card: "
@@ -175,8 +161,6 @@ elseif(BN_BOOK_CHECK_BRIEF)
                       "or with -DBN_BOOK_CHECK_BRIEF=OFF.")
 endif()
 
-# A firmware that times the layout code (see BN_LAYOUT_CHECK in the project
-# file).
 if(BN_LAYOUT_CHECK)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK)
     message(FATAL_ERROR "BN_LAYOUT_CHECK would be timed while BN_STORAGE_CHECK or BN_BOOK_CHECK took the card's "
@@ -187,8 +171,6 @@ if(BN_LAYOUT_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_LAYOUT_CHECK=1)
 endif()
 
-# A firmware that times the pages of the bundles on the SD card (see
-# BN_PAGES_CHECK in the project file).
 if(BN_PAGES_CHECK)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK)
     message(FATAL_ERROR "BN_PAGES_CHECK would be timed while another check took the card's time, or the "
@@ -199,8 +181,6 @@ if(BN_PAGES_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAGES_CHECK=1)
 endif()
 
-# A firmware that imports the books on the SD card (see BN_IMPORT_CHECK in
-# the project file).
 if(BN_IMPORT_CHECK)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK)
     message(FATAL_ERROR "BN_IMPORT_CHECK would be timed while another check took the card's time, or the "
@@ -217,8 +197,6 @@ elseif(BN_IMPORT_CHECK_FOLDER)
                       "-DBN_IMPORT_CHECK=ON as well, or with -DBN_IMPORT_CHECK_FOLDER= for none.")
 endif()
 
-# A firmware that shows the drawings on the SD card (see BN_DRAWING_VIEWER
-# in the project file).
 if(BN_DRAWING_VIEWER)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK)
     message(FATAL_ERROR "BN_DRAWING_VIEWER would take the card's time with the checks: configure with them OFF.")
@@ -233,8 +211,6 @@ elseif(BN_DRAWING_TOUR)
   message(FATAL_ERROR "BN_DRAWING_TOUR goes round the drawing viewer's drawings: configure with BN_DRAWING_VIEWER ON.")
 endif()
 
-# A firmware that shows a page of sliders in the fonts partition's faces
-# (see BN_CONTROLS_VIEWER in the project file).
 if(BN_CONTROLS_VIEWER)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER)
     message(FATAL_ERROR "BN_CONTROLS_VIEWER takes the panel: configure with the checks and BN_DRAWING_VIEWER OFF.")
@@ -244,8 +220,6 @@ if(BN_CONTROLS_VIEWER)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_CONTROLS_VIEWER=1)
 endif()
 
-# A firmware that shows the books in the bundles on the SD card in the
-# fonts partition's faces (see BN_BOOK_VIEWER in the project file).
 if(BN_BOOK_VIEWER)
   if(BN_STORAGE_CHECK OR BN_BOOK_CHECK OR BN_LAYOUT_CHECK OR BN_PAGES_CHECK OR BN_IMPORT_CHECK OR BN_DRAWING_VIEWER OR
      BN_CONTROLS_VIEWER)
@@ -274,9 +248,6 @@ elseif(BN_BOOK_TOUR)
   message(FATAL_ERROR "BN_BOOK_TOUR goes through the book viewer's books: configure with BN_BOOK_VIEWER ON.")
 endif()
 
-# A firmware that checks, at start, that the panel accepts windows narrower
-# than whole rows (see BN_WINDOW_CHECK in the project file). Only such a
-# build compiles its code, window_check.cpp.
 if(BN_WINDOW_CHECK)
   message(WARNING "This firmware writes the panel through windows at start, and checks what it holds. "
                   "Configure with -DBN_WINDOW_CHECK=OFF for a normal build.")
@@ -284,9 +255,6 @@ if(BN_WINDOW_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_WINDOW_CHECK=1)
 endif()
 
-# A firmware whose clock a computer can read and set at start (see
-# BN_CLOCK_CHECK in the project file). Only such a build compiles its code,
-# clock_check.cpp.
 if(BN_CLOCK_CHECK)
   message(WARNING "This firmware waits at start for a computer to read or set its clock. "
                   "Configure with -DBN_CLOCK_CHECK=OFF for a normal build.")
@@ -294,9 +262,6 @@ if(BN_CLOCK_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_CLOCK_CHECK=1)
 endif()
 
-# A firmware that shows a picture in the panel's grays at start (see
-# BN_GRAY_CHECK in the project file). Only such a build compiles its code,
-# gray_check.cpp.
 if(BN_GRAY_CHECK)
   message(WARNING "This firmware shows a picture in grays at start, in stages, for about two minutes. "
                   "Configure with -DBN_GRAY_CHECK=OFF for a normal build.")
@@ -305,9 +270,6 @@ if(BN_GRAY_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_GRAY_CHECK=1)
 endif()
 
-# A firmware that checks the fonts partition at start (see
-# BN_PARTITION_CHECK in the project file). Only such a build compiles its
-# code, partition_check.cpp.
 if(BN_PARTITION_CHECK)
   message(WARNING "This firmware checks the fonts partition at start. Flashing it fills that partition with a "
                   "pattern, in place of any fonts image. Configure with -DBN_PARTITION_CHECK=OFF for a normal "
@@ -316,10 +278,9 @@ if(BN_PARTITION_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PARTITION_CHECK=1)
 endif()
 
-# A firmware that draws glyphs from font files and writes to flash at start
-# (see BN_RENDER_CHECK in the project file). Only such a build compiles its
-# code: render_check.cpp, the check itself and the glyph drawing it shares
-# with bn-font (tools/font), and FreeType (third_party/freetype/device.cmake).
+# The render check compiles the code that draws glyphs, which it shares with the
+# book viewer (fonts) and bn-font (tools/font), and links FreeType
+# (third_party/freetype/device.cmake).
 if(BN_RENDER_CHECK)
   message(WARNING "This firmware draws glyphs from font files and writes to the fonts partition at start. Flashing "
                   "it writes those font files to that partition, in place of any fonts image. Configure with "
@@ -364,8 +325,6 @@ if(BN_RENDER_CHECK)
   target_compile_definitions(${COMPONENT_LIB} PRIVATE "BN_RENDER_CHECK_SIZES=${bn_render_sizes}")
 endif()
 
-# A firmware that keeps a record of the battery (see BN_POWER_CHECK in the
-# project file).
 if(BN_POWER_CHECK)
   set(bn_power_kinds awake light clock)
   list(FIND bn_power_kinds "${BN_POWER_CHECK}" bn_power_kind)

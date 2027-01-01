@@ -21,7 +21,8 @@ constexpr std::uint32_t kHalfBitUs = 5;
 constexpr std::uint32_t Number(gpio_num_t pin) noexcept { return static_cast<std::uint32_t>(std::to_underlying(pin)); }
 
 // Makes `pin` an open-drain output that the GPIO registers drive, with its
-// input on. It lets the line go before it takes it from the I2C unit.
+// input on. Releases the line before it disconnects the pin from the I2C unit,
+// so that the line does not go low.
 void Take(gpio_num_t pin) noexcept {
   const std::uint32_t number = Number(pin);
   gpio_ll_set_level(&GPIO, number, 1);

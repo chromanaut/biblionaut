@@ -15,8 +15,8 @@ void WindowInput::Hold(core::ButtonSet down, std::uint64_t timeUs) noexcept {
 }
 
 void WindowInput::Read(std::uint64_t timeUs) noexcept {
-  // The sampler needs readings in time order, because it computes a hold
-  // from the time of the press.
+  // The sampler needs readings in time order, because it measures a hold from
+  // the time of the press.
   lastUs_ = std::max(lastUs_, timeUs);
   for (const core::InputEvent& event : sampler_.Sample(down_, lastUs_)) {
     Queue(event);
@@ -51,9 +51,9 @@ bool WindowInput::Start() noexcept {
   count_ = 0;
   told_ = 0;
   gate_.Close();
-  // The new sampler settles on the buttons held now: none at the first
-  // start, since Hold() ignores the window until then, so the first key
-  // pressed is a press.
+  // The new sampler accepts the buttons that are held now without an event. At
+  // the first start, no button is held, because Hold() ignores the window
+  // before Start(). The first key therefore produces a press.
   Read(lastUs_);
   return script_.Start();
 }
@@ -67,7 +67,8 @@ bool WindowInput::Next(core::InputEvent& event) noexcept {
   if (!started_) {
     return false;
   }
-  // Reads the buttons now, in case one has been down long enough to be held.
+  // Read the buttons now, because a button may have been down long enough for a
+  // hold.
   Read(clock_.NowUs());
   if (!scripted_) {
     core::InputEvent fromScript{};

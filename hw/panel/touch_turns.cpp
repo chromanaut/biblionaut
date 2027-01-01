@@ -13,7 +13,7 @@ constexpr unsigned kFresh = 0x80U;
 constexpr unsigned kKey = 0x10U;
 constexpr unsigned kPointCount = 0x0FU;
 constexpr std::uint32_t kWhole = 1000;
-// `value` in thousandths of `max`, clamped to the edge for anything beyond it.
+// Returns `value` in thousandths of `max`, at most 1000.
 std::uint16_t Thousandths(std::uint16_t value, std::uint16_t max) noexcept {
   if (max == 0) {
     return 0;
@@ -38,7 +38,7 @@ TouchReport ParseTouchReport(std::span<const std::uint8_t> bytes) noexcept {
   report.points = static_cast<std::uint8_t>(status & kPointCount);
   report.key = report.fresh && (status & kKey) != 0;
   if (report.fresh && report.points > 0) {
-    // bytes[1] is the point's track; x and y follow it.
+    // bytes[1] is the point's track number.
     report.x = Word(bytes, 2);
     report.y = Word(bytes, 4);
   }

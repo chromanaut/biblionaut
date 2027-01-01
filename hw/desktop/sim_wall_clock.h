@@ -9,19 +9,19 @@
 #include "core/date_time.h"
 #include "core/wall_clock.h"
 
-// The clock of a simulated device that has one (hw/desktop/device_profile.h).
-// It counts from the time it starts at or is set to, by the desktop's
-// monotonic clock, and forgets the time when the program ends.
+// The clock of a simulated device (docs/wall-clock.md, On the desktop). It
+// starts at the time that the constructor or Set() receives, and counts by the
+// desktop's monotonic clock. It forgets the time when the program ends.
 //
-// The clock takes any time from the start of 2000 on. A device's clock takes
-// none from before its firmware's commit (core::EarliestWallTime()), but a
-// test that sets a fixed time must go on passing after later commits.
+// It accepts any time from the start of 2000 on. A device's clock rejects a
+// time before its firmware's commit (core::EarliestWallTime()), but a test that
+// sets a fixed time must still pass after later commits.
 
 namespace bn::hw {
 
 class SimWallClock final : public core::WallClock {
  public:
-  // `clock` must outlive this. Without a `start`, the clock is not set.
+  // `clock` must outlive this object. Without a `start`, the clock is not set.
   SimWallClock(core::Clock& clock, std::optional<core::DateTime> start) noexcept;
 
   [[nodiscard]] std::expected<core::DateTime, core::WallClockStatus> Read() noexcept override;
@@ -34,11 +34,13 @@ class SimWallClock final : public core::WallClock {
   std::uint64_t setAtUs_ = 0;
 };
 
-// The computer's own date and time.
+// Returns the computer's local date and time, or nothing if it is not
+// available.
 std::optional<core::DateTime> ComputerTime() noexcept;
 
-// The time that BN_CLOCK=`setting` starts the clock at: the time it states,
-// or the computer's for "now". Nothing if it is neither.
+// Returns the time at which BN_CLOCK=`setting` starts the clock: the time that
+// it states, or the computer's time for "now". Returns nothing for any other
+// text.
 std::optional<core::DateTime> ClockSetting(std::string_view setting) noexcept;
 
 }  // namespace bn::hw

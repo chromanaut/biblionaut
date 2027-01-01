@@ -39,22 +39,22 @@
 #include "tps65185_model.h"
 #include "trace_fakes.h"
 
-// A whole refresh of the T5, of the Metalio E-Ink 4 Plus and of the PaperS3,
-// from each board's own code as the firmware compiles it (idf_model.h), over a
-// model of the TPS65185 that the first two have. The tests record each write
-// to the chip and each change of its lines and the panel's OE (XOE) and MODE,
-// or of the PaperS3's two power pins, in order. They also stop the bus in the
-// middle of a refresh, of the Metalio's measurement of VCOM and of the T5's
-// first light.
+// Tests the order in which the code of the T5, the Metalio E-Ink 4 Plus, and
+// the PaperS3 switches the panel's voltages and lines during a whole refresh.
+// idf_model.h replaces ESP-IDF, and a model replaces the TPS65185 of the first
+// two boards. The tests record, in order, each write to that chip, and each
+// change of its lines and of the panel's OE (XOE) and MODE. For the PaperS3,
+// they record the two power pins. They also stop the bus during a refresh,
+// during the Metalio's measurement of VCOM, and during the T5's first light.
 //
-// The tests stand in for each board's board.cpp, so that one program can be in
-// each board in turn. The PaperS3's is compiled too, with its board under
-// another name (tests/CMakeLists.txt), for what it does as it finds the board
-// and in a crash.
+// This file replaces each board's board.cpp, so that one program can test all
+// three boards. The program also contains the PaperS3's own board.cpp, with its
+// board under another name (tests/CMakeLists.txt), to test what it does to the
+// panel when it finds the board and in a crash.
 
 namespace bn::hw {
 
-// The PaperS3 as its own board.cpp finds it.
+// The board of the PaperS3's own board.cpp.
 extern const I2cBoard kBuiltPaperS3Board;
 
 namespace {
@@ -62,33 +62,34 @@ namespace {
 namespace idf = test::idf;
 using Steps = std::vector<std::string>;
 
-// The board that the running test stands for, and its power chip.
+// The board of the running test, and its power chip.
 enum class Board : std::uint8_t { kNone, kT5, kMetalio4Plus, kPaperS3 };
 Board board = Board::kNone;
 test::Tps65185Model* chip = nullptr;
 unsigned t5Outputs = 0;
 unsigned metalioPort = 0;
-// How many rows have been sent since the last step.
+// How many rows the bus has sent since the last step.
 std::size_t rows = 0;
 // How many of the next changes the T5's expander loses.
 unsigned refusals = 0;
 // If set, the T5's expander raises OE without acknowledging the change, and
-// loses this many changes after it.
+// loses this many of the changes that follow.
 std::optional<unsigned> refusalsAfterOe;
 // Whether a line of the T5's panel floated while OE was high, and whether the
 // bus still drove the lines when OE last fell.
 bool floatedWithOeHigh = false;
 bool oeFellOnTheBus = false;
-// When the panel's drivers were last switched off: OE or XOE went low, or the
-// PaperS3's high voltages.
+// When the panel's drivers were last switched off: when OE or XOE went low, or
+// the PaperS3's high voltages did.
 std::uint64_t driversOffAtUs = 0;
-// What the Metalio's keys read next: 0 for a line whose key is down. Each
-// press is read once.
+// The next reading of the Metalio's keys. A line is 0 while its key is down.
+// Each press lasts for one reading.
 std::uint8_t keys = 0xFF;
-// What the PaperS3's board.cpp has the crash handler do first.
+// The function that the PaperS3's board.cpp gives the crash handler to run
+// first.
 void (*crashAction)() noexcept = nullptr;
-// Whether the T5's user key is down. It goes down and up again at each read,
-// so first light finds a press whenever it waits for one.
+// Whether the T5's user key is down. It changes at each reading, so first light
+// finds a press whenever it waits for one.
 bool t5KeyDown = false;
 
 void Note(const std::string& step) {
@@ -140,7 +141,8 @@ class Blank final : public core::PanelPicture {
   std::vector<std::uint8_t> pixels_;
 };
 
-// Shows `page` with a fast refresh, or whatever the panel makes instead.
+// Requests a fast refresh of `page`, which the panel may replace with a slower
+// one.
 void Show(LevelPanel& panel, core::PanelPicture& page) {
   ASSERT_TRUE(panel.Show(page, core::RefreshMode::kFast, 0));
   const std::uint64_t asked = idf::NowUs();
@@ -197,7 +199,7 @@ class PanelPowerOrder : public ::testing::Test {
   }
 
  public:
-  // The bus stops at the `row`th row from now, which is out only after 5 s.
+  // Stops the bus at row `row`, counted from now. That row takes 5 s.
   static void StopTheBusAt(std::size_t row, std::uint64_t& stoppedAtUs) {
     idf::Hw().rowSent = [row, sent = std::size_t{0}, &stoppedAtUs](std::span<const std::uint8_t> /*row*/) mutable {
       ++rows;
@@ -249,8 +251,8 @@ TEST_F(PanelPowerOrder, LeavesThePinsAloneWhenNoBoardMatches) {
   EXPECT_FALSE(T5Panel().Start());
   EXPECT_FALSE(PaperS3Panel().Start());
   EXPECT_FALSE(Metalio4PlusPanel().Start());
-  // Stand in for another board using GPIO0 as an output. Even the
-  // first-light check must leave its direction untouched.
+  // Another board may use GPIO0 as an output. Even the first-light check must
+  // not change the pin's direction.
   gpio_set_direction(GPIO_NUM_0, GPIO_MODE_OUTPUT);
   RunT5FirstLight();
   EXPECT_TRUE(idf::IsOutput(GPIO_NUM_0));
@@ -278,7 +280,8 @@ TEST_F(PanelPowerOrder, DrivesTheMetalio4PlussPanelOnlyBetweenTheVoltagesUpAndDo
                    "write 01 3F", "read 0F", "lines WAKEUP PWRUP VCOM_CTRL", "XOE high", "MODE high", "rows",
                    "MODE low", "XOE low", "lines WAKEUP PWRUP", "lines WAKEUP", "read 0F", "lines low"}));
   EXPECT_EQ(metalioPort, 0U);
-  // Low by then, XOE, MODE and the border stay low while the chip sleeps.
+  // XOE, MODE, and the border are low by then, and must stay low while the chip
+  // sleeps.
   for (const int pin : {GPIO_NUM_18, GPIO_NUM_19, GPIO_NUM_37}) {
     EXPECT_TRUE(idf::KeptThroughSleep(pin)) << pin;
   }
@@ -289,8 +292,8 @@ TEST_F(PanelPowerOrder, DrivesThePaperS3sPanelOnlyBetweenTheVoltagesUpAndDown) {
   EXPECT_EQ(Refresh(PaperS3Panel()), (Steps{"logic high", "boost high", "rows", "boost low", "logic low"}));
 }
 
-// Light and dark on a page depend on how far the voltages have risen as its
-// first frame goes out.
+// The darkness of a page depends on how far the voltages have risen when the
+// panel gets the first frame.
 TEST_F(PanelPowerOrder, GivesThePaperS3sHighVoltagesTheSameTimeToRiseWhereverTheTickFalls) {
   constexpr std::uint64_t kTickUs = 10'000;
   board = Board::kPaperS3;
@@ -319,8 +322,8 @@ TEST_F(PanelPowerOrder, GivesThePaperS3sHighVoltagesTheSameTimeToRiseWhereverThe
 
 TEST_F(PanelPowerOrder, SwitchesThePaperS3sPanelOffAsItFindsTheBoardAndInACrash) {
   board = Board::kPaperS3;
-  // The last run stopped in a refresh, and a restart of the processor leaves
-  // the pins as they were.
+  // The last run stopped during a refresh, and a restart of the processor does
+  // not change the pins.
   gpio_set_level(GPIO_NUM_45, 1);
   gpio_set_level(GPIO_NUM_46, 1);
   model.steps.clear();
@@ -377,7 +380,7 @@ TEST_F(PanelPowerOrder, SwitchesOffInTheUsualOrderSoonAfterTheBusStops) {
     EXPECT_FALSE(panel.LastSent());
     EXPECT_EQ(model.steps, whole);
     EXPECT_FALSE(model.RailsUp());
-    // Nine waits of a millisecond, with a row's time before each.
+    // The limit is nine waits of a millisecond, with a row's time before each.
     EXPECT_LE(driversOffAtUs - stoppedAtUs, 9'600U);
     LetTheBusGoOn();
   }
@@ -401,7 +404,7 @@ TEST_F(PanelPowerOrder, DrivesEveryPixelInTheRefreshAfterOneThatTheBusCutShort) 
     Show(panel, page);
     EXPECT_TRUE(panel.Failed());
 
-    // While the bus holds the row, no voltage comes up.
+    // No voltage may come up while the bus holds the row.
     idf::WaitUs(1'000'000);
     model.steps.clear();
     ASSERT_TRUE(panel.Start());
@@ -441,7 +444,7 @@ TEST_F(PanelPowerOrder, BringsNoVoltageUpForARefreshWhileTheMeasurementOfVcomHol
   MeasureMetalio4PlusVcom();
   ASSERT_GT(stoppedAtUs, 0U);
 
-  // The refresh has a bus of its own, but the chip has only one LCD unit.
+  // The refresh uses a separate bus, but the chip has only one LCD unit.
   ASSERT_TRUE(panel.Start());
   model.steps.clear();
   ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast));
@@ -462,8 +465,8 @@ TEST_F(PanelPowerOrder, EndsFirstLightWithoutVoltagesOnceTheMeasurementOfVcomHol
   RunT5FirstLight();
   EXPECT_GT(stoppedAtUs, 0U);
   EXPECT_LE(driversOffAtUs - stoppedAtUs, 9'600U);
-  // The voltages alone, and then the measurement: the step after them brings
-  // no voltage up, and first light ends.
+  // The first step only raises the voltages, and the second is the measurement.
+  // The next step raises no voltage, and first light ends.
   EXPECT_EQ(std::ranges::count(model.steps, "write 01 3F"), 2);
   EXPECT_EQ(std::ranges::count(model.steps, "OE high"), 1);
   EXPECT_FALSE(model.RailsUp());
@@ -474,14 +477,15 @@ TEST_F(PanelPowerOrder, EndsFirstLightWhenTheVoltagesDoNotComeUp) {
   board = Board::kT5;
   model.railsFail = true;
   RunT5FirstLight();
-  // The first step alone: the measurement does not try them again.
+  // Only the first step tries to raise the voltages. The measurement does not
+  // try again.
   EXPECT_EQ(std::ranges::count(model.steps, "write 01 3F"), 1);
   EXPECT_FALSE(model.RailsUp());
   EXPECT_EQ(t5Outputs, 0U);
 }
 
-// The Metalio's refresh task logs while the loop sends the stream, so what it
-// logs must be a frame of its own.
+// The Metalio's refresh task logs while the loop sends the diagnostic stream,
+// so its message must be a separate frame.
 TEST_F(PanelPowerOrder, LogsAFailureOfTheMetalio4PlussVoltagesAsATextFrame) {
   board = Board::kMetalio4Plus;
   model.railsFail = true;
@@ -505,8 +509,8 @@ TEST_F(PanelPowerOrder, LogsAFailureOfTheMetalio4PlussVoltagesAsATextFrame) {
 TEST_F(PanelPowerOrder, LowersOeAndModeWithTheFirstLineWhenTheExpanderLostTheirChanges) {
   board = Board::kT5;
   ASSERT_TRUE(T5Panel().Start());
-  // The expander loses every change after the frames that lowers MODE or OE,
-  // and accepts the next.
+  // After the frames, the expander loses every change that lowers MODE or OE,
+  // and accepts the next change.
   LoseChangesAfterTheFrames(kDriverChanges);
   ASSERT_TRUE(T5Panel().StartRefresh(core::RefreshMode::kFast));
   while (T5Panel().Busy()) {
@@ -522,7 +526,8 @@ TEST_F(PanelPowerOrder, LowersOeAndModeWithTheFirstLineWhenTheExpanderLostTheirC
 TEST_F(PanelPowerOrder, LowersOeBeforeTheVoltagesWhenTheExpanderLosesTheFirstChanges) {
   board = Board::kT5;
   ASSERT_TRUE(T5Panel().Start());
-  // Lost are the change that lowers MODE, and all but the last try at OE.
+  // The expander loses the change that lowers MODE, and every try to lower OE
+  // except the last.
   LoseChangesAfterTheFrames(kDriverChanges - 1);
   model.steps.clear();
   ASSERT_TRUE(T5Panel().StartRefresh(core::RefreshMode::kFast));
@@ -538,14 +543,15 @@ TEST_F(PanelPowerOrder, LowersOeBeforeTheVoltagesWhenTheExpanderLosesTheFirstCha
 
 TEST_F(PanelPowerOrder, LetsNoLineOfTheT5sPanelGoWhileOeMayBeHigh) {
   board = Board::kT5;
-  // The expander loses every change until the second power-down, a second
-  // after the first, which tries each of its three.
+  // The expander loses every change until the second power-down, which comes a
+  // second after the first one. The first one tries each of its three changes
+  // several times.
   constexpr unsigned kLost = kDriverChanges + (3 * Tps65185::kLowerTries);
   for (const bool unanswered : {false, true}) {
     SCOPED_TRACE(unanswered);
     ASSERT_TRUE(T5Panel().Start());
     if (unanswered) {
-      // OE rises, but the driver sees only that the change failed.
+      // OE rises, but the driver receives an error.
       refusalsAfterOe = kLost;
     } else {
       LoseChangesAfterTheFrames(kLost);
@@ -570,7 +576,8 @@ TEST_F(PanelPowerOrder, LetsNoLineOfTheT5sPanelGoWhileOeMayBeHigh) {
 
 }  // namespace
 
-// The test can switch boards between refreshes. Each active board has a bus.
+// A test can switch to another board between refreshes. Every active board has
+// a bus.
 namespace {
 i2c_master_bus_handle_t TestBus() noexcept {
   static std::byte made{};
@@ -633,13 +640,13 @@ const I2cBoard kPaperS3Board{[]() noexcept -> i2c_master_bus_handle_t {
   if (board != Board::kPaperS3 && !idf::InPaperS3()) {
     return nullptr;
   }
-  // Another board may have used the same pins for something else.
+  // A test of another board may have used the same pins for other purposes.
   gpio_set_level(GPIO_NUM_45, 0);
   gpio_set_level(GPIO_NUM_46, 0);
   return TestBus();
 }};
 
-// What the PaperS3's board.cpp uses of the shared code for a board.
+// The shared code for a board that the PaperS3's board.cpp uses.
 i2c_master_bus_handle_t NewBoardI2cBus(gpio_num_t /*data*/, gpio_num_t /*clock*/) noexcept { return TestBus(); }
 bool I2cClockAnswers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept {
   std::uint8_t seconds = 0;

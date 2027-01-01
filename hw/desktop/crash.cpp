@@ -6,9 +6,9 @@ namespace bn::hw {
 
 namespace {
 
-// On the desktop, a developer examines a crashed process with a debugger, so
-// this store saves nothing. To try out what happens to a report afterwards,
-// set BN_FAKE_CRASH, and this store holds an invented report.
+// On the desktop, a developer examines a crash with a debugger, so this store
+// saves nothing. Set BN_FAKE_CRASH to make it return an invented report, which
+// shows how the application handles one.
 class DesktopCrashStore final : public core::CrashStore {
  public:
   DesktopCrashStore() noexcept {
@@ -24,7 +24,7 @@ class DesktopCrashStore final : public core::CrashStore {
     core::SetCrashText(report_.task, "main");
     core::SetCrashText(report_.buildId, "0123456789");
 
-    // Addresses shaped like an ESP32-C3's: code in flash, data in RAM.
+    // Realistic ESP32-C3 addresses: code in flash, and data in RAM.
     report_.registerCount = core::kCrashMaxRegisters;
     for (std::size_t i = 0; i < report_.registers.size(); ++i) {
       report_.registers[i] = 0x3FC90000U + static_cast<std::uint32_t>(i * 16);
@@ -63,7 +63,7 @@ class DesktopCrashStore final : public core::CrashStore {
   const core::CrashReport* Saved() noexcept override { return hasReport_ ? &report_ : nullptr; }
 
   void SetVersion(const char* version) noexcept override {
-    // The invented crash claims to come from this same build.
+    // The invented report names this build's version.
     if (hasReport_) {
       core::SetCrashText(report_.version, version);
     }

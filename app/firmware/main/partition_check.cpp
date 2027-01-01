@@ -14,8 +14,6 @@
 #include <cstdio>
 #include <utility>
 
-// Only compiled into a build with BN_PARTITION_CHECK.
-
 namespace bn::firmware {
 
 namespace {
@@ -23,21 +21,19 @@ namespace {
 constexpr const char* kLabel = "fonts";
 // The processor maps flash in pages of this size.
 constexpr std::size_t kPage = 65536;
-// The size of the windows through which the check reads the whole
-// partition, one window at a time.
+// The size of the windows through which the check reads the whole partition.
 constexpr std::size_t kWindow = 1048576;
-// How many times a window is mapped and unmapped, to time it.
+// How many times the check maps and unmaps a window to time it.
 constexpr int kMapTimes = 100;
-// How many reads of kSmallRead bytes the check times, and over how much of
-// the partition it spreads them when they are scattered (the cache seldom
-// holds them) and when they are not (the cache nearly always does).
+// The number of small reads that the check times, and the bytes of each. The check
+// spreads them first over kScatteredOver bytes, which the cache seldom holds, and
+// then over kGatheredIn bytes, which the cache nearly always holds.
 constexpr int kSmallReads = 20000;
 constexpr std::size_t kSmallRead = 64;
 constexpr std::size_t kScatteredOver = 4194304;
 constexpr std::size_t kGatheredIn = 8192;
 
-// The word that fills the fonts partition at `offset`, computed from the
-// offset. partition_pattern.py computes the same numbers.
+// Returns the word that partition_pattern.py writes at `offset`.
 std::uint32_t WordAt(std::uint32_t offset) noexcept {
   std::uint32_t x = offset ^ 0x6A09E667U;
   x ^= x >> 16U;
@@ -50,8 +46,7 @@ std::uint32_t WordAt(std::uint32_t offset) noexcept {
 
 std::uint64_t NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
-// Lets the idle task run. The watchdog watches it, and the check runs before
-// anything else in the firmware lets it run.
+// Lets the idle task run, because the watchdog watches it.
 void LetIdleRun() noexcept { vTaskDelay(1); }
 
 // The sum of the reads, stored so that the compiler cannot remove them.
@@ -63,7 +58,7 @@ class Line {
  public:
   template <typename... Args>
   explicit Line(const char* format, Args... args) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): formatting into our own buffer.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): formats into this object's buffer.
     std::snprintf(text_, sizeof(text_), format, args...);
     Say(text_);
   }
@@ -88,11 +83,12 @@ void SayPartitions() noexcept {
     Line("partition %s: type %u, subtype 0x%02x, at 0x%06x, %u KB.", partition->label,
          std::to_underlying(partition->type), std::to_underlying(partition->subtype),
          static_cast<unsigned>(partition->address), static_cast<unsigned>(partition->size / 1024));
-    at = esp_partition_next(at);  // Releases the iterator after the last.
+    at = esp_partition_next(at);  // Also releases the iterator after the last partition.
   }
 }
 
 // Maps `size` bytes of the partition from `offset`, and unmaps them again.
+// Returns the status of the mapping.
 esp_err_t TryMapping(const esp_partition_t& partition, std::size_t offset, std::size_t size) noexcept {
   const void* mapped = nullptr;
   esp_partition_mmap_handle_t handle = 0;
@@ -151,9 +147,9 @@ void TimeMapping(const esp_partition_t& partition, std::size_t size) noexcept {
        static_cast<unsigned>(done > 0 ? unmapUs / done : 0), done, failed);
 }
 
-// Reads the whole partition a window at a time and times the reads, then
-// reads it again and compares every word with its expected value. Returns
-// false if a window fails to map or a word is wrong.
+// Reads the whole partition a window at a time and times the reads. Then reads it
+// again and compares every word with its expected value. Returns false if a window
+// fails to map or a word is wrong.
 bool ReadEverything(const esp_partition_t& partition) noexcept {
   std::uint64_t readUs = 0;
   std::uint64_t wrong = 0;

@@ -24,10 +24,10 @@
 #include "hw/plane_controller.h"
 #include "hw/plane_panel.h"
 
-// The SSD1677's driver, as the X4 and the Metalio E-Ink 4 run it, against a
-// simulated controller at the other end of its pins and its SPI bus. The
-// stand-ins in tests/support/esp_idf/ declare the part of ESP-IDF that the
-// driver calls, and this file defines it.
+// Tests the SSD1677's driver, as the X4 and the Metalio E-Ink 4 use it, with a
+// simulated controller on its pins and its SPI bus. The headers in
+// tests/support/esp_idf/ declare the functions of ESP-IDF that the driver
+// calls, and this file defines them.
 
 namespace bn::hw {
 namespace {
@@ -39,31 +39,32 @@ constexpr gpio_num_t kBusy = GPIO_NUM_4;
 
 constexpr core::DisplaySize kSize{.width = 64, .height = 40};
 
-// The controller, with the time that it and the driver share. Time passes only
-// while the driver or a test waits. It keeps no planes: SimDisplay simulates
-// those.
+// A model of the controller, and the clock that it shares with the driver. The
+// time advances only while the driver or a test waits. The model has no image
+// planes, which SimDisplay simulates.
 class Controller {
  public:
   std::int64_t now = 0;
 
-  // The controller acts on no command, as one without power does, or one that
-  // is asleep. A reset ends this if `wakesOnReset` is set.
+  // Whether the controller ignores every command, as it does while it sleeps or
+  // has no power. A reset ends this if `wakesOnReset` is set.
   bool deaf = false;
   bool wakesOnReset = true;
-  // How long after a command BUSY rises, and how long a refresh takes.
+  // The time from a command until BUSY rises, and the time that a refresh
+  // takes.
   std::int64_t riseUs = 3;
   std::int64_t refreshUs = 400'000;
-  // How long another task keeps the driver from running after it has sent the
+  // How long another task delays the driver after the driver has sent the
   // command that starts an activation.
   std::int64_t heldAfterActivationUs = 0;
-  // A command that the bus does not carry to the controller, or -1.
+  // A command whose transfer fails, or -1.
   int lostCommand = -1;
 
-  int refreshes = 0;  // Refreshes that the controller has begun.
+  int refreshes = 0;  // How many refreshes the controller has begun.
   int resets = 0;
   bool voltagesOn = false;
 
-  gpio_isr_t handler = nullptr;  // The driver's, for the end of BUSY.
+  gpio_isr_t handler = nullptr;  // The driver's interrupt handler for the end of BUSY.
   void* handlerContext = nullptr;
 
   bool Busy() const { return now >= busyFrom_ && now < busyUntil_; }
@@ -94,7 +95,7 @@ class Controller {
 
   void Receive(std::span<const std::uint8_t> bytes) {
     if (data_) {
-      // The parameter of "update control 2": the steps of an activation.
+      // The parameter of "update control 2" selects the steps of an activation.
       if (command_ == 0x22 && !bytes.empty()) {
         steps_ = bytes.front();
       }
@@ -161,8 +162,7 @@ class Controller {
   std::int64_t busyUntil_ = 0;
 };
 
-// The controller that the functions of ESP-IDF below reach: the one of the
-// test that is running.
+// The running test's controller, which the functions of ESP-IDF below use.
 Controller* wired = nullptr;
 
 // The controller's time, for the code above the driver.
@@ -171,7 +171,7 @@ class ControllerClock final : public core::Clock {
   std::uint64_t NowUs() noexcept override { return static_cast<std::uint64_t>(wired->now); }
 };
 
-// A picture whose every pixel has one level, in one strip.
+// An image in one strip, in which every pixel has the same level.
 class PlainPicture final : public core::PanelPicture {
  public:
   PlainPicture(std::uint32_t levels, std::uint8_t pixels)
@@ -219,15 +219,15 @@ constexpr Ssd1677Panel PanelWith(const Ssd1677Waveform* full, const Ssd1677Wavef
   return panel;
 }
 
-// A panel whose maker stored its waveforms in the controller, as the X4's did,
-// and one that the driver sends every waveform to, as the Metalio E-Ink 4's.
+// The X4's maker stored the panel's waveforms in the controller. The driver
+// sends every waveform to the Metalio E-Ink 4's controller.
 constexpr Ssd1677Panel kStoredWaveforms = PanelWith(nullptr, nullptr);
 constexpr Ssd1677Panel kSentWaveforms = PanelWith(&kWaveform, &kWaveform);
 
 // How long the driver may take to report that a refresh did not begin.
 constexpr std::int64_t kSoonUs = 50'000;
 
-// Whose waveforms the full, half and fast refreshes of a panel use.
+// The source of the waveforms for a panel's full, half, and fast refreshes.
 enum class Waveforms : std::uint8_t { kStored, kSent };
 
 void PrintTo(Waveforms waveforms, std::ostream* out) {
@@ -240,7 +240,7 @@ class Ssd1677Test : public ::testing::TestWithParam<Waveforms> {
   void TearDown() override { wired = nullptr; }
 
  public:
-  // Lets the panel work until it has finished with every picture or has failed.
+  // Runs the panel until it is idle and holds no image, or until it has failed.
   void RunOut() {
     for (int round = 0; round < 10'000 && !panel.Failed() && (panel.Busy() || panel.Holding()); ++round) {
       panel.Tick(clock.NowUs());
@@ -362,8 +362,8 @@ TEST_P(Ssd1677Test, AcceptsARefreshThatEndedBeforeTheDriverCouldLook) {
   EXPECT_EQ(picture.shown, 1);
 }
 
-// The board's work before each refresh, as the X4's: it waits a while. It notes
-// what the controller had been told to do by then.
+// The board's function before each refresh. Like the X4's, it waits for some
+// time. It records how many refreshes the controller had begun by then.
 constexpr std::int64_t kBoardWaitsUs = 150'000;
 int boardAsked = 0;
 int refreshesWhenAsked = 0;

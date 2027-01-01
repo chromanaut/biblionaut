@@ -19,10 +19,10 @@
 #include "s3panel/panel_supply.h"
 #include "trace_fakes.h"
 
-// The refresh task of the panels with no controller, compiled as the firmware
-// compiles it (idf_model.h), over a supply whose power can fail to go down
-// and a bus that can lose rows. And the sequence by itself that the task shares
-// with the other code that drives these panels (s3panel/drive_panel.h).
+// Tests the refresh task of the panels without a controller, over a supply that
+// can fail to switch off and a bus that can lose rows. idf_model.h replaces
+// ESP-IDF. Other tests here run only the sequence that the task shares with the
+// other code that drives these panels (s3panel/drive_panel.h).
 
 namespace bn::hw {
 namespace {
@@ -89,20 +89,21 @@ class FakeSupply final : public PanelSupply {
   unsigned stops = 0;
   unsigned downs = 0;
   bool high = false;
-  // Whether the panel's drivers are on, and whether they ever were while the
-  // processor did not drive the lines that they read.
+  // Whether the panel's drivers are on, and whether they were ever on while the
+  // processor did not drive their inputs.
   bool on = false;
   bool floated = false;
   // When the panel's drivers were last switched off, and whether a row was
-  // driven then; and when the power last went down, and whether the
-  // processor still drove the panel's lines.
+  // driven then. When the power last went down, and whether the processor still
+  // drove the panel's lines then.
   std::uint64_t stoppedAtUs = 0;
   bool rowDriven = false;
   std::uint64_t downAtUs = 0;
   bool linesDriven = false;
 };
 
-// The controller and its supply outlive the test, as the refresh task does.
+// The controller and its supply are never freed, because the refresh task
+// continues after the test.
 class PanelRefresh : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -127,7 +128,7 @@ class PanelRefresh : public ::testing::Test {
   }
 
  public:
-  // One refresh, until the controller hands it back.
+  // Runs one refresh, and waits until the controller has finished it.
   void Refresh(core::RefreshMode mode = core::RefreshMode::kFast) {
     rowsSent = 0;
     drovePixels = false;
@@ -139,8 +140,8 @@ class PanelRefresh : public ::testing::Test {
     }
   }
 
-  // A refresh whose row `row` takes `us`, or one of the values for a row that
-  // the bus loses (idf_model.h).
+  // Runs a refresh in which row `row` takes `us` microseconds. `us` can also be
+  // one of the values for a row that the bus loses (idf_model.h).
   void RefreshWithOddRow(std::size_t row, int us) {
     oddRow = row;
     oddRowTakes = us;
@@ -188,7 +189,7 @@ TEST_F(PanelRefresh, DrivesWhatAFailedRefreshLeftOut) {
   supply.comesUp = false;
   Refresh();
   EXPECT_FALSE(panel.LastSent());
-  // The controller still takes the panel to show the image before.
+  // The controller still assumes that the panel shows the previous image.
   supply.comesUp = true;
   Refresh();
   EXPECT_TRUE(panel.LastSent());
@@ -202,12 +203,13 @@ TEST_F(PanelRefresh, TriesEverySecondToTakeDownPowerThatStaysUp) {
   ASSERT_TRUE(panel.Start());
   supply.stuck = 3;
   Refresh();
-  // The page is on the panel, whatever the power does.
+  // The panel shows the page even though the power stays up.
   EXPECT_TRUE(panel.LastSent());
   idf::WaitUs(500'000);
   EXPECT_EQ(supply.downs, 1U);
   EXPECT_TRUE(supply.high);
-  // The chip stays awake to try again, with nobody asking the panel anything.
+  // The chip stays awake to try again, although the test calls no function of
+  // the panel.
   EXPECT_EQ(idf::AwakeHolds(), heldBefore + 1);
   idf::WaitUs(3'000'000);
   EXPECT_FALSE(supply.high);
@@ -245,7 +247,7 @@ TEST_F(PanelRefresh, ReportsPowerThatStaysUpAsThePanelGoesToSleep) {
   EXPECT_FALSE(panel.Sleep());
   EXPECT_LT(idf::NowUs() - asked, 1'000'000U);
   EXPECT_TRUE(supply.high);
-  // The task goes on trying for as long as the processor runs.
+  // The task tries again for as long as the processor runs.
   supply.stuck = 0;
   idf::WaitUs(1'100'000);
   EXPECT_FALSE(supply.high);
@@ -280,7 +282,7 @@ TEST_F(PanelRefresh, KeepsARefreshWithALateRowButDoesNotCallItExact) {
 
 TEST_F(PanelRefresh, ReportsARefreshWhoseRowsDidNotReachThePanelAsNotSent) {
   ASSERT_TRUE(panel.Start());
-  // The bus falls behind partway through the refresh, and stays behind.
+  // The bus is late from the middle of the refresh to its end.
   lateFrom = 40;
   lateRows = kNone / 2;
   Refresh();
@@ -299,11 +301,10 @@ TEST_F(PanelRefresh, ReportsARefreshWhoseRowsDidNotReachThePanelAsNotSent) {
   EXPECT_TRUE(panel.Sleep());
 }
 
-// The longest that a bus which has stopped may keep the panel driven: nine
-// waits of a millisecond, with a row driven for its 50 us and the 2 us after
-// it between two of them, and before the first.
+// The longest time for which a stopped bus may keep the panel driven: nine
+// waits of a millisecond, each after a row of 50 us and its gap of 2 us.
 constexpr std::uint64_t kMostDrivenUs = 9 * (1'000 + 52) + 50;
-// Then the bus has 2 ms for the rows it still holds.
+// The bus then has 2 ms for the rows that it still holds.
 constexpr std::uint64_t kMostUntilDownUs = kMostDrivenUs + 2'000 + 100;
 
 TEST_F(PanelRefresh, TakesThePowerDownSoonAfterTheBusStops) {
@@ -311,8 +312,8 @@ TEST_F(PanelRefresh, TakesThePowerDownSoonAfterTheBusStops) {
   Refresh();
   (void)test::ArgsOf(trace, kInstantPanelRowsLost);
   const std::size_t whole = rowsSent;
-  // Wherever it stops: at the first row, in the middle and at the last row but
-  // one, on the driver's first and second row and later ones.
+  // The bus stops at each of these rows: the first three, one in the middle,
+  // and one near the end.
   for (const std::size_t row : {std::size_t{0}, std::size_t{1}, std::size_t{2}, whole / 2, whole - 10}) {
     S3PanelController& stopped = *new S3PanelController(
         supply, kPins, kShape,
@@ -329,7 +330,7 @@ TEST_F(PanelRefresh, TakesThePowerDownSoonAfterTheBusStops) {
     EXPECT_FALSE(stopped.LastExact()) << row;
     EXPECT_LE(supply.stoppedAtUs - oddRowAtUs, kMostDrivenUs) << row;
     EXPECT_FALSE(supply.rowDriven) << row;
-    // The lines are let go before the panel loses its supply.
+    // The processor releases the lines before the panel loses its supply.
     EXPECT_EQ(supply.downs, downs + 1) << row;
     EXPECT_LE(supply.downAtUs - oddRowAtUs, kMostUntilDownUs) << row;
     EXPECT_FALSE(supply.linesDriven) << row;
@@ -378,8 +379,8 @@ TEST_F(PanelRefresh, SendsTheRestOfARefreshThatOneRowHeldUp) {
   ASSERT_TRUE(panel.Start());
   Refresh();
   const std::size_t whole = rowsSent;
-  // One row late, one that holds the next one up as well, and one that takes
-  // the eight waits that a refresh may have.
+  // A row that is late by itself, a row that also delays the next one, and a
+  // row that needs the eight waits that a refresh may have.
   for (const auto& [us, waits] : {std::pair{1'500, 1U}, std::pair{2'500, 2U}, std::pair{8'500, 8U}}) {
     (void)test::ArgsOf(trace, kInstantPanelRowsLost);
     RefreshWithOddRow(40, us);
@@ -393,7 +394,7 @@ TEST_F(PanelRefresh, SendsTheRestOfARefreshThatOneRowHeldUp) {
   EXPECT_LT(rowsSent, whole);
 }
 
-// The sequence by itself, with a bus of its own.
+// Tests only the sequence, with a separate bus.
 class DrivesPanel : public ::testing::Test {
  protected:
   void TearDown() override {
@@ -433,7 +434,7 @@ TEST_F(DrivesPanel, LetsThePanelGoWhicheverStepFails) {
   EXPECT_EQ(Drive(First()), PanelDrive::kSent);
   EXPECT_EQ(supply.stops, 1U);
   EXPECT_FALSE(idf::IsOutput(kPins.sourceClock));
-  // The voltages are the caller's to take down.
+  // The caller must switch the voltages off.
   EXPECT_EQ(supply.downs, 0U);
 
   EXPECT_EQ(Drive(First(), false), PanelDrive::kFailed);
@@ -465,7 +466,7 @@ TEST_F(DrivesPanel, BringsNoVoltageUpWhileAnotherBusHoldsARow) {
   EXPECT_EQ(supply.stops, 1U);
   EXPECT_EQ(frames, 1U);
 
-  // The row goes out, and either may use the LCD unit again.
+  // Once the row has finished, both buses can use the LCD unit again.
   idf::Hw() = {};
   idf::WaitUs(6'000'000);
   EXPECT_EQ(Drive(Second()), PanelDrive::kSent);
@@ -493,7 +494,7 @@ TEST_F(DrivesPanel, HoldsTheLinesLowWhileTheDriversMayBeOn) {
                               kPins.data[5],       kPins.data[6], kPins.data[7],   kPins.sourceClock, kPins.sourceStart,
                               kPins.dataOrCommand, kPins.latch,   kPins.gateClock, kPins.gateStart};
   const auto held = [](gpio_num_t pin) { return idf::IsOutput(pin) && !idf::Driven(pin) && !idf::FollowsBus(pin); };
-  // The second bus keeps a row that goes out only after 5 s.
+  // In the second case, the bus keeps a row that takes 5 s.
   for (const int rowUs : {15, 5'000'000}) {
     SCOPED_TRACE(rowUs);
     idf::Hw().rowSent = [rowUs](std::span<const std::uint8_t> /*row*/) { return rowUs; };

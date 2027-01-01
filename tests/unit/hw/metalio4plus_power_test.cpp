@@ -12,9 +12,9 @@
 #include "metalio4plus/light.h"
 #include "metalio4plus/power.h"
 
-// The Metalio E-Ink 4 Plus's power port and its front light, compiled as the
-// firmware compiles them with power management (idf_model.h), over a model of
-// the gauge, the charger and the PWM.
+// Tests the Metalio E-Ink 4 Plus's power port and its front light, with power
+// management, over a model of the gauge, the charger, and the PWM. idf_model.h
+// replaces ESP-IDF.
 
 namespace bn::hw {
 namespace {
@@ -34,10 +34,10 @@ class Metalio4PlusPowerTest : public ::testing::Test {
  protected:
   void SetUp() override {
     idf::InMetalio4Plus() = true;
-    // On its battery.
+    // The device runs on its battery.
     idf::Hw().i2cRead = [](std::uint8_t reg, std::uint8_t& value) {
       if (idf::I2cAddress() == kGauge) {
-        // 3,800 mV, whichever of the gauge's values is read.
+        // Every value of the gauge reads as 3,800 mV.
         value = reg % 2 == 0 ? 0xD8 : 0x0E;
         return true;
       }
@@ -93,11 +93,12 @@ TEST_F(Metalio4PlusPowerTest, CountsEachLightSleep) {
   EXPECT_EQ(after.asleepUs - before.asleepUs, 28'000U);
 }
 
-// Sleep() does not return. Its first step on the board is to park it, and the
-// park below ends the program with whether the chip could then sleep by itself.
+// Sleep() does not return. It first parks the board, and the replacement for
+// that function below ends the program. The exit code shows whether the chip
+// could then sleep by itself.
 TEST_F(Metalio4PlusPowerTest, KeepsTheChipFromSleepingByItselfOnceTheDeviceGoesToSleep) {
-  // Runs the test again in a process of its own, without the tasks that other
-  // tests have left.
+  // Runs the test again in a separate process, without the tasks of other
+  // tests.
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
   EXPECT_EXIT(power.Sleep(), ::testing::ExitedWithCode(EXIT_SUCCESS), "");
@@ -175,7 +176,7 @@ TEST_F(Metalio4PlusLightTest, KeepsItsPwmWhileOneColorMayStillBeOn) {
   light->Set(0);
   EXPECT_FALSE(idf::CrystalStaysOn());
 
-  // The cool color goes on, and the warm one does not.
+  // The driver can switch on the cool color, but not the warm one.
   idf::PwmAccepts(kWarm) = false;
   light->Set(500);
   EXPECT_EQ(light->Level(), 0);
@@ -199,7 +200,7 @@ TEST_F(Metalio4PlusLightTest, LeavesNothingOnInTheDevicesOwnSleep) {
 
 TEST(Metalio4PlusWithoutALight, ReportsNoLightAndDrivesItsPinsLow) {
   idf::InMetalio4Plus() = true;
-  // As a restart leaves the port, whatever tests ran before this one.
+  // Sets the port as it is after a restart, whichever tests ran earlier.
   HoldMetalio4PlusLightLow();
   gpio_set_level(GPIO_NUM_6, 1);
   gpio_set_level(GPIO_NUM_7, 1);
@@ -216,7 +217,7 @@ TEST(Metalio4PlusWithoutALight, ReportsNoLightAndDrivesItsPinsLow) {
 
 }  // namespace
 
-// The rest of the board, as far as the power port uses it.
+// The rest of the board's code that the power port uses.
 
 ParkedBoard ParkMetalio4PlusForSleep() noexcept { std::_Exit(idf::Power().lightSleep ? EXIT_FAILURE : EXIT_SUCCESS); }
 bool UnparkMetalio4PlusAfterSleep() noexcept { return true; }

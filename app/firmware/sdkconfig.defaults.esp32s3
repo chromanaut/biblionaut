@@ -1,55 +1,52 @@
-# Settings for the ESP32-S3 alone, applied after the settings for every chip
-# (sdkconfig.defaults). The chip is in LilyGo's T5 S3 Pro Lite, whose module
-# is an ESP32-S3-WROOM-1-N16R8 (16 MB of quad flash, 8 MB of octal PSRAM),
-# and in M5Stack's PaperS3, Eegoread's A4 and Metalio's E-Ink 4, each an
-# ESP32-S3R8 (8 MB of octal PSRAM in the chip) with 16 MB of quad flash
-# beside it.
+# Settings for the ESP32-S3. The build reads them after the settings for every
+# chip (sdkconfig.defaults). Each of these boards has 16 MB of quad flash and
+# 8 MB of octal PSRAM:
+#   LilyGo's T5 S3 Pro Lite, whose module is an ESP32-S3-WROOM-1-N16R8
+#   M5Stack's PaperS3, Eegoread's A4, and Metalio's E-Ink 4, each with an
+#   ESP32-S3R8, which has the PSRAM in the chip
 
-# The flash driver in the chip's ROM, in place of ESP-IDF's, which gives the
-# heap more room (sdkconfig.defaults, on code placed in flash). The firmware
-# uses it at start and to map flash into the processor's address space,
-# which is how fonts are meant to be read. Mapped flash reads as fast as
-# with ESP-IDF's driver (docs/fonts.md, "A partition for fonts"). The
-# ESP32-S31's ROM has no flash driver.
+# Use the flash driver in the chip's ROM instead of ESP-IDF's, which takes RAM
+# from the heap (sdkconfig.defaults, on code kept in flash). Mapped flash, from
+# which the firmware reads its fonts, is as fast with either driver.
 CONFIG_SPI_FLASH_ROM_IMPL=y
 
-# Both cores at their full speed.
+# Both cores run at full speed.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 
-# The flash: four data lines at 80 MHz, which the module's flash supports.
+# The flash uses four data lines at 80 MHz.
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
-# The two caches at their largest: 32 KB for instructions and 64 KB for data,
-# where ESP-IDF's defaults are 16 KB and 32 KB. The processor reads code from
-# flash, and data from flash and PSRAM, through these caches. Importing a
-# chapter runs more code than 16 KB holds, so with the default the processor
-# waits again and again for flash to deliver code that the cache has just
-# dropped. On an Eegoread A4 the larger caches took two fifths off the
-# processor's share of an import, nearly all of it the instruction cache's
-# doing (docs/building.md, Device build). Their memory comes out of the
-# chip's internal RAM, so the heap has 48 KB less of it; the reader's large
-# allocations are in PSRAM (below). The data cache's lines stay at ESP-IDF's
-# 32 bytes: with lines of 64 bytes the imports took as long. ESP-IDF can also
-# copy the firmware into PSRAM at each start and run it from there
-# (CONFIG_SPIRAM_XIP_FROM_PSRAM), which imported faster still and made every
-# start 92 ms longer: it stays off.
+# Both caches have their largest size. ESP-IDF's defaults are 16 KB for
+# instructions and 32 KB for data. The processor reads code from flash, and data
+# from flash and PSRAM, through these caches. Importing a chapter runs more than
+# 16 KB of code, so with the default the processor has to read the same code from
+# flash again and again. On an Eegoread A4, the larger caches reduced the
+# processor's share of an import by two fifths, nearly all of it because of the
+# instruction cache (docs/building.md, Device build).
+#
+# The larger caches take 48 KB of internal RAM from the heap. The book viewer's
+# large allocations are in PSRAM (below). The data cache keeps ESP-IDF's lines of
+# 32 bytes, because lines of 64 bytes made no import faster.
+#
+# CONFIG_SPIRAM_XIP_FROM_PSRAM stays off. It copies the firmware into PSRAM at
+# each start and runs it from there, which makes imports faster still, but
+# lengthens every start by about a tenth of a second.
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_64KB=y
 
-# The PSRAM: in the module, on eight data lines, at 80 MHz, and added to the
-# heap. The heap serves an allocation of more than 16 KB from PSRAM, and a
-# smaller one from internal RAM. 16 KB is ESP-IDF's default threshold, stated
-# here so that a change in the defaults cannot go unnoticed. The panel's
-# frames are meant to live in PSRAM.
+# The PSRAM uses eight data lines at 80 MHz, and joins the heap. The heap serves
+# an allocation of more than 16 KB from PSRAM, and a smaller one from internal
+# RAM. 16 KB is ESP-IDF's default, set here so that a change of the default has no
+# effect.
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
-# ESP-IDF does not test the PSRAM at every start (docs/power.md, How a start is
-# kept short).
+# ESP-IDF does not test the PSRAM at each start, which shortens the start
+# (docs/power.md, How a start is kept short).
 CONFIG_SPIRAM_MEMTEST=n
 
-# The watchdog also watches the second core's idle task (sdkconfig.defaults
-# sets this for the first core).
+# The watchdog also watches the second core's idle task. sdkconfig.defaults sets
+# this for the first core.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=y

@@ -1,7 +1,11 @@
-# Compile a private copy of FatFS with bounded multi-sector writes when
-# a directory grows, and with f_resume(), which lets an open file go on
-# after the card was mounted again. Keep the SDK shared by other builds
-# untouched.
+# Makes ESP-IDF's FatFS component compile a patched copy of ff.c from the build
+# directory, and leaves the installed ESP-IDF unchanged (docs/building.md, Device
+# build). fatfs.patch makes FatFS clear a new directory cluster several sectors
+# at a time, and adds f_resume(), with which an open file stays usable after the
+# firmware mounts the card again.
+#
+# If the hash below no longer matches after an update of ESP-IDF, review the patch
+# against the new ff.c before you change the hash.
 idf_component_get_property(fatfs_lib fatfs COMPONENT_LIB)
 idf_component_get_property(fatfs_dir fatfs COMPONENT_DIR)
 set(fatfs_source "${fatfs_dir}/src/ff.c")

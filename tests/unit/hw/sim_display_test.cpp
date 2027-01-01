@@ -34,7 +34,8 @@ constexpr std::size_t kRowBytes = 100;
 constexpr std::size_t kColumns = 800;
 constexpr std::size_t kRows = 480;
 
-// A plane's worth of rows: white, with rows [firstBlack, firstBlack + count) black.
+// Returns the rows of a whole plane: white, except for `count` black rows from
+// `firstBlack`.
 std::vector<std::uint8_t> WithBlackRows(std::size_t firstBlack, std::size_t count) {
   std::vector<std::uint8_t> rows(kRowBytes * kRows, 0xFF);
   std::fill_n(rows.begin() + static_cast<std::ptrdiff_t>(firstBlack * kRowBytes), count * kRowBytes, 0x00);
@@ -73,8 +74,8 @@ std::uint32_t Be32(std::span<const std::uint8_t> bytes) {
          (static_cast<std::uint32_t>(bytes[2]) << 8U) | bytes[3];
 }
 
-// Decodes a PNG of the kind this code writes (stored, not compressed) back into
-// rows, checking every checksum along the way.
+// The result of decoding a PNG that the simulated display wrote, whose data is
+// stored without compression. The decoder below checks every checksum.
 struct DecodedPng {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
@@ -115,7 +116,7 @@ DecodedPng DecodePng(std::span<const std::uint8_t> png) {
   EXPECT_TRUE(ended);
   EXPECT_EQ(at, png.size());
 
-  // The zlib stream: two header bytes, stored blocks, a checksum.
+  // The zlib stream has two header bytes, stored blocks, and a checksum.
   EXPECT_GE(zlib.size(), 6u);
   std::vector<std::uint8_t> raw;
   std::size_t in = 2;
@@ -141,7 +142,7 @@ DecodedPng DecodePng(std::span<const std::uint8_t> png) {
   EXPECT_EQ(in + 4, zlib.size());
   EXPECT_EQ(Be32(std::span(zlib).subspan(in, 4)), (b << 16U) | a);
 
-  // Each row has a filter byte in front, which must be "none".
+  // Each row begins with a filter byte, which must be 0 for no filter.
   const std::size_t rowBytes = ((decoded.width * decoded.bitDepth) + 7) / 8;
   EXPECT_EQ(raw.size(), decoded.height * (rowBytes + 1));
   for (std::size_t y = 0; y < decoded.height && (y + 1) * (rowBytes + 1) <= raw.size(); ++y) {
@@ -173,10 +174,10 @@ TEST(SimDisplay, AFullRefreshShowsTheNewPlaneAndKeepsThePanelBusyMeanwhile) {
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   const std::vector<std::uint8_t> picture = WithBlackRows(100, 50);
-  // Rows can arrive in any pieces, in any order.
+  // The caller can write the rows in any pieces and in any order.
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 80, std::span(picture).subspan(80 * kRowBytes)));
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, std::span(picture).first(80 * kRowBytes)));
-  EXPECT_TRUE(RowIsWhite(fixture.display.Shown(), 120));  // Nothing shows until a refresh.
+  EXPECT_TRUE(RowIsWhite(fixture.display.Shown(), 120));  // The panel does not change before a refresh.
 
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
   EXPECT_TRUE(fixture.display.Busy());
@@ -197,7 +198,7 @@ TEST(SimDisplay, AFullRefreshShowsTheNewPlaneAndKeepsThePanelBusyMeanwhile) {
   EXPECT_TRUE(fixture.display.Powered());
 }
 
-// Whether every pixel of a panel row has `level`.
+// Returns whether every pixel of a row of the panel has `level`.
 bool RowHasLevel(std::span<const std::uint8_t> levels, std::size_t row, std::uint8_t level) {
   const std::span<const std::uint8_t> pixels = levels.subspan(row * 800, 800);
   return std::ranges::all_of(pixels, [level](std::uint8_t pixel) { return pixel == level; });
@@ -207,8 +208,8 @@ TEST(SimDisplay, TheGrayPassMovesThePixelsTheOldPlaneMarksTowardWhite) {
   SimFixture fixture;
   EXPECT_EQ(fixture.display.Levels(), 4U);
   ASSERT_TRUE(fixture.display.Start());
-  // Rows 100 to 149 black. Then, for the gray pass, the old plane marks rows
-  // 100 to 139, and the new plane marks rows 100 to 119 among them.
+  // Rows 100 to 149 are black. For the gray pass, the old plane marks rows 100
+  // to 139, and the new plane marks rows 100 to 119.
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(100, 50)));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kHalf, AfterRefresh::kStayPowered));
   fixture.Finish();
@@ -231,10 +232,10 @@ TEST(SimDisplay, TheGrayPassMovesThePixelsTheOldPlaneMarksTowardWhite) {
   EXPECT_TRUE(RowHasLevel(levels, 119, 1));
   EXPECT_TRUE(RowHasLevel(levels, 120, 2));  // Light gray.
   EXPECT_TRUE(RowHasLevel(levels, 139, 2));
-  EXPECT_TRUE(RowHasLevel(levels, 140, 0));  // Not marked: still black.
+  EXPECT_TRUE(RowHasLevel(levels, 140, 0));  // Not marked, so still black.
   EXPECT_TRUE(RowHasLevel(levels, 150, 3));
   EXPECT_TRUE(RowHasLevel(fixture.display.ShownLevelsBefore(), 120, 0));
-  // In black and white, a gray still counts as black.
+  // Shown() returns a gray as black.
   EXPECT_TRUE(RowIsBlack(fixture.display.Shown(), 120));
   EXPECT_FALSE(fixture.display.Powered());
 
@@ -261,8 +262,8 @@ TEST(SimDisplay, AFastRefreshLeavesAGrayWhereBothPlanesHoldWhite) {
   fixture.Finish();
   ASSERT_TRUE(RowHasLevel(fixture.display.ShownLevels(), 110, 2));
 
-  // Both planes are white over rows 100 to 109, which the fast refresh leaves
-  // alone, and it drives rows 110 to 119 white.
+  // In rows 100 to 109, both planes are white, so the fast refresh does not
+  // drive them. It drives rows 110 to 119 white.
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(0, 0)));
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kOld, 0, WithBlackRows(110, 10)));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kPowerOff));
@@ -304,7 +305,7 @@ TEST(SimDisplay, IsTheSizeOfItsDeviceAndTakesAsLongAsItsPanelDoes) {
   ASSERT_TRUE(display.Start());
   EXPECT_EQ(display.Shown().size(), 15'000u);  // 300 rows of 50 bytes.
 
-  // Rows of its width, as many as it has, and no more.
+  // WriteRows() accepts as many rows as the panel has, and no more.
   const std::vector<std::uint8_t> rows(15'000, 0x00);
   EXPECT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, rows));
   EXPECT_FALSE(display.WriteRows(DisplayPlane::kNew, 1, rows));
@@ -326,7 +327,7 @@ TEST(SimDisplay, IsTheSizeOfItsDeviceAndTakesAsLongAsItsPanelDoes) {
 
 TEST(SimDisplay, RemembersTheLastRefreshAndWhatWasShownBeforeIt) {
   bn::test::FakeClock clock;
-  SimDisplay display(clock, bn::hw::X4(), "", 4);  // Four times quicker than a real panel.
+  SimDisplay display(clock, bn::hw::X4(), "", 4);  // Four times as fast as a real panel.
   ASSERT_TRUE(display.Start());
   EXPECT_EQ(display.LastRefresh().doneUs, 0u);
   EXPECT_TRUE(RowIsWhite(display.ShownBefore(), 0));
@@ -340,8 +341,8 @@ TEST(SimDisplay, RemembersTheLastRefreshAndWhatWasShownBeforeIt) {
   EXPECT_TRUE(RowIsWhite(display.ShownBefore(), 10));
   EXPECT_TRUE(RowIsBlack(display.Shown(), 10));
 
-  // Switching off after a refresh keeps the panel busy longer, and the
-  // picture is finished when the refresh is.
+  // Switching the voltages off after a refresh keeps the panel busy for longer.
+  // The image is complete when the refresh ends.
   clock.now = 2'000'000;
   ASSERT_FALSE(display.Busy());
   ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(20, 1)));
@@ -364,9 +365,9 @@ TEST(SimDisplay, AFastRefreshSkipsOnlyPixelsThatBothPlanesHoldAsWhite) {
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
   fixture.Finish();
 
-  // Nothing wrote the first picture into the old-image plane, so that plane
-  // still shows the panel as white. A fast refresh to the second picture
-  // therefore has no reason to touch rows 100 to 149, and they stay black.
+  // The test did not write the first image into the old-image plane, so that
+  // plane is still white. A fast refresh to the second image therefore does not
+  // drive rows 100 to 149, and they stay black.
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, second));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
   fixture.clock.now += bn::hw::X4().times.fastRefreshUs;
@@ -374,8 +375,8 @@ TEST(SimDisplay, AFastRefreshSkipsOnlyPixelsThatBothPlanesHoldAsWhite) {
   EXPECT_TRUE(RowIsBlack(fixture.display.Shown(), 320));
   EXPECT_TRUE(RowIsBlack(fixture.display.Shown(), 120)) << "left over from the first picture";
 
-  // With the old-image plane holding what the panel shows, the same change
-  // comes out right.
+  // If the old-image plane contains the shown image, the same change is
+  // correct.
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, first));
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kOld, 0, first));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kHalf, AfterRefresh::kStayPowered));
@@ -391,8 +392,8 @@ TEST(SimDisplay, AFastRefreshSkipsOnlyPixelsThatBothPlanesHoldAsWhite) {
 }
 
 TEST(SimDisplay, AFastRefreshDrivesBlackRegardlessOfTheOldPlane) {
-  // In both planes, rows 100 to 149 are black, but the panel is white: a
-  // wrong old-image plane costs nothing where the new image is black.
+  // Rows 100 to 149 are black in both planes, but white on the panel. An
+  // incorrect old-image plane does not matter where the new image is black.
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   const std::vector<std::uint8_t> picture = WithBlackRows(100, 50);
@@ -405,14 +406,14 @@ TEST(SimDisplay, AFastRefreshDrivesBlackRegardlessOfTheOldPlane) {
   EXPECT_TRUE(RowIsWhite(fixture.display.Shown(), 99));
 }
 
-// Shows `picture` by a fast refresh, writing only the new-image plane.
+// Shows `picture` with a fast refresh, and writes only the new-image plane.
 void StepTo(SimFixture& fixture, const std::vector<std::uint8_t>& picture) {
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, picture));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
   fixture.Finish();
 }
 
-// Shows `picture` by a full refresh, with both planes holding it.
+// Writes `picture` into both planes, and shows it with a full refresh.
 void StartFrom(SimFixture& fixture, const std::vector<std::uint8_t>& picture) {
   ASSERT_TRUE(fixture.display.Start());
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, picture));
@@ -423,8 +424,8 @@ void StartFrom(SimFixture& fixture, const std::vector<std::uint8_t>& picture) {
 
 bool Same(std::span<const std::uint8_t> a, const std::vector<std::uint8_t>& b) { return std::ranges::equal(a, b); }
 
-// The X4's panel with its planes kept as the X3's are, by copying, at the size
-// the pictures in these tests are made for.
+// Returns the X4's panel, but with planes that it keeps by copying, as the X3
+// does. The images in these tests have the X4's size.
 const bn::hw::DeviceProfile& CopyingX4() {
   static const bn::hw::DeviceProfile kDevice = [] {
     bn::hw::DeviceProfile device = bn::hw::X4();
@@ -444,19 +445,18 @@ TEST(SimDisplay, AFastRefreshSwapsThePlanes) {
   StartFrom(fixture, first);
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first)) << "a full refresh moves nothing";
 
-  // What was the new image is now the old one, without anything written, and
-  // the new-image plane is left holding the previous picture.
+  // The refresh makes the new image the old one without any write, and the
+  // new-image plane then contains the previous image.
   StepTo(fixture, second);
   EXPECT_TRUE(Same(fixture.display.Shown(), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first));
-  // Reading the plane back returns the same.
+  // ReadRows() returns the same contents.
   std::vector<std::uint8_t> rows(kRowBytes * kRows);
   ASSERT_TRUE(fixture.display.ReadRows(DisplayPlane::kOld, 0, rows));
   EXPECT_EQ(rows, second);
 
-  // So fast refreshes can follow one another with only the new-image
-  // plane ever written.
+  // So a series of fast refreshes needs writes only to the new-image plane.
   StepTo(fixture, third);
   EXPECT_TRUE(Same(fixture.display.Shown(), third));
   StepTo(fixture, first);
@@ -471,22 +471,22 @@ TEST(SimDisplay, SwitchingOffReturnsThePlanesToTheirFirstPlaces) {
   const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
   const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
 
-  // After one fast refresh, switching off undoes the change of places: the
-  // old-image plane is a picture behind the panel.
+  // After one fast refresh, switching the voltages off swaps the planes back,
+  // so the old-image plane contains the image before the shown one.
   StartFrom(fixture, first);
   StepTo(fixture, second);
   ASSERT_TRUE(fixture.display.PowerOff());
   fixture.Finish();
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), first));
-  // A fast refresh now compares against the wrong picture. Rows 200 to
-  // 249, black on the panel, are white in both planes and are left black.
+  // The next fast refresh then compares with the wrong image. Rows 200 to 249
+  // are black on the panel but white in both planes, so they stay black.
   StepTo(fixture, third);
   EXPECT_TRUE(RowIsBlack(fixture.display.Shown(), 320));
   EXPECT_TRUE(RowIsBlack(fixture.display.Shown(), 220)) << "left over";
 
-  // Writing what the panel shows into the old-image plane after the switch-off
-  // corrects it.
+  // Writing the shown image into the old-image plane after the switch-off
+  // corrects this.
   StartFrom(fixture, first);
   StepTo(fixture, second);
   ASSERT_TRUE(fixture.display.PowerOff());
@@ -495,8 +495,8 @@ TEST(SimDisplay, SwitchingOffReturnsThePlanesToTheirFirstPlaces) {
   StepTo(fixture, third);
   EXPECT_TRUE(Same(fixture.display.Shown(), third));
 
-  // After two fast refreshes the planes are in their first places already,
-  // and switching off changes nothing.
+  // After two fast refreshes, the planes are already in their first places, so
+  // switching the voltages off does not change them.
   StartFrom(fixture, first);
   StepTo(fixture, second);
   StepTo(fixture, third);
@@ -507,8 +507,8 @@ TEST(SimDisplay, SwitchingOffReturnsThePlanesToTheirFirstPlaces) {
   StepTo(fixture, first);
   EXPECT_TRUE(Same(fixture.display.Shown(), first));
 
-  // A switch-off made as part of the refresh does the same as one made
-  // after it.
+  // A switch-off that is part of the refresh has the same effect as a later
+  // one.
   StartFrom(fixture, first);
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, second));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kPowerOff));
@@ -517,7 +517,7 @@ TEST(SimDisplay, SwitchingOffReturnsThePlanesToTheirFirstPlaces) {
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), first));
 
-  // Setting the panel up again starts from the beginning.
+  // Start() puts the planes in their first places again.
   StartFrom(fixture, first);
   StepTo(fixture, second);
   ASSERT_TRUE(fixture.display.Start());
@@ -533,7 +533,7 @@ TEST(SimDisplay, OnAPanelThatCopiesEveryRefreshLeavesWhatIsShownInBothPlanes) {
   const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
   const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
 
-  // A full refresh copies too: only the new-image plane is written.
+  // A full refresh also copies. The test writes only the new-image plane.
   ASSERT_TRUE(fixture.display.Start());
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, first));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
@@ -541,8 +541,8 @@ TEST(SimDisplay, OnAPanelThatCopiesEveryRefreshLeavesWhatIsShownInBothPlanes) {
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), first));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first));
 
-  // After a fast refresh both hold the picture shown, with only the
-  // new-image plane ever written.
+  // After a fast refresh, both planes contain the shown image, although the
+  // test wrote only the new-image plane.
   StepTo(fixture, second);
   EXPECT_TRUE(Same(fixture.display.Shown(), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
@@ -561,20 +561,21 @@ TEST(SimDisplay, OnAPanelThatCopiesSwitchingOffChangesNeitherPlane) {
   const std::vector<std::uint8_t> second = WithBlackRows(200, 50);
   const std::vector<std::uint8_t> third = WithBlackRows(300, 50);
 
-  // After one fast refresh, where a panel that swaps would be a picture
-  // behind, both planes still hold the picture shown.
+  // After one fast refresh and a switch-off, both planes contain the shown
+  // image. On a panel that swaps, the old-image plane would contain the
+  // previous one.
   StartFrom(fixture, first);
   StepTo(fixture, second);
   ASSERT_TRUE(fixture.display.PowerOff());
   fixture.Finish();
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kOld), second));
-  // So the next fast refresh needs nothing written but its new image.
+  // So the next fast refresh needs only its new image.
   StepTo(fixture, third);
   EXPECT_TRUE(Same(fixture.display.Shown(), third));
   EXPECT_TRUE(RowIsWhite(fixture.display.Shown(), 220)) << "nothing left over";
 
-  // A switch-off made as part of the refresh does the same.
+  // A switch-off that is part of the refresh has the same effect.
   StartFrom(fixture, first);
   ASSERT_TRUE(fixture.display.WriteRows(DisplayPlane::kNew, 0, second));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kPowerOff));
@@ -651,7 +652,7 @@ TEST(SimDisplay, AcceptsNothingWhileItIsBusy) {
   EXPECT_TRUE(Same(fixture.display.Shown(), second));
   EXPECT_TRUE(Same(fixture.display.Plane(DisplayPlane::kNew), first)) << "no rejected write changed the plane";
 
-  // Nor while the voltages are being switched off.
+  // The display also rejects calls while it switches the voltages off.
   ASSERT_TRUE(fixture.display.PowerOff());
   EXPECT_FALSE(fixture.display.WriteRows(DisplayPlane::kOld, 0, second));
   EXPECT_FALSE(fixture.display.ReadRows(DisplayPlane::kOld, 0, rows));
@@ -672,7 +673,7 @@ TEST(SimDisplay, ReadsBackWhatAPlaneHolds) {
   ASSERT_TRUE(fixture.display.ReadRows(DisplayPlane::kOld, 80, rows));
   EXPECT_EQ(rows, std::vector<std::uint8_t>(rows.size(), 0xFF)) << "the other plane is still blank";
 
-  // Not rows that do not fit, and not while the panel is busy.
+  // ReadRows() fails for rows that do not fit, and while the panel is busy.
   EXPECT_FALSE(fixture.display.ReadRows(DisplayPlane::kNew, 401, rows));
   EXPECT_FALSE(fixture.display.ReadRows(DisplayPlane::kNew, 0, std::span(rows).first(150)));
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
@@ -690,7 +691,7 @@ TEST(SimDisplay, RejectsRowsThatDoNotFit) {
   EXPECT_FALSE(fixture.display.WriteRows(DisplayPlane::kNew, 478, rows));
   EXPECT_FALSE(fixture.display.WriteRows(DisplayPlane::kOld, 480, std::span(rows).first(kRowBytes)));
   EXPECT_TRUE(fixture.display.WriteRows(DisplayPlane::kOld, 477, rows));
-  // No rejected write left a mark.
+  // No rejected write changed a plane.
   EXPECT_TRUE(RowIsWhite(fixture.display.Plane(DisplayPlane::kNew), 0));
   EXPECT_TRUE(RowIsWhite(fixture.display.Plane(DisplayPlane::kNew), 479));
   EXPECT_TRUE(RowIsBlack(fixture.display.Plane(DisplayPlane::kOld), 479));
@@ -703,8 +704,9 @@ TEST(SimDisplay, WritesAWindowAndLeavesTheRestOfThePlaneAsItWas) {
   EXPECT_FALSE(fixture.display.WriteWindow(DisplayPlane::kNew, wholeColumn, column)) << "before it is started";
   ASSERT_TRUE(fixture.display.Start());
 
-  // A window eight pixels wide and the panel's height, as a picture's rows go
-  // into a panel turned a quarter-turn, and a block of three bytes by two rows.
+  // One window is eight pixels wide and as high as the panel, as for the rows
+  // of a page on a panel that is turned a quarter-turn. The other is three
+  // bytes wide and two rows high.
   ASSERT_TRUE(fixture.display.WriteWindow(DisplayPlane::kNew, wholeColumn, column));
   const std::vector<std::uint8_t> block = {1, 2, 3, 4, 5, 6};
   ASSERT_TRUE(fixture.display.WriteWindow(DisplayPlane::kOld, {.firstRow = 478, .rows = 2, .firstByte = 97, .bytes = 3},
@@ -722,7 +724,7 @@ TEST(SimDisplay, WritesAWindowAndLeavesTheRestOfThePlaneAsItWas) {
     }
   }
 
-  // Not while the panel is busy.
+  // WriteWindow() fails while the panel is busy.
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
   EXPECT_FALSE(fixture.display.WriteWindow(DisplayPlane::kNew, wholeColumn, column));
   fixture.Finish();
@@ -743,7 +745,7 @@ TEST(SimDisplay, RejectsAWindowThatDoesNotFit) {
   EXPECT_TRUE(refused({.firstRow = 0, .rows = 2, .firstByte = 0, .bytes = 2}, 3)) << "too few bytes";
   EXPECT_TRUE(refused({.firstRow = 0, .rows = 1, .firstByte = 0, .bytes = 2}, 4)) << "too many bytes";
   EXPECT_FALSE(refused({.firstRow = 479, .rows = 1, .firstByte = 98, .bytes = 2}, 2)) << "the last corner";
-  // No rejected write left a mark.
+  // No rejected write changed the plane.
   const std::span<const std::uint8_t> plane = fixture.display.Plane(DisplayPlane::kNew);
   EXPECT_EQ(std::count(plane.begin(), plane.end(), 0x00), 2);
 }
@@ -770,7 +772,7 @@ TEST(SimDisplay, SleepKeepsThePictureAndStartingAgainClearsThePlanes) {
 }
 
 TEST(SimDisplay, StartingAgainAbandonsARefreshInProgress) {
-  // As when the program is restarted while the panel is still refreshing.
+  // This happens when the program restarts while the panel refreshes.
   SimFixture fixture;
   ASSERT_TRUE(fixture.display.Start());
   ASSERT_TRUE(fixture.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
@@ -788,7 +790,7 @@ TEST(SimDisplay, RecordsEachRefreshInTheTraceFromStartToFinish) {
   ASSERT_TRUE(display.Start());
   trace.clock.now = 1'000;
   ASSERT_TRUE(display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
-  trace.clock.now += bn::hw::X4().times.fastRefreshUs + 250;  // Noticed a little late, as by a main loop.
+  trace.clock.now += bn::hw::X4().times.fastRefreshUs + 250;  // A main loop also notices the end a little late.
   EXPECT_FALSE(display.Busy());
   EXPECT_FALSE(display.Busy());
 
@@ -799,7 +801,7 @@ TEST(SimDisplay, RecordsEachRefreshInTheTraceFromStartToFinish) {
   EXPECT_EQ(records[0].durationUs, bn::hw::X4().times.fastRefreshUs + 250);
   EXPECT_EQ(records[0].arg, 0u);
 
-  // Switching off as part of a refresh makes the refresh that much longer.
+  // A switch-off that is part of a refresh adds its time to the refresh.
   ASSERT_TRUE(display.StartRefresh(RefreshMode::kHalf, AfterRefresh::kPowerOff));
   trace.clock.now += bn::hw::X4().times.halfRefreshUs + bn::hw::X4().times.powerOffUs - 1;
   EXPECT_TRUE(display.Busy());
@@ -816,7 +818,7 @@ TEST(SimDisplay, SwitchingOffTakesAMomentAndKeepsWhatThePlanesHold) {
   EXPECT_FALSE(display.PowerOff()) << "not started";
   ASSERT_TRUE(display.Start());
 
-  // Nothing to switch off yet, so PowerOff() finishes at once.
+  // The voltages are still off, so PowerOff() finishes immediately.
   EXPECT_TRUE(display.PowerOff());
   EXPECT_FALSE(display.Busy());
 
@@ -846,7 +848,7 @@ TEST(SimDisplay, SwitchingOffTakesAMomentAndKeepsWhatThePlanesHold) {
   EXPECT_EQ(records[count - 1].startUs, 20'000'000u);
   EXPECT_EQ(records[count - 1].durationUs, bn::hw::X4().times.powerOffUs);
 
-  // The next refresh switches it on again.
+  // The next refresh switches the voltages on again.
   ASSERT_TRUE(display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
   EXPECT_TRUE(display.Powered());
 }
@@ -861,7 +863,7 @@ TEST(SimDisplay, CanWorkFasterThanARealPanel) {
   clock.now += 1;
   EXPECT_FALSE(display.Busy());
 
-  // A speed-up of 0 means no speed-up at all.
+  // A speed-up of 0 has no effect.
   SimDisplay ordinary(clock, bn::hw::X4(), "", 0);
   ASSERT_TRUE(ordinary.Start());
   ASSERT_TRUE(ordinary.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
@@ -893,7 +895,7 @@ TEST(SimDisplay, SavesThePanelsPictureAtEveryRefresh) {
     EXPECT_EQ(decoded.width, 800u);
     EXPECT_EQ(decoded.height, 480u);
     EXPECT_EQ(decoded.bitDepth, 1);
-    EXPECT_EQ(decoded.colourType, 0);  // Grayscale, where a set bit is white: the same as a plane.
+    EXPECT_EQ(decoded.colourType, 0);  // Grayscale, in which a set bit is white, as in a plane.
     ASSERT_EQ(decoded.rows.size(), kRowBytes * kRows);
     EXPECT_TRUE(RowIsBlack(decoded.rows, blackRow)) << suffix;
     EXPECT_TRUE(RowIsWhite(decoded.rows, 200)) << suffix;
@@ -927,7 +929,8 @@ TEST(SimDisplay, SavesItsPictureAtTwoBitsAPixelOnceItShowsGrays) {
     EXPECT_EQ(decoded.bitDepth, depth) << suffix;
     std::remove((prefix + suffix).c_str());
     if (depth == 2) {
-      // Row 10 light gray (10), row 11 still black, row 9 white.
+      // Row 10 is light gray (binary 10), row 11 is still black, and row 9 is
+      // white.
       ASSERT_EQ(decoded.rows.size(), 200U * kRows);
       EXPECT_EQ(decoded.rows[(10 * 200) + 7], 0xAA);
       EXPECT_EQ(decoded.rows[(11 * 200) + 7], 0x00);
@@ -936,15 +939,15 @@ TEST(SimDisplay, SavesItsPictureAtTwoBitsAPixelOnceItShowsGrays) {
   }
 }
 
-// Shows black rows and then a light gray over them and the white rows below, as
-// the display draws a picture over a page of text.
+// Shows black rows, and then light gray over them and over the white rows
+// below, as when a picture replaces a page of text.
 void ShowGrayOverBlackRows(bn::test::FakeClock& clock, SimDisplay& display) {
   ASSERT_TRUE(display.Start());
   ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(10, 5)));
   ASSERT_TRUE(display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
   clock.now += 10'000'000;
   ASSERT_FALSE(display.Busy());
-  // Both grays are black at first.
+  // The fast refresh shows the grays as black.
   ASSERT_TRUE(display.WriteRows(DisplayPlane::kNew, 0, WithBlackRows(10, 10)));
   ASSERT_TRUE(display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
   clock.now += 10'000'000;
@@ -1013,7 +1016,7 @@ TEST(SimDisplay, SavesItsPictureAtEightBitsAPixelWithItsGhosts) {
     ASSERT_EQ(decoded.rows.size(), kColumns * kRows) << suffix;
     std::remove((prefix + suffix).c_str());
     if (std::string_view(suffix) == "-003.png") {
-      // Light gray, 170, and 12% darker over what was black.
+      // Light gray is 170, and 12% darker where the panel was black.
       EXPECT_EQ(decoded.rows[17 * kColumns], 170);
       EXPECT_EQ(decoded.rows[12 * kColumns], 150);
       EXPECT_EQ(decoded.rows[50 * kColumns], 255);
@@ -1021,8 +1024,8 @@ TEST(SimDisplay, SavesItsPictureAtEightBitsAPixelWithItsGhosts) {
   }
 }
 
-// Sets the level of pixel `x` of row `y` of an image of levels, four pixels
-// a byte, the first in the top two bits (hw/level_frames.h).
+// Sets the level of pixel `x` in row `y` of an image of levels. A byte holds
+// four pixels, the first in its highest two bits (hw/level_frames.h).
 void SetLevel(std::span<std::uint8_t> image, std::size_t x, std::size_t y, unsigned level) {
   std::uint8_t& byte = image[(y * bn::hw::LevelRowBytes(960)) + (x / 4)];
   const unsigned shift = 6U - (2U * (x % 4));
@@ -1033,18 +1036,18 @@ TEST(SimDisplay, OnTheT5ARefreshShowsTheNextImageIncludingItsGrays) {
   bn::test::FakeClock clock;
   SimDisplay display(clock, bn::hw::T5(), "");
   bn::hw::LevelController& levels = display.AsLevelController();
-  EXPECT_TRUE(levels.NextImage().empty());  // Nothing until it is started.
+  EXPECT_TRUE(levels.NextImage().empty());  // There is no image before Start().
   ASSERT_TRUE(levels.Start());
   const std::span<std::uint8_t> next = levels.NextImage();
   ASSERT_EQ(next.size(), bn::hw::LevelRowBytes(960) * 540);
   EXPECT_TRUE(std::ranges::all_of(next, [](std::uint8_t byte) { return byte == 0xFF; }));
-  // The first four pixels of row 10 at the four levels, black first.
+  // The first four pixels of row 10 have the four levels, beginning with black.
   for (unsigned level = 0; level < 4; ++level) {
     SetLevel(next, level, 10, level);
   }
   ASSERT_TRUE(levels.StartRefresh(RefreshMode::kHalf));
   EXPECT_TRUE(levels.Busy());
-  EXPECT_TRUE(levels.NextImage().empty());  // No image is accepted meanwhile.
+  EXPECT_TRUE(levels.NextImage().empty());  // The controller accepts no image during a refresh.
   EXPECT_FALSE(levels.StartRefresh(RefreshMode::kFast));
   clock.now += bn::hw::T5().times.halfRefreshUs - 1;
   EXPECT_TRUE(levels.Busy());
@@ -1056,8 +1059,8 @@ TEST(SimDisplay, OnTheT5ARefreshShowsTheNextImageIncludingItsGrays) {
     EXPECT_EQ(display.ShownLevels()[(10 * 960) + level], level);
   }
   EXPECT_EQ(display.ShownLevels()[(10 * 960) + 4], 3);
-  // In black and white the grays count as black: of the row's first eight
-  // pixels, the first three are black.
+  // Shown() returns grays as black, so the first three of the row's pixels are
+  // black.
   EXPECT_EQ(display.Shown()[std::size_t{10} * (960 / 8)], 0x1F);
   EXPECT_EQ(display.RefreshCount(), 1);
   EXPECT_EQ(display.LastRefresh().mode, RefreshMode::kHalf);
@@ -1076,7 +1079,7 @@ TEST(SimDisplay, OnTheT5AFastRefreshSkipsPixelsWhoseLevelTheShownImageAlreadyHas
   ASSERT_EQ(display.ShownLevels()[(10 * 960) + 5], 0);
 
   // After Start(), both images are white, but the panel still shows the black
-  // pixel. A fast refresh to white does not drive that pixel, and leaves it
+  // pixel. A fast refresh to white does not drive that pixel, so it stays
   // black.
   ASSERT_TRUE(levels.Start());
   SetLevel(levels.NextImage(), 6, 10, 1);
@@ -1089,7 +1092,7 @@ TEST(SimDisplay, OnTheT5AFastRefreshSkipsPixelsWhoseLevelTheShownImageAlreadyHas
   clock.now += 10'000'000;
   EXPECT_EQ(display.ShownLevels()[(10 * 960) + 5], 3);
   EXPECT_EQ(display.ShownLevels()[(10 * 960) + 6], 1);
-  // And then a fast one drives what changed: the gray back to white.
+  // A fast refresh then drives only the changed pixel, from gray to white.
   SetLevel(levels.NextImage(), 6, 10, 3);
   ASSERT_TRUE(levels.StartRefresh(RefreshMode::kFast));
   clock.now += 10'000'000;
@@ -1118,8 +1121,8 @@ TEST(SimDisplay, APanelOfOneKindRejectsTheOtherKindsCalls) {
   EXPECT_EQ(x4.RefreshCount(), 0);
 }
 
-// A picture of the T5's whole panel in four levels, a band of 240 columns at
-// each level, black on the left, returned 30 rows at a time.
+// An image for the T5's whole panel in four levels. Each level has a band of
+// 240 columns, with black on the left, and each strip has 30 rows.
 class BandsPicture final : public bn::core::PanelPicture {
  public:
   std::uint32_t Levels() const noexcept override { return 4; }
@@ -1131,8 +1134,8 @@ class BandsPicture final : public bn::core::PanelPicture {
     constexpr std::size_t kBytes = 960 / 4;
     strip_.resize(kBytes * 30);
     for (std::size_t at = 0; at < strip_.size(); ++at) {
-      // Four pixels a byte, each the level of its band: 0x55 a byte is
-      // level 1 four times.
+      // The four pixels of a byte have the level of their band. The byte 0x55
+      // is level 1 four times.
       strip_[at] = static_cast<std::uint8_t>(((at % kBytes) / (kBytes / 4)) * 0x55);
     }
     return strip_;
@@ -1168,13 +1171,14 @@ TEST(EncodeFourLevelPng, PacksFourPixelsToAByteWithBlackAsZero) {
   EXPECT_EQ(decoded.height, 2u);
   EXPECT_EQ(decoded.bitDepth, 2);
   EXPECT_EQ(decoded.colourType, 0);  // Grayscale.
-  // 00 01 10 11, 11 10 01 00, 11 11 and the rest of the byte empty; then
-  // 11 11 11 11, 00 00 00 00, 00 00.
+  // The first row is 00 01 10 11, 11 10 01 00, and 11 11 with the rest of the
+  // byte empty. The second row is 11 11 11 11, 00 00 00 00, and 00 00.
   EXPECT_EQ(decoded.rows, (std::vector<std::uint8_t>{0x1B, 0xE4, 0xF0, 0xFF, 0x00, 0x00}));
 }
 
 TEST(EncodePng, HandlesPicturesTooBigForOneBlock) {
-  // 800 x 700 is more than the 65,535 bytes one stored block holds.
+  // An image of 800 by 700 has more than the 65,535 bytes that fit in one
+  // stored block.
   const bn::core::DisplaySize size{.width = 800, .height = 700};
   std::vector<std::uint8_t> rows(size.RowBytes() * size.height);
   for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -1186,7 +1190,7 @@ TEST(EncodePng, HandlesPicturesTooBigForOneBlock) {
   EXPECT_EQ(decoded.storedBlocks, 2);
   EXPECT_EQ(decoded.rows, rows);
 
-  // And an odd width, where a row ends partway through a byte.
+  // With a width of 13, a row ends inside a byte.
   const bn::core::DisplaySize narrow{.width = 13, .height = 3};
   const std::vector<std::uint8_t> narrowRows = {0xAA, 0xA8, 0x55, 0x50, 0xFF, 0xF8};
   const DecodedPng small = DecodePng(bn::hw::EncodePng(narrow, narrowRows));

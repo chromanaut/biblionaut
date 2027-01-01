@@ -1,10 +1,11 @@
-# ESP-IDF component wrapper for the device hardware layer. The sources live
-# under hw/ (esp32 for what every supported chip provides through ESP-IDF,
-# parts for the drivers of parts that more than one board has, xteink for
-# what the X4 and the X3 share beyond it, then one directory per device or
-# board). This file is the only place where they meet ESP-IDF's
-# build system. The board a firmware is built for (BN_BOARD,
-# app/firmware/CMakeLists.txt) decides which of them the firmware includes.
+# The ESP-IDF component for the hardware layer. Its sources are in hw/:
+#   esp32    the code that every supported chip shares
+#   panel    panel and touch code that does not depend on one part
+#   parts    drivers for parts that more than one board has
+#   s3panel  the panels of the T5, the PaperS3, and the Metalio E-Ink 4 Plus
+#   xteink   the code that the X4 and the X3 share
+# and a directory for each device or board. BN_BOARD
+# (app/firmware/CMakeLists.txt) selects the sources that the firmware includes.
 get_filename_component(bn_root "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 
 set(bn_hw_sources
@@ -31,10 +32,10 @@ set(bn_hw_sources
 set(bn_hw_requires
   efuse esp_adc esp_app_format esp_driver_gpio esp_driver_i2c esp_driver_sdspi esp_driver_spi esp_driver_usb_serial_jtag
   esp_hw_support esp_partition esp_pm esp_rom esp_system esp_timer fatfs freertos sdmmc soc spi_flash)
-# What the T5, the PaperS3 and the Metalio E-Ink 4 Plus share: a panel with
-# no controller, whose frames the processor generates (hw/panel's LevelPanel
-# over hw/s3panel), touch, a card with a bus of its own, and parts on one I2C
-# bus.
+# The sources that the T5, the PaperS3, and the Metalio E-Ink 4 Plus share. Their
+# panels have no controller, so the processor generates the frames (LevelPanel in
+# hw/panel, over hw/s3panel). They have a touch screen, and the card has a
+# separate bus.
 set(bn_hw_level_sources
   "${bn_root}/hw/esp32/card_bus.cpp"
   "${bn_root}/hw/panel/drive_codes.cpp"
@@ -79,8 +80,7 @@ elseif(BN_BOARD STREQUAL "metalio4plus")
     "${bn_root}/hw/metalio4plus/power.cpp"
     "${bn_root}/hw/metalio4plus/touch_sleep.cpp")
 elseif(BN_BOARD STREQUAL "eegoreada4")
-  # The Eegoread A4 and A4 Lite: one image for both, whose panel goes under
-  # PlanePanel.
+  # One image for the Eegoread A4 and A4 Lite.
   list(APPEND bn_hw_sources
     "${bn_root}/hw/eegoreada4/board.cpp"
     "${bn_root}/hw/eegoreada4/card_bus.cpp"
@@ -100,7 +100,6 @@ elseif(BN_BOARD STREQUAL "eegoreada4")
     "${bn_root}/hw/panel/system_display.cpp"
     "${bn_root}/hw/panel/touch_turns.cpp")
 elseif(BN_BOARD STREQUAL "metalio4")
-  # The Metalio E-Ink 4, whose panel goes under PlanePanel.
   list(APPEND bn_hw_sources
     "${bn_root}/hw/esp32/card_bus.cpp"
     "${bn_root}/hw/esp32/start_press.cpp"
@@ -115,7 +114,7 @@ elseif(BN_BOARD STREQUAL "metalio4")
     "${bn_root}/hw/panel/system_display.cpp"
     "${bn_root}/hw/panel/touch_turns.cpp")
 else()
-  # The X4 and the X3: one image for both, with their panels under PlanePanel.
+  # One image for the X4 and the X3.
   list(APPEND bn_hw_sources
     "${bn_root}/hw/esp32/start_press.cpp"
     "${bn_root}/hw/esp32/usb_wait.cpp"
@@ -135,16 +134,18 @@ else()
     "${bn_root}/hw/xteink/spi_bus.cpp")
 endif()
 
-# Drivers of parts that more than one board has (hw/parts), each built only
-# for the boards whose firmware reads the part: the BQ27220 battery gauge,
-# the GT911 touch controller, the TCA9555 expander, the SSD1677 panel
-# controller, the UC82xx panel controllers, the SPI link that those two
-# drivers share, the reader of a touch controller that reports one point, the
-# DS1307 and similar clocks, the PCF8563 clock, and the TPS65185, which makes
-# a panel's voltages. The boards whose parts are on one I2C bus also build the
-# bus driven by hand, which frees a bus that a part holds as the board starts,
-# and switches a panel's voltages off in a crash. Every board includes what
-# the clocks share (hw/parts/register_clock.cpp, above).
+# The drivers for the parts that more than one board has (hw/parts), each only
+# for the boards whose code uses it:
+#   bq27220         a battery gauge
+#   gt911           a touch controller
+#   tca9555         an I/O expander
+#   ssd1677, uc82xx panel controllers, over spi_panel_link
+#   point_touch     a touch controller that reports one point
+#   tps65185        the supply of a panel's high voltages
+#   ds1307, pcf8563 clocks, over register_clock (above)
+#   bare_i2c        an I2C bus that the firmware drives by hand, to free a bus
+#                   that a part holds at start, and to switch the panel's
+#                   voltages off during a crash
 if(BN_BOARD STREQUAL "xteink" OR BN_BOARD STREQUAL "t5" OR BN_BOARD STREQUAL "metalio4plus" OR
    BN_BOARD STREQUAL "metalio4")
   list(APPEND bn_hw_sources "${bn_root}/hw/parts/bq27220.cpp")
@@ -181,12 +182,12 @@ else()
     "${bn_root}/hw/parts/pcf8563.cpp")
 endif()
 
-# The crash handler reads the processor's own exception frame, and the
-# panels of the T5, the PaperS3 and the Metalio E-Ink 4 Plus are on the
-# LCD unit of the S3 or the S31. The front lights of the T5 and the E-Ink 4
-# Plus take a PWM from the LED PWM unit. These depend on the chip, not the
-# board, because ESP-IDF resolves what components require before it reads the
-# project's own settings.
+# The components that only some chips or boards need. The crash handler reads the
+# processor's exception frame (xtensa or riscv). The chip's LCD unit drives the
+# panels of the T5, the PaperS3, and the Metalio E-Ink 4 Plus (esp_lcd), and its
+# LED PWM unit drives the front lights of the T5 and the E-Ink 4 Plus
+# (esp_driver_ledc). The list depends on the chip and not on the board, because
+# ESP-IDF resolves it before it reads the project's settings.
 if(IDF_TARGET STREQUAL "esp32s3")
   set(bn_hw_arch xtensa esp_lcd esp_driver_ledc)
 elseif(IDF_TARGET STREQUAL "esp32s31")
@@ -198,13 +199,13 @@ endif()
 idf_component_register(
   SRCS ${bn_hw_sources}
   INCLUDE_DIRS "${bn_root}/hw/include"
-  # hw/ itself, for headers the device code shares, such as "esp32/loop.h"
-  # and "xteink/panels.h".
+  # For the headers that the device code shares, such as "esp32/loop.h" and
+  # "xteink/panels.h".
   PRIV_INCLUDE_DIRS "${bn_root}/hw"
   PRIV_REQUIRES ${bn_hw_requires} ${bn_hw_arch})
 
-# hw -> core. The project defines bn_core after it registers the
-# components. CMake resolves the name when it generates the build.
+# The project defines bn_core after it registers the components. That works
+# because CMake resolves the name only when it generates the build.
 target_link_libraries(${COMPONENT_LIB} PUBLIC bn_core)
 
 if(BN_PICTURE_JOBS OR BN_PICTURE_JOB_CHECK)
@@ -218,15 +219,14 @@ if(BN_BOOK_RESPONSIVENESS AND NOT "${BN_REFRESH_TRIAL}" STREQUAL "")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_REFRESH_TRIAL="${BN_REFRESH_TRIAL}")
 endif()
 
-# The trace level the portable parts are built with (BN_TRACE_LEVEL), so the
-# device code compiles the same trace points in or out. This copies only that
-# setting from bn_options, not its warning flags, because this code includes
-# ESP-IDF headers, which are not written to pass those warnings.
+# Gives this code the same trace level as the portable parts (BN_TRACE_LEVEL).
+# This copies only the definitions of bn_options and not its warning flags,
+# because the ESP-IDF headers that this code includes would cause those warnings.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
   $<TARGET_PROPERTY:bn_options,INTERFACE_COMPILE_DEFINITIONS>)
 
-# The T5's first light on its panel, its display driver, and the panel's
-# VCOM (app/firmware/CMakeLists.txt).
+# The project file (app/firmware/CMakeLists.txt) explains the switches of each
+# board.
 if(BN_BOARD STREQUAL "t5")
   if(BN_GLYPH_TRIAL AND NOT BN_T5_PANEL)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_MEMORY_PANEL=1)
@@ -236,14 +236,10 @@ if(BN_BOARD STREQUAL "t5")
     BN_T5_VCOM_MV=${BN_T5_VCOM_MV} BN_T5_LIGHT=${BN_T5_LIGHT})
 endif()
 
-# The PaperS3's display driver (app/firmware/CMakeLists.txt).
 if(BN_BOARD STREQUAL "papers3")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE BN_PAPERS3_PANEL=$<BOOL:${BN_PAPERS3_PANEL}>)
 endif()
 
-# The Metalio E-Ink 4 Plus's display driver, whether it has a front light, the
-# measurement of its panel's VCOM, and the VCOM the driver sets
-# (app/firmware/CMakeLists.txt).
 if(BN_BOARD STREQUAL "metalio4plus")
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     BN_METALIO4PLUS_PANEL=$<BOOL:${BN_METALIO4PLUS_PANEL}>
@@ -256,7 +252,7 @@ if(BN_BOARD STREQUAL "eegoreada4")
   include("${bn_root}/app/firmware/gslx680.cmake")
 endif()
 
-# Crash reports: every call to ESP-IDF's panic handler goes to
-# __wrap_esp_panic_handler in hw/esp32/crash.cpp first, which saves a
-# report and then calls the real handler.
+# The linker redirects every call of ESP-IDF's panic handler to
+# __wrap_esp_panic_handler (hw/esp32/crash.cpp), which saves a crash report and
+# then calls the real handler.
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

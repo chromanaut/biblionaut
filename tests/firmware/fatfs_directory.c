@@ -1,5 +1,7 @@
-// tools/check-fatfs.py supplies dir_clear from the firmware build.
-// The disk accepts only a contiguous run of zeroes inside one cluster.
+// Tests the patched dir_clear() of FatFS (app/firmware/fatfs.patch).
+// tools/check-fatfs.py extracts the function from a firmware build into
+// dir_clear.inc. The simulated disk accepts only consecutive writes of zeros
+// inside one cluster.
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +26,7 @@ static struct {
   UINT batch;
   bool refuse;
   bool failSync;
-  UINT failWrite;  // One-based, or zero for success.
+  UINT failWrite;  // The number of the write that fails, from 1, or 0 for none.
   UINT syncs, allocations, writes, cleared;
   void* buffer;
 } disk;
@@ -110,7 +112,7 @@ int main(void) {
   unsigned cases = 1;
   for (UINT sectors = 1; sectors <= 128; sectors *= 2) {
     for (unsigned refuse = 0; refuse <= 1; ++refuse) {
-      // First succeed, then fail each possible write in turn.
+      // The first round has no failure. Each later round fails another write.
       UINT writes = refuse ? sectors : (sectors + 7) / 8;
       for (UINT fail = 0; fail <= writes; ++fail) {
         check_clear(sectors, refuse, fail, false);

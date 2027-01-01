@@ -10,9 +10,8 @@ namespace bn::hw {
 
 namespace {
 
-// The light of a simulated device that has one: it keeps the level it is set
-// to, and lights nothing. It models a single channel for the T5 and A4.
-// Only the main thread controls the light.
+// The light of a simulated device. It only stores its level. It has one
+// channel, as on the T5 and the A4. Only the main thread may use it.
 class SimLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return level_; }

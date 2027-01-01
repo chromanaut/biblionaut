@@ -22,8 +22,8 @@ namespace {
 constexpr TickType_t kWait = pdMS_TO_TICKS(2000);
 constexpr std::string_view kSet = "SET ";
 
-// Reads one line into `buffer` and returns it without its end. Returns
-// nothing if no whole line comes within kWait, or if it does not fit.
+// Reads one line into `buffer`, and returns it without its line feed. Returns
+// nothing if no whole line arrives within kWait, or if the line does not fit.
 std::optional<std::string_view> ReadRequest(std::span<char> buffer) noexcept {
   const TickType_t start = xTaskGetTickCount();
   for (std::size_t used = 0; used < buffer.size(); ++used) {
@@ -51,8 +51,8 @@ void RunClockCheck() noexcept {
     esp_rom_printf("BN-CLOCK none\n");
     return;
   }
-  // SystemSerial() installs the USB driver. ROM output is safe here, before
-  // the application starts sending frames.
+  // SystemSerial() installs the USB driver. ROM output is still safe here, because
+  // the application has not started to send frames.
   (void)hw::SystemSerial();
   if (!usb_serial_jtag_is_driver_installed()) {
     esp_rom_printf("BN-CLOCK no USB driver\n");

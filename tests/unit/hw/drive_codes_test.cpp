@@ -16,14 +16,14 @@ using bn::hw::DriveRows;
 using bn::hw::DriveTable;
 using bn::hw::PixelOrder;
 
-// The code of pixel `column` in a row of codes, where the first pixel of each
-// four is in the lowest two bits.
+// Returns the code of the pixel at `column`. The first of each four pixels is
+// in the lowest two bits of its byte.
 Drive CodeAt(const std::vector<std::uint8_t>& codes, std::size_t column) {
   return static_cast<Drive>((static_cast<unsigned>(codes[column / 4]) >> (2U * (column % 4U))) & 3U);
 }
 
-// A row of a two-level picture, with each pixel white where the matching entry
-// of `white` is true.
+// Returns a row of a two-level image, in which a pixel is white if its entry in
+// `white` is true.
 std::vector<std::uint8_t> RowOf(const std::vector<bool>& white) {
   std::vector<std::uint8_t> row((white.size() + 7) / 8, 0);
   for (std::size_t column = 0; column < white.size(); ++column) {
@@ -44,8 +44,8 @@ TEST(DriveCodes, AByteOfOneDriveIsThatCodeFourTimes) {
 
 TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShowWithTheFirstPixelLowest) {
   const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
-  // Every pair of `from` and `to` values, in every position a pixel can occupy
-  // in a byte of the picture and in a byte of the codes.
+  // Every pair of `from` and `to` values, at every position of a pixel in a
+  // byte of the image and in a byte of the codes.
   std::vector<bool> from;
   std::vector<bool> to;
   for (std::size_t column = 0; column < 64; ++column) {
@@ -62,8 +62,7 @@ TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShowWithTheFi
 }
 
 TEST(DriveCodes, TheFirstPixelOfARowIsInTheLowestBitsOfItsFirstByte) {
-  // One white pixel, the first, which is to be driven white; the rest stay
-  // black and are not driven.
+  // The first pixel is driven white. The others stay black and are not driven.
   std::vector<bool> to(8, false);
   to[0] = true;
   std::vector<std::uint8_t> codes(2, 0);
@@ -74,9 +73,9 @@ TEST(DriveCodes, TheFirstPixelOfARowIsInTheLowestBitsOfItsFirstByte) {
 }
 
 TEST(DriveCodes, TheFirstPixelCanBeInTheHighestBitsInstead) {
-  // The first pixel of each four is driven white and the rest are not driven.
-  // The first pixel's code is in bits 7 and 6 of the first byte, and the fifth
-  // pixel's is in bits 7 and 6 of the second.
+  // The first of each four pixels is driven white, and the others are not
+  // driven. The first pixel's code is in bits 7 and 6 of the first byte, and
+  // the fifth pixel's code is in bits 7 and 6 of the second byte.
   std::vector<bool> to(8, false);
   to[0] = true;
   to[4] = true;
@@ -115,8 +114,8 @@ TEST(DriveCodes, DrivesNoPixelPastTheRowsEndWithTheFirstPixelHighest) {
 }
 
 TEST(DriveCodes, DrivesNoPixelPastTheRowsEndWithTheFirstPixelLowest) {
-  // Six pixels: the last byte of codes holds two pixels and two places past the
-  // row's end.
+  // With six pixels, the last byte of codes holds two pixels and two places
+  // past the row's end.
   std::vector<std::uint8_t> codes(DriveRowBytes(6), 0xFF);
   const std::array<std::uint8_t, 1> black{0x00};
   ASSERT_TRUE(DriveRows(bn::hw::kDriveAllWhite, PixelOrder::kFirstLowest).Make(black, black, 6, codes));
@@ -125,10 +124,10 @@ TEST(DriveCodes, DrivesNoPixelPastTheRowsEndWithTheFirstPixelLowest) {
 }
 
 TEST(DriveCodes, WritesEachPixelsDriveInEitherOrderAtEveryRowWidth) {
-  // Widths that fill whole bytes of the pictures and widths that do not, so
-  // that the test checks both the part that DriveRows makes eight pixels at a
-  // time and the rest against a pixel-by-pixel reading. It also checks that the
-  // places past the row's end get no drive.
+  // Some widths fill whole bytes of the images, and some do not. So the test
+  // compares both the pixels that DriveRows makes eight at a time and the
+  // remaining pixels with a calculation of one pixel at a time. It also checks
+  // that the places past the row's end are not driven.
   const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
   for (const PixelOrder order : {PixelOrder::kFirstLowest, PixelOrder::kFirstHighest}) {
     const DriveRows rows(table, order);

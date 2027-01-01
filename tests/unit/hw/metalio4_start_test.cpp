@@ -13,12 +13,11 @@
 #include "metalio4/power.h"
 #include "port_model.h"
 
-// How the Metalio E-Ink 4 finds its board and sets its expander, compiled as
-// the firmware compiles it, over a model of the board whose bus can lose
-// transfers. The other boards that have their parts on one I2C bus find
-// theirs through the same I2cBoard::DetectOnce(). The firmware looks for its
-// board once in each run, so each look here runs in a process of its own, a
-// death test's.
+// Tests how the Metalio E-Ink 4's code finds its board and sets the expander,
+// over a model of a board whose bus can lose transfers. The other boards with
+// their parts on one I2C bus use the same I2cBoard::DetectOnce(). The firmware
+// looks for its board only once in each run, so each search here runs in the
+// separate process of a death test.
 
 namespace bn::hw {
 namespace {
@@ -27,18 +26,18 @@ using test::port::Board;
 
 constexpr unsigned kExpander = 0x20;
 constexpr unsigned kClock = 0x51;
-// The expander's registers of port 0.
+// The expander's registers for port 0.
 constexpr unsigned kOutputs = 0x02;
 constexpr unsigned kConfiguration = 0x06;
-// Port 0 as a firmware may leave it: the amplifier (P04) and the main rail
-// (P06) on, the power of the panel and the card (P05) off, and P00 high, where
-// the USB socket reaches the chip.
+// The outputs of port 0 as an earlier firmware may leave them: the amplifier
+// (P04) and the main rail (P06) are on, and the power of the panel and the card
+// (P05) is off. P00 is high, which connects the USB socket to the chip.
 constexpr std::uint8_t kFoundOutputs = 0x51;
-// Port 0 as the start sets it, with only P05 of the three high.
+// The expected state after the start: P05 is high, and P04 and P06 are low.
 constexpr const char* kSet = "found, outputs 21, configuration 8F, 1 bus open, drove nothing early";
 
-// Whether the firmware drove another pin than the bus's before it had made its
-// last transfer that a test lost.
+// Whether the firmware had driven a pin outside the bus when the test lost its
+// last transfer.
 bool droveEarly = false;
 
 void SetUpBoard() {
@@ -46,8 +45,8 @@ void SetUpBoard() {
   Board().parts[kClock].registers = {{0x02, std::uint8_t{0x59}}};
 }
 
-// Loses `count` transfers from number `first` on, of those that `counts`
-// chooses.
+// Loses `count` transfers, beginning with number `first`. Counts only the
+// transfers for which `counts` returns true.
 template <typename Counts>
 void Lose(int first, int count, Counts counts) {
   Board().loses = [first, count, counts, seen = 0](unsigned address, bool write) mutable {
@@ -61,7 +60,7 @@ void Lose(int first, int count, Counts counts) {
   };
 }
 
-// Looks for the board, and prints what came of it.
+// Looks for the board, prints the result, and ends the program.
 [[noreturn]] void LookForTheBoard() {
   const bool found = kMetalio4Board.Found();
   test::port::Part& expander = Board().parts[kExpander];
@@ -79,7 +78,7 @@ constexpr auto kReads = [](unsigned /*address*/, bool write) { return !write; };
 constexpr auto kWrites = [](unsigned address, bool write) { return address == kExpander && write; };
 
 TEST(Metalio4StartDeathTest, FindsTheBoardWhicheverTransferOfALookFails) {
-  // Each look reads the expander and then the clock, and looks twice.
+  // A search reads the expander and then the clock, and does this twice.
   for (int lost = 0; lost < 4; ++lost) {
     SCOPED_TRACE(lost);
     EXPECT_EXIT(
@@ -153,7 +152,8 @@ TEST(Metalio4StartDeathTest, LogsThatTheExpanderRejectedTheChange) {
 
 }  // namespace
 
-// The parts of the board's startup report that these tests do not run.
+// The linker needs these functions of the board's code, but the tests never use
+// them.
 void StartBoardClock(const char* /*board*/, i2c_master_bus_handle_t /*bus*/) noexcept {}
 core::Power& Metalio4PowerPort() noexcept { std::abort(); }
 

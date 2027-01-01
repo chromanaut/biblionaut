@@ -62,9 +62,9 @@ std::optional<std::uint16_t> ParseThousandths(std::string_view text) {
   return value;
 }
 
-// The places that follow `prefix` in `text`, each ACROSS/DOWN in
-// thousandths of the page: "touch/800/500" holds one, "drag/100/500/900/500"
-// two.
+// Returns the places that follow `prefix` in `text`, each ACROSS/DOWN in
+// thousandths of the page. "touch/800/500" has one place, and
+// "drag/100/500/900/500" has two.
 template <std::size_t Count>
 std::optional<std::array<PagePlace, Count>> ParsePlaces(std::string_view text, std::string_view prefix) {
   if (!text.starts_with(prefix)) {
@@ -90,7 +90,7 @@ core::InputEvent FingerAt(core::InputEventKind kind, PagePlace place, std::uint6
   return {.timeUs = timeUs, .button = core::Button::kConfirm, .kind = kind, .across = place.across, .down = place.down};
 }
 
-// The point `step` of `steps` along the way from `from` to `to`.
+// Returns the point after `step` of `steps` equal steps from `from` to `to`.
 PagePlace Between(PagePlace from, PagePlace to, std::uint64_t step, std::uint64_t steps) {
   const auto along = [&](std::uint16_t a, std::uint16_t b) {
     const auto at =
@@ -151,10 +151,10 @@ ScriptedInput::ScriptedInput(core::Clock& clock, std::string_view script, bool t
 }
 
 bool ScriptedInput::Start() noexcept {
-  gate_.Close();  // Each call begins a new run of the application.
+  gate_.Close();  // Each call to Start() begins a new run of the application.
   if (!started_) {
     started_ = true;
-    // The script's times count from now.
+    // The script's times count from the first Start().
     const std::uint64_t now = clock_.NowUs();
     for (core::InputEvent& event : events_) {
       event.timeUs += now;

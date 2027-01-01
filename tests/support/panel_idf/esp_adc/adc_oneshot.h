@@ -2,8 +2,8 @@
 
 #include <esp_err.h>
 
-// A stand-in for ESP-IDF's header (idf_model.h). A reading of the model's
-// converter is the pin's voltage in millivolts.
+// A stand-in for ESP-IDF's header (idf_model.h). The model's converter returns
+// the pin's voltage in millivolts.
 
 enum adc_unit_t { ADC_UNIT_1 };
 enum adc_channel_t { ADC_CHANNEL_0 = 0, ADC_CHANNEL_2 = 2, ADC_CHANNEL_4 = 4, ADC_CHANNEL_9 = 9 };

@@ -1,3 +1,4 @@
-# Only the standalone job comparisons measure per-core idle time.
+# The two standalone job checks (BN_PICTURE_JOB_CHECK and BN_IMPORT_JOB_CHECK)
+# measure the idle time of each core.
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y

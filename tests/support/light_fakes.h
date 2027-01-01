@@ -8,8 +8,8 @@
 
 namespace bn::test {
 
-// A front light that records each level it is set to, and, where it has two
-// colors (`warm`), each warmth. A test can also set the initial level directly.
+// A front light that records each level, and each warmth if the light has two
+// colors (`warm`). A test can also set the initial level directly.
 class FakeLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return level; }

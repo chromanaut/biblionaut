@@ -16,8 +16,9 @@ using bn::core::kHoldUs;
 using bn::hw::PowerOnHold;
 using Press = PowerOnHold::Press;
 
-// The board begins to watch the button when the chip has run for this long,
-// at this time on the firmware's own clock, which starts later.
+// The board begins to check the button when the chip has run for kChipRanUs.
+// The firmware's own clock, which starts later than the chip, then reads
+// kBeganUs.
 constexpr std::uint64_t kChipRanUs = 230'000;
 constexpr std::uint64_t kBeganUs = 15'000;
 constexpr std::uint64_t kUntilUs = kBeganUs + kHoldUs - kChipRanUs;
@@ -52,7 +53,7 @@ TEST(PowerOnHold, StaysReleasedThroughASecondPress) {
   EXPECT_EQ(hold.Look(true, kUntilUs + kHoldUs), Press::kReleased);
 }
 
-// The bootloader can take longer than the hold itself.
+// The bootloader can take longer than the hold.
 TEST(PowerOnHold, StillLooksAtTheButtonOnceWhereTheChipStartedSlowly) {
   for (const std::uint64_t ran : {kHoldUs, kHoldUs + 1, 100 * kHoldUs}) {
     PowerOnHold held;
@@ -70,8 +71,8 @@ TEST(PowerOnHold, TakesAButtonThatIsUpAtALateFirstLookAsReleased) {
   EXPECT_EQ(hold.Look(false, kUntilUs + kHoldUs), Press::kReleased);
 }
 
-// The buttons' task and the application's look at the same moment, on two
-// cores, and one of them sees the button up. Both act on the same answer.
+// The buttons' task and the application's task check at the same moment, on two
+// cores, and one of them sees the button up. Both must get the same answer.
 TEST(PowerOnHold, GivesTwoThreadsThatLookTogetherTheSameAnswer) {
   for (int run = 0; run < 2'000; ++run) {
     PowerOnHold hold;

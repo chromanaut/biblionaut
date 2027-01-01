@@ -16,16 +16,16 @@ namespace bn::hw {
 
 namespace {
 
-// How often the wait looks at the Power key and at USB power.
+// The interval between readings of the Power key and of USB power.
 constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
 
 }  // namespace
 
 void StayAwakeOnUsbPower(core::Power& power, gpio_num_t key, int downLevel) noexcept {
   (void)power.SetMode(core::PowerMode::kAwake);
-  // The wait has no bound, so the loop's task leaves the watchdog.
+  // Removes this task from the watchdog, because the wait has no bound.
   (void)esp_task_wdt_delete(nullptr);
-  // The press that asked for sleep ends first.
+  // Waits for the end of the press that put the device to sleep.
   while (gpio_get_level(key) == downLevel) {
     vTaskDelay(kKeyLookTicks);
   }

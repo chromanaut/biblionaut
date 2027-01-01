@@ -14,7 +14,7 @@ namespace {
 
 using bn::hw::LightLevel;
 
-// The lock that guards the light, as the T5's mutex does.
+// A lock for the light, as the T5's driver has.
 class TestLock {
  public:
   void Lock() noexcept { mutex_.lock(); }
@@ -24,8 +24,8 @@ class TestLock {
   std::mutex mutex_;
 };
 
-// A light's driver: it records every level it is given, and fails while
-// `fails` is set. Only a call that holds the lock touches it.
+// The driver of a light. It records every level, and fails while `fails` is
+// set. Only a call that holds the lock uses it.
 struct Driver {
   std::vector<std::uint16_t> driven;
   bool fails = false;
@@ -50,7 +50,7 @@ TEST(LightLevel, SetsTheLightWithinItsWholeCurrentAndKeepsTheLevelSet) {
   EXPECT_TRUE(level.Set(5000, lock, drive));
   EXPECT_EQ(level.Level(), bn::core::kLightWhole);
   EXPECT_EQ(driver.driven, (std::vector<std::uint16_t>{300, bn::core::kLightWhole}));
-  // A driver that fails leaves the level as it was.
+  // If the driver fails, the level stays the same.
   driver.fails = true;
   EXPECT_FALSE(level.Set(10, lock, drive));
   EXPECT_EQ(level.Level(), bn::core::kLightWhole);
@@ -61,8 +61,8 @@ TEST(LightLevel, TogglesTheLightOffAndOnAgainAtTheLastLevelAboveZero) {
   TestLock lock;
   Driver driver;
   const auto drive = [&driver](std::uint16_t thousandths) { return driver.Drive(thousandths); };
-  // Before the light is set above zero, the toggle turns it on at the first
-  // level it was given.
+  // Until a call sets the light above zero, the toggle turns it on at the
+  // initial level.
   EXPECT_EQ(level.Toggle(lock, drive), 20);
   EXPECT_EQ(level.Toggle(lock, drive), 0);
   EXPECT_TRUE(level.Set(400, lock, drive));
@@ -70,7 +70,7 @@ TEST(LightLevel, TogglesTheLightOffAndOnAgainAtTheLastLevelAboveZero) {
   EXPECT_EQ(level.Toggle(lock, drive), 400);
   EXPECT_EQ(level.Toggle(lock, drive), 0);
   EXPECT_EQ(driver.driven, (std::vector<std::uint16_t>{20, 0, 400, 0, 400, 0}));
-  // A toggle whose driver fails leaves the light as it was.
+  // If the driver fails, a toggle does not change the light.
   driver.fails = true;
   EXPECT_EQ(level.Toggle(lock, drive), 0);
 }
@@ -80,13 +80,13 @@ TEST(LightLevel, TurnsTheLightOnAtALevelItIsGivenWithoutDrivingIt) {
   TestLock lock;
   Driver driver;
   const auto drive = [&driver](std::uint16_t thousandths) { return driver.Drive(thousandths); };
-  // As at a start where the reader left the light switched off.
+  // The application does this at a start if the reader left the light off.
   level.SetToggleLevel(400, lock);
   EXPECT_EQ(level.Level(), 0);
   EXPECT_TRUE(driver.driven.empty());
   EXPECT_EQ(level.Toggle(lock, drive), 400);
   EXPECT_EQ(level.Toggle(lock, drive), 0);
-  // It ignores 0 and holds a level past the whole to the whole.
+  // SetToggleLevel() ignores 0, and limits a level to the highest one.
   level.SetToggleLevel(0, lock);
   EXPECT_EQ(level.Toggle(lock, drive), 400);
   level.SetToggleLevel(5000, lock);
@@ -96,13 +96,12 @@ TEST(LightLevel, TurnsTheLightOnAtALevelItIsGivenWithoutDrivingIt) {
   EXPECT_EQ(driver.driven, (std::vector<std::uint16_t>{400, 0, 400, 0, bn::core::kLightWhole}));
 }
 
-// One thread sets the light again and again, as a finger slides along the
-// light's slider, while another toggles it, as the T5's key does. The light
-// must end at the level that the last change recorded, which is the last
-// level its driver was given, and each toggle must turn the light on at a
-// level that the first thread set. Under ThreadSanitizer (the threads
-// preset), a change that reaches the driver or the level without the lock
-// fails the test as well.
+// One thread sets the light repeatedly, as when a finger slides along the
+// light's slider, while another thread toggles it, as the T5's key does. At the
+// end, the recorded level must be the last one that the driver received. Each
+// toggle must turn the light on at a level that the first thread set. With
+// ThreadSanitizer (the threads preset), a change to the driver or to the level
+// without the lock also fails the test.
 TEST(LightLevel, EndsAtTheLevelLastDrivenWhenOneThreadSetsItWhileAnotherTogglesIt) {
   constexpr int kRounds = 200;
   constexpr int kSets = 200;
@@ -135,8 +134,8 @@ TEST(LightLevel, EndsAtTheLevelLastDrivenWhenOneThreadSetsItWhileAnotherTogglesI
     ASSERT_FALSE(driver.driven.empty());
     EXPECT_EQ(level.Level(), driver.driven.back()) << "round " << round;
     for (const std::uint16_t light : toggled) {
-      // A toggle turns the light off, or on at the first level or one that
-      // the setter set.
+      // A toggle turns the light off, or on at the initial level or at one that
+      // the other thread set.
       EXPECT_LE(light, kSets) << "round " << round;
     }
   }

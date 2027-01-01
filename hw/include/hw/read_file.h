@@ -6,8 +6,9 @@
 
 namespace bn::hw::host {
 
-// The desktop and host tools use these to read a whole binary file.
-// An empty file succeeds. A failed read leaves the destination empty.
+// Reads a whole binary file, for the desktop application and the host tools. If
+// a read fails, returns false and leaves `contents` empty. An empty file is not
+// a failure.
 [[nodiscard]] bool ReadWholeFile(const std::string& path, std::string& contents);
 [[nodiscard]] bool ReadWholeFile(const std::string& path, std::vector<std::uint8_t>& contents);
 

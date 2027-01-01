@@ -2,19 +2,18 @@
 
 namespace bn::hw {
 
-// Logs one line, formatted as printf() does and cut to core::kMaxTextLength
-// bytes, from any task. `format` has no line ending.
+// Logs one line from any task. It formats the line as printf() does, and cuts
+// it to core::kMaxTextLength bytes. End `format` without a newline.
 //
-// Once the application has started its diagnostic stream
-// (core/trace_stream.h), the line goes out as a text frame of that stream, in
-// one write, so it cannot land inside a frame that the loop is sending. The
-// ROM's printf can, because it writes to the USB unit past the driver that
-// the stream uses, and it also waits for the host. Until the stream starts,
-// the line goes to the console through the ROM's printf, with a board's
-// startup report.
+// Once the application has started its diagnostic stream (core/trace_stream.h),
+// SayLine() sends the line as a text frame of the stream, in one write, and
+// does not wait for the host. Returns false if the port had no room for the
+// line, which is then lost. Before that, it prints the line with the ROM's
+// printf.
 //
-// It never waits for the host in the stream. Returns false if the port had no
-// room for the line, which is then lost.
+// Do not use the ROM's printf once the stream has started. It bypasses the
+// stream's driver, so its text can land inside another frame, and it waits for
+// the host.
 bool SayLine(const char* format, ...) noexcept __attribute__((format(printf, 1, 2)));
 
 }  // namespace bn::hw

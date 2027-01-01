@@ -15,17 +15,16 @@ namespace bn::hw {
 
 namespace {
 
-// Names the chip's own reasons for a reset, as ESP-IDF's
-// soc/reset_reasons.h describes them for each chip, with the part that each
-// reset: the processor, the digital core (the processor and its
-// peripherals), or the core and the RTC part as well. The ESP32-C3 and the
-// ESP32-S3 number their reasons alike; the ESP32-S31 numbers several
-// otherwise.
+// Returns the cause of a reset and the part that it reset, as ESP-IDF's
+// soc/reset_reasons.h describes them for each chip. The part is the processor,
+// the digital core (the processor and its peripherals), or the core and the RTC
+// part. The ESP32-C3 and the ESP32-S3 use the same numbers, and the ESP32-S31
+// uses different numbers for several reasons.
 const char* ChipReasonName(soc_reset_reason_t reason) noexcept {
   switch (reason) {
 #if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
     case RESET_REASON_CHIP_POWER_ON:
-      return "power on, a brownout or the super watchdog";  // The chip gives the three one number.
+      return "power on, a brownout or the super watchdog";  // All three have the same number.
     case RESET_REASON_CORE_SW:
       return "software, the core";
     case RESET_REASON_CORE_DEEP_SLEEP:
@@ -66,7 +65,7 @@ const char* ChipReasonName(soc_reset_reason_t reason) noexcept {
     case RESET_REASON_CORE_SW:
       return "software, the core";
     case RESET_REASON_CORE_DEEP_SLEEP:
-      return "deep sleep, or the core powered down";  // The chip gives the two one number.
+      return "deep sleep, or the core powered down";  // Both have the same number.
     case RESET_REASON_CPU_PMU_PWR_DOWN:
       return "the processor powered down";
     case RESET_REASON_CORE_MWDT0:
@@ -126,8 +125,8 @@ std::array<char, 128> MakeStartDetail() noexcept {
 
 }  // namespace
 
-// The chip records why it last reset, and ESP-IDF adds what its own code
-// knows: whether its panic handler or a watchdog caused the reset.
+// The chip records why it last reset, and ESP-IDF adds whether its panic
+// handler or a watchdog caused the reset.
 core::StartCause WhyStarted() noexcept {
   switch (esp_reset_reason()) {
     case ESP_RST_POWERON:
@@ -161,9 +160,8 @@ const char* StartDetail() noexcept {
   return kText.data();
 }
 
-// Counts PSRAM only in a build whose heap serves `new` from PSRAM
-// automatically. In a build that adds PSRAM to the heap only for requests
-// that request it explicitly, an ordinary request gets none of it.
+// Without CONFIG_SPIRAM_USE_MALLOC, the heap allocates PSRAM only for code that
+// requests it explicitly, never for `new`.
 std::size_t HeapPsramBytes() noexcept {
 #if CONFIG_SPIRAM_USE_MALLOC
   return heap_caps_get_total_size(MALLOC_CAP_SPIRAM);

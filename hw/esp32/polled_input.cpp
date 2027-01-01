@@ -20,7 +20,7 @@ namespace bn::hw {
 
 namespace {
 
-// Events lost because nothing collected them in time.
+// The number of events lost because the queue was full.
 core::Counter inputDropped{"input_dropped"};
 
 }  // namespace
@@ -34,7 +34,7 @@ bool PolledInput::StartReading(const char* name) noexcept {
   timer.arg = this;
   timer.dispatch_method = ESP_TIMER_TASK;
   timer.name = name;
-  // If the chip slept through several periods, one reading on waking is
+  // If the chip slept through several periods, one reading after it wakes is
   // enough.
   timer.skip_unhandled_events = true;
   if (queue_ == nullptr || (timer_ == nullptr && esp_timer_create(&timer, &timer_) != ESP_OK) ||
@@ -46,8 +46,8 @@ bool PolledInput::StartReading(const char* name) noexcept {
 }
 
 void PolledInput::StopReading() noexcept {
-  // Returns at once unless the timer's task is in this timer's callback, and
-  // then waits for the callback to return.
+  // If the timer's task is in this timer's callback, this call waits until the
+  // callback returns.
   (void)esp_timer_stop_blocking(timer_, portMAX_DELAY);
   started_ = false;
   lastReadUs_ = 0;
@@ -87,9 +87,9 @@ void PolledInput::SampleButtons(core::ButtonSet reading, std::uint64_t nowUs) no
   bool changed = false;
   for (const core::InputEvent& event : events) {
     changed = changed || event.kind != core::InputEventKind::kHold;
-    // The span runs from the reading that first showed the change to this
-    // one, which settled it. Trace times are the low half of the same
-    // clock.
+    // The span begins at the reading that first showed the change, and ends at
+    // this reading, which confirmed it. Trace times are the low half of the
+    // same clock.
     if (event.kind == core::InputEventKind::kPress) {
       BN_TRACE_TOP_SPAN_SINCE(kSpanButtonPress, static_cast<std::uint32_t>(event.timeUs),
                               std::uint32_t{std::to_underlying(event.button)});
@@ -102,7 +102,7 @@ void PolledInput::SampleButtons(core::ButtonSet reading, std::uint64_t nowUs) no
     }
   }
   if (events.count != 0) {
-    WakeLoop();  // The loop has events to act on.
+    WakeLoop();
   }
   if (!wasSettled && sampler_.Settled() && !changed) {
     // A reading showed a change, and the readings after it reversed it.
@@ -120,7 +120,7 @@ void PolledInput::QueueFinger(const std::optional<core::InputEvent>& event) noex
   if (xQueueSend(queue_, &*event, 0) != pdTRUE) {
     inputDropped.Add();
   }
-  WakeLoop();  // The loop has an event to act on.
+  WakeLoop();
 }
 
 }  // namespace bn::hw

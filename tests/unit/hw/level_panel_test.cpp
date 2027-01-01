@@ -26,10 +26,9 @@ using Picture = test::MadeUpPicture;
 
 constexpr core::DisplaySize kSize = test::kMadeUpPanel;
 
-// A fake controller that keeps its two four-level images here. It records each
-// refresh requested. A refresh ends once the test sets `busy` false, and the
-// controller then copies the next image over the one shown if the refresh was
-// sent.
+// A fake controller that keeps its two four-level images in memory, and records
+// each refresh. A refresh ends when the test clears `busy`. If `send` was set,
+// the controller then copies the next image over the shown one.
 class FakeLevels final : public LevelController {
  public:
   core::DisplaySize Size() const noexcept override { return kSize; }
@@ -73,7 +72,7 @@ class FakeLevels final : public LevelController {
     return voltagesFall;
   }
 
-  // The level the panel shows at (x, y), as the image shown has it.
+  // Returns the level of the shown image at (x, y).
   std::uint32_t LevelAt(std::size_t x, std::size_t y) const {
     const unsigned byte = shown[(y * LevelRowBytes(kSize.width)) + (x / 4)];
     return (byte >> (6 - (2 * (x % 4)))) & 3U;
@@ -83,28 +82,28 @@ class FakeLevels final : public LevelController {
   bool started = false;
   bool busy = false;
   bool pending = false;
-  bool send = true;          // Its refreshes are sent,
-  bool exact = true;         // with every row in time.
-  bool voltagesFall = true;  // It can switch the panel's voltages off.
-  bool refuse = false;       // It rejects a refresh.
+  bool send = true;          // Whether the controller sends its refreshes.
+  bool exact = true;         // Whether every row arrives in time.
+  bool voltagesFall = true;  // Whether the controller can switch the panel's voltages off.
+  bool refuse = false;       // Whether the controller rejects a refresh.
   std::vector<std::uint8_t> shown;
   std::vector<std::uint8_t> next;
   std::vector<core::RefreshMode> refreshes;
 };
 
-// Each of sixteen levels in a band of 4 columns.
+// Sixteen levels, each in a band of 4 columns.
 std::uint32_t FineBands(std::size_t x, std::size_t /*y*/) { return static_cast<std::uint32_t>(x / 4); }
 
-// The panel's level for a picture's level: the nearest of four, with halves
-// rounded up.
+// Returns the nearest of the panel's four levels for a level of an image.
+// Halves round up.
 std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels) {
   return ((level * 3 * 2) + (levels - 1)) / (2 * (levels - 1));
 }
 
 class LevelPanelTest : public ::testing::Test {
  public:
-  // Lets the panel do all the work it can, with the controller finishing each
-  // refresh at once, until the panel holds nothing and is not busy.
+  // Runs the panel until it is idle and holds no image. The controller finishes
+  // each refresh immediately.
   void RunOut() {
     for (int round = 0; round < 10'000 && (panel.Busy() || panel.Holding()); ++round) {
       panel.Tick(clock.now + 10'000);
@@ -113,7 +112,8 @@ class LevelPanelTest : public ::testing::Test {
     }
   }
 
-  // The panel shows the picture `level` in `levels`, every pixel.
+  // Returns whether every pixel of the panel shows the image `level`, which has
+  // `levels` levels.
   ::testing::AssertionResult Shows(const Picture::Level& level, std::uint32_t levels) const {
     for (std::size_t y = 0; y < kSize.height; ++y) {
       for (std::size_t x = 0; x < kSize.width; ++x) {
@@ -182,8 +182,8 @@ TEST_F(LevelPanelTest, ConvertsEveryPackedByteToFourLevels) {
 
 TEST_F(LevelPanelTest, WritesStripsThatAreColumnsOfThePanelEachInItsPlace) {
   ASSERT_TRUE(panel.Start());
-  // Strips four columns wide, as a turned page arrives, and twelve wide, with a
-  // last strip of four.
+  // Strips four columns wide, as for a turned page, and strips twelve columns
+  // wide, of which the last has only four.
   for (const std::uint16_t across : {std::uint16_t{4}, std::uint16_t{12}}) {
     Picture bands(
         4, [](std::size_t x, std::size_t y) { return static_cast<std::uint32_t>((x + y) % 4); }, across, true);
@@ -197,8 +197,7 @@ TEST_F(LevelPanelTest, WritesStripsThatAreColumnsOfThePanelEachInItsPlace) {
 TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilItKnowsWhatThePanelShows) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
-  // After Start(), the panel shows whatever it showed before, which is not
-  // known.
+  // After Start(), the driver does not know what the panel shows.
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
   EXPECT_EQ(panel.LastShow().mode, core::RefreshMode::kHalf);
@@ -209,7 +208,7 @@ TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilItKnowsWhatThePanelShows) {
 
   EXPECT_EQ(fake.refreshes, (std::vector<core::RefreshMode>{core::RefreshMode::kHalf, core::RefreshMode::kFast}));
 
-  // And after Sleep() and Start().
+  // The same applies after Sleep() and Start().
   ASSERT_TRUE(panel.Sleep());
   ASSERT_TRUE(panel.Start());
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
@@ -220,7 +219,7 @@ TEST_F(LevelPanelTest, MakesAFastRefreshAHalfOneUntilItKnowsWhatThePanelShows) {
 TEST_F(LevelPanelTest, ShowsAPreparedPictureWithAFastRefreshThatStartsAtOnce) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);
-  // The panel prepares nothing ahead while a fast refresh would not be correct.
+  // The panel prepares no image while a fast refresh would be incorrect.
   Picture bands(4, Bands);
   EXPECT_FALSE(panel.Prepare(bands));
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
@@ -232,14 +231,14 @@ TEST_F(LevelPanelTest, ShowsAPreparedPictureWithAFastRefreshThatStartsAtOnce) {
   EXPECT_TRUE(Shows(Squares, 2));  // Not shown yet.
   EXPECT_TRUE(panel.Prepare(bands));
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
-  EXPECT_EQ(bands.refreshes, 1);  // At once.
+  EXPECT_EQ(bands.refreshes, 1);  // Show() started the refresh itself.
   RunOut();
   EXPECT_EQ(bands.asked, static_cast<int>(bands.StripCount()));
   EXPECT_TRUE(Shows(Bands, 4));
   EXPECT_TRUE(panel.LastShow().grays);
 
-  // A picture that is prepared, and then overwritten because another is shown,
-  // is requested again when it is shown.
+  // Showing another image overwrites a prepared one, so the panel requests the
+  // prepared image's strips again when it shows that image.
   ASSERT_TRUE(panel.Prepare(squares));
   RunOut();
   Picture fine(16, FineBands);
@@ -259,7 +258,7 @@ TEST_F(LevelPanelTest, StopsWritingAPictureAheadOnceItIsAbandonedAndWritesItInFu
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
   RunOut();
 
-  // One strip written ahead, and then the picture is abandoned.
+  // The panel writes one strip ahead, and then the test abandons the image.
   bands.ready = 1;
   ASSERT_TRUE(panel.Prepare(bands));
   panel.Tick(clock.now + 10'000);
@@ -273,8 +272,8 @@ TEST_F(LevelPanelTest, StopsWritingAPictureAheadOnceItIsAbandonedAndWritesItInFu
   EXPECT_FALSE(panel.Abandon());
   EXPECT_TRUE(Shows(Squares, 2));
 
-  // Shown by a fast refresh, the picture is written in full first, not treated
-  // as already written ahead.
+  // Before a fast refresh, the panel writes the whole image, and does not count
+  // any strip as already written.
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
   EXPECT_EQ(bands.refreshes, 0);
   RunOut();
@@ -284,8 +283,8 @@ TEST_F(LevelPanelTest, StopsWritingAPictureAheadOnceItIsAbandonedAndWritesItInFu
 }
 
 TEST_F(LevelPanelTest, ContinuesWritingAPictureItIsWritingAheadWhenItIsShown) {
-  // By any refresh: each of them shows the next image, which holds the strips
-  // written ahead.
+  // This applies to every kind of refresh, because each one shows the next
+  // image, which contains the strips that the panel wrote ahead.
   test::TraceFixture<512> trace;
   for (const core::RefreshMode mode : {core::RefreshMode::kFast, core::RefreshMode::kHalf, core::RefreshMode::kFull}) {
     LevelPanel levels{fake, clock};
@@ -300,15 +299,16 @@ TEST_F(LevelPanelTest, ContinuesWritingAPictureItIsWritingAheadWhenItIsShown) {
     ASSERT_FALSE(levels.Busy());
     static_cast<void>(test::ArgsOf(trace, kSpanPicturePass));
 
-    // One strip written ahead. Meanwhile the panel accepts no other picture.
+    // The panel writes one strip ahead, and accepts no other image during that
+    // time.
     bands.ready = 1;
     ASSERT_TRUE(levels.Prepare(bands));
     levels.Tick(clock.now + 10'000);
     ASSERT_EQ(bands.asked, 1);
     ASSERT_TRUE(levels.Busy());
     EXPECT_FALSE(levels.Show(squares, mode, 0));
-    // The panel times only the strips it writes after the request, which take
-    // no time by this clock.
+    // The panel times only the strips that it writes after the request, and
+    // they take no time on this clock.
     clock.now += 5'000;
     ASSERT_TRUE(levels.Show(bands, mode, 0));
     EXPECT_TRUE(levels.Holding());
@@ -325,8 +325,8 @@ TEST_F(LevelPanelTest, ContinuesWritingAPictureItIsWritingAheadWhenItIsShown) {
     EXPECT_TRUE(levels.LastShow().grays);
     EXPECT_EQ(levels.LastShow().writeUs, 0U);
     EXPECT_TRUE(Shows(Bands, 4)) << std::to_underlying(mode);
-    // The strips written ahead are a pass of their own in the trace, and the
-    // rest are the strips for the refresh.
+    // The trace records the strips that the panel wrote ahead as a separate
+    // pass, and the others as the strips of the refresh.
     EXPECT_EQ(test::ArgsOf(trace, kSpanPicturePass), (std::vector<std::uint32_t>{3, 0}));
     fake.refreshes.clear();
   }
@@ -413,7 +413,8 @@ TEST_F(LevelPanelTest, FailsWhenARefreshWasNotSentAndDoesNotCallThePictureShown)
   RunOut();
   ASSERT_EQ(bands.shown, 1);
 
-  // The controller could not send this one: the panel still shows the bands.
+  // The controller does not send this refresh, so the panel still shows the
+  // bands.
   fake.send = false;
   Picture squares(2, Squares);
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
@@ -426,8 +427,8 @@ TEST_F(LevelPanelTest, FailsWhenARefreshWasNotSentAndDoesNotCallThePictureShown)
   EXPECT_FALSE(panel.LastShow().grays);
   EXPECT_FALSE(panel.Show(squares, core::RefreshMode::kFast, 0)) << "nothing more until Start()";
 
-  // Started again, the panel does not know what it shows, and so makes a
-  // half refresh of a fast one.
+  // After another Start(), the driver does not know what the panel shows, so it
+  // replaces a fast refresh with a half one.
   fake.send = true;
   ASSERT_TRUE(panel.Start());
   EXPECT_FALSE(panel.Failed());
@@ -447,11 +448,13 @@ TEST_F(LevelPanelTest, DrivesEveryPixelAfterARefreshSomeOfWhoseRowsDidNotArrive)
   fake.exact = false;
   ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFast, 0));
   RunOut();
-  // The page is on the panel but for a row or two, so nothing has failed.
+  // The panel shows the page except for a row or two, so the driver does not
+  // fail.
   EXPECT_EQ(squares.shown, 1);
   EXPECT_FALSE(panel.Failed());
 
-  // A fast refresh would leave those rows wrong wherever the images agree.
+  // A fast refresh would leave errors in those rows at every pixel that is the
+  // same in both images.
   fake.exact = true;
   ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFast, 0));
   RunOut();

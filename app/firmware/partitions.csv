@@ -1,7 +1,7 @@
-# The firmware's partition table, which sdkconfig.defaults selects. It holds
-# one app partition of nearly 2 MB, followed by one 14 MB data partition,
-# "fonts", which holds the fonts image the firmware draws text from
-# (docs/fonts.md). Every device the firmware is built for has these 16 MB.
+# The firmware's partition table, which sdkconfig.defaults selects. One app
+# partition of nearly 2 MB comes before a data partition of 14 MB, "fonts",
+# which holds the fonts image and the glyph store (docs/fonts.md). Every device
+# that the firmware supports has at least these 16 MB of flash.
 #
 # Name,   Type, SubType, Offset,   Size
 nvs,      data, nvs,     0x9000,   0x5000

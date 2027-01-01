@@ -24,7 +24,7 @@ bool SayLine(const char* format, ...) noexcept {
   if (length < 0) {
     return false;
   }
-  // The application sets the tracer just before it starts the stream.
+  // The application sets the tracer immediately before it starts the stream.
   core::Tracer* tracer = core::ActiveTracer();
   if (tracer == nullptr) {
     esp_rom_printf("%s\n", line.data());

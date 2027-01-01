@@ -10,8 +10,8 @@
 
 namespace bn::test {
 
-// A clock chip on a bus: `count` registers, after the last of which a
-// transfer goes on from the first. It does not count time by itself.
+// A clock chip on a bus, with `count` registers. A transfer that passes the
+// last register continues at the first. The chip does not count time by itself.
 class ClockChip final : public hw::RegisterPort {
  public:
   explicit ClockChip(std::size_t count) : count_(count) {}
@@ -51,11 +51,11 @@ class ClockChip final : public hw::RegisterPort {
   std::array<std::uint8_t, 256> regs{};
   std::vector<Written> writes;
   int reads = 0;
-  int failRead = 0;     // Which read fails, from 1; 0 for none.
-  bool silent = false;  // It answers nothing.
-  bool keeps = true;    // It keeps what is written to it.
-  // During which read, from 1, the clock moves on by a second as the
-  // transfer goes round to the first register; 0 for none.
+  int failRead = 0;     // The number of the read that fails, from 1, or 0 for none.
+  bool silent = false;  // Whether every transfer fails.
+  bool keeps = true;    // Whether the chip stores the bytes that it receives.
+  // The number of the read, from 1, during which the clock advances by a second
+  // when the transfer passes the last register, or 0 for none.
   int tickRead = 0;
 
  private:

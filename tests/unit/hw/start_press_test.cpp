@@ -9,8 +9,9 @@
 #include "idf_model.h"
 #include "power_fakes.h"
 
-// The press of Power that starts a board, as the application's task settles it
-// before the panel's first refresh. hw/power_on_hold.h has tests of its own.
+// Tests how the application's task confirms the press of Power that starts a
+// board, before the panel's first refresh. power_on_hold_test.cpp tests
+// hw/power_on_hold.h.
 
 namespace bn::hw {
 namespace {
@@ -32,14 +33,15 @@ class StartPressTest : public ::testing::Test {
   }
 
  public:
-  // The firmware's first look, once the bootloader has run for `ranUs`.
+  // Makes the firmware's first check of the key, after the chip has run for
+  // `ranUs`.
   void StartFromPowerOff(std::uint64_t ranUs) {
     chipStartedUs = idf::NowUs() - ranUs;
     idf::StartFromPowerOff(ranUs);
     press.Watch();
   }
 
-  // How long confirming the press takes.
+  // Confirms the press, and returns how long that took.
   std::uint64_t ConfirmUs() {
     const std::uint64_t from = idf::NowUs();
     press.Confirm(power);

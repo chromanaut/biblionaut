@@ -25,9 +25,8 @@ void StartBoardClock(const char* board, i2c_master_bus_handle_t bus) noexcept {
   if (!port.Start(bus, Pcf8563::kAddress, kBoardI2cHz)) {
     return;
   }
-  // The board identified itself by this clock, or found it beside the parts
-  // that identify it, so the application has the clock even if it misses one
-  // transfer now.
+  // The board has already found this clock, so the application gets it even if
+  // a transfer fails here.
   if (!clock.Start()) {
     esp_rom_printf("%s: clock: its output, timer and alarm could not be switched off\n", board);
   }

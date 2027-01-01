@@ -54,13 +54,14 @@ TEST(WindowInput, ReportsAFingerAfterWhatTheButtonsHeldBeforeItDid) {
   const auto finger = [](InputEventKind kind, std::uint16_t across, std::uint64_t timeUs) {
     return InputEvent{.timeUs = timeUs, .button = Button::kConfirm, .kind = kind, .across = across, .down = 500};
   };
-  f.input.Finger(finger(InputEventKind::kTouch, 800, 500));  // Before Start(): ignored.
+  f.input.Finger(finger(InputEventKind::kTouch, 800, 500));  // The input ignores a finger before Start().
   EXPECT_TRUE(f.input.Start());
   f.input.TakeTouches();
   f.input.Hold(ButtonBit(Button::kRight), 1'000);
   f.input.Finger(finger(InputEventKind::kTouch, 800, 2'000));
   f.input.Finger(finger(InputEventKind::kTouchMove, 700, 2'500));
-  // Earlier than the latest time given: counts as that time.
+  // This time is earlier than that of the last event, so the input uses the
+  // last event's time.
   f.input.Finger(finger(InputEventKind::kTouchLift, 700, 2'400));
   f.clock.now = 10'000;
   const std::vector<InputEvent> events = Drain(f.input);
@@ -94,7 +95,7 @@ TEST(WindowInput, IgnoresAFingerThatLandedBeforeTheApplicationTakesTouches) {
   finger(InputEventKind::kTouchLift, 7'000);
   f.clock.now = 10'000;
   EXPECT_EQ(Drain(f.input).size(), 2u);
-  // The next run begins as a device does.
+  // After another Start(), the input again ignores fingers.
   EXPECT_TRUE(f.input.Start());
   finger(InputEventKind::kTouch, 11'000);
   EXPECT_TRUE(Drain(f.input).empty());
@@ -107,11 +108,12 @@ TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {
   f.clock.now = 1'000'000;
   ASSERT_EQ(Drain(f.input).size(), 1u);
 
-  // Not yet held.
+  // The press is not long enough for a hold yet.
   f.clock.now = 1'599'999;
   EXPECT_TRUE(Drain(f.input).empty());
 
-  // Held, dated from the press, however late the reading that sees it.
+  // The time of the hold depends only on the press, even if the input notices
+  // the hold late.
   f.clock.now = 1'750'000;
   std::vector<InputEvent> events = Drain(f.input);
   ASSERT_EQ(events.size(), 1u);
@@ -119,7 +121,7 @@ TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {
   EXPECT_EQ(events[0].button, Button::kPower);
   EXPECT_EQ(events[0].timeUs, 1'600'000u);
 
-  // The hold is reported once for each press.
+  // The input reports one hold for each press.
   f.clock.now = 3'000'000;
   EXPECT_TRUE(Drain(f.input).empty());
   f.input.Hold(0, 3'000'000);
@@ -131,25 +133,26 @@ TEST(WindowInput, ReportsAHoldOnceAButtonHasBeenDownLongEnough) {
 TEST(WindowInput, BeginsEachRunAsADeviceStartsIgnoringAButtonHeldAcrossTheStart) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
-  // Power held, which wakes the sleeping device.
+  // A hold of Power wakes the sleeping device.
   f.input.Hold(ButtonBit(Button::kPower), 1'000'000);
   f.clock.now = 1'700'000;
   std::vector<InputEvent> events = Drain(f.input);
   ASSERT_EQ(events.size(), 2u);
   EXPECT_EQ(events[1].kind, InputEventKind::kHold);
-  // Down pressed and released before the new run takes anything.
+  // Down is pressed and released before the new run reads any event.
   f.input.Hold(static_cast<ButtonSet>(ButtonBit(Button::kPower) | ButtonBit(Button::kDown)), 1'800'000);
   f.input.Hold(ButtonBit(Button::kPower), 1'900'000);
 
-  // The new run: the events the last one did not take are lost, it has been
-  // told of no button, and Power, still held, is neither a press nor, however
-  // long it stays down, a hold.
+  // The new run does not get the events that the last one left, and Told()
+  // returns no button. Power is still down, but the run gets no press and no
+  // hold for it.
   ASSERT_TRUE(f.input.Start());
   EXPECT_EQ(f.input.Told(), ButtonSet{0});
   f.clock.now = 3'000'000;
   EXPECT_TRUE(Drain(f.input).empty());
 
-  // Its release is no event either, and the next press of it is a press.
+  // The run gets no event for the release of Power. The next press of Power is
+  // an event again.
   f.input.Hold(0, 3'000'000);
   EXPECT_TRUE(Drain(f.input).empty());
   f.input.Hold(ButtonBit(Button::kPower), 3'500'000);
@@ -169,8 +172,8 @@ TEST(WindowInput, AcceptsNoInputBeforeItHasStarted) {
   ASSERT_TRUE(f.input.Start());
   f.clock.now = 2'000'000;
   EXPECT_TRUE(Drain(f.input).empty());
-  // Nor does a button held before the start count as down: releasing it
-  // produces no event.
+  // A button that was down before the start does not count as down, so its
+  // release is not an event.
   f.input.Hold(0, 2'000'000);
   EXPECT_TRUE(Drain(f.input).empty());
 }
@@ -204,7 +207,7 @@ TEST(WindowInput, ReportsWhichButtonsTheApplicationHasBeenToldAreDown) {
   ASSERT_TRUE(f.input.Start());
   f.script.Press(Button::kBack, 2'000);
   f.input.Hold(ButtonBit(Button::kUp), 1'000);
-  // Until the events are handed out, Told() reports no button down.
+  // Told() returns no button until the application has read the events.
   EXPECT_EQ(f.input.Told(), 0);
 
   f.clock.now = 3'000;
@@ -214,7 +217,7 @@ TEST(WindowInput, ReportsWhichButtonsTheApplicationHasBeenToldAreDown) {
   ASSERT_TRUE(f.input.Next(event));
   EXPECT_EQ(f.input.Told(), static_cast<ButtonSet>(ButtonBit(Button::kUp) | ButtonBit(Button::kBack)));
 
-  // A hold leaves a button down; a release clears it.
+  // A button stays down after a hold, until its release.
   f.clock.now = 700'000;
   ASSERT_TRUE(f.input.Next(event));
   EXPECT_EQ(event.kind, InputEventKind::kHold);
@@ -249,8 +252,9 @@ TEST(WindowInput, NeverDatesAnEventBeforeOneItHasAlreadyReturned) {
   InputFixture f;
   ASSERT_TRUE(f.input.Start());
   f.input.Hold(ButtonBit(Button::kRight), 50'000);
-  // A release dated before the press, which two clocks read a moment apart can
-  // produce: WindowInput dates it at the press, and it is not a hold.
+  // The release has an earlier time than the press, which is possible if the
+  // times come from two readings of the clock. WindowInput gives the release
+  // the time of the press, and reports no hold.
   f.input.Hold(0, 40'000);
   f.clock.now = 60'000;
 

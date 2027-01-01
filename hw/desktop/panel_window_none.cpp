@@ -1,4 +1,4 @@
-// A build without a window (BN_DESKTOP_WINDOW off): there is none to open.
+// Replaces the window in a build without one (BN_DESKTOP_WINDOW off).
 #include <cstdio>
 
 #include "hw/desktop.h"

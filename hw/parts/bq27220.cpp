@@ -32,8 +32,8 @@ bool Bq27220::Start(i2c_master_bus_handle_t bus) noexcept {
   if (bus == nullptr) {
     return false;
   }
-  // The first read can fail even when the gauge was added to the bus.
-  // Keep its handle for the second attempt and for any later Start.
+  // The first read can fail even if the driver has added the gauge to the bus.
+  // Keep the gauge's handle for the second attempt, and for any later Start().
   for (int attempt = 0; attempt < 2; ++attempt) {
     if (device_ == nullptr && !AddI2cPart(bus, kAddress, device_)) {
       continue;

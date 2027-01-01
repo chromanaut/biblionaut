@@ -27,16 +27,15 @@ namespace {
 
 constexpr std::uint32_t kTickUs = portTICK_PERIOD_MS * 1000;
 
-// A pin's bit in a mask of pins. The pins are not constants here, so the
-// conversion cannot be checked as the code is compiled; a board states only
-// pins that exist.
+// Returns a pin's bit in a mask of pins. The pins are not constants here, so
+// the compiler cannot check the conversion. A board must name only pins that
+// exist.
 constexpr std::uint64_t PinBit(gpio_num_t pin) noexcept {
   return 1ULL << static_cast<unsigned>(std::to_underlying(pin));
 }
 
-// Sleeps for at least `milliseconds`, letting other tasks run meanwhile. A
-// delay of n ticks ends at the n-th tick from now, which may be only
-// slightly more than n - 1 tick periods away; hence the extra tick.
+// Sleeps for at least `milliseconds`, while other tasks run. A delay of n ticks
+// can end after little more than n - 1 tick periods, so this adds a tick.
 void SleepAtLeastMs(std::uint32_t milliseconds) noexcept { vTaskDelay((milliseconds / portTICK_PERIOD_MS) + 1); }
 
 }  // namespace
@@ -57,14 +56,14 @@ bool SpiPanelLink::Attach() noexcept {
   outputs.pin_bit_mask = PinBit(wiring_.select) | PinBit(wiring_.dataNotCommand) | PinBit(wiring_.reset);
   outputs.mode = GPIO_MODE_OUTPUT;
   gpio_config(&outputs);
-  // These keep the controller as it is, including while the chip sleeps: if its
-  // reset line were released, the controller could reset.
+  // Keep these lines at their levels while the chip sleeps. If sleep released
+  // the reset line, the controller could reset.
   KeepPinThroughSleep(wiring_.select);
   KeepPinThroughSleep(wiring_.dataNotCommand);
   KeepPinThroughSleep(wiring_.reset);
 
-  // The interrupt fires when BUSY leaves its working level: the controller has
-  // finished.
+  // The interrupt fires when BUSY leaves its working level, because the
+  // controller has then finished.
   gpio_config_t busy = {};
   busy.pin_bit_mask = PinBit(wiring_.busy);
   busy.mode = GPIO_MODE_INPUT;
@@ -84,8 +83,8 @@ bool SpiPanelLink::AddDevice(int clockHz, std::uint32_t flags, spi_device_handle
   spi_device_interface_config_t config = {};
   config.clock_speed_hz = clockHz;
   config.mode = 0;
-  // The link sets the select line by hand: it must stay low across the several
-  // transfers that make up one run of pixel data.
+  // The link sets the select line itself, because the line must stay low across
+  // the transfers of one run of data.
   config.spics_io_num = -1;
   config.queue_size = 1;
   config.flags = flags;
@@ -101,7 +100,7 @@ void SpiPanelLink::Reset(std::uint32_t lowUs, std::uint32_t restMs) const noexce
 
 void SpiPanelLink::PulseReset(std::uint32_t lowUs) const noexcept {
   gpio_set_level(wiring_.reset, 0);
-  // A task cannot sleep for less than a tick.
+  // A task cannot sleep for less than a tick, so spin for a shorter pulse.
   if (lowUs < kTickUs) {
     esp_rom_delay_us(lowUs);
   } else {
@@ -113,7 +112,8 @@ void SpiPanelLink::PulseReset(std::uint32_t lowUs) const noexcept {
 bool SpiPanelLink::Hold() noexcept { return spi_device_acquire_bus(device_, portMAX_DELAY) == ESP_OK; }
 
 bool SpiPanelLink::HoldToRead(int clockHz) noexcept {
-  // Added on the first read, so it does not affect a firmware that never reads.
+  // Add the device for reading only at the first read, so that firmware that
+  // never reads does not allocate it.
   if (reader_ == nullptr && !AddDevice(clockHz, SPI_DEVICE_HALFDUPLEX | SPI_DEVICE_3WIRE, reader_)) {
     return false;
   }
@@ -155,20 +155,20 @@ void SpiPanelLink::BeginData() const noexcept {
 
 void SpiPanelLink::EndData() const noexcept { gpio_set_level(wiring_.select, 1); }
 
-// Sends `data`, which may be in the buffer, in as many transactions as it
-// needs.
+// Sends `data`, which may be in the buffer, in as many transactions as
+// necessary.
 bool SpiPanelLink::Transmit(std::span<const std::uint8_t> data) noexcept {
   while (!data.empty()) {
     spi_transaction_t transaction = {};
     std::size_t count = data.size();
     if (count <= sizeof(transaction.tx_data)) {
-      // A few bytes travel inside the transaction itself.
+      // Send a few bytes inside the transaction itself.
       transaction.flags = SPI_TRANS_USE_TXDATA;
       std::memcpy(transaction.tx_data, data.data(), count);
     } else {
       const bool direct = esp_ptr_dma_capable(data.data()) && (reinterpret_cast<std::uintptr_t>(data.data()) % 4) == 0;
       count = std::min(count, direct ? wiring_.mostTransferBytes : buffer_.size());
-      count -= count % 4;  // The leftover bytes go in the next round, inside the transaction.
+      count -= count % 4;  // The next round sends the remaining bytes inside the transaction.
       if (direct) {
         transaction.tx_buffer = data.data();
       } else {
@@ -205,14 +205,14 @@ bool SpiPanelLink::Receive(std::uint8_t command, std::size_t skip, std::span<std
     spi_transaction_t transaction = {};
     std::size_t count = 0;
     if (out.size() <= sizeof(transaction.rx_data)) {
-      // A few bytes arrive inside the transaction itself.
+      // Receive a few bytes inside the transaction itself.
       count = out.size();
       transaction.flags = SPI_TRANS_USE_RXDATA;
       transaction.rxlength = count * 8;
       received = spi_device_polling_transmit(active_, &transaction) == ESP_OK;
       std::memcpy(out.data(), transaction.rx_data, count);
     } else {
-      // More bytes come by DMA, through the buffer.
+      // Receive more bytes by DMA, through the buffer.
       count = std::min(out.size(), buffer_.size());
       count -= count % 4;
       transaction.rx_buffer = buffer_.data();
@@ -227,9 +227,9 @@ bool SpiPanelLink::Receive(std::uint8_t command, std::size_t skip, std::span<std
 }
 
 BusySpell SpiPanelLink::NewSpell(core::SpanId span, std::uint32_t argument, std::int64_t maxUs) noexcept {
-  // A handler that is still reporting the last spell has the semaphore to give.
-  // Once the handler has finished, this code discards its signal, so that the
-  // signal does not count as this spell's.
+  // The handler may still be reporting the previous BUSY period, and may still
+  // give the semaphore. Wait until the handler has finished (Clear()), and then
+  // discard its signal, so that the signal does not count for this period.
   watch_.Clear();
   xSemaphoreTake(idle_, 0);
   return {.span = span,
@@ -245,13 +245,12 @@ bool SpiPanelLink::AwaitSignal(std::int64_t mostUs) noexcept {
 
 // Runs in the interrupt handler when the controller has finished.
 //
-// It takes the end of the spell from the watch in one step, so that only one of
-// the two, the handler or the driver, acts on it. If the handler took it, it
-// records the spell's span, signals a driver that is waiting for the end, and
-// wakes the loop. The loop learns that the controller has finished when its
-// wait ends, and only then sends the controller the next step of a refresh or
-// any other command. Waking the loop makes it send them at once, not after the
-// rest of its pause.
+// It takes the end of the BUSY period from the watch (BusyWatch::TakeEnd()) in
+// one atomic step, so that either the handler or the driver acts on the end,
+// but not both. If the handler took the end, it records the period's span,
+// signals a driver that is waiting, and wakes the loop. The loop sends the next
+// step of a refresh, or any other command, only when it finds that the
+// controller has finished. Waking it avoids waiting for the rest of its pause.
 void SpiPanelLink::OnBusyEnd(void* context) noexcept {
   auto* self = static_cast<SpiPanelLink*>(context);
   BusySpell spell;

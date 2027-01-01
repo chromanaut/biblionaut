@@ -21,9 +21,10 @@ bool HasButtonRow() noexcept { return SystemDevice().traits.buttonRow; }
 
 RefreshTrials SystemRefreshTrials() noexcept { return SystemDevice().trials; }
 
-// Only a panel with planes can wait for a queued turn. An unrecognized
-// trial leaves the device's defaults in force. No trial shows another chapter
-// with a fast refresh, so "both" is the X4's own policy with a half refresh there.
+// Only a panel with planes can wait for a queued turn. An unknown trial leaves
+// the device's policy unchanged. Every trial leaves `fastChapters` off, so
+// "both" on an X4 is the X4's own policy with a half refresh after a turn into
+// another chapter.
 RefreshPolicy RefreshFor(const DeviceConfig& device, std::string_view trial) noexcept {
   if (device.trials.profile == nullptr || !device.trials.policy ||
       (trial != "baseline" && trial != "books" && trial != "turns" && trial != "both")) {

@@ -21,15 +21,15 @@
 #include "hw/platform.h"
 #include "idf_model.h"
 
-// The Eegoread A4's power port and its input, compiled as the firmware compiles
-// them with power management (idf_model.h), over a model of the gauge, the keys
-// and the touch controller. The tests follow a finger or a key from a light
-// sleep to the application.
+// Tests the Eegoread A4's power port and its input, with power management, over
+// a model of the gauge, the keys, and the touch controller. idf_model.h
+// replaces ESP-IDF. The tests follow a touch or a key from a light sleep to the
+// application.
 
 namespace bn::hw {
 
-// The controller's program, which the firmware's build embeds. The driver
-// checks only the page number at the start of each page.
+// Replaces the touch controller's program, which the firmware's build embeds.
+// The driver checks only the page number at the start of each page.
 extern "C" {
 std::uint8_t kGslx680Program[Gslx680::kProgramBytes];  // NOLINT(readability-identifier-naming)
 }
@@ -44,8 +44,8 @@ constexpr int kLightEnable = GPIO_NUM_12;
 constexpr int kPanelBusy = GPIO_NUM_41;
 constexpr std::uint8_t kGauge = 0x62;
 
-// The touch controller with its program running: it scans the glass all the
-// time, and each scan replaces the report of the one before.
+// A model of the touch controller with its program running. It scans the glass
+// continuously, and each scan replaces the previous report.
 class TouchController {
  public:
   static constexpr std::uint64_t kScanUs = 18'500;
@@ -57,7 +57,7 @@ class TouchController {
       return true;
     }
     if (reg == 0xB0 || reg == 0x80) {
-      // Each burst begins at one of the two.
+      // Each burst of reads begins at one of two registers.
       const auto scan = static_cast<std::uint32_t>(idf::NowUs() / kScanUs);
       const std::uint32_t header = (scan << 16U) | 0x8000U | (onGlass == 0 ? 0U : 1U);
       const bool report = reg == 0x80;
@@ -75,7 +75,7 @@ class TouchController {
   }
 
   std::uint32_t onGlass = 0;
-  unsigned reports = 0;  // How many of them the driver has read.
+  unsigned reports = 0;  // How many reports the driver has read.
 
  private:
   static constexpr std::uint32_t kSignature = 0x47534C47;
@@ -83,7 +83,8 @@ class TouchController {
   std::uint8_t first_ = 0;
 };
 
-// Of an A4 Lite, which has no light. The touch task outlives each test.
+// The parts of an A4 Lite, which has no light. The object is never freed,
+// because the touch task continues after each test.
 struct Unit {
   TouchController touch;
   bool upKeyDown = false;
@@ -111,7 +112,7 @@ void SetUpUnit() {
       case kTouchInterrupt:
         return TheUnit().touchPulse;
       case kPanelBusy:
-        return true;  // The panel's controller is at rest.
+        return true;  // The panel's controller is idle.
       default:
         return false;  // The battery does not charge.
     }
@@ -184,11 +185,11 @@ TEST_F(EegoreadA4PowerTest, CountsEachLightSleep) {
   EXPECT_EQ(after.asleepUs - before.asleepUs, 28'000U);
 }
 
-// Sleep() does not return: it ends in the chip's deepest sleep, once the board
-// has not switched the chip off.
+// Sleep() does not return. If the board does not switch the chip off, the chip
+// enters deep sleep.
 TEST_F(EegoreadA4PowerTest, StaysAwakeOnAComputerBeforeItSwitchesTheBoardOff) {
-  // Runs the test again in a process of its own, without the tasks that other
-  // tests have left.
+  // Runs the test again in a separate process, without the tasks of other
+  // tests.
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
   gpio_set_level(kEegoreadA4PowerHold, 1);
@@ -205,7 +206,7 @@ TEST_F(EegoreadA4PowerTest, StaysAwakeOnAComputerBeforeItSwitchesTheBoardOff) {
   EXPECT_EXIT(power.Sleep(), ::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
-// The power check switches the device off itself, while light sleep is on.
+// The power check switches the device off while light sleep is enabled.
 TEST_F(EegoreadA4PowerTest, LeavesLightSleepBeforeItSwitchesTheBoardOff) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
@@ -228,7 +229,7 @@ class EegoreadA4InputTest : public ::testing::Test {
     }
     ASSERT_TRUE(input.Start());
     input.TakeTouches();
-    // In the run's first test, the touch task loads the controller's program.
+    // The touch task loads the controller's program in the first test of a run.
     idf::WaitUs(5'000'000);
     ReadKeys();
     ReadKeys();
@@ -255,8 +256,8 @@ class EegoreadA4InputTest : public ::testing::Test {
   }
 
  public:
-  // The keys' timer fires, as it does once the chip has woken, and the tasks
-  // that it wakes run.
+  // Runs the keys' timer, as ESP-IDF does after the chip wakes, and the tasks
+  // that the timer wakes.
   static void ReadKeys() {
     idf::RunTimer("keys");
     idf::WaitUs(100);
@@ -270,7 +271,7 @@ TEST_F(EegoreadA4InputTest, LetsTheChipSleepWhileNothingIsTouched) { EXPECT_EQ(i
 
 TEST_F(EegoreadA4InputTest, FindsTheFingerThatWokeTheChip) {
   touch.onGlass = TouchController::kCenter;
-  // The pulse is over before the chip has woken.
+  // The pulse ends before the chip has woken.
   ASSERT_TRUE(idf::SleepLightly(10'000, kTouchInterrupt));
   EXPECT_FALSE(input.Pending());
   ReadKeys();
@@ -295,8 +296,8 @@ TEST_F(EegoreadA4InputTest, StaysAwakeUntilTheFingerLiftsAndThenSleepsAgain) {
   EXPECT_EQ(idf::AwakeHolds(), 1);
   ASSERT_TRUE(Event().has_value());
 
-  // Awake, the pin interrupts at its edge again: the lift comes sooner than the
-  // 30 ms after which the task looks by itself.
+  // While the chip is awake, the pin's interrupt is for its edge again, so the
+  // task sees the lift before the 30 ms after which it checks by itself.
   touch.onGlass = 0;
   idf::WaitUs(TouchController::kScanUs);
   EXPECT_EQ(idf::AwakeHolds(), 1);
@@ -333,13 +334,13 @@ TEST_F(EegoreadA4InputTest, StaysAwakeWhileAKeyIsDownOrChanging) {
   EXPECT_EQ(idf::AwakeHolds(), 0);
 }
 
-// How the first refresh after a start from power-off ends the program below.
+// The exit codes of RefreshAfterAPressOfPower().
 constexpr int kRefreshed = 3;
 constexpr int kSwitchedOff = 4;
 
-// The Power key starts the device. While the application prepares its first page
-// the key comes up for a moment, if `bumped`, and the application then asks for
-// a refresh.
+// The Power key starts the device. If `bumped`, the key is released for a
+// moment while the application prepares its first page. The application then
+// starts a refresh.
 void RefreshAfterAPressOfPower(bool bumped) {
   PlaneController& panel = EegoreadA4Panel();
   if (!panel.Start()) {
@@ -362,8 +363,8 @@ void RefreshAfterAPressOfPower(bool bumped) {
 }
 
 TEST_F(EegoreadA4InputTest, RefreshesThePanelOnlyOncePowerHasBeenHeld) {
-  // The press is one object for the whole program, so each of these runs in a
-  // process of its own.
+  // The program has only one object for the press, so each case runs in a
+  // separate process.
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_EXIT(RefreshAfterAPressOfPower(false), ::testing::ExitedWithCode(kRefreshed), "");
 }
@@ -381,7 +382,7 @@ TEST_F(EegoreadA4InputTest, HoldsTheLinesOfTheTouchControllerAndTheLightThroughS
 
 }  // namespace
 
-// The rest of the board, as far as these use it.
+// The rest of the board's code that the power port and the input use.
 
 bool EegoreadA4MayHaveGauge() noexcept { return true; }
 void ReadyEegoreadA4Keys() noexcept {}

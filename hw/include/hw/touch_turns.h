@@ -7,34 +7,34 @@
 
 #include "core/input.h"
 
-// The T5 and PaperS3 parse GT911 reports here. All touch drivers place
-// a finger on the page in reading orientation and queue the events
-// TouchTrail returns. The screen decides what each touch does.
+// Turns a touch controller's reports into the events that a port queues. The T5
+// and the PaperS3 parse the GT911's reports here, and every touch driver places
+// fingers on the page with PlaceOnPage(). The screen decides what a touch does.
 
 namespace bn::hw {
 
-// The bytes that a report occupies: the status (register 0x814E) and the first
-// point after it (0x814F to 0x8156: track, x, y and size, each two bytes
-// except the track, low byte first, and a reserved byte).
+// The GT911's status register, and the size of a report that begins there: the
+// status, and the first point at 0x814F to 0x8156. A point is a track number
+// (one byte), x, y, and a size (two bytes each, low byte first), and a reserved
+// byte.
 inline constexpr std::uint16_t kTouchReportRegister = 0x814E;
 inline constexpr std::size_t kTouchReportBytes = 9;
 
 struct TouchReport {
-  bool fresh = false;       // Status bit 7: a report to read, which is then cleared.
-  std::uint8_t points = 0;  // Status bits 3 to 0: fingers on the panel.
-  bool key = false;         // Status bit 4: the panel's own key, below it, touched.
-  std::uint16_t x = 0;      // The first point's, when there is one.
+  bool fresh = false;       // Status bit 7: the report is new. The firmware clears it after reading.
+  std::uint8_t points = 0;  // Status bits 3 to 0: the fingers on the panel.
+  bool key = false;         // Status bit 4: a finger is on the key below the page.
+  std::uint16_t x = 0;      // The first point, if there is one.
   std::uint16_t y = 0;
 };
 
-// Parses the report in `bytes` (kTouchReportBytes of them). Returns a report
-// that is not fresh if there are fewer.
+// Parses kTouchReportBytes bytes. Returns a report that is not fresh if `bytes`
+// is shorter.
 TouchReport ParseTouchReport(std::span<const std::uint8_t> bytes) noexcept;
 
-// How a touch panel's axes lie against the page in reading orientation: the
-// largest x and y it reports, whether its x runs down the page and its y
-// across (swap), and whether the page's across and down directions then run
-// opposite to them.
+// Maps a touch panel's axes to the page in reading orientation. `xMax` and
+// `yMax` are the largest values that the panel reports. `swap` is set if the
+// panel's x runs down the page. The flips then reverse the page's directions.
 struct TouchFrame {
   std::uint16_t xMax = 0;
   std::uint16_t yMax = 0;
@@ -43,44 +43,40 @@ struct TouchFrame {
   bool flipDown = false;
 };
 
-// Where a touch is on the page in reading orientation, in thousandths:
-// across from the left edge, and down from the top. A point beyond the
-// panel's largest value is placed at the edge.
+// A place on the page in reading orientation, in thousandths: across from the
+// left edge, and down from the top.
 struct PagePlace {
   std::uint16_t across = 0;
   std::uint16_t down = 0;
 };
 
+// Converts a report's point to a place on the page. A point past the panel's
+// largest value becomes a place at the edge.
 PagePlace PlaceOnPage(std::uint16_t x, std::uint16_t y, const TouchFrame& frame) noexcept;
 
-// A finger on a panel that reports where it is, tracked from one report to
-// the next, as the events that a port queues for it: a touch where it lands,
-// a move each time it has slid at least kLeastMove thousandths of the page
-// across or down from where the last event placed it, and a lift where it
-// was last seen. A move that the port drops, because its queue is nearly
-// full, loses nothing that the next move does not carry: each event holds
-// where the finger is, not how far it went.
-//
-// Not for use from two tasks at once.
+// Follows a finger from report to report, and returns the events that a port
+// queues: a touch when the finger lands, moves as it slides, and a lift at the
+// place in its last report. Each event holds where the finger is, not how far
+// it went, so a port with a nearly full queue may drop a move. One task uses it
+// at a time.
 class TouchTrail {
  public:
-  // How far a finger slides, in thousandths of the page, before it is
-  // reported to have moved: enough that a finger held still, whose reports
-  // wander by a few points of the panel, sends none.
+  // The distance that a finger must slide before the next move event, in
+  // thousandths of the page. The reports of a still finger vary by less.
   static constexpr std::uint16_t kLeastMove = 6;
 
-  // Reports that the finger is down at `place` at `timeUs`. Returns a touch
-  // if it was up, a move if it has slid far enough, and nothing otherwise.
+  // Records the finger at `place`. Returns a touch if the finger was up, a move
+  // if it has slid at least kLeastMove across or down since the last event, and
+  // nothing otherwise.
   [[nodiscard]] std::optional<core::InputEvent> Down(PagePlace place, std::uint64_t timeUs) noexcept;
-  // Reports that the finger has lifted, or should be treated as lifted,
-  // at `timeUs`. Returns a lift where it was last seen, if it was down.
+  // Records that the finger has lifted. Returns a lift if the finger was down.
   [[nodiscard]] std::optional<core::InputEvent> Lift(std::uint64_t timeUs) noexcept;
   bool IsDown() const noexcept { return down_; }
 
  private:
   bool down_ = false;
-  PagePlace told_;  // Where the last event placed it.
-  PagePlace seen_;  // Where the last report placed it.
+  PagePlace told_;  // The place in the last event.
+  PagePlace seen_;  // The place in the last report.
 };
 
 }  // namespace bn::hw

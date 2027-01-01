@@ -32,7 +32,7 @@ class Device:
         self.port = port
 
     def answer(self, seconds: float) -> str:
-        """The rest of the next line that begins with BN-CLOCK."""
+        """Returns the rest of the next line that begins with BN-CLOCK."""
         deadline = time.monotonic() + seconds
         pending = bytearray()
         while time.monotonic() < deadline:
@@ -68,7 +68,7 @@ class Device:
         return answer[len(expected):]
 
     def read(self) -> datetime | None:
-        """The clock's time, or None if it is not set."""
+        """Returns the clock's time, or None if it is not set."""
         text = self.request("READ", "time ")
         if text == "not set":
             return None
@@ -78,8 +78,8 @@ class Device:
             raise ClockError(f"the clock gives no time: {text}") from None
 
     def set_to_now(self) -> None:
-        # Set the clock as a second of this computer's begins, so that the two
-        # count their seconds together.
+        # Set the clock at the start of one of the computer's seconds, so that
+        # both clocks start their seconds together.
         now = datetime.now()
         begins = now.replace(microsecond=0) + timedelta(seconds=1)
         time.sleep((begins - now).total_seconds())
@@ -88,8 +88,9 @@ class Device:
             raise ClockError(f"the clock could not be set: {status}")
 
     def ahead(self) -> tuple[datetime, float] | None:
-        """The clock's time as one of its seconds begins, and how many seconds
-        it is then ahead of this computer; None if it is not set."""
+        """Waits for a new second of the clock. Returns its time and the number
+        of seconds that it is ahead of this computer, or None if the clock is
+        not set."""
         first = self.read()
         if first is None:
             return None
@@ -109,7 +110,7 @@ class Device:
 
 
 def describe(seconds: float) -> str:
-    """How far apart two clocks are, in words."""
+    """Describes the difference between the two clocks in words."""
     if abs(seconds) < 0.05:
         return "the same as this computer's"
     size = abs(seconds)

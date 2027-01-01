@@ -10,14 +10,14 @@ namespace {
 constexpr unsigned kReadBit = 1U;
 constexpr unsigned kTopBit = 0x80U;
 constexpr std::uint8_t kEveryLine = 0xFF;
-// The clocks that take any part to the end of its byte: the byte's eight bits
-// and its acknowledgment.
+// The most clocks that a part needs to reach the end of its byte: eight bits
+// and the acknowledgment.
 constexpr int kClocksToFree = 9;
 
 }  // namespace
 
-// Lets the clock go, and waits until it is high: a part may hold it low
-// until it is ready. Returns false if it stays low.
+// Releases the clock, and waits until it is high, because a part may hold it
+// low until it is ready. Returns false if it stays low.
 bool BareI2c::RaiseClock() noexcept {
   pins_.SetClock(true);
   pins_.HalfBit();
@@ -30,9 +30,9 @@ bool BareI2c::RaiseClock() noexcept {
   return true;
 }
 
-// A start, or a repeated one: the data line falls while the clock is high.
-// Returns false if a part holds either line low. A data line held low would
-// otherwise read as every byte's acknowledgment.
+// Sends a start or a repeated start: the data line falls while the clock is
+// high. Returns false if a part holds either line low. Without this check, a
+// data line that is stuck low would read as the acknowledgment of every byte.
 bool BareI2c::Start() noexcept {
   pins_.SetData(true);
   pins_.HalfBit();
@@ -46,7 +46,7 @@ bool BareI2c::Start() noexcept {
   return true;
 }
 
-// A stop: the data line rises while the clock is high.
+// Sends a stop: the data line rises while the clock is high.
 void BareI2c::Stop() noexcept {
   pins_.SetData(false);
   pins_.HalfBit();
@@ -86,8 +86,7 @@ bool BareI2c::SendByte(std::uint8_t byte) noexcept {
   return acknowledged;
 }
 
-// Reads one byte and does not acknowledge it, which tells the part that no
-// other follows.
+// Reads one byte, and does not acknowledge it, so that the part sends no more.
 bool BareI2c::ReadByte(std::uint8_t& byte) noexcept {
   unsigned value = 0;
   pins_.SetData(true);

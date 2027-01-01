@@ -1,4 +1,4 @@
-// The computer's own files on macOS and Linux (desktop/host_files.h).
+// Implements desktop/host_files.h on macOS and Linux.
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -38,8 +38,7 @@ int Open(const std::string& path, OpenFor how) noexcept {
   if (file < 0) {
     return -1;
   }
-  // On these systems a directory can be opened for reading. Reject it, as
-  // other systems do.
+  // These systems can open a directory for reading. Reject it, as Windows does.
   struct stat found = {};
   if (::fstat(file, &found) == 0 && S_ISDIR(found.st_mode)) {
     ::close(file);
@@ -80,7 +79,7 @@ int WriteAt(int file, std::span<const std::uint8_t> from, std::uint64_t offset) 
       return -1;
     }
     if (count == 0) {
-      errno = EIO;  // Nothing written, and no reason given.
+      errno = EIO;  // The call wrote nothing and did not report a reason.
       return -1;
     }
     done += static_cast<std::size_t>(count);
@@ -115,7 +114,7 @@ int Rename(const std::string& from, const std::string& to) noexcept { return std
 
 struct Listing::Place {
   DIR* stream = nullptr;
-  int descriptor = -1;  // The stream's descriptor, which Next() examines each entry through.
+  int descriptor = -1;  // The stream's descriptor, relative to which Next() describes each entry.
 };
 
 Listing::Listing(std::unique_ptr<Place> place) : place_(std::move(place)) {}
@@ -143,12 +142,12 @@ bool Listing::Next(std::string& name, Entry& entry) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): safe where each stream has one user, which this one has.
   const struct dirent* item = ::readdir(place_->stream);
   if (item == nullptr) {
-    return false;  // errno shows whether that is the end.
+    return false;  // errno shows whether this is the end or a failure.
   }
   name = static_cast<const char*>(item->d_name);
   struct stat found = {};
   if (::fstatat(place_->descriptor, static_cast<const char*>(item->d_name), &found, 0) != 0) {
-    entry = Entry{};  // Removed since it was listed, or a link to nothing.
+    entry = Entry{};  // A removed entry, or a broken link.
   } else {
     entry = EntryOf(found);
   }

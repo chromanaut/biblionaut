@@ -14,8 +14,7 @@ namespace {
 
 using bn::hw::TaskNumbers;
 
-// The lock that guards the table's additions, as the firmware's trace lock
-// does.
+// The lock for additions to the table, like the firmware's trace lock.
 class TestLock {
  public:
   void Lock() noexcept { mutex_.lock(); }
@@ -37,14 +36,14 @@ TEST(TaskNumbers, NumbersTasksInTheOrderOfTheirFirstRequest) {
   EXPECT_EQ(numbers.Count(), 2u);
 }
 
-// More threads than the table holds request their numbers at once, as the
-// firmware's tasks do on two cores when they first record a trace. Each thread
-// requests its number many times, and searches the table without the lock while
-// other threads add themselves to it. Every thread must get the same answer
-// each time, and the numbers must go to as many threads as the table holds, one
-// each. The threads run through many tables in turn, so that many searches
-// overlap additions. Under ThreadSanitizer (the threads preset), a read of an
-// entry that nothing orders after its write fails the test as well.
+// More threads than the table can hold request their numbers at the same time,
+// as the firmware's tasks do on two cores when they first record a trace. Each
+// thread requests its number many times, and searches the table without the
+// lock while other threads add themselves. Every thread must always get the
+// same answer. Each number must go to exactly one thread, until the table is
+// full. The threads use many tables, one after another, so that many searches
+// overlap additions. With ThreadSanitizer (the threads preset), a data race on
+// an entry also fails the test.
 TEST(TaskNumbers, GivesEveryNumberToOneThreadWhenMoreThreadsThanItHoldsRequestAtOnce) {
   constexpr std::size_t kSize = 12;
   constexpr std::size_t kThreads = 16;
@@ -57,8 +56,9 @@ TEST(TaskNumbers, GivesEveryNumberToOneThreadWhenMoreThreadsThanItHoldsRequestAt
     TestLock lock;
   };
   std::vector<Table> tables(kTables);
-  // Each thread's number from each table, and how many of its answers
-  // differed from its first one. Each thread writes only its own entries.
+  // The number that each thread got from each table, and how many of a thread's
+  // answers differed from its first one. Each thread writes only its own
+  // entries.
   std::vector<std::int16_t> given(kTables * kThreads, kNone);
   std::vector<std::uint32_t> changed(kThreads, 0);
   std::atomic<bool> go{false};

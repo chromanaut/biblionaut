@@ -5,70 +5,71 @@
 
 #include <cstdint>
 
-// The application's loop, as the hardware layer sees it. The loop is the
-// task that waits in hw::WaitForTurn() (hw/platform.h), and other parts of
-// the layer wake it when they have made work for it. This header also
-// provides a way to keep the chip from sleeping, or from lowering its clock,
-// while an operation is in progress, and a mark of whether the chip is in
-// light sleep, which survives a reset.
+// Lets the hardware layer wake the application's loop and control light sleep
+// (docs/power.md, Light sleep while reading). The loop is the task that waits
+// in hw::WaitForTurn() (hw/platform.h). Other parts of the layer wake the loop
+// when they have work for it.
+//
+// AwakeHold keeps the chip awake during an operation. A mark that survives a
+// reset records whether the chip was in light sleep.
 
 namespace bn::hw {
 
-// Whether the chip was in light sleep when the previous run ended, as a mark
-// in memory that a restart keeps records it. Only a power port that counts
-// its light sleeps (esp32/light_sleep.h) sets the mark, as every board's does
-// but the X3's.
+// The state of the chip when the previous run ended. The firmware records it in
+// memory that keeps its contents through a restart. Every board except the X3
+// records it (LightSleepCount, esp32/light_sleep.h).
 enum class SleepMark : std::uint8_t {
-  // No mark: power came on, the previous run set none, or whatever ended
-  // the previous run erased it.
+  // There is no mark: the power came on, the previous run never slept, or the
+  // reset erased the mark.
   kNotKnown,
   kAsleep,  // The previous run ended inside a light sleep.
   kAwake,   // It ended with the chip awake, after at least one light sleep.
 };
 
-// Records the chip as asleep on the way into a light sleep (`asleep`), and
-// as awake on the way out. LightSleepCount calls it, in the idle task. It
-// does not wait.
+// Sets the mark. LightSleepCount calls it in the idle task, with `asleep` true
+// before each light sleep and false after it. It does not wait.
 void MarkLightSleep(bool asleep) noexcept;
 
-// Returns what the mark said when this run began. The first call reads the
-// mark and then clears it, so make it at start, from one task, before the
+// Returns the mark that the previous run left. The first call reads the mark
+// and then clears it, so make that call at start, from one task, before the
 // chip can first sleep.
 SleepMark SleepMarkAtStart() noexcept;
 
-// Keeps a pin's state while the chip is in light sleep. Without this, ESP-IDF
-// switches the pin off for the length of each sleep. It requires that on the
-// ESP32-C3, where an input left on can restart the chip as it wakes, and does
-// it by default on the ESP32-S3 and the ESP32-S31. A pin that drives something
-// outside the chip cannot be released like that: a select line would float,
-// and the device it selects would treat whatever is on the wires as meant for
-// it.
+// Keeps a pin's state while the chip is in light sleep. Without this call,
+// ESP-IDF switches the pin off during each sleep. It always does so on the
+// ESP32-C3, where an input that stays on can restart the chip as it wakes, and
+// by default on the ESP32-S3 and the ESP32-S31.
+//
+// Call this function for every pin that drives something outside the chip. If a
+// select line floats, for example, the part that it selects can respond to
+// signals for other parts on the bus.
 void KeepPinThroughSleep(gpio_num_t pin) noexcept;
 
-// Keeps the pull-up of an input on while the chip is in light sleep, with the
-// input itself off, so that the line stays high and cannot restart the chip.
-// For a line that nothing else pulls up.
+// Keeps an input's pull-up on while the chip is in light sleep, so that the
+// line stays high. The input itself is off and cannot restart the chip. Use it
+// for a line that nothing else pulls up.
 void KeepPullUpThroughSleep(gpio_num_t pin) noexcept;
-// The same for a pull-down, which keeps the line low.
+// Keeps an input's pull-down on in the same way, so that the line stays low.
 void KeepPullDownThroughSleep(gpio_num_t pin) noexcept;
 
-// Wakes the loop from its wait, if it is in one. Call from a task.
+// Ends the loop's wait, if it is waiting. Call it from a task.
 void WakeLoop() noexcept;
-// The same, from an interrupt handler.
+// Ends the loop's wait. Call it from an interrupt handler.
 void WakeLoopFromIsr() noexcept;
 
-// While an AwakeHold is held, the chip stays awake and at full speed in any
-// power mode. Each instance is for one task to use.
+// Keeps the chip awake and at full speed, in any power mode, between Hold() and
+// Release(). Only one task may use an instance.
 class AwakeHold {
  public:
-  // `name` must outlive the hold: use a string literal.
+  // `name` must outlive the hold, so use a string literal.
   explicit AwakeHold(const char* name) noexcept;
 
   AwakeHold(const AwakeHold&) = delete;
   AwakeHold& operator=(const AwakeHold&) = delete;
   ~AwakeHold() = default;
 
-  // Calling Hold() while held, or Release() while not held, changes nothing.
+  // The calls do not nest: a second Hold(), or a second Release(), does
+  // nothing.
   void Hold() noexcept;
   void Release() noexcept;
 

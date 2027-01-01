@@ -11,14 +11,15 @@ namespace {
 using bn::hw::Tps65185;
 namespace t5 = bn::hw::t5;
 
-// The panel's outputs on port 1: every line but its three inputs.
+// The panel's outputs on port 1, which are all its lines except the three
+// inputs.
 constexpr unsigned kPanelLines = 0x3BU;
 constexpr std::uint8_t kOutputs1 = 0x03;
 constexpr std::uint8_t kConfig1 = 0x07;
 
-// A model of the expander: which of the panel's lines it drives high, and
-// whether any of them ever rose. The writes in [failFrom, failFrom + fails)
-// fail, counted from 0.
+// A model of the expander. It records which of the panel's lines it drives
+// high, and whether any of them ever rose. After `failFrom` writes, the next
+// `fails` writes fail.
 struct Expander {
   std::array<std::uint8_t, 8> registers{};
   unsigned writes = 0;
@@ -46,10 +47,11 @@ struct Expander {
   }
 };
 
-// As power leaves it: every output latched high, and every line an input.
+// The registers after power-on: every output is high, and every line is an
+// input.
 constexpr std::array<std::uint8_t, 8> kJustPowered{0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF};
-// As a restart in the middle of a refresh leaves it: the voltages up and the
-// panel's drivers on.
+// The registers after a restart during a refresh: the voltages are up, and the
+// panel's drivers are on.
 constexpr std::array<std::uint8_t, 8> kMidRefresh{0, 0, 0xFF, 0x3B, 0, 0, 0xFF, 0xC4};
 
 TEST(T5ExpanderStart, LowersThePanelsLinesFirstAndThenDrivesThem) {
@@ -73,8 +75,8 @@ TEST(T5ExpanderStart, TakesTheVoltagesDownWhicheverWritesFail) {
         const bool set = expander.HoldPanelOff();
         EXPECT_EQ(set, fails < kTries) << from << ", " << fails;
         EXPECT_FALSE(expander.rose) << from << ", " << fails;
-        // Only an expander that accepts nothing for as long as the board
-        // tries leaves the panel's lines high.
+        // The panel's lines stay high only if the expander rejects every write
+        // that the board tries.
         if (from > 0 || fails < kTries) {
           EXPECT_EQ(expander.High(), 0U) << from << ", " << fails;
         }

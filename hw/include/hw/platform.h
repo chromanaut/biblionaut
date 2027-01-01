@@ -22,212 +22,163 @@
 
 namespace bn::hw {
 
-// The desktop port (hw/desktop) and the device hardware layer implement
-// these functions, and hw/panel holds the panel code that both use. In the
-// device layer, hw/esp32 holds the code that every supported device shares
-// through ESP-IDF, and hw/parts the drivers of parts that more than one board
-// has. hw/xteink holds the further code that the X4 and the X3 share, and
-// hw/x4 and hw/x3 the code specific to each. hw/t5, hw/papers3 and
-// hw/metalio4plus hold the code for LilyGo's T5 S3 Pro Lite, M5Stack's
-// PaperS3 and Metalio's E-Ink 4 Plus, each of which is built as a separate
-// firmware, and hw/s3panel the panel code that those three share.
-// hw/eegoreada4 holds the code for Eegoread's A4 and A4 Lite, which share a
-// firmware, and hw/metalio4 the code for Metalio's E-Ink 4. Only code under hw/ and app/firmware may include ESP-IDF or
-// FreeRTOS headers. All other code reaches the hardware through interfaces
-// that core declares and these functions return.
+// These functions give the rest of the firmware access to the hardware. Every
+// port implements them: hw/desktop, and the code of each board. Only hw/ and
+// app/firmware may include ESP-IDF or FreeRTOS headers (docs/architecture.md).
+// All other code uses the interfaces that core declares and these functions
+// return.
+//
+// docs/panel-and-buttons.md (Desktop simulation) describes the environment
+// variables that control the desktop's panel and input.
 
-// The monotonic clock of this device.
+// Returns the monotonic clock.
 core::Clock& SystemClock() noexcept;
 
-// The shared executor, started on first use. Null when disabled or if the
-// worker could not start. Only the application loop may submit work.
+// The uses of the job worker. A firmware build enables each one separately
+// (BN_PICTURE_JOBS, BN_IMPORT_JOBS). On the desktop, the environment variables
+// of the same names do.
 enum class JobUse : std::uint8_t { kPictures, kImports };
+// Returns the worker for jobs, which the first call starts. Returns null if
+// `use` is off or the worker could not start. Only the application's loop may
+// submit jobs.
 core::JobExecutor* SystemJobs(JobUse use = JobUse::kPictures) noexcept;
 
-// Minimum stack bytes left on the device worker. Sample outside timed work
-// and only after a successful SystemJobs call. Zero on the desktop.
+// Returns the least stack that the worker has had left, in bytes. Call it only
+// after SystemJobs() has returned a worker, and outside timed work. Returns 0
+// on the desktop.
 unsigned JobStackFree() noexcept;
 
-// The lock and task numbering the tracer uses on this device.
+// Returns the tracer's lock and task numbering.
 core::TraceSync& SystemTraceSync() noexcept;
 
-// The diagnostic serial line: USB on a device. On the desktop it writes to
-// the file named by the BN_SERIAL_OUT environment variable, and discards its
-// output when that variable is not set.
+// Returns the serial line for diagnostics, which is USB on a device. On the
+// desktop, it is the file that the environment variable BN_SERIAL_OUT names. If
+// that is not set, the desktop discards the output.
 core::ByteSink& SystemSerial() noexcept;
 
-// How much heap and stack this device has left.
+// Returns the probe for the free heap and stack.
 core::MemoryProbe& SystemMemoryProbe() noexcept;
 
-// The report of the last crash, kept across restarts. On a device, calling
-// this also arms the crash handler's use of the store, so call it early. The
-// desktop has no crashes to report. It produces a fake report when the
-// BN_FAKE_CRASH environment variable is set, so that the path a report takes
-// can be exercised.
+// Returns the store of the last crash's report, which survives a restart. On a
+// device, the first call also lets the crash handler use the store, so call it
+// early. The desktop saves no crashes. If the environment variable
+// BN_FAKE_CRASH is set, its store returns an invented report.
 core::CrashStore& SystemCrashStore() noexcept;
 
-// The e-ink panel, which shows pictures (core/display.h). It is a PlanePanel
-// over the controller below (hw/plane_panel.h). On the T5, the PaperS3 and
-// the Metalio E-Ink 4 Plus it is a LevelPanel over the board's controller of
-// four levels (hw/level_panel.h). All drawing code uses this.
+// Returns the panel that all drawing code uses: a PlanePanel, or a LevelPanel
+// on a board whose processor drives the panel.
 core::Display& SystemDisplay() noexcept;
 
-// Makes the panel read its planes back and check them whenever it is idle
-// after something has changed them (hw::PlanePanel::CheckPlanes()). Call
-// this before anything starts the panel.
+// Turns on the plane check (PlanePanel::CheckPlanes()). Call it before anything
+// starts the panel.
 void CheckPanelPlanes() noexcept;
 
-// The panel's controller, with its two planes. On a device, it is the
-// controller of the device that the firmware is running on: the X4's, the
-// X3's, the Eegoread A4's or the Metalio E-Ink 4's. The T5, the PaperS3 and
-// the Metalio E-Ink 4 Plus have no such controller: there it is a stand-in
-// that fails to start and accepts nothing
-// (hw/s3panel/absent_panel.h). On the desktop it is a simulation
-// that keeps the two planes in memory and computes what a real panel would
-// show. When the BN_DISPLAY_OUT environment variable is set, the simulation
-// saves that picture at every refresh as BN_DISPLAY_OUT-001.png, -002.png
-// and so on, with the traces that earlier pictures leave if
-// BN_DISPLAY_GHOSTS is set. It simulates the panel of the device that BN_DEVICE names, an
-// X4 by default (hw/desktop/device_profile.h), and takes as long over a
-// refresh as that device's panel does; BN_DISPLAY_SPEED=20 makes it twenty
-// times faster. Only code that checks the controller itself drives it
-// directly. No code may use both this and SystemDisplay().
+// Returns the controller of a panel with two planes, for the checks that drive
+// it directly. A program must not use both this and SystemDisplay(). On a board
+// whose processor drives the panel, it is a stand-in that never starts
+// (hw/s3panel/absent_panel.h). On the desktop, it is a simulation, which saves
+// the panel's picture at each refresh if BN_DISPLAY_OUT is set.
 hw::PlaneController& SystemPlaneController() noexcept;
 
-// The buttons. The desktop has none, but the BN_INPUT environment variable
-// can script presses there, each at a time in milliseconds after the start:
-// "2000:down,2600:down,4000:confirm". A third field sets how long the button
-// is held, also in milliseconds ("5000:power:1500"). The button names are
-// back, confirm, left, right, up, down and power.
+// Returns the buttons and the touch panel. On the desktop, the events come from
+// the script in BN_INPUT and from the window.
 core::Input& SystemInput() noexcept;
 
-// Where files are kept: the SD card on a device. On the desktop it is the
-// folder named by the BN_STORAGE environment variable. When that variable is
-// not set, there is no storage, as on a device with no card in it.
+// Returns the storage, which is the SD card on a device. On the desktop, it is
+// the folder that the environment variable BN_STORAGE names. If that is not
+// set, the desktop behaves like a device without a card.
 core::Storage& SystemStorage() noexcept;
 
-// The bytes of the fonts image (draw/font.h). On a device they are the
-// flash partition called `fonts`, and the firmware reads a range of it by
-// mapping that range into the processor's address space. A device whose
-// flash has no such partition has no bytes. On the desktop they are the file
-// that the environment variable BN_CONTROLS names, or else BN_BOOK, or none
-// if neither is set. The desktop can map as much of the file at once as the
-// simulated device can (hw/desktop/device_profile.h).
+// Returns the fonts image (draw/font.h). On a device, it is the flash partition
+// `fonts`, whose ranges the firmware maps into the processor's address space.
+// It is empty if there is no such partition. On the desktop, it is the file
+// that BN_CONTROLS names, or else BN_BOOK. The desktop can map only as much of
+// it at a time as the simulated device can.
 core::ByteMap& SystemFonts() noexcept;
 
-// Why this run began: what the hardware reports ended the previous run. On
-// the desktop every run begins with power coming on.
+// Returns the event that began this run. On the desktop, it is always
+// StartCause::kPowerOn.
 core::StartCause WhyStarted() noexcept;
 
-// What the hardware reports of the start beyond WhyStarted(), to help find
-// out what ended the previous run. On a device it is the chip's own reason
-// for its last reset, by its number and what that means, and whether the
-// chip was in light sleep or awake when the reset came, where a mark kept
-// through the reset records that (`chip reset 0x10: RTC watchdog, the core
-// and the RTC; in light sleep`). It is empty on the desktop. Make the first
-// call at start, from one task.
+// Returns more detail about the start than WhyStarted(), for the diagnostic
+// stream (docs/diagnostics.md). On a device, this is the chip's own reset
+// reason and, if known, whether the chip was in light sleep. It is empty on the
+// desktop. Make the first call at the start, from one task.
 const char* StartDetail() noexcept;
 
-// The battery, how the device spends idle time, and putting the device to
-// sleep and switching it off (core/power.h).
+// Returns the interface to the battery, the idle modes, sleep, and switching
+// off (core/power.h). docs/power.md describes these for each device.
 //
-// On a device it is the implementation for the device that the firmware is
-// running on. What each device reads of its battery and its USB power, which
-// devices can be put to sleep, and how each spends idle time are in
-// docs/power.md. On the desktop, sleep is simulated: Sleep() records that
-// the device is asleep, and the desktop application ends the run. When
-// Power is held, the application begins a new run as if after a deep sleep
-// (app/desktop/main.cpp).
-//
-// The desktop has no battery. There the BN_BATTERY_MV environment variable
-// sets the voltage that the battery reads (4000 if not set), and
-// BN_ON_BATTERY, if set, makes it report that no USB power is present.
-// Switching the device off ends the program.
+// On the desktop, sleep ends the run, and the device's wake gesture on Power
+// begins a new one (app/desktop/main.cpp). Switching off ends the program. The
+// environment variable BN_BATTERY_MV sets the battery's voltage (4000 by
+// default), and BN_ON_BATTERY removes the USB power.
 core::Power& SystemPower() noexcept;
 
-// The front light (core/light.h); null on a device without one that the
-// firmware drives. On a device, the T5's, of one color, and the Metalio
-// E-Ink 4 Plus's, of two, are driven so far. On the desktop, a device that
-// has a light (hw/desktop/device_profile.h) has one of one color that keeps
-// the level it is set to and lights nothing.
+// Returns the front light (core/light.h), or null if the device has none. The
+// desktop's light only keeps its level.
 core::Light* SystemLight() noexcept;
 
-// The vibration motor (core/haptics.h); null on a device without one that the
-// firmware drives. The two Metalio boards' are driven so far, and each
-// board's input buzzes its motor as a finger lands on the page or on a drawn
-// key (metalio4/input.cpp, metalio4plus/input.cpp). On the desktop, a device
-// that has a motor (hw/desktop/device_profile.h) has one that keeps whether
-// the buzz is on and buzzes nothing.
+// Returns the switch for the vibration motor (core/haptics.h), or null if the
+// device has none. The input of each Metalio board runs the motor briefly when
+// a finger lands. The desktop's switch only keeps its setting.
 core::Haptics* SystemHaptics() noexcept;
 
-// The clock that keeps the date and the time of day while the device is off
-// (core/wall_clock.h); null on a device without one, as the X4 is, and on an
-// X3 whose clock is a chip that the firmware does not know. On a device, call
-// it only after BringUpBoard(), which starts the clock. On the desktop, a
-// device that has a clock (hw/desktop/device_profile.h) has one that is not
-// set, unless the BN_CLOCK environment variable gives the time that it starts
-// at: "2026-12-24 13:45:10", or "now" for the computer's own time.
+// Returns the clock that keeps the date and the time while the device is off
+// (core/wall_clock.h). Returns null if the device has no such clock, or if the
+// firmware does not know the clock's chip. On a device, call it only after
+// BringUpBoard(). On the desktop, the environment variable BN_CLOCK sets the
+// clock (docs/wall-clock.md, On the desktop).
 core::WallClock* SystemWallClock() noexcept;
 
-// Whether Back, Confirm, Left and Right stand in a row below the page, in that
-// order from the left, each under about a quarter of the page's width, as the
-// X4's and the X3's do. A screen then says over each what it does there.
+// Returns whether Back, Confirm, Left, and Right are in a row below the page,
+// as on the X4 and the X3. A screen then labels each, above the button
+// (docs/menus.md).
 bool HasButtonRow() noexcept;
 
-// Waits for the next turn of the application's loop, which runs in the task
-// that calls this. The wait is short, or shorter if the port has work for
-// the loop in the meantime, as when a button event is ready. `idle` means
-// that the application has no work pending (reader::App::Idle()). A device
-// that can sleep may then do so, and waits longer if that lets it sleep.
+// Waits for the next turn of the application's loop. Call it from the loop's
+// task. The wait ends early if the port has work for the loop, such as a button
+// event. `idle` is whether the application has no work (reader::App::Idle()).
+// If it is true, the wait is longer, and the chip may sleep.
 void WaitForTurn(bool idle) noexcept;
 
-// Keeps every core of the processor busy from now on, or, with `busy` false,
-// leaves them idle again, so that a device drains its battery faster. The
-// power check uses it (checks/power_check.h). The application's loop goes on
-// meanwhile, and may wait a tick longer for its turns. Returns false if the
-// port cannot do it. Call it from one task. On the desktop, which has no
-// battery to drain, it does nothing.
+// Keeps every core of the processor busy until a call with `busy` false, so
+// that the power check can drain the battery faster (checks/power_check.h). The
+// loop continues, and may wait a tick longer. Returns false if the port cannot
+// do this. Call it from one task. It does nothing on the desktop.
 [[nodiscard]] bool KeepProcessorBusy(bool busy) noexcept;
 
-// Short name for the boot banner and diagnostics. On hardware this probes
-// the board on first use and reports a mismatch in the banner. Both A4
-// variants report "eegoreada4". On the desktop it returns "desktop".
+// Returns the port's short name for diagnostics, such as "desktop". On a
+// device, the first call detects the board. Both A4 models return "eegoreada4".
 const char* PortName() noexcept;
 
-// The maker and the model of the device, such as "Xteink X4", as the menu shows
-// them. It is empty if the port did not recognize the board. On a device, call it
-// only after BringUpBoard(). On the desktop it names the simulated device.
+// Returns the maker and the model for the menu, such as "Xteink X4". It is
+// empty if the port did not recognize the board. On a device, call it only
+// after BringUpBoard(). On the desktop, it names the simulated device.
 const char* DeviceName() noexcept;
 
-// The nominal pixels per inch of the panel, including on the simulated device.
+// Returns the panel's nominal pixels per inch.
 std::uint16_t PanelDensity() noexcept;
 
-// The number that tells this device from others of its model: the MAC address
-// that the chip's maker wrote into the chip, such as "00:00:5E:00:53:01". The
-// chip's USB serial unit reports the same number. It is empty on the desktop, and
-// on a device whose chip did not return it. Do not log it or send it in the
-// diagnostic stream: it identifies one person's device, and people share
-// captures. Make the first call at start, from one task.
+// Returns the MAC address in the chip, which identifies one device, such as
+// "00:00:5E:00:53:01". It is empty on the desktop, and if the chip did not
+// return it. Do not log it or send it in the diagnostic stream: it identifies
+// one person's device, and people share captures. Make the first call at the
+// start, from one task.
 const char* SerialNumber() noexcept;
 
-// How much PSRAM the heap makes available to an ordinary request (`new`,
-// `malloc`). On a device, this is the PSRAM that the chip found at start, or
-// none where there is none or the build reserves it for requests that name
-// it explicitly. On the desktop, it is the PSRAM of the simulated device.
-// It determines how much memory an import receives (epub/memory_budget.h).
+// Returns how much PSRAM ordinary allocations can use, which determines how
+// much memory an import receives (epub/memory_budget.h). Returns 0 if the chip
+// has no PSRAM, or if the build reserves it for allocations that request PSRAM
+// by name. On the desktop, returns the simulated device's value.
 std::size_t HeapPsramBytes() noexcept;
 
-// Does, at start and before the application runs, the work that bringing up
-// a board needs. The T5, the PaperS3, the E-Ink 4 Plus, the Eegoread A4 and
-// the E-Ink 4 log on the console which of their parts they found and what they read. A T5 firmware built
-// for first light also runs the first-light procedure (docs/t5.md), and the
-// E-Ink 4 Plus first starts its power port, which sets up its charger and
-// connects its USB socket only while USB power is present
-// (docs/metalio4plus.md). The X4, the Eegoread A4 and the E-Ink 4 begin to
-// watch whether the reader holds Power long enough to start them
-// (hw/power_on_hold.h), and settle that before their panel's first refresh.
-// The X3 logs what its battery gauge and its clock report. Every board with a
-// clock starts it here (SystemWallClock()).
+// Sets the board up before the application runs: its power, its charger, its
+// clock, and its front light. Most boards also log the parts that they found.
+// On the X4, the Eegoread A4, and the Metalio E-Ink 4, this function also
+// begins to check the press of Power that started the board
+// (hw/power_on_hold.h). In a T5 firmware for first light, it runs that
+// procedure too (docs/t5.md).
 void BringUpBoard() noexcept;
 
 }  // namespace bn::hw

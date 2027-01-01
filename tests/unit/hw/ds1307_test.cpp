@@ -22,7 +22,7 @@ using bn::test::ClockChip;
 using Time = std::expected<DateTime, WallClockStatus>;
 
 constexpr DateTime kEarliest = {.year = 2026, .month = 12, .day = 1};
-// A Thursday, which these chips count as day 5 from Sunday at 1.
+// A Thursday, which is day 5 for these chips because Sunday is day 1.
 constexpr DateTime kTime = {.year = 2026, .month = 12, .day = 24, .hour = 13, .minute = 45, .second = 9};
 constexpr std::array<std::uint8_t, 7> kTimeRegs = {0x09, 0x45, 0x13, 0x05, 0x24, 0x12, 0x26};
 
@@ -38,7 +38,8 @@ ClockChip SetDs1307() {
   return chip;
 }
 
-// A DS3231 as it starts, but for the time and its flag.
+// Returns a DS3231 with the time set and its flag clear, and its other
+// registers as they are after power-on.
 ClockChip SetDs3231() {
   ClockChip chip(kDs3231Registers);
   std::ranges::copy(kTimeRegs, chip.regs.begin());
@@ -56,7 +57,7 @@ TEST(Ds1307, TellsTheChipsApartWithoutWritingToThem) {
   };
   ClockChip m41t00s(kM41t00sRegisters);
   std::ranges::copy(kTimeRegs, m41t00s.regs.begin());
-  // A PCF8523 has its time from register 3 on.
+  // A PCF8523's time begins at register 3.
   ClockChip pcf8523(kPcf8523Registers);
   std::ranges::copy(kTimeRegs, pcf8523.regs.begin() + 3);
   for (Case& each : std::vector<Case>{{SetDs1307(), Ds1307::Chip::kDs1307},
@@ -72,7 +73,8 @@ TEST(Ds1307, TellsTheChipsApartWithoutWritingToThem) {
 }
 
 TEST(Ds1307, TakesAStoppedClockWithEmptyMemoryForADs1307) {
-  // The seconds that an X3's clock returned, and zeros everywhere else.
+  // The seconds are those that an X3's clock returned. Every other register is
+  // zero.
   ClockChip chip(kDs1307Registers);
   chip.regs[0] = 0x80;
   Ds1307 clock(chip, kEarliest);
@@ -89,7 +91,7 @@ TEST(Ds1307, KnowsAChipWhoseClockMovesOnDuringEitherLook) {
     EXPECT_TRUE(clock.Start()) << "look " << look;
     EXPECT_EQ(clock.Found(), Ds1307::Chip::kDs3231) << "look " << look;
 
-    // And a chip that the driver does not know stays unknown.
+    // A chip that the driver does not support stays unknown.
     ClockChip pcf8523(kPcf8523Registers);
     std::ranges::copy(kTimeRegs, pcf8523.regs.begin() + 3);
     pcf8523.tickRead = look;
@@ -118,7 +120,7 @@ TEST(Ds1307, SaysThatAClockWithAnyOfItsFlagsIsNotSet) {
     std::size_t reg;
     std::uint8_t bit;
   };
-  // Stopped, a crystal that failed, and hours to twelve.
+  // A stopped clock, a failed crystal, and a clock with twelve-hour times.
   for (const Case& flag : {Case{0, 0x80}, Case{1, 0x80}, Case{2, 0x40}}) {
     ClockChip chip = SetDs1307();
     Ds1307 clock(chip, kEarliest);
@@ -151,7 +153,8 @@ TEST(Ds1307, StartsAStoppedClockWhenItSetsTheTime) {
   Ds1307 clock(chip, kEarliest);
   ASSERT_TRUE(clock.Start());
   EXPECT_EQ(clock.Set(kTime), WallClockStatus::kOk);
-  // The time and nothing more: the rest of a DS1307 is not the driver's.
+  // The driver writes only the time, because it does not use a DS1307's other
+  // registers.
   EXPECT_EQ(chip.writes, (std::vector<ClockChip::Written>{{.reg = 0, .bytes = {kTimeRegs.begin(), kTimeRegs.end()}}}));
   EXPECT_EQ(clock.Read(), Time(kTime));
 }

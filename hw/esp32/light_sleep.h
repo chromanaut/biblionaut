@@ -7,9 +7,9 @@
 
 #include "core/power.h"
 
-// The light sleeps that ESP-IDF puts the chip into while the application is
-// idle, counted for the power port of a board that allows them, as every
-// board's does but the X3's.
+// Counts the light sleeps of an idle application, for the power ports of every
+// board except the X3, which does not sleep lightly (docs/power.md, Light sleep
+// while reading).
 
 namespace bn::hw {
 
@@ -20,21 +20,21 @@ class LightSleepCount {
   LightSleepCount& operator=(const LightSleepCount&) = delete;
   ~LightSleepCount() = default;
 
-  // Counts every light sleep from now on, and has each one leave the mark
-  // that a reset keeps (esp32/loop.h). ESP-IDF keeps a pointer to the object,
-  // which must live as long as the firmware runs. A second call does nothing.
-  // One task calls it.
+  // Starts to count every light sleep, and to set the mark that survives a
+  // reset (MarkLightSleep(), esp32/loop.h). ESP-IDF keeps a pointer to the
+  // object, so the object must never be destroyed. A second call does nothing.
+  // Call it from one task.
   void Start() noexcept;
 
-  // What it has counted so far. Any task may call it.
+  // Returns the count and the total length of the sleeps so far. Any task may
+  // call it.
   core::SleepStats Stats() const noexcept {
     return {.asleepUs = asleepUs_.load(std::memory_order_relaxed), .sleeps = sleeps_.load(std::memory_order_relaxed)};
   }
 
  private:
-  // Both run in the idle task, on the way into each light sleep and once the
-  // chip has completed its sleep sequence, with how long it slept. Nothing in
-  // them may wait.
+  // ESP-IDF calls these in the idle task, before and after each light sleep.
+  // They must not wait.
   static esp_err_t OnSleep(std::int64_t expectedUs, void* self) noexcept;
   static esp_err_t OnWake(std::int64_t sleptUs, void* self) noexcept;
 
@@ -43,10 +43,10 @@ class LightSleepCount {
   bool started_ = false;
 };
 
-// Sets a power mode for a board whose clock always runs at `mhz`: light sleep
-// between turns, which `sleeps` then counts, or awake. Refuses kLowClock, which
-// changes nothing. Before the first light sleep, the caller exempts the pins
-// that something outside the chip depends on (KeepPinThroughSleep()).
+// Sets the power mode of a board whose processor always runs at `mhz`. In
+// kLightSleep, `sleeps` counts the sleeps. Returns false for kLowClock, and
+// changes nothing. Before the first light sleep, call KeepPinThroughSleep() for
+// each pin that something outside the chip depends on.
 [[nodiscard]] bool SetModeAtFullSpeed(core::PowerMode mode, int mhz, LightSleepCount& sleeps) noexcept;
 
 }  // namespace bn::hw

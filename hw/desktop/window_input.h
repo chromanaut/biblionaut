@@ -9,59 +9,58 @@
 #include "core/input.h"
 #include "hw/touch_gate.h"
 
-// The desktop's buttons when it has a window: keys on the keyboard, clicks
-// on the buttons drawn in the window, and, on a device with a touch panel,
-// clicks and drags on the page.
+// The desktop's input when it has a window: keys on the keyboard, clicks on the
+// buttons that the window draws, and, on a device with a touch panel, clicks
+// and drags on the page.
 
 namespace bn::hw {
 
-// Buttons from the window, and from a script alongside them
-// (ScriptedInput), so that presses at set times and presses by hand can be
-// mixed.
+// Merges input from the window with input from a script (ScriptedInput), so
+// that a run can combine presses by hand with presses at set times.
 //
-// The window reports the set of buttons that the keys and the mouse together
-// hold down, whenever that set changes. The set passes through an
-// InputSampler, as a reading of the buttons does on a device, so this class
-// reports a press, a hold and a release as a device does. Nothing in a
-// window bounces, so the sampler accepts a change at the first reading that
-// shows it. This class does not merge the window and the script into one
-// state of the buttons: a key held while the script presses the same button
-// produces the events of both.
+// The window reports the set of buttons that the keys and the mouse hold down,
+// each time that set changes. An InputSampler turns the sets into press, hold,
+// and release events, as on a device. A window's buttons do not bounce, so the
+// sampler accepts each change at the first reading.
+//
+// The window and the script do not share one state of the buttons. If a key and
+// the script press the same button at the same time, the application receives
+// the events of both.
 //
 // Not for use from two tasks at once.
 class WindowInput final : public core::Input {
  public:
-  // The most events from the window that this class queues for Next(). It
-  // drops any more. The limit is far more than anyone presses between two
-  // turns of the application.
+  // The most window events that this class queues for Next(). It drops any
+  // more. The limit is far more than anyone can produce between two turns of
+  // the application.
   static constexpr std::size_t kQueued = 64;
 
   WindowInput(core::Clock& clock, core::Input& script) noexcept;
 
-  // Records that `down` is held in the window from `timeUs`, in the clock's
-  // time. A time earlier than the latest time given counts as that latest
-  // time, so events never go back in time. Ignores calls before Start().
+  // Records that the window holds down `down` from `timeUs`, in the clock's
+  // time. If `timeUs` is earlier than the latest time recorded, that latest
+  // time replaces it, so that events stay in time order. Ignores calls before
+  // Start().
   void Hold(core::ButtonSet down, std::uint64_t timeUs) noexcept;
-  // Records a finger's event (core::IsFinger()) at its time, after whatever
-  // the buttons held before it did. A time earlier than the latest given
-  // counts as that latest time, as for Hold(). Ignores calls before Start(),
-  // and, as a device does, any finger that landed before TakeTouches().
+  // Records a finger's event (core::IsFinger()), after the events of the
+  // buttons up to its time. Treats an early time as Hold() does. Ignores calls
+  // before Start() and, as on a device, a finger that landed before
+  // TakeTouches().
   void Finger(const core::InputEvent& event) noexcept;
 
-  // Starts the script as well. Each call begins a new run of the
-  // application, as a device's start does: the events the last run did not
-  // take are lost, the new run has been told of no button, and a button
-  // held across the start counts as pressed before it (core::InputSampler),
-  // so that Power held to wake the device neither presses nor holds anything
-  // in the new run.
+  // Begins a new run of the application, as a device's start does, and starts
+  // the script too. Discards the window's events that the last run did not
+  // read. A button that is held during the call counts as pressed before it
+  // (core::InputSampler). So Power, held to wake the device, produces no press
+  // and no hold in the new run.
   [[nodiscard]] bool Start() noexcept override;
   [[nodiscard]] bool Pending() const noexcept override { return count_ != 0 || scripted_ || script_.Pending(); }
-  // Returns the oldest event from either the window or the script.
+  // Returns the oldest event of the window and the script.
   [[nodiscard]] bool Next(core::InputEvent& event) noexcept override;
   void TakeTouches() noexcept override;
 
-  // The buttons that the events returned so far leave down, from either
-  // source: the buttons the application has been told are held.
+  // Returns the buttons that are down according to the events that Next() has
+  // returned, from either source.
   core::ButtonSet Told() const noexcept { return told_; }
 
  private:
@@ -71,7 +70,7 @@ class WindowInput final : public core::Input {
 
   core::Clock& clock_;
   core::Input& script_;
-  // How many readings in a row must agree (above).
+  // The number of readings in a row that must agree.
   static constexpr std::uint8_t kAgreeingReadings = 1;
 
   core::InputSampler sampler_{kAgreeingReadings};
@@ -81,7 +80,7 @@ class WindowInput final : public core::Input {
   std::array<core::InputEvent, kQueued> queue_{};
   std::size_t first_ = 0;
   std::size_t count_ = 0;
-  std::optional<core::InputEvent> scripted_;  // The script's next event, already taken from the script.
+  std::optional<core::InputEvent> scripted_;  // The script's next event, which Next() has already read.
   bool started_ = false;
   TouchGate gate_;
 };

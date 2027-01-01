@@ -16,9 +16,9 @@
 #include "hw/trace_ids.h"
 #include "idf_model.h"
 
-// The link that the drivers of the panels' controllers share, compiled as the
-// firmware compiles it (idf_model.h). What the drivers send over it has tests
-// of its own (ssd1677_test.cpp, x3_display_test.cpp,
+// Tests the SPI link that the drivers of the panels' controllers share.
+// idf_model.h replaces ESP-IDF. The drivers' own tests check what they send
+// over the link (ssd1677_test.cpp, x3_display_test.cpp, and
 // eegoreada4_display_test.cpp).
 
 namespace bn::hw {
@@ -44,7 +44,7 @@ constexpr SpiPanelWiring kWiring = {.host = SPI2_HOST,
                                     .clockHz = kClockHz,
                                     .mostTransferBytes = kMostTransferBytes};
 
-// Where the bytes of a transfer lay.
+// The memory that held the bytes of a transfer.
 enum class From : std::uint8_t { kData, kBuffer, kTransaction };
 
 void PrintTo(From from, std::ostream* out) {
@@ -92,7 +92,7 @@ class SpiPanelLinkTest : public ::testing::TestWithParam<SpiPanelLink::Busy> {
  public:
   bool WorkingLevel() const { return GetParam() == SpiPanelLink::Busy::kHigh; }
 
-  // BUSY changes to `level`.
+  // Changes BUSY to `level`.
   void SetBusy(bool level) {
     busyHigh = level;
     idf::Interrupt(kBusy, level);
@@ -110,7 +110,7 @@ class SpiPanelLinkTest : public ::testing::TestWithParam<SpiPanelLink::Busy> {
     edges.clear();
   }
 
-  // How often the select line fell.
+  // Returns how often the select line fell.
   std::ptrdiff_t Selections() const {
     return std::ranges::count_if(edges, [](const Edge& edge) { return edge.pin == kSelect && !edge.high; });
   }
@@ -118,8 +118,8 @@ class SpiPanelLinkTest : public ::testing::TestWithParam<SpiPanelLink::Busy> {
   bool busyHigh = false;
   std::vector<Edge> edges;
   std::vector<std::uint8_t> commands;
-  std::vector<Transfer> transfers;  // Those of data.
-  std::vector<std::uint8_t> sent;   // Their bytes.
+  std::vector<Transfer> transfers;  // The transfers of data.
+  std::vector<std::uint8_t> sent;   // The bytes of those transfers.
 
   alignas(4) std::array<std::uint8_t, 251> data = [] {
     std::array<std::uint8_t, 251> made{};
@@ -164,7 +164,7 @@ TEST_P(SpiPanelLinkTest, TriesAgainAfterAFailureWithoutJoiningTheBusTwice) {
 }
 
 TEST_P(SpiPanelLinkTest, HoldsTheResetLineLowBetweenTwoRests) {
-  // A pulse shorter than a tick, and one that takes several.
+  // One pulse is shorter than a tick, and one lasts several ticks.
   for (const std::uint32_t lowUs : {2'000U, 30'000U}) {
     Attach();
     const std::uint64_t from = idf::NowUs();
@@ -186,8 +186,8 @@ TEST_P(SpiPanelLinkTest, SendsDataInPlaceWhereDmaCanReadIt) {
   ASSERT_TRUE(link.Hold());
   EXPECT_TRUE(link.SendData(data));
   link.Release();
-  // The largest transfers that the bus carries, then the whole words that are
-  // left, and then the rest.
+  // The link sends the largest transfers that the bus allows, then the
+  // remaining whole words, and then the remaining bytes.
   EXPECT_EQ(transfers, (std::vector<Transfer>{{.from = From::kData, .bytes = 100},
                                               {.from = From::kData, .bytes = 100},
                                               {.from = From::kData, .bytes = 48},
@@ -205,13 +205,13 @@ TEST_P(SpiPanelLinkTest, CopiesDataThatDmaCannotReadThroughItsBuffer) {
                                           {.from = From::kBuffer, .bytes = 32},
                                           {.from = From::kBuffer, .bytes = 4},
                                           {.from = From::kTransaction, .bytes = 2}};
-  // Data at an address that is no whole word.
+  // The address of this data is not a multiple of four.
   const auto shifted = std::span(data).subspan(1, 70);
   EXPECT_TRUE(link.SendData(shifted));
   EXPECT_EQ(transfers, expected);
   EXPECT_TRUE(std::ranges::equal(sent, shifted));
 
-  // Data in memory that DMA does not reach, as a table in flash.
+  // DMA cannot reach this data, as for a table in flash.
   transfers.clear();
   sent.clear();
   idf::Hw().dmaReaches = [this](const void* memory) {
@@ -228,7 +228,7 @@ TEST_P(SpiPanelLinkTest, CopiesDataThatDmaCannotReadThroughItsBuffer) {
 TEST_P(SpiPanelLinkTest, SendsARunThatTheCallerMakesPieceByPiece) {
   Attach();
   ASSERT_TRUE(link.Hold());
-  // The data backwards, in pieces of 30 bytes.
+  // The caller makes the data in reverse order, in pieces of 30 bytes.
   std::vector<std::size_t> starts;
   EXPECT_TRUE(link.SendRun(data.size(), 30, [&](std::size_t at, std::span<std::uint8_t> piece) {
     starts.push_back(at);
@@ -256,7 +256,7 @@ TEST_P(SpiPanelLinkTest, SendsACommandWithItsParameters) {
 TEST_P(SpiPanelLinkTest, StopsAtATransferThatFailsAndDeselectsTheController) {
   Attach();
   ASSERT_TRUE(link.Hold());
-  // One transfer fails, after `left` that work. Those after it would work too.
+  // Only one transfer fails, after `left` successful ones.
   int left = 0;
   idf::Hw().spiWorks = [&left] { return left-- != 0; };
   EXPECT_FALSE(link.Command(0x44, std::uint8_t{1}));
@@ -279,8 +279,8 @@ TEST_P(SpiPanelLinkTest, StopsAtATransferThatFailsAndDeselectsTheController) {
   EXPECT_EQ(pieces, 2);
 
   ASSERT_TRUE(link.HoldToRead(kReadClockHz));
-  // The command and the skipped byte arrive, and the first part of the answer
-  // does not.
+  // The command and the skipped byte succeed, and the first part of the answer
+  // fails.
   std::array<std::uint8_t, 40> answer{};
   left = 2;
   EXPECT_FALSE(link.Receive(0x27, 1, answer));
@@ -296,7 +296,7 @@ TEST_P(SpiPanelLinkTest, ReadsAtItsOwnRateAndThenSendsAtTheOther) {
     EXPECT_FALSE(idf::Driven(kSelect));
     EXPECT_TRUE(idf::Driven(kDataNotCommand));
     EXPECT_EQ(idf::SpiClockHz(), kReadClockHz);
-    // DMA writes whole words; up to four bytes arrive inside the transaction.
+    // DMA writes whole words. Up to four bytes arrive inside the transaction.
     EXPECT_TRUE(bytes.size() <= 4 || bytes.size() % 4 == 0) << bytes.size() << " bytes";
     for (std::uint8_t& byte : bytes) {
       byte = next++;
@@ -354,7 +354,7 @@ TEST_P(SpiPanelLinkTest, DiscardsTheSignalOfTheLastSpell) {
   link.Watch().Expect(link.NewSpell(kSpanRefreshFast, 0, 1'000'000));
   SetBusy(WorkingLevel());
   SetBusy(!WorkingLevel());
-  // Nothing waited for that end.
+  // No caller waited for the end of that spell, so its signal remains.
   link.Watch().Expect(link.NewSpell(kSpanPanelPowerOff, 0, 1'000'000));
   EXPECT_FALSE(link.AwaitSignal(10'000));
   EXPECT_EQ(link.Watch().Now(), BusyWatch::State::kExpecting);

@@ -11,7 +11,7 @@ namespace bn::hw {
 
 namespace {
 
-// The most one transfer carries: a few of the card's blocks.
+// The most bytes in one transfer, which is a few of the card's blocks.
 constexpr int kMaxTransferBytes = 4096;
 
 }  // namespace
@@ -28,8 +28,8 @@ bool OwnCardBus::Start(CardBus& bus) noexcept {
     if (spi_bus_initialize(host_, &config, SPI_DMA_CH_AUTO) != ESP_OK) {
       return false;
     }
-    // The lines that the processor drives stay driven through light sleep: the
-    // card has power and is still listening.
+    // The card keeps its power during light sleep, and would react to floating
+    // lines.
     KeepPinThroughSleep(pins_.clock);
     KeepPinThroughSleep(pins_.dataOut);
     KeepPinThroughSleep(pins_.select);

@@ -26,8 +26,8 @@ bool LightPwm::Start() noexcept {
     channel.timer_sel = kTimer;
     channel.duty = 0;
     channel.hpoint = 0;
-    // This also exempts the pin from being switched off in light sleep, with
-    // the light on or off. Released, a pin could let its LED driver light up.
+    // This setting also keeps the pin driven in light sleep, whether the light
+    // is on or off. A floating pin could switch the LED driver on.
     channel.sleep_mode = LEDC_SLEEP_MODE_KEEP_ALIVE;
     ready = ready && ledc_channel_config(&channel) == ESP_OK;
   }
@@ -46,7 +46,7 @@ bool LightPwm::Drive(std::span<const std::uint32_t> duties) noexcept {
     return false;
   }
   bool driven = duties.size() == outputs_.size();
-  // Every output, even if an earlier one fails.
+  // Sets every output, even if an earlier output fails.
   for (std::size_t i = 0; i < std::min(duties.size(), outputs_.size()); ++i) {
     const ledc_channel_t channel = outputs_[i].channel;
     const bool taken = ledc_set_duty(kMode, channel, duties[i]) == ESP_OK && ledc_update_duty(kMode, channel) == ESP_OK;
@@ -67,8 +67,8 @@ bool LightPwm::Off() noexcept {
   if (!off) {
     return false;
   }
-  // An output goes low when the timer's next period begins. A timer that
-  // stopped before that could leave the light on, at its full current.
+  // Each output goes low at the start of the timer's next period. If the timer
+  // stopped before that, the light could stay on at its full current.
   esp_rom_delay_us(2'000'000 / hz_);
   StopTimer();
   return true;
@@ -99,14 +99,14 @@ void LightPwm::StopTimer() noexcept {
   if (!running_ || ledc_timer_pause(kMode, kTimer) != ESP_OK) {
     return;
   }
-  // This fails only on a timer that runs or was never set up. It lets the
-  // crystal go off in sleep.
+  // Deleting the timer lets ESP-IDF switch the crystal off in light sleep. It
+  // fails only for a timer that still runs or was never set up.
   const ledc_timer_config_t timer = Timer(/*deconfigure=*/true);
   (void)ledc_timer_config(&timer);
   running_ = false;
   if (lowPowerPins_) {
-    // Also undoes the driver's own request for the domain, which it makes as
-    // it sets up each output and never withdraws.
+    // This also cancels the driver's own request for the domain. The driver
+    // makes that request when it sets up an output, and never cancels it.
     (void)esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_AUTO);
   }
 }

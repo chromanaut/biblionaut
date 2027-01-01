@@ -6,20 +6,16 @@
 #include <cstdint>
 #include <optional>
 
-// Assigns each task a small number, in the order in which the tasks first
-// request one. The tracer stores the number in each trace record to identify
-// the task that recorded it (core::TraceSync::CurrentTask()).
+// Gives each task a small number, in the order in which the tasks first request
+// a number. Each trace record stores the number of its task
+// (core::TraceSync::CurrentTask()).
 //
-// A task requests its number every time it records, on either core, so
-// NumberOf() searches the table without a lock. Only a task that has no
-// number yet takes the lock, to add itself. The table only grows. NumberOf()
-// writes a new entry before it stores the new count with release ordering,
-// and a search loads the count with acquire ordering, so the search sees
-// every entry below the count.
-//
-// The firmware numbers its FreeRTOS tasks this way (esp32/trace_sync.cpp).
-// Its tests run many threads through one table at once, under
-// ThreadSanitizer (docs/checks.md).
+// A task requests its number for every record, on either core, so NumberOf()
+// searches the table without a lock. Only a task without a number takes the
+// lock, to add itself. The table only grows. NumberOf() writes an entry before
+// it releases the new count, and a search acquires the count, so the search
+// sees every entry below it. thread_tests runs many threads through one table
+// (docs/checks.md).
 
 namespace bn::hw {
 
@@ -30,10 +26,9 @@ class TaskNumbers {
   static_assert(Size <= 256, "A task's number must fit in a byte.");
 
  public:
-  // Returns the number of `task`, which must be the calling task, and adds
-  // the task to the table if it has no number yet. Returns nothing if the
-  // table is full. `lock` provides Lock() and Unlock(); NumberOf() holds it
-  // only while it adds a task, and every call must pass the same lock.
+  // Returns the number of `task`, which must be the calling task, or nothing if
+  // the table is full. `lock` provides Lock() and Unlock(), and every call must
+  // pass the same lock.
   template <typename Lock>
   std::optional<std::uint8_t> NumberOf(Task task, Lock& lock) noexcept {
     const std::size_t known = count_.load(std::memory_order_acquire);
@@ -43,8 +38,8 @@ class TaskNumbers {
       }
     }
 
-    // Other tasks may have added themselves since the search, but not this
-    // one: only a task adds itself.
+    // Other tasks may have added themselves since the search, but only this
+    // task adds itself.
     std::optional<std::uint8_t> number;
     lock.Lock();
     const std::size_t count = count_.load(std::memory_order_relaxed);

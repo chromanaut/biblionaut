@@ -20,11 +20,11 @@ constexpr unsigned kPowerUp = Tps65185::kPowerUp;
 constexpr unsigned kVcomControl = Tps65185::kVcomControl;
 constexpr unsigned kEveryLine = kWakeUp | kPowerUp | kVcomControl;
 
-// What the T5 and the Metalio E-Ink 4 Plus read besides what they need.
+// The optional readings of the T5 and of the Metalio E-Ink 4 Plus.
 constexpr Checks kT5Checks{.readVcomBack = true, .readTemperature = true};
 constexpr Checks kMetalioChecks{.readVcomBack = false, .readTemperature = false};
 
-// The model of the chip, on a clock of its own.
+// The model of the chip, with its own clock.
 class Chip final : public Tps65185::Port, public bn::test::Tps65185Model {
  public:
   bool SetLines(unsigned lines) noexcept override { return Tps65185Model::SetLines(lines); }
@@ -104,7 +104,7 @@ TEST(Tps65185, ReadsTheRevisionAgainUntilTheChipHasWoken) {
   chip.silent = true;
   EXPECT_FALSE(power.Up(report));
   EXPECT_STREQ(report.failed, "waking: no answer at 0x68");
-  // The rails came up the first time only.
+  // The rails came up only the first time.
   EXPECT_EQ(chip.rises, 1U);
   EXPECT_EQ(chip.held, 0U);
 }
@@ -121,7 +121,7 @@ TEST(Tps65185, PutsTheChipToSleepWhenTheRailsDoNotComeUpOrDown) {
   chip.railsFail = false;
   ASSERT_TRUE(power.Up(report));
   chip.railsStay = true;
-  // The chip takes the rails down itself as it goes to sleep.
+  // The chip switches the rails off itself when it goes to sleep.
   EXPECT_TRUE(power.Down(report));
   EXPECT_FALSE(report.railsSeenDown);
   EXPECT_STREQ(report.failed, "the rails were not seen to go down");
@@ -148,14 +148,14 @@ TEST(Tps65185, LeavesNoLineHighWhicheverTransferFails) {
         }
         ASSERT_TRUE(power.Down(report)) << failAt;
         ASSERT_EQ(chip.held, 0U) << failAt;
-        // A power-down raises nothing, so the rails came up once at most.
+        // A power-down raises no line, so the rails came up at most once.
         ASSERT_LE(chip.rises, 1U) << failAt;
         ASSERT_FALSE(chip.storedVcom) << failAt;
         if (chip.transfers < failAt) {
           break;
         }
       }
-      // The lines and the registers that a refresh cannot do without.
+      // At least the transfers that a refresh needs must each cause a failure.
       EXPECT_GE(failures, 7U);
     }
   }
@@ -181,25 +181,26 @@ TEST(Tps65185, ReportsAPowerDownThatFailedAndFinishesItWhenCalledAgain) {
   Tps65185 power(chip, 1380, kT5Checks);
   Report report;
   ASSERT_TRUE(power.Up(report));
-  // The expander stops answering for as long as the driver tries.
+  // The expander rejects every change for as long as the driver tries.
   chip.refusals = 1000;
   const std::uint64_t began = chip.nowUs;
   EXPECT_FALSE(power.Down(report));
   EXPECT_STREQ(report.failed, "putting the chip to sleep");
   EXPECT_EQ(chip.held, kEveryLine);
   EXPECT_TRUE(chip.RailsUp());
-  // It does not wait for rails that nothing has told to fall.
+  // The driver does not wait for the rails, because the chip did not receive
+  // the command to switch them off.
   EXPECT_LT(chip.nowUs - began, 20'000U);
   EXPECT_FALSE(power.Down(report));
 
   chip.refusals = 0;
   chip.steps.clear();
   EXPECT_TRUE(power.Down(report));
-  // All three lines at once, and none raised on the way.
+  // The driver lowers all three lines in one change, and raises none.
   EXPECT_EQ(chip.steps, (Steps{"lines low"}));
   EXPECT_EQ(chip.held, 0U);
 
-  // Once the chip has been told to sleep, there is nothing left to do.
+  // Once the chip sleeps, Down() has nothing to do.
   chip.steps.clear();
   EXPECT_TRUE(power.Down(report));
   EXPECT_TRUE(chip.steps.empty());
@@ -208,7 +209,7 @@ TEST(Tps65185, ReportsAPowerDownThatFailedAndFinishesItWhenCalledAgain) {
 TEST(Tps65185, ReportsAFailedStartWhoseVoltagesMayStillBeUp) {
   Chip chip;
   chip.railsFail = true;
-  // The expander accepts WAKEUP and PWRUP, and then nothing.
+  // The expander accepts WAKEUP and PWRUP, and then rejects every change.
   class Stopping final : public Tps65185::Port {
    public:
     explicit Stopping(Chip& chip) : chip_(chip) {}
@@ -240,7 +241,7 @@ TEST(Tps65185, MeasuresAFloatingVcomAndStopsItFloating) {
   EXPECT_FALSE(power.VcomMeasured(done, mv));
 
   ASSERT_TRUE(power.UpToMeasureVcom(report));
-  // VCOM is never driven while it floats.
+  // The driver never drives VCOM during the measurement.
   EXPECT_EQ(chip.held, kWakeUp | kPowerUp);
   EXPECT_EQ(chip.registers[4], 0x3C);
   ASSERT_TRUE(power.VcomMeasured(done, mv));

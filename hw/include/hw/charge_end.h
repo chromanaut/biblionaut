@@ -4,32 +4,29 @@
 
 namespace bn::hw {
 
-// Works out when a charge has finished, for a board whose firmware cannot
-// ask the charger.
+// Decides when a charge has finished, for a board whose firmware cannot read
+// the charger (docs/power.md).
 //
-// A battery is full once external power runs the board, no charge goes into
-// the battery, and the battery reads close to the voltage it is charged to.
-// The port reports the first two as "resting". Where a gauge measures the
-// battery's current, a current of zero shows both: a device that is awake
-// draws more from its battery than the 5 mA under which the gauge reports
-// zero, so its battery rests only while external power runs the board.
+// A battery is full if external power runs the board, no charge goes into the
+// battery, and its voltage is close to the charging voltage. The port reports
+// the first two as "resting". If the board has a gauge that measures the
+// battery's current, a current of zero shows both. The gauge reports zero below
+// 5 mA, and an awake device draws more than that, so its battery rests only on
+// external power.
 //
-// The charge is done after the battery has rested for kRestUs, which passes
-// over the moment between plugging in and the start of the charge. It stays
-// done until the battery no longer rests: the charger has begun again, or
-// the external power has gone.
-//
-// Used by one task.
+// The charge is done after the battery has rested for kRestUs. That is longer
+// than the time between plugging in and the start of the charge. If the battery
+// stops resting, the charge is not done. One task uses this.
 class ChargeEnd {
  public:
   static constexpr std::uint64_t kRestUs = 10'000'000;
 
-  // `fullMillivolts` is the least that a full battery reads at rest on
-  // external power. A battery that rests under it has not been charged.
+  // `fullMillivolts` is the lowest voltage of a full battery that rests on
+  // external power.
   explicit constexpr ChargeEnd(std::uint16_t fullMillivolts) noexcept : fullMillivolts_(fullMillivolts) {}
 
-  // Takes what the port found at `nowUs`, and returns whether the charge is
-  // done. Calls may be any time apart.
+  // Records a measurement at `nowUs`, and returns whether the charge is done.
+  // The calls may be any time apart.
   bool Update(bool resting, std::uint16_t millivolts, std::uint64_t nowUs) noexcept {
     if (!resting || (!done_ && millivolts < fullMillivolts_)) {
       resting_ = false;

@@ -32,8 +32,8 @@ struct ViewFixture {
 
   ViewFixture() { EXPECT_TRUE(display.Start()); }
 
-  // Shows a white picture with black pixels at `blacks` (x, y on the panel),
-  // by a refresh of `mode`, and waits for it to be over.
+  // Shows a white image with black pixels at `blacks` (x and y on the panel)
+  // with a refresh of `mode`, and waits until the refresh has ended.
   void Show(const std::vector<std::pair<std::size_t, std::size_t>>& blacks, RefreshMode mode = RefreshMode::kFull) {
     std::vector<std::uint8_t> rows(kRowBytes * kHeight, 0xFF);
     for (const auto& [x, y] : blacks) {
@@ -56,7 +56,8 @@ std::size_t CountBlack(const PanelView& view) {
 
 TEST(PanelView, ShowsThePanelTurnedTheWayABookIsRead) {
   ViewFixture f;
-  // The first pixel of the first row, and the last of the last.
+  // The first pixel of the first row and the last pixel of the last row are
+  // black.
   f.Show({{0, 0}, {kWidth - 1, kHeight - 1}});
   PanelView view({.width = kWidth, .height = kHeight}, ReadingTurn::kClockwise);
   EXPECT_EQ(view.Turn(), ViewTurn::kAsRead);
@@ -66,8 +67,8 @@ TEST(PanelView, ShowsThePanelTurnedTheWayABookIsRead) {
   ASSERT_EQ(view.Size().height, kWidth);
   ASSERT_EQ(view.Pixels().size(), kWidth * kHeight);
   EXPECT_EQ(CountBlack(view), 2u);
-  // A quarter-turn clockwise: the panel's first row runs down the right of
-  // the window, and its last row down the left.
+  // After a quarter-turn clockwise, the panel's first row is the window's right
+  // edge, from the top, and its last row is the left edge.
   EXPECT_EQ(view.Pixels()[kHeight - 1], PanelView::kBlack);             // Top right.
   EXPECT_EQ(view.Pixels()[(kWidth - 1) * kHeight], PanelView::kBlack);  // Bottom left.
   EXPECT_EQ(view.Pixels()[0], PanelView::kWhite);                       // Top left.
@@ -75,8 +76,8 @@ TEST(PanelView, ShowsThePanelTurnedTheWayABookIsRead) {
 }
 
 TEST(PanelView, TurnsThePanelWhicheverWayTheDeviceIsRead) {
-  // A small panel with the first two pixels of its first row black: where they
-  // land shows which way the panel was turned.
+  // The first two pixels of the panel's first row are black. Their positions in
+  // the view show how the view turned the panel.
   constexpr bn::core::DisplaySize kSmall{.width = 16, .height = 8};
   const bn::hw::DeviceProfile device{
       .name = "small",
@@ -95,18 +96,19 @@ TEST(PanelView, TurnsThePanelWhicheverWayTheDeviceIsRead) {
   struct Expected {
     ReadingTurn turn;
     std::size_t width;
-    std::size_t firstAt;   // Where the first pixel goes, as an index into Pixels().
-    std::size_t secondAt;  // And the one after it in the row.
+    std::size_t firstAt;   // The index of the first pixel in Pixels().
+    std::size_t secondAt;  // The index of the second pixel.
   };
   const Expected expected[] = {
-      // As it is: the row runs along the top from the left.
+      // Not turned: the row is along the top, from the left.
       {.turn = ReadingTurn::kNone, .width = 16, .firstAt = 0, .secondAt = 1},
       // A quarter-turn clockwise: down the right edge from the top.
       {.turn = ReadingTurn::kClockwise, .width = 8, .firstAt = 7, .secondAt = (1 * 8) + 7},
       // Upside down: along the bottom from the right.
       {.turn = ReadingTurn::kHalf, .width = 16, .firstAt = (7 * 16) + 15, .secondAt = (7 * 16) + 14},
-      // A quarter-turn counterclockwise: up the left edge from the bottom.
-      // (The last row of 8, and the one above it.)
+      // A quarter-turn counterclockwise: up the left edge from the bottom. The
+      // first pixel is in the last row of 8, and the second is in the row
+      // above.
       {.turn = ReadingTurn::kAnticlockwise, .width = 8, .firstAt = 120, .secondAt = 112},
   };
   for (const Expected& e : expected) {
@@ -122,8 +124,8 @@ TEST(PanelView, TurnsThePanelWhicheverWayTheDeviceIsRead) {
     }
     EXPECT_EQ(black, 2u) << int{std::to_underlying(e.turn)};
 
-    // In the panel's own orientation, nothing is turned, however the device is
-    // read.
+    // In the panel's own orientation, the view turns nothing, whatever the
+    // device's reading turn is.
     view.SetTurn(ViewTurn::kAsPanel);
     ASSERT_TRUE(view.Update(display, clock.now));
     EXPECT_EQ(view.Size().width, kSmall.width);
@@ -146,7 +148,7 @@ TEST(PanelView, ShowsThePanelInItsOwnOrientationWhenTurned) {
   EXPECT_EQ(view.Pixels()[3], PanelView::kBlack);
   EXPECT_EQ(view.Pixels()[(2 * kWidth) + kWidth - 1], PanelView::kBlack);
 
-  // And back.
+  // Turn the view back.
   view.SetTurn(ViewTurn::kAsRead);
   ASSERT_TRUE(view.Update(f.display, f.clock.now));
   EXPECT_EQ(view.Size().width, kHeight);
@@ -159,7 +161,7 @@ TEST(PanelView, FlashesThroughAFullRefreshAndEndsOnTheNewPicture) {
   PanelView view({.width = kWidth, .height = kHeight}, ReadingTurn::kClockwise);
   ASSERT_TRUE(view.Update(f.display, f.clock.now));
 
-  // A picture with no black at all, by a full refresh.
+  // Show a white image with a full refresh.
   const std::uint64_t start = f.clock.now;
   std::vector<std::uint8_t> white(kRowBytes * kHeight, 0xFF);
   ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, white));
@@ -167,18 +169,18 @@ TEST(PanelView, FlashesThroughAFullRefreshAndEndsOnTheNewPicture) {
   const std::uint64_t length = bn::hw::X4().times.fullRefreshUs;
   EXPECT_EQ(f.display.LastRefresh().doneUs, start + length);
 
-  // The old picture, black for white.
+  // First the view shows the old image inverted.
   ASSERT_TRUE(view.Update(f.display, start));
   EXPECT_EQ(view.Stage(), RefreshStage::kInverted);
   EXPECT_EQ(CountBlack(view), (kWidth * kHeight) - 1);
-  // Then all black, then all white.
+  // Then it is all black, and then all white.
   ASSERT_TRUE(view.Update(f.display, start + (length / 2)));
   EXPECT_EQ(view.Stage(), RefreshStage::kBlack);
   EXPECT_EQ(CountBlack(view), kWidth * kHeight);
   ASSERT_TRUE(view.Update(f.display, start + length - 1));
   EXPECT_EQ(view.Stage(), RefreshStage::kWhite);
   EXPECT_EQ(CountBlack(view), 0u);
-  // Then the new picture, once the refresh is over.
+  // Once the refresh has ended, it shows the new image.
   ASSERT_TRUE(view.Update(f.display, start + length));
   EXPECT_EQ(view.Stage(), RefreshStage::kAfter);
   EXPECT_EQ(CountBlack(view), 0u);
@@ -196,14 +198,14 @@ TEST(PanelView, ShowsAFastRefreshsPictureOnceItIsOver) {
   ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, rows));
   ASSERT_TRUE(f.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
 
-  // Until it is over, the picture from before.
+  // Until the refresh ends, the view shows the previous image.
   ASSERT_TRUE(view.Update(f.display, start));
   EXPECT_EQ(view.Stage(), RefreshStage::kBefore);
   EXPECT_EQ(CountBlack(view), 1u);
   EXPECT_FALSE(view.Update(f.display, start + bn::hw::X4().times.fastRefreshUs - 1));
 
-  // Then what the fast refresh left: its own pixels and, where the old-image
-  // plane was white, the old picture's pixel as well.
+  // Then it shows the result of the fast refresh: the new pixels, and also the
+  // previous image's pixel, because the old-image plane was white there.
   ASSERT_TRUE(view.Update(f.display, start + bn::hw::X4().times.fastRefreshUs));
   EXPECT_EQ(view.Stage(), RefreshStage::kAfter);
   EXPECT_EQ(CountBlack(view), 9u);
@@ -216,8 +218,8 @@ TEST(PanelView, ShowsTheGraysOfAGrayPassOnceItIsOver) {
   ASSERT_TRUE(view.Update(f.display, f.clock.now));
   ASSERT_EQ(CountBlack(view), 3u);
 
-  // The pixel at 10 is marked dark gray, the one at 11 light gray; 12 is
-  // left black.
+  // The planes make the pixel at 10 dark gray and the pixel at 11 light gray,
+  // and do not drive the black pixel at 12.
   const std::uint64_t start = f.clock.now;
   std::vector<std::uint8_t> dark(kRowBytes * kHeight, 0x00);
   std::vector<std::uint8_t> either(kRowBytes * kHeight, 0x00);
@@ -251,7 +253,7 @@ TEST(PanelView, ShowsTheGhostsThatThePanelKeepsUntilToldNotTo) {
   old[0] = 0x7F;
   ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kOld, 0, old));
   ASSERT_TRUE(f.display.StartRefresh(RefreshMode::kFast, AfterRefresh::kStayPowered));
-  // The old picture until the refresh is over, with the ghosts it had.
+  // Until the refresh ends, the view shows the old image with its ghosts.
   ASSERT_TRUE(view.Update(f.display, f.clock.now));
   EXPECT_EQ(view.Pixels()[0], PanelView::kBlack);
   EXPECT_EQ(view.Pixels()[1], PanelView::kWhite);
@@ -269,7 +271,7 @@ TEST(PanelView, ShowsTheGhostsThatThePanelKeepsUntilToldNotTo) {
   ASSERT_TRUE(view.Update(f.display, f.clock.now));
   EXPECT_EQ(view.Pixels()[0], 0xFFF7F7F7);
 
-  // A full refresh begins with the earlier picture inverted.
+  // A full refresh begins with the previous image inverted.
   ASSERT_FALSE(f.display.Busy());
   ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, std::vector<std::uint8_t>(kRowBytes * kHeight, 0xFF)));
   ASSERT_TRUE(f.display.StartRefresh(RefreshMode::kFull, AfterRefresh::kStayPowered));
@@ -284,7 +286,7 @@ TEST(PanelView, ShowsTheGhostsThatThePanelKeepsUntilToldNotTo) {
 TEST(PanelView, ShowsTheEarlierPicturesGhostsUntilAFastRefreshIsOver) {
   ViewFixture f;
   f.display.KeepGhosts();
-  // A light gray over a pixel that was black: darker than its level.
+  // A light gray pixel that was black before is darker than its level.
   f.Show({{0, 0}});
   f.Show({{0, 0}}, RefreshMode::kFast);
   std::vector<std::uint8_t> marks(kRowBytes * kHeight, 0x00);
@@ -299,7 +301,7 @@ TEST(PanelView, ShowsTheEarlierPicturesGhostsUntilAFastRefreshIsOver) {
   constexpr std::uint32_t kDarkenedGray = 0xFF969696;  // 170 less 12%.
   EXPECT_EQ(view.Pixels()[0], kDarkenedGray);
 
-  // Then white. The gray stays as dark as it was until the refresh is over.
+  // The next image is white. The gray does not change until the refresh ends.
   std::vector<std::uint8_t> old(kRowBytes * kHeight, 0xFF);
   ASSERT_TRUE(f.display.WriteRows(DisplayPlane::kNew, 0, old));
   old[0] = 0x7F;
@@ -331,7 +333,7 @@ TEST(PanelView, ChangesOnlyWhenThePanelsAppearanceChanges) {
   EXPECT_FALSE(view.Update(f.display, f.clock.now));
   EXPECT_FALSE(view.Update(f.display, f.clock.now + 5'000'000));
 
-  // A new refresh, even of the same picture, is a change.
+  // A new refresh is a change, even with the same image.
   f.Show({{0, 0}}, RefreshMode::kHalf);
   EXPECT_TRUE(view.Update(f.display, f.clock.now));
   EXPECT_FALSE(view.Update(f.display, f.clock.now));
@@ -351,7 +353,8 @@ TEST(PanelView, TakesAHalfRefreshThroughBlackAndWhite) {
   EXPECT_EQ(StageAt(full, 1'399), RefreshStage::kBlack);
   EXPECT_EQ(StageAt(full, 1'400), RefreshStage::kWhite);
 
-  // Before any refresh, the stage is that of a refresh that ended at 0.
+  // Before the first refresh, the stage is that of a refresh that ended at time
+  // 0.
   EXPECT_EQ(StageAt(SimDisplay::Refresh{}, 0), RefreshStage::kAfter);
 }
 

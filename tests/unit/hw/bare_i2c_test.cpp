@@ -12,9 +12,9 @@ using bn::hw::BareI2c;
 constexpr std::uint8_t kExpander = 0x20;
 constexpr std::uint8_t kOutputs = 0x02;
 
-// A bus with an expander on it, down to the levels of its two lines. The
-// expander takes what it is sent bit by bit, and changes a register at the
-// acknowledgment of its byte, as a TCA9555 and a PCA9535 do.
+// Simulates a bus with an expander, at the level of its two lines. The expander
+// receives one bit at a time, and changes a register when it acknowledges the
+// register's byte, as a TCA9555 and a PCA9535 do.
 class Bus final : public BareI2c::Pins {
  public:
   void SetData(bool high) noexcept override { Change(high, clock_); }
@@ -23,8 +23,8 @@ class Bus final : public BareI2c::Pins {
   bool Clock() noexcept override { return clock_ && !clockStuck; }
   void HalfBit() noexcept override { ++halfBits; }
 
-  // Forgets the level that the last master left each line at, as another
-  // takes both pins: each line is let go, the data line first.
+  // Releases both lines, the data line first, as a new master does when it
+  // takes control of both pins.
   void Release() {
     SetData(true);
     SetClock(true);
@@ -32,7 +32,7 @@ class Bus final : public BareI2c::Pins {
 
   std::array<std::uint8_t, 8> registers{};
   unsigned halfBits = 0;
-  // Every line of the output register that rose.
+  // The lines of the output register that have risen.
   unsigned raised = 0;
   bool present = true;
   bool dataStuck = false;
@@ -49,14 +49,14 @@ class Bus final : public BareI2c::Pins {
     const bool dataIs = Data();
     const bool clockIs = Clock();
     if (clockWas && clockIs && dataWas && !dataIs) {
-      // A start, which ends whatever the part was doing.
+      // A start condition, which ends the transfer in progress.
       stage_ = Stage::kAddress;
       bits_ = 0;
       shift_ = 0;
       ended_ = false;
       partData_ = true;
     } else if (clockWas && clockIs && !dataWas && dataIs) {
-      stage_ = Stage::kIdle;  // A stop.
+      stage_ = Stage::kIdle;  // A stop condition.
       partData_ = true;
     } else if (!clockWas && clockIs) {
       Rise(dataIs);
@@ -74,7 +74,7 @@ class Bus final : public BareI2c::Pins {
       shift_ = (shift_ << 1U) | (data ? 1U : 0U);
     }
     if (stage_ == Stage::kRead && bits_ == 9 && data) {
-      ended_ = true;  // Not acknowledged: the master wants no more.
+      ended_ = true;  // The master did not acknowledge the byte, so it reads no more.
     }
   }
 
@@ -83,7 +83,7 @@ class Bus final : public BareI2c::Pins {
       return;
     }
     if (bits_ == 8) {
-      // The acknowledgment is the part's, except of a byte that it sent.
+      // The expander acknowledges each byte except one that it sent.
       partData_ = stage_ == Stage::kRead || !TakeByte();
       return;
     }
@@ -102,7 +102,7 @@ class Bus final : public BareI2c::Pins {
     }
   }
 
-  // Takes the byte that has just been sent. Returns whether the part
+  // Processes the byte that the master sent. Returns whether the expander
   // acknowledges it.
   bool TakeByte() {
     const auto byte = static_cast<std::uint8_t>(shift_);
@@ -123,7 +123,7 @@ class Bus final : public BareI2c::Pins {
           raised |= unsigned{byte} & ~unsigned{registers.at(kOutputs)};
         }
         registers.at(register_) = byte;
-        register_ ^= 1U;  // The other register of its pair.
+        register_ ^= 1U;  // The next byte goes to the other register of the pair.
         next_ = Stage::kWrite;
         return true;
       case Stage::kIdle:
@@ -169,7 +169,7 @@ TEST(BareI2c, LowersItsLinesAndLeavesThePortsOthers) {
   EXPECT_EQ(bus.raised, 0U);
 }
 
-// The level changes that another master made before the crash stopped it.
+// A master that a crash stops after `changes` changes of level.
 class Interrupted final : public BareI2c::Pins {
  public:
   Interrupted(Bus& bus, unsigned changes) : bus_(bus), left_(changes) {}
@@ -202,8 +202,8 @@ class Interrupted final : public BareI2c::Pins {
 };
 
 TEST(BareI2c, LowersItsLinesWhereverTheCrashStoppedATransfer) {
-  // A write of the output register, a write of another, and a read whose
-  // byte holds the data line low.
+  // A write to the output register, a write to another register, and a read
+  // whose byte holds the data line low.
   for (const unsigned transfer : {0U, 1U, 2U}) {
     for (unsigned changes = 0;; ++changes) {
       Bus bus;

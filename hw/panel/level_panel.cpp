@@ -15,14 +15,14 @@ namespace bn::hw {
 
 namespace {
 
-// The panel level, of four, nearest to a picture's level, with halves
-// rounded up, as PlanePanel computes it.
+// Returns the nearest of the panel's four levels. A tie rounds up, as in
+// PlanePanel.
 constexpr std::uint32_t Nearest(std::uint32_t level, std::uint32_t levels) noexcept {
   const std::uint32_t top = levels - 1;
   return ((level * 3 * 2) + top) / (2 * top);
 }
 
-// Eight black or white pixels expand into two bytes of four-level pixels.
+// Two bytes of four-level pixels for each byte of eight black or white pixels.
 constexpr auto kFromTwo = []() consteval {
   std::array<std::uint16_t, 256> table{};
   for (std::uint32_t byte = 0; byte < table.size(); ++byte) {
@@ -35,7 +35,7 @@ constexpr auto kFromTwo = []() consteval {
   return table;
 }();
 
-// Two sixteen-level pixels contract into a nibble of four-level pixels.
+// Half a byte of four-level pixels for each byte of two sixteen-level pixels.
 constexpr auto kFromSixteen = []() consteval {
   std::array<std::uint8_t, 256> table{};
   for (std::uint32_t byte = 0; byte < table.size(); ++byte) {
@@ -44,15 +44,14 @@ constexpr auto kFromSixteen = []() consteval {
   return table;
 }();
 
-// Whether a byte of levels has a gray among its four pixels: a pixel whose
-// two bits differ.
+// Returns whether any of a byte's four pixels is gray: the two bits of a gray
+// differ.
 bool HasGray(std::uint8_t byte) noexcept {
   const unsigned levels = byte;
   return ((levels ^ (levels >> 1U)) & 0x55U) != 0U;
 }
 
-// The pass's number in the trace (kSpanPicturePass), as PlanePanel numbers
-// its passes: the strips for a refresh, and those written ahead.
+// The numbers that the trace records for the passes, as in PlanePanel::Pass.
 constexpr std::uint32_t kRefreshPass = 0;
 constexpr std::uint32_t kAheadPass = 3;
 
@@ -77,8 +76,8 @@ bool LevelPanel::Start() noexcept {
 }
 
 bool LevelPanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::uint64_t /*restAfterUs*/) noexcept {
-  // The panel accepts the picture that it is writing ahead, although it is
-  // busy writing it.
+  // Accept the picture that the panel is writing ahead, although Busy() is
+  // true.
   const bool ahead = phase_ == Phase::kPreparing && prepared_ == &picture;
   if (!started_ || (Busy() && !ahead) || core::BitsPerPixel(picture.Levels()) == 0) {
     return false;
@@ -91,9 +90,8 @@ bool LevelPanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
   mode_ = mode;
   report_.mode = mode;
   if (ahead) {
-    // Every refresh shows the next image, which is where the panel is writing
-    // the picture. The rest of the pass becomes the strips for the refresh,
-    // timed from now, and keeps the grays found in the strips already written.
+    // The pass in progress already writes the picture into the next image. So
+    // continue the pass as part of the refresh, timed from this call.
     prepared_ = nullptr;
     BN_TRACE_TOP_SPAN_SINCE(kSpanPicturePass, pass_.traceStartUs, kAheadPass);
     pass_.ahead = false;
@@ -103,7 +101,7 @@ bool LevelPanel::Show(core::PanelPicture& picture, core::RefreshMode mode, std::
     return true;
   }
   if (prepared_ == &picture) {
-    // Written ahead, and nothing has been written into the next image since.
+    // The next image still holds the picture.
     prepared_ = nullptr;
     graysSeen_ = preparedGrays_;
     StartRefresh(clock_.NowUs());
@@ -120,7 +118,7 @@ bool LevelPanel::Prepare(core::PanelPicture& picture) noexcept {
     return false;
   }
   if (prepared_ == &picture) {
-    return true;  // Written ahead already.
+    return true;  // The next image already holds it.
   }
   prepared_ = &picture;
   BeginPass(picture, true);
@@ -133,9 +131,8 @@ bool LevelPanel::WorkWaiting() const noexcept {
 }
 
 bool LevelPanel::Abandon() noexcept {
-  // Stop writing a picture that is being written ahead. The part already
-  // written is only in the next image, and the next picture shown overwrites
-  // that image in full.
+  // Stop a pass that writes a picture ahead. The next picture overwrites all of
+  // the next image.
   const bool preparing = phase_ == Phase::kPreparing;
   if (preparing) {
     prepared_ = nullptr;
@@ -146,13 +143,11 @@ bool LevelPanel::Abandon() noexcept {
   }
   showing_ = nullptr;
   if (phase_ == Phase::kWriting) {
-    // The picture is not shown. The part already written is only in the
-    // next image, which the next picture overwrites.
+    // The panel never shows the picture.
     report_.givenUp = true;
     phase_ = Phase::kIdle;
   }
-  // A refresh under way continues, and at its end the panel makes no call
-  // to the picture.
+  // A refresh in progress continues, without another call to the picture.
   return true;
 }
 
@@ -170,8 +165,8 @@ bool LevelPanel::Sleep() noexcept {
   prepared_ = nullptr;
   shownKnown_ = false;
   if (!slept) {
-    // The controller has already tried for as long as it can. The caller
-    // learns that the panel failed, and decides what else to switch off.
+    // The controller has tried to switch the voltages off several times. Report
+    // a failure, so that the caller can decide what else to switch off.
     Fail();
   }
   return slept;
@@ -191,7 +186,7 @@ void LevelPanel::Tick(std::uint64_t untilUs) noexcept {
       case Phase::kWriting:
       case Phase::kPreparing:
         if (!NextStripReady()) {
-          return;  // The picture's owner has not made the strip yet.
+          return;  // The picture does not have the strip ready.
         }
         if (WriteNextStrip() && (phase_ == Phase::kWriting || phase_ == Phase::kPreparing)) {
           EndPass(clock_.NowUs());
@@ -207,18 +202,16 @@ void LevelPanel::Tick(std::uint64_t untilUs) noexcept {
         }
         report_.refreshUs = now - report_.refreshAtUs;
         if (!controller_.LastSent()) {
-          // The controller could not send the refresh, or sent only part of
-          // it. The picture is not on the panel, so the panel does not tell
-          // the picture that it is: the panel has failed, as when a
-          // controller rejects a refresh at its start.
+          // The panel may show part of the picture, so do not tell the picture
+          // that it is on the panel.
           shownKnown_ = false;
           Fail();
           return;
         }
         report_.shownAtUs = now;
-        // A half or full refresh makes known what the panel shows, unless
-        // some of its rows did not reach the panel. The next refresh then
-        // drives every pixel, whatever the panel shows.
+        // A half or full refresh drives every pixel, so afterward the image
+        // matches the panel. After late rows, the two may differ until the next
+        // half or full refresh.
         shownKnown_ = controller_.LastExact() && (shownKnown_ || mode_ != core::RefreshMode::kFast);
         report_.grays = graysSeen_;
         phase_ = Phase::kIdle;
@@ -254,7 +247,6 @@ bool LevelPanel::WriteNextStrip() noexcept {
   const core::DisplaySize size = controller_.Size();
   const std::uint32_t levels = picture.Levels();
   const std::size_t pixelRowBytes = core::PixelRowBytes(rect.columns, levels);
-  // An image stores four pixels per byte, and a strip holds whole bytes of it.
   const bool fits = rect.rows > 0 && rect.columns > 0 && std::size_t{rect.firstRow} + rect.rows <= size.height &&
                     std::size_t{rect.firstColumn} + rect.columns <= size.width && rect.firstColumn % 4 == 0 &&
                     (rect.columns % 4 == 0 || std::size_t{rect.firstColumn} + rect.columns == size.width);
@@ -285,11 +277,11 @@ void LevelPanel::TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t lev
                          std::span<std::uint8_t> out) const noexcept {
   switch (levels) {
     case 4:
-      // Already in the panel's levels, four pixels per byte.
+      // These are already the panel's levels.
       std::copy_n(pixels.begin(), std::min(pixels.size(), out.size()), out.begin());
       return;
     case 2:
-      // Eight pixels per byte, converted into two bytes of levels.
+      // A byte of eight pixels becomes two bytes of levels.
       for (std::size_t i = 0; i < pixels.size(); ++i) {
         const std::uint16_t two = kFromTwo.at(pixels[i]);
         if (2 * i < out.size()) {
@@ -301,8 +293,7 @@ void LevelPanel::TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t lev
       }
       return;
     default:
-      // Sixteen levels: two pixels per byte, converted into half a byte of
-      // levels.
+      // A byte of two sixteen-level pixels becomes half a byte of levels.
       for (std::size_t i = 0; i < out.size(); ++i) {
         const std::size_t first = 2 * i;
         const unsigned high = first < pixels.size() ? kFromSixteen.at(pixels[first]) : 0U;

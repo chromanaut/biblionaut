@@ -33,19 +33,17 @@
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 
-// The SD card, on the wires it shares with the panel.
+// The SD card's storage (docs/storage.md), through ESP-IDF's SD driver and
+// FatFS. This code calls FatFS directly, and not the C library's file
+// functions.
 //
-// ESP-IDF's driver talks to the card, and ESP-IDF's copy of FatFS reads the
-// file system on it. This code calls FatFS directly: nothing here goes
-// through the C library's file functions.
-//
-// Only FAT file systems are supported, which is what cards of up to 32 GB
-// are sold with. Bigger cards come with exFAT, which ESP-IDF's FatFS is
-// built without, so this code reports such a card as having no usable file
-// system.
+// It supports only FAT file systems, which cards of up to 32 GB have when new.
+// Larger cards have exFAT, which ESP-IDF's build of FatFS does not support, so
+// this code reports that they have no usable file system.
 
-// Lets a file that was open before the volume was mounted again go on, from its
-// start. The project's patch adds it to FatFS (app/firmware/fatfs.patch).
+// Makes an open file usable again after a new mount of its volume, with its
+// position at the start of the file. The project's patch adds this function to
+// FatFS (app/firmware/fatfs.patch).
 // NOLINTNEXTLINE(readability-identifier-naming): named as FatFS names its functions.
 extern "C" FRESULT f_resume(FIL* file, FATFS* fileSystem);
 
@@ -55,32 +53,33 @@ namespace {
 
 using core::StorageStatus;
 
-// CONFIG_FATFS_FS_LOCK is set to match: FatFS keeps a record of each open
-// file and each directory being listed, and has room for that many.
+// CONFIG_FATFS_FS_LOCK, the number of open files and open directories that
+// FatFS has room for, must have the same value.
 constexpr std::size_t kMaxOpenFiles = core::Storage::kMaxOpen;
 
-// FatFS's map of a file (see MakeMap() below) needs two numbers for each
-// contiguous run of the file on the card, plus two more. This is room for a
-// file in 63 fragments, and occupies half a kilobyte.
+// FatFS's map of a file (MakeMap(), below) needs two numbers for each fragment
+// of the file, plus two more. This size has room for 63 fragments, in half a
+// kilobyte.
 constexpr std::size_t kMapItems = 128;
 
-// How many open files can have a map at once. This is fewer than can be
-// open: a map is for a large file read at places all over it, which is a
-// book, and any other file open beside a book is small or is being written.
+// The number of open files that can have a map at once. It is less than the
+// number of files that can be open, because only a book needs a map: a large
+// file that the firmware reads at many positions. The other open files are
+// small, or open for writing.
 constexpr std::size_t kMaxMapped = 4;
 
-// A file gets a map if its chain is longer than this many clusters, which is
-// what one sector of a FAT32 card's table holds. A shorter chain needs one
-// read of the table however it is followed, and a map of it would cost that
-// read at every opening for no gain.
+// A file gets a map if its chain has more clusters than this, the number in one
+// sector of a FAT32 card's table. To follow a shorter chain, FatFS reads the
+// table about once, and a map would cost that same read at every opening.
 constexpr std::uint32_t kMapFromClusters = 128;
 
-// A card's sector, the unit in which the card is read and written.
+// The size of a card's sector, the unit of every read and write.
 constexpr std::size_t kSectorBytes = 512;
 
 #if BN_TRACE_LEVEL >= 3
-// File writes omit the sectors FatFS writes for its own tables and directories.
-// Time each write command at the SPI host, after the driver splits transfers.
+// Records a span for each write command. The spans of file writes do not
+// include the sectors that FatFS writes for its tables and directories, and the
+// driver splits transfers.
 esp_err_t TraceTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command) {
   if (command->opcode == MMC_WRITE_BLOCK_SINGLE || command->opcode == MMC_WRITE_BLOCK_MULTIPLE) {
     BN_TRACE_SCOPE_ARG(kSpanSdWriteBlocks, static_cast<std::uint32_t>(command->datalen / kSectorBytes));
@@ -94,12 +93,14 @@ bool IsRead(const sdmmc_command_t& command) noexcept {
   return command.opcode == MMC_READ_BLOCK_SINGLE || command.opcode == MMC_READ_BLOCK_MULTIPLE;
 }
 
-// There is one storage volume. Keep both cutoffs at the host boundary so
-// even a FatFS retry or a dirty file being closed cannot issue a write.
+// Both gates stop commands where the driver sends them to the card, so that
+// even a retry by FatFS, or the closing of a file with unwritten data, cannot
+// write.
 constinit WriteGate writeGate;
 constinit CardGuard cardGuard;
 
-// Sends every command to the card, on every board.
+// Sends a command to the card. Every command that the driver sends passes
+// through this function, on every board.
 esp_err_t CardTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command) {
   if (writeGate.Closed()) {
     return ESP_ERR_INVALID_STATE;
@@ -119,7 +120,7 @@ esp_err_t CardTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command) {
   return result;
 }
 
-// Sends them on a bus that the card shares with the panel.
+// Sends a command on a bus that the card shares with the panel.
 esp_err_t GuardedTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command) {
   if (cardGuard.Blocked()) {
     return ESP_ERR_INVALID_STATE;
@@ -128,7 +129,7 @@ esp_err_t GuardedTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command
   if (IsRead(*command)) {
     cardGuard.ReadResult(result == ESP_ERR_TIMEOUT || result == ESP_ERR_INVALID_CRC);
   } else if (command->opcode == MMC_SEND_STATUS) {
-    // ESP-IDF asks for status even when a sector read failed.
+    // ESP-IDF requests the status even after a failed read.
     cardGuard.StatusResult(result == ESP_OK);
     if (cardGuard.Blocked()) {
       BN_TRACE_INSTANT(kInstantSdBlocked, 1U);
@@ -137,22 +138,19 @@ esp_err_t GuardedTransaction(sdspi_dev_handle_t device, sdmmc_command_t* command
   return result;
 }
 
-// How many bytes of a read or a write of `size` bytes at `offset` in a
-// file, into or out of `memory`, the card's driver moves through a block
-// that it allocates from the heap for the purpose and frees afterward.
+// Returns the number of bytes that the card's driver copies through a temporary
+// heap block when it transfers `size` bytes at `offset` in a file to or from
+// `memory`.
 //
-// FatFS moves the partial sector at either end through its own sector
-// buffer, and passes the driver the whole sectors between them, at their
-// place in the caller's memory. The driver transfers directly between the
-// card and memory that begins at a multiple of four. It copies anything
-// else through its own block, as large as the sectors if the heap has one.
-// So what counts is the whole sectors, and where in memory the first of
-// them falls: a read or write that begins at a sector boundary, with memory
-// that begins at a multiple of four, never incurs this cost.
+// FatFS copies the partial sector at either end through its own buffer, and
+// passes the driver the whole sectors between them. The driver transfers those
+// directly only if they begin at a multiple of four in the caller's memory. So
+// a transfer that begins at a sector boundary, with memory that begins at a
+// multiple of four, needs no copy.
 std::uint32_t CopiedByTheDriver(std::uint32_t offset, std::size_t size, const void* memory) noexcept {
   const std::size_t before = (kSectorBytes - (offset % kSectorBytes)) % kSectorBytes;
   if (size < before + kSectorBytes) {
-    return 0;  // No whole sector in it.
+    return 0;  // The transfer contains no whole sector.
   }
   if ((reinterpret_cast<std::uintptr_t>(memory) + before) % 4 == 0) {
     return 0;
@@ -160,35 +158,32 @@ std::uint32_t CopiedByTheDriver(std::uint32_t offset, std::size_t size, const vo
   return static_cast<std::uint32_t>(((size - before) / kSectorBytes) * kSectorBytes);
 }
 
-// Files that got a map, files in too many fragments to have one, files that
-// got none because every map was in use, and how many numbers each file's
-// map needed: the largest is the room that would have served all of them.
-// Also the size of the card's clusters.
+// The files that got a map.
 core::Counter sdMaps{"sd_maps"};
-// Reads and writes that the card's driver could not transfer directly
-// between the card and the caller's memory, and the bytes of the last such
-// transfer (so the largest of any, as a gauge keeps it): see
-// CopiedByTheDriver().
+// The reads and writes that the driver copied through a heap block, and the
+// bytes of the last such copy (CopiedByTheDriver()). The gauge also keeps the
+// largest.
 core::Counter sdReadsCopied{"sd_reads_copied"};
 core::Counter sdWritesCopied{"sd_writes_copied"};
 core::Gauge sdCopiedBytes{"sd_copied_bytes"};
+// The files that got no map because they have too many fragments.
 core::Counter sdMapsRefused{"sd_maps_refused"};
+// The files that got no map because every map was in use.
 core::Counter sdMapsNoneFree{"sd_maps_none_free"};
+// The number of items that the last file's map needed. The largest value is the
+// kMapItems that would be enough for every file.
 core::Gauge sdMapItems{"sd_map_items"};
+// The size of the card's clusters.
 core::Gauge sdClusterBytes{"sd_cluster_bytes"};
-// The clock the card runs at, in kHz, as the driver set it.
+// The card's clock rate, in kHz, as the driver set it.
 core::Gauge sdClockKhz{"sd_clock_khz"};
 
-// A byte of the card's identity as a printable character: the byte itself if
-// it is printable, a question mark if not.
+// Returns the byte as a character, or a question mark if it is not printable.
 char Printable(int byte) noexcept { return byte >= 0x20 && byte < 0x7F ? static_cast<char>(byte) : '?'; }
 
-// Logs to the console which card this is, from its identification register
-// (CID), as the SD specification lays it out: the maker's number and the two
-// letters of its OEM, the product's name and revision, its serial number and
-// the year and month it was made; and its size. A capture then shows which
-// card a run used, where cards that look alike differ only in their serial
-// numbers.
+// Logs the card's size and the contents of its identification register (CID) to
+// the console. A capture then shows which card a run used. Two cards of the
+// same model differ only in their serial numbers.
 void SayCard(const sdmmc_card_t& card, std::uint64_t bytes) noexcept {
   const sdmmc_cid_t& id = card.cid;
   std::array<char, sizeof(id.name) + 1> name{};
@@ -206,27 +201,25 @@ void SayCard(const sdmmc_card_t& card, std::uint64_t bytes) noexcept {
                  static_cast<unsigned>(bytes >> 20U));
 }
 
-// A card that a processor reset left in the middle of a transfer keeps its
-// power through the reset, and ignores the command that starts its
-// initialization (CMD0). The firmware then never finds the card again until
-// the card loses power: someone would have to take it out. If the card is
-// first told to stop the transfer, it answers as a card should. So when a
-// first attempt fails within this time, the code treats the card as such a
-// card (or no card at all), tells the card to stop, and starts it once more.
-// It does not retry a card that took longer to fail, so that a start that
-// fails slowly is not repeated past the watchdog's timeout.
+// A card keeps its power through a reset of the processor. If the reset
+// interrupted a transfer, the card ignores the command that starts its
+// initialization (CMD0). It ignores CMD0 until someone removes the card, or
+// until the card receives the command that stops a transfer. So if the first
+// start fails within this time, the firmware sends that command and starts the
+// card once more. If the first start took longer to fail, the firmware does not
+// repeat it, because the two starts together could exceed the watchdog's
+// timeout.
 constexpr std::int64_t kRestartWithinUs = 500'000;
 
-// Bytes of 0xFF clocked to the card, with the card selected, before it is
-// told to stop, so that it can send whatever it still had to send.
+// The number of 0xFF bytes that the firmware sends to the selected card before
+// the stop command, so that the card can send the rest of its data.
 constexpr std::size_t kStopClockBytes = 640;
 
-// Tells the card on `host`, selected by `select`, to stop the transfer it
-// is in the middle of (CMD12, "stop transmission"), at the clock used for a
-// card's first commands, through a separate device on the bus that drives
-// no select line. Then deselects the card, with a few more bytes clocked.
-// This ignores the card's answer: starting the card again shows whether the
-// stop worked. Returns false if the bus rejects the device.
+// Sends the card on `host` the command that stops a transfer (CMD12), at the
+// clock rate of a card's first commands, and then deselects the card. This
+// function uses a temporary device on the bus, and drives the select line
+// `select` itself. It ignores the card's answer, because the next start shows
+// whether the command worked. Returns false if the bus rejects the device.
 bool StopTransfer(spi_host_device_t host, gpio_num_t select) noexcept {
   spi_device_interface_config_t config = {};
   config.clock_speed_hz = 400'000;
@@ -245,8 +238,7 @@ bool StopTransfer(spi_host_device_t host, gpio_num_t select) noexcept {
   };
   std::array<std::uint8_t, 64> ones{};
   ones.fill(0xFF);
-  // The driver that tried last released the select line as an input, so
-  // this sets it as an output and drives it.
+  // ESP-IDF's driver left the select line as an input after the last attempt.
   gpio_set_level(select, 0);
   gpio_set_direction(select, GPIO_MODE_OUTPUT);
   for (std::size_t sent = 0; sent < kStopClockBytes; sent += ones.size()) {
@@ -262,15 +254,15 @@ bool StopTransfer(spi_host_device_t host, gpio_num_t select) noexcept {
   return true;
 }
 
-// Ends the write that the card rejected, so that the card can be started
-// again. After a failed write of several blocks the card waits for more of
-// them until it is told to stop (CMD12). Starting a card resets it (CMD0),
-// and the SD specification (7.2.4) makes the host responsible for not
-// resetting a card that is still writing, because that may destroy what the
-// card holds. A card that is busy ignores CMD12 but keeps its busy signal,
-// which the driver waits for after that command. Returns false if the card is
-// still busy when the wait ends. Any other failure shows when the firmware
-// starts the card.
+// Ends a write that the card rejected, so that the firmware can start the card
+// again. Returns false if the card is still busy after kCardWaitMs. Do not
+// start the card then: a start resets the card (CMD0), and a reset during a
+// write may destroy the card's data (SD specification, 7.2.4).
+//
+// After a failed write of several blocks, the card waits for more blocks until
+// it receives CMD12. A busy card ignores CMD12 but keeps its busy signal, for
+// which the driver waits after that command. If the command fails in any other
+// way, the next start of the card shows it.
 bool EndRejectedWrite(sdspi_dev_handle_t device) noexcept {
   sdmmc_command_t stop = {};
   stop.opcode = MMC_STOP_TRANSMISSION;
@@ -278,23 +270,23 @@ bool EndRejectedWrite(sdspi_dev_handle_t device) noexcept {
   stop.timeout_ms = kCardWaitMs;
   const std::int64_t began = esp_timer_get_time();
   const esp_err_t result = sdspi_host_do_transaction(device, &stop);
-  // An empty slot times out too, but at once.
+  // An empty slot also times out, but immediately.
   return result != ESP_ERR_TIMEOUT || esp_timer_get_time() - began < std::int64_t{kCardWaitMs} * 1000;
 }
 
-// Drives the card's select line high, which is "not selected". Whenever
-// ESP-IDF's driver removes its device from the bus, it leaves the line an
-// input that nothing pulls either way. A card that is in the slot but not
-// in use, such as one with no file system that this code reads, would then
-// be selected or not as the line happens to float, while on an X4 or an X3
-// the panel's data passes on the wires that the card shares.
+// Deselects the card by driving its select line high. Call it whenever
+// ESP-IDF's driver has removed its device from the bus, because the driver
+// leaves the line floating. A card that is in the slot but not in use could
+// then be selected while, on an X4 or an X3, the panel's data passes on the
+// same bus.
 void Deselect(gpio_num_t select) noexcept {
   gpio_set_level(select, 1);
   gpio_set_direction(select, GPIO_MODE_OUTPUT);
 }
 
-// Acquire the bus before touching either select, including on a remount
-// while the panel is in use. The test device has no hardware select.
+// Sends the strip of CheckSharedCard() with both select lines high. It acquires
+// the bus before it changes either line, because the panel may be using the bus
+// when the firmware mounts a card again.
 bool SendTestStrip(const CardBus& bus, std::span<const std::uint8_t> bytes) noexcept {
   spi_device_interface_config_t config = {};
   config.clock_speed_hz = 20'000'000;
@@ -318,13 +310,14 @@ bool SendTestStrip(const CardBus& bus, std::span<const std::uint8_t> bytes) noex
   return sent;
 }
 
+// Returns whether the card passes CheckSharedCard(). Blocks the card if the
+// check shows that the card is incompatible.
 bool Compatible(sdmmc_card_t& card, const CardBus& bus) noexcept {
   if (card.csd.sector_size != kSectorBytes) {
     return false;
   }
-  // From the heap, as the driver's own memory for the card is: a call that
-  // names a path or uses an open file may mount the card again, from any depth
-  // of the stack.
+  // The buffer is on the heap, because a call of any storage function may mount
+  // the card again, when little of the stack is left.
   const std::unique_ptr<std::array<std::uint8_t, kCardCheckBytes>> buffer(
       new (std::nothrow) std::array<std::uint8_t, kCardCheckBytes>{});
   if (buffer == nullptr) {
@@ -339,14 +332,15 @@ bool Compatible(sdmmc_card_t& card, const CardBus& bus) noexcept {
     if (!SendTestStrip(bus, bytes)) {
       return false;
     }
-    // Use the same confirmation for the first read after the strip as
-    // for every later read. A removal mid-check still permits a retry.
+    // From here on, the guard checks every read, including the next one. If
+    // someone removes the card during the check, the card is not blocked.
     card.host.do_transaction = GuardedTransaction;
     return true;
   };
   const CardCheck result = CheckSharedCard(*buffer, read, send);
   esp_rom_printf("SD shared bus check=%u read=%d\n", static_cast<unsigned>(result), error);
-  // An absent card or a local setup error is not evidence of incompatibility.
+  // A missing card or a failed transfer does not show that the card is
+  // incompatible.
   if (result == CardCheck::kChanged || result == CardCheck::kUnstable) {
     cardGuard.Block();
     BN_TRACE_INSTANT(kInstantSdBlocked, 2U);
@@ -354,14 +348,14 @@ bool Compatible(sdmmc_card_t& card, const CardBus& bus) noexcept {
   return result == CardCheck::kPassed;
 }
 
-// The size of a cluster of a mounted file system, in bytes. Every sector has
-// the one size that sdkconfig.defaults gives FatFS.
+// Returns the size of a cluster of a mounted file system, in bytes.
+// sdkconfig.defaults gives FatFS one size for every sector.
 std::uint32_t ClusterBytes(const FATFS& fileSystem) noexcept {
   static_assert(FF_MAX_SS == FF_MIN_SS);
   return std::uint32_t{fileSystem.csize} * static_cast<std::uint32_t>(FF_MAX_SS);
 }
 
-// Maps a FatFS result to a storage status.
+// Converts a FatFS result to a storage status.
 StorageStatus FromFatFs(FRESULT result) noexcept {
   switch (result) {
     case FR_OK:
@@ -376,20 +370,20 @@ StorageStatus FromFatFs(FRESULT result) noexcept {
     case FR_TOO_MANY_OPEN_FILES:
       return StorageStatus::kTooManyOpen;
     default:
-      // These include: the card reported an error, a directory is not empty,
-      // the file is open. FR_DENIED is one of them: the calls for which it
-      // means a full card handle it themselves.
+      // For example, the card reported an error, a directory is not empty, or
+      // the file is open. FR_DENIED also gives kFailed here. The calls for
+      // which it means a full card check for it before they call this function.
       return StorageStatus::kFailed;
   }
 }
 
-// The same, for a call for which FR_DENIED means that the card, or the
-// directory, has no room for one more name.
+// Converts the result of a call that creates a name. For such a call, FR_DENIED
+// means that the card or the directory has no room for another name.
 StorageStatus FromMakingAName(FRESULT result) noexcept {
   return result == FR_DENIED ? StorageStatus::kNoSpace : FromFatFs(result);
 }
 
-// A path as FatFS wants it: on drive 0, and ending in a zero byte.
+// A path in the form that FatFS requires: on drive 0, and with a final null.
 class FatPath {
  public:
   explicit FatPath(std::string_view path) noexcept {
@@ -404,9 +398,9 @@ class FatPath {
   std::array<char, core::Storage::kMaxPath + 3> text_{};
 };
 
-// The card's storage. One lock covers the whole of each call, because any
-// call that names a path or uses an open file may have to start the card
-// again, and no other task may be inside FatFS then.
+// The card's storage. Each call holds one lock until it returns, because any
+// call with a path or an open file may have to start the card again, and no
+// other task may be inside FatFS then.
 class SdCardStorage final : public core::Storage {
  public:
   bool Blocked() const noexcept override { return cardGuard.Blocked(); }
@@ -420,11 +414,10 @@ class SdCardStorage final : public core::Storage {
       return MountAgain();
     }
     if (started_) {
-      // Asks the card for its status. A card that someone has taken out and
-      // put back has lost its power, and with it what Mount() told it: it
-      // is waiting for the first command of a start, and answers nothing
-      // to this one. Nor does an empty slot. One more try, so that a
-      // single bad answer does not cost every open file.
+      // Checks that the card still answers. An empty slot does not answer. A
+      // card that someone removed and put back does not answer until the
+      // firmware starts it, because the card lost its power. The second try
+      // prevents one bad answer from closing every open file.
       esp_err_t answer = sdmmc_get_status(&card_);
       if (answer != ESP_OK) {
         answer = sdmmc_get_status(&card_);
@@ -447,9 +440,8 @@ class SdCardStorage final : public core::Storage {
     if (place == nullptr) {
       return std::unexpected(StorageStatus::kTooManyOpen);
     }
-    // FatFS itself limits a file to one writer or any number of readers: it
-    // fails to open a file that is open for writing, and to open for writing
-    // a file that is already open.
+    // FatFS itself limits a file to one writer or any number of readers, and
+    // rejects any other opening.
     BYTE access = FA_READ;
     if (mode == core::OpenMode::kCreate) {
       access = static_cast<BYTE>(FA_READ | FA_WRITE | FA_CREATE_ALWAYS);
@@ -460,8 +452,8 @@ class SdCardStorage final : public core::Storage {
     const FRESULT result = f_open(&place->file, name.Text(), access);
     if (result != FR_OK || writeGate.Closed()) {
       Release(*place);
-      // FatFS denies the creation of a file for want of room, but also
-      // because the name belongs to a directory or a read-only file.
+      // FatFS returns FR_DENIED if there is no room for the file, but also if
+      // the name belongs to a directory or a read-only file.
       const bool full =
           result == FR_DENIED && mode == core::OpenMode::kCreate && f_stat(name.Text(), nullptr) == FR_NO_FILE;
       return std::unexpected(Changed(full ? StorageStatus::kNoSpace : FromFatFs(result)));
@@ -486,10 +478,10 @@ class SdCardStorage final : public core::Storage {
     if (!place.inUse) {
       return;
     }
-    // A file of a card that is gone has nothing to close, but its place
-    // is still its owner's to give back. If FatFS cannot write what is left
-    // of a file, it keeps the file open, and rejects every later opening of
-    // it. Only mounting the card again makes FatFS forget the file.
+    // If the file belongs to an earlier mount, there is nothing to close, and
+    // this call only frees the slot. If FatFS cannot write the rest of the
+    // file, it keeps the file open and rejects every later opening of it until
+    // the next mount. Closing the gate causes that mount.
     if (Current(file) != nullptr && f_close(&place.file) != FR_OK) {
       writeGate.Close();
     }
@@ -513,11 +505,11 @@ class SdCardStorage final : public core::Storage {
       return std::unexpected(StorageStatus::kFailed);
     }
     if (offset >= f_size(&found->file)) {
-      return std::size_t{0};  // Nothing there to read.
+      return std::size_t{0};
     }
     BN_TRACE_SCOPE_ARG(kSpanSdRead, static_cast<std::uint32_t>(dst.size()));
-    // A write to the file has failed, so the file is finished. The read below
-    // fails, and must not clear the write's error.
+    // After a failed write, the file must keep failing. The read below then
+    // fails too, and must not clear the write's error.
     const bool finished = f_error(&found->file) != 0;
     FRESULT result = FR_OK;
     if (f_tell(&found->file) != offset) {
@@ -532,9 +524,10 @@ class SdCardStorage final : public core::Storage {
       result = f_read(&found->file, dst.data(), static_cast<UINT>(dst.size()), &count);
     }
     if (result != FR_OK && !finished) {
-      // FatFS keeps the error with the file, and would fail every later call.
-      // The next seek starts from the file's first cluster, because this call
-      // may have left a part of a position behind.
+      // Clears the error, which FatFS keeps with the file and would return from
+      // every later call. Also resets the position, which this call may have
+      // left incomplete, so that the next seek starts from the file's first
+      // cluster.
       found->file.err = 0;
       found->file.fptr = 0;
       found->file.sect = 0;
@@ -549,7 +542,8 @@ class SdCardStorage final : public core::Storage {
                                       std::span<const std::uint8_t> src) noexcept override {
     const MutexLock lock(mutex_);
     OpenFile* found = Find(file);
-    // No gaps: seeking past the end of a file being written would extend it.
+    // Rejects an offset past the end, because the seek would extend the file
+    // and leave a gap.
     if (found == nullptr || !found->writable || offset > f_size(&found->file)) {
       return StorageStatus::kFailed;
     }
@@ -573,7 +567,7 @@ class SdCardStorage final : public core::Storage {
     if (result != FR_OK) {
       return FromFatFs(result);
     }
-    // FatFS reports a full card by writing less than it was given.
+    // If the card is full, FatFS writes fewer bytes and reports no error.
     return Changed(count == src.size() ? StorageStatus::kOk : StorageStatus::kNoSpace);
   }
 
@@ -665,7 +659,7 @@ class SdCardStorage final : public core::Storage {
     const FRESULT result = f_opendir(&place->directory, name.Text());
     if (result != FR_OK) {
       place->inUse = false;
-      return std::unexpected(FromFatFs(result));  // Possibly because the path is a file.
+      return std::unexpected(FromFatFs(result));  // The path may be a file.
     }
     place->mount = mount_;
     return static_cast<core::DirectoryHandle>(place - listed_.data());
@@ -680,8 +674,8 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kFailed;
     }
     for (;;) {
-      // FatFS returns the long name where there is one that fits in 255
-      // bytes, and the short name otherwise. Either name opens the file.
+      // FatFS returns the long name if it has one of at most 255 bytes, and the
+      // short name otherwise. Either name opens the file.
       FILINFO item = {};
       const FRESULT result = f_readdir(&found->directory, &item);
       if (result != FR_OK) {
@@ -689,7 +683,7 @@ class SdCardStorage final : public core::Storage {
       }
       const std::string_view itemName(static_cast<const char*>(item.fname));
       if (itemName.empty()) {
-        return StorageStatus::kOk;  // Nothing more.
+        return StorageStatus::kOk;  // The end of the directory.
       }
       if (itemName.size() > name.size() || !core::IsStorageName(itemName)) {
         continue;
@@ -712,7 +706,7 @@ class SdCardStorage final : public core::Storage {
     if (!place.inUse) {
       return;
     }
-    // As for a file: see Close().
+    // A directory of an earlier mount has nothing to close, as in Close().
     if (FindDirectory(directory) != nullptr) {
       f_closedir(&place.directory);
     }
@@ -729,22 +723,19 @@ class SdCardStorage final : public core::Storage {
     FIL file = {};
     bool inUse = false;
     bool writable = false;
-    // Whether the file was created or written since its last successful sync,
-    // so that a card that rejects a write may not hold all of it.
+    // Whether the firmware has created or written the file since its last
+    // successful sync. The card may then not hold all of it after a rejected
+    // write.
     bool unsynced = false;
-    std::uint32_t mount = 0;  // The mount of the card that it belongs to: see mount_.
-    Map* map = nullptr;       // The file's map, if it has one.
+    std::uint32_t mount = 0;  // The mount that the file belongs to (mount_).
+    Map* map = nullptr;       // Null if the file has no map.
   };
 
-  // Has FatFS build its map of a file just opened for reading: where each
-  // run of the file lies on the card. Without a map, FatFS seeks within a
-  // file by following the file's chain of clusters, from the file's start
-  // if the target is before the current position, and reads the card's
-  // table of chains as it goes, which takes longer the larger the file is.
-  // With the map, a seek reads nothing. Building the map follows the chain
-  // once, here. A file in more runs than a map has room for gets no map,
-  // and neither does a file opened while every map is in use: either is
-  // read as it would be without a map.
+  // Makes FatFS build a map of the fragments of a file that is open for
+  // reading. Without a map, each seek follows the file's chain of clusters in
+  // the card's allocation table, which takes longer for a larger file. With a
+  // map, a seek reads nothing. A file gets no map if it has too many fragments
+  // or if every map is in use, and then only its seeks are slower.
   void MakeMap(OpenFile& place) noexcept {
     Map* map = ClaimMap();
     if (map == nullptr) {
@@ -755,7 +746,8 @@ class SdCardStorage final : public core::Storage {
     place.file.cltbl = map->items.data();
     const FRESULT mapped = f_lseek(&place.file, CREATE_LINKMAP);
     if (mapped == FR_OK || mapped == FR_NOT_ENOUGH_CORE) {
-      // Either way, FatFS has reported how many numbers the map needs.
+      // In both cases, FatFS has written the number of items that the map
+      // needs.
       sdMapItems.Set(static_cast<std::uint32_t>(map->items[0]));
     }
     if (mapped == FR_OK) {
@@ -768,7 +760,7 @@ class SdCardStorage final : public core::Storage {
     }
   }
 
-  // Claims a free map and marks it as taken. Returns null if there is none.
+  // Returns a free map and marks it as in use. Returns null if none is free.
   Map* ClaimMap() noexcept {
     for (Map& candidate : maps_) {
       if (!candidate.inUse) {
@@ -782,12 +774,12 @@ class SdCardStorage final : public core::Storage {
   struct ListedDirectory {
     FF_DIR directory = {};
     bool inUse = false;
-    std::uint32_t mount = 0;  // As for a file.
+    std::uint32_t mount = 0;  // The mount that the directory belongs to (mount_).
   };
 
-  // Starts the card, as a device on its board's bus. On failure, no device
-  // is left on the bus, and `busRefused` reports whether the bus rejected
-  // the device outright, in which case there may still be a card.
+  // Adds the card to the bus as a device, and starts it. On failure, it leaves
+  // no device on the bus. It sets `busRefused` if the bus rejected the device,
+  // which does not show whether there is a card.
   esp_err_t StartCard(const CardBus& bus, sdspi_dev_handle_t& device, bool& busRefused) noexcept {
     sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
     slot.host_id = bus.host;
@@ -798,14 +790,11 @@ class SdCardStorage final : public core::Storage {
       busRefused = true;
       return error;
     }
-    // The card runs at the driver's default clock, 20 MHz, although the
-    // firmware drives an X4's panel on the same wires at 40. A card may be
-    // clocked faster only after it has switched to its high speed, and the
-    // card this was tested with (16 GB, in an X4) offers no high speed on
-    // these wires: it reports only the default speed when queried for the
-    // speeds it supports, and it rejects the command to switch. So this code
-    // requests no switch. A card that did switch would be untested at
-    // 40 MHz here.
+    // The card runs at the driver's default clock rate, 20 MHz. A faster clock
+    // is allowed only after the card has switched to its high speed. This code
+    // does not request the switch, because the card in the project's test (16
+    // GB, in an X4) rejects it over SPI, and nobody has tested a card at 40 MHz
+    // here.
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = device;
     host.command_timeout_ms = kCardWaitMs;
@@ -820,14 +809,14 @@ class SdCardStorage final : public core::Storage {
     }
     error = sdmmc_card_init(&host, &card_);
     if (error != ESP_OK) {
-      // Nothing in the slot, or nothing that answers as a card should.
+      // The slot is empty, or the card does not answer correctly.
       BN_TRACE_INSTANT(kInstantSdCardError, static_cast<std::uint32_t>(error));
       sdspi_host_remove_device(device);
     }
     return error;
   }
 
-  // Mounts the card, if there is one, and records whether it can be used.
+  // Mounts the card, and records whether that succeeded.
   StorageStatus Restart() noexcept {
     const std::uint32_t began = BN_TRACE_NOW();
     const StorageStatus status = Mount();
@@ -836,7 +825,7 @@ class SdCardStorage final : public core::Storage {
     return status;
   }
 
-  // Finds the card and the file system on it.
+  // Sets up the bus, and mounts the card and its file system.
   StorageStatus Mount() noexcept {
     CardBus bus;
     if (!StartCardBus(bus)) {
@@ -850,16 +839,15 @@ class SdCardStorage final : public core::Storage {
     }
     const StorageStatus status = MountOn(bus);
     if (status != StorageStatus::kOk) {
-      // Every failure has removed the driver's device from the bus.
+      // After any failure, the driver's device is no longer on the bus.
       Deselect(bus.select);
     }
     return status;
   }
 
-  // Mount(), once the bus is ready. On failure, no device is left on the
-  // bus.
+  // Does the work of Mount() once the bus is ready. On failure, it leaves no
+  // device on the bus.
   StorageStatus MountOn(const CardBus& bus) noexcept {
-    // The card, as a device on its board's bus.
     sdspi_dev_handle_t device = 0;
     bool busRefused = false;
     const std::int64_t began = esp_timer_get_time();
@@ -881,11 +869,10 @@ class SdCardStorage final : public core::Storage {
       return StorageStatus::kFailed;
     }
 
-    // The file system on it.
     BYTE drive = FF_DRV_NOT_USED;
     if (ff_diskio_get_drive(&drive) != ESP_OK || drive != 0) {
       sdspi_host_remove_device(device);
-      return StorageStatus::kFailed;  // Paths here are written for drive 0.
+      return StorageStatus::kFailed;  // FatPath names drive 0.
     }
     ff_diskio_register_sdmmc(drive, &card_);
     const FRESULT result = f_mount(&fileSystem_, "0:", 1);
@@ -904,11 +891,11 @@ class SdCardStorage final : public core::Storage {
     return StorageStatus::kOk;
   }
 
-  // Gives up a card that Mount() set up, and that no longer answers or has
-  // rejected a write: its file system, and the driver's device on the bus.
-  // `why` is the driver's error. The files and the directories that were open
-  // keep their places until their owners close them. Every other call on one of
-  // them fails (Find()), unless MountAgain() lets it go on.
+  // Unmounts the card and removes its device from the bus, because the card
+  // does not answer or has rejected a write. `why` is the driver's error. Open
+  // files and directories keep their slots until their owners close them. Every
+  // other call with such a handle fails (Find()), unless MountAgain() makes the
+  // file usable again.
   void Unmount(esp_err_t why) noexcept {
     BN_TRACE_INSTANT(kInstantSdCardLost, static_cast<std::uint32_t>(why));
     f_mount(nullptr, "0:", 0);
@@ -918,20 +905,20 @@ class SdCardStorage final : public core::Storage {
     started_ = false;
   }
 
-  // Mounts the card again after it rejected a write: FatFS then has nothing
-  // left that it could not write, and no file that it could not close. If that
-  // fails, there is no card until Start() finds one, so that the calls that
-  // follow in the same turn do not wait for the card again.
+  // Mounts the card again after it rejected a write. FatFS then discards the
+  // data that it could not write and the files that it could not close. If the
+  // mount fails, every call fails until a Start() succeeds, so that later calls
+  // in the same turn do not wait for the card again.
   //
-  // Every file with nothing unsynced goes on, as if nothing had happened: the
-  // card holds all of it. A file that has lost what was written to it must
-  // fail, because only its writer can write that again. A listing fails too.
+  // A file without unsynced data stays usable, because the card holds all of
+  // it. Every later call on a file with unsynced data fails, because only its
+  // writer can write that data again. Calls on an open directory fail too.
   StorageStatus MountAgain() noexcept {
     const sdmmc_cid_t before = card_.cid;
     const std::uint32_t last = mount_;
     Unmount(ESP_ERR_INVALID_STATE);
     const StorageStatus status = Restart();
-    // Someone may have put another card in the slot meanwhile.
+    // Someone may have put another card into the slot.
     if (status == StorageStatus::kOk && SameCard(before, card_.cid)) {
       for (OpenFile& file : open_) {
         if (file.inUse && !file.unsynced && file.mount == last && f_resume(&file.file, &fileSystem_) == FR_OK) {
@@ -947,8 +934,8 @@ class SdCardStorage final : public core::Storage {
            one.revision == other.revision && one.serial == other.serial && one.date == other.date;
   }
 
-  // Whether FatFS can be called with `path`. Mounts the card again first if it
-  // rejected a write.
+  // Returns kOk if the caller can pass `path` to FatFS. Mounts the card again
+  // first if it rejected a write.
   StorageStatus Check(std::string_view path) noexcept {
     if (Blocked() || !started_) {
       return StorageStatus::kAbsent;
@@ -959,13 +946,13 @@ class SdCardStorage final : public core::Storage {
     return writeGate.Closed() ? MountAgain() : StorageStatus::kOk;
   }
 
-  // The status of a call that may have written to the card, where `status`
-  // is what FatFS made of it: FatFS does not report every rejected write.
+  // Returns the status of a call that may have written to the card, given
+  // FatFS's own `status`. FatFS does not report every rejected write.
   static StorageStatus Changed(StorageStatus status) noexcept {
     return writeGate.Closed() ? StorageStatus::kFailed : status;
   }
 
-  // Whether one more file may be opened or directory listed.
+  // Returns whether the caller can open one more file or directory.
   bool HasRoomForOneMore() const noexcept {
     std::size_t taken = 0;
     for (const OpenFile& file : open_) {
@@ -977,8 +964,8 @@ class SdCardStorage final : public core::Storage {
     return taken < kMaxOpenFiles;
   }
 
-  // Claims a free slot for an open file and marks it as taken. Returns null
-  // if there is none.
+  // Returns a free slot for an open file, and marks it as in use. Returns null
+  // if none is free.
   OpenFile* Claim() noexcept {
     if (HasRoomForOneMore()) {
       for (OpenFile& candidate : open_) {
@@ -991,7 +978,7 @@ class SdCardStorage final : public core::Storage {
     return nullptr;
   }
 
-  // The same, for a directory to be listed.
+  // Returns a free slot for an open directory, in the same way.
   ListedDirectory* ClaimDirectory() noexcept {
     if (HasRoomForOneMore()) {
       for (ListedDirectory& candidate : listed_) {
@@ -1013,8 +1000,8 @@ class SdCardStorage final : public core::Storage {
     place.writable = false;
   }
 
-  // Returns the open file that `file` names, or null. After a rejected write
-  // this first mounts the card again if the file can go on.
+  // Returns the open file with the handle `file`, or null. After a rejected
+  // write, it first mounts the card again if the file has no unsynced data.
   OpenFile* Find(core::FileHandle file) noexcept {
     if (writeGate.Closed() && started_ && !Blocked() && file >= 0 && static_cast<std::size_t>(file) < open_.size() &&
         open_[static_cast<std::size_t>(file)].inUse && !open_[static_cast<std::size_t>(file)].unsynced) {
@@ -1023,10 +1010,10 @@ class SdCardStorage final : public core::Storage {
     return Current(file);
   }
 
-  // The open file that `file` names, or null. Null too for a file that belongs
-  // to an earlier mount of the card: what FatFS keeps for it describes a card
-  // that has gone, or has changed since. Null for every file after a rejected
-  // write, until the card is mounted again.
+  // Returns the open file with the handle `file`, or null. Returns null for a
+  // file of an earlier mount, because FatFS's data about the file may no longer
+  // match the card. After a rejected write, returns null for every file until
+  // the next mount.
   OpenFile* Current(core::FileHandle file) noexcept {
     if (Blocked() || writeGate.Closed() || !started_ || file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
       return nullptr;
@@ -1035,7 +1022,7 @@ class SdCardStorage final : public core::Storage {
     return found.inUse && found.mount == mount_ ? &found : nullptr;
   }
 
-  // The same, for a directory being listed.
+  // Returns the open directory with the handle `directory`, in the same way.
   ListedDirectory* FindDirectory(core::DirectoryHandle directory) noexcept {
     if (Blocked() || writeGate.Closed() || !started_ || directory < 0 ||
         static_cast<std::size_t>(directory) >= listed_.size()) {
@@ -1047,11 +1034,12 @@ class SdCardStorage final : public core::Storage {
 
   bool started_ = false;
   bool hostReady_ = false;
-  // How many times Mount() has succeeded. Each open file and directory
-  // records the count at its opening, or when it last went on.
+  // The number of successful mounts. Each open file and directory records the
+  // mount that it belongs to. MountAgain() updates that record for a file that
+  // stays usable.
   std::uint32_t mount_ = 0;
-  // The driver's device on the bus and the card's select line, while
-  // started_.
+  // The driver's device on the bus, and the card's select line. Both are valid
+  // while started_ is true.
   sdspi_dev_handle_t device_ = 0;
   gpio_num_t select_ = GPIO_NUM_NC;
   sdmmc_card_t card_ = {};

@@ -14,7 +14,7 @@ constexpr std::uint16_t kFull = 4050;
 TEST(ChargeEnd, IsDoneAfterAFullBatteryHasRestedForTenSeconds) {
   ChargeEnd end(kFull);
   EXPECT_FALSE(end.Done());
-  // Charging: a high voltage alone is not the end.
+  // While the battery charges, a high voltage alone does not end the charge.
   EXPECT_FALSE(end.Update(false, 4190, 1 * kSecond));
   EXPECT_FALSE(end.Update(true, 4180, 2 * kSecond));
   EXPECT_FALSE(end.Update(true, 4180, 12 * kSecond - 1));
@@ -35,7 +35,7 @@ TEST(ChargeEnd, BeginsAgainWhenTheBatteryDoesNotRest) {
   EXPECT_FALSE(end.Update(true, 4100, 11 * kSecond));
   EXPECT_FALSE(end.Update(true, 4100, 20 * kSecond));
   EXPECT_TRUE(end.Update(true, 4100, 21 * kSecond));
-  // The charger has begun again, or the external power has gone.
+  // The charger has started again, or the external power was removed.
   EXPECT_FALSE(end.Update(false, 4100, 22 * kSecond));
   EXPECT_FALSE(end.Done());
 }

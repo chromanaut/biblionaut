@@ -155,7 +155,8 @@ class A4Touch : public testing::Test {
 };
 
 TEST_F(A4Touch, ReplaysFingerAndLiftsWhereLastSeen) {
-  // First tap in gslx680-lab/examples/delivery-touch-a4.log.gz.
+  // The first tap in gslx680-lab's examples/delivery-touch-a4.log.gz, which
+  // records an A4.
   auto event = Read(Frame(0x158, 0x11CF015A)).value_or(InputEvent{});
   EXPECT_EQ(event.kind, InputEventKind::kTouch);
   EXPECT_EQ(event.across, 540);
@@ -265,7 +266,8 @@ TEST_F(A4Touch, NeverInheritsASurvivingFingerOrCompletesACancelledTap) {
 }
 
 TEST_F(A4Touch, SuppressesTwoFingersFromTheFirstScanThroughTheTimedClear) {
-  // First deliberately missed release in delivery-missing-a4.log.gz.
+  // From gslx680-lab's delivery-missing-a4.log.gz, which records an A4: the
+  // first release that was missed on purpose.
   EXPECT_FALSE(Read(Frame(71, 0x11A00020, kSecond)));
   EXPECT_FALSE(Read(Frame(72, kSecond)));
   ASSERT_TRUE(driver_.Active());

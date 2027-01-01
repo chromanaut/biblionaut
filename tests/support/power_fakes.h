@@ -8,10 +8,8 @@
 
 namespace bn::test {
 
-// A battery and a power mode that report whatever the test sets, and record the
-// calls made to them. It also stands for a device's power, which the test
-// allows to sleep or not, and it counts the times the caller put it to sleep.
-// It cannot sleep unless the test allows it.
+// A power port that returns what a test sets, and counts the calls. It sleeps
+// only if the test sets canSleep.
 class FakePower final : public core::Power {
  public:
   [[nodiscard]] bool Start() noexcept override {
@@ -70,11 +68,11 @@ class FakePower final : public core::Power {
   bool batteryConfirmed = true;
   int confirmations = 0;
   core::BatteryReading battery{.ok = true, .calibrated = true, .millivolts = 4000, .least = 3990, .most = 4010};
-  core::BatteryCurrent current;  // No gauge, unless a test provides one.
+  core::BatteryCurrent current;  // Empty, as on a device without a gauge.
   bool chargeDone = false;
-  const core::BatteryModel* model = nullptr;  // None, unless a test provides one.
-  std::optional<std::uint8_t> gaugePercent;   // None, unless a test provides one.
-  std::uint16_t switchOffUnderMv = 0;         // Never, unless a test sets one.
+  const core::BatteryModel* model = nullptr;
+  std::optional<std::uint8_t> gaugePercent;
+  std::uint16_t switchOffUnderMv = 0;  // 0 never switches the device off.
   core::SleepStats sleeping;
   bool canSleep = false;
   core::PowerControls controls;

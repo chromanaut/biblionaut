@@ -18,18 +18,17 @@ namespace bn::hw {
 
 namespace {
 
-// The controller sends far more slowly than it receives: 2.5 MHz at most.
+// The controller sends at 2.5 MHz at most, far more slowly than it receives.
 constexpr int kReadClockHz = 1'000'000;
 
-// How long the reset line stays low.
+// The time for which the reset line stays low.
 constexpr std::uint32_t kResetUs = 2000;
 
-// The longest that starting the panel waits for each of its three steps: a
-// soft reset, and filling each plane with white. Measured on an X4, the whole
-// start takes 66 ms, 42 of them in the reset pulse. A start whose controller
-// stays busy gives up after a second, and one whose steps all finish takes
-// three seconds at the most, so that a start never keeps a turn of the loop
-// past the watchdog's five (app/firmware/main/app_main.cpp).
+// The longest that Start() waits for each of its three steps: a soft reset, and
+// filling each plane with white. An X4 needs less than 70 ms for the whole
+// start. Start() fails at the first step that exceeds this limit, so it never
+// keeps a turn of the loop past the watchdog's five seconds
+// (app/firmware/main/app_main.cpp).
 constexpr std::uint32_t kMostSetUpStepMs = 1000;
 
 // Controller commands.
@@ -62,9 +61,9 @@ constexpr std::uint8_t kCmdFillPlaneB = 0x47;
 constexpr std::uint8_t kCmdColumnAddress = 0x4E;
 constexpr std::uint8_t kCmdRowAddress = 0x4F;
 
-// What an activation does, as bits of "update control 2". The controller
-// carries out the steps that are set, in this order. (Plain unsigned, so
-// that combining them stays unsigned arithmetic.)
+// The steps of an activation, as bits of "update control 2". The controller
+// carries out the steps whose bits are set, in this order. The constants are
+// plain unsigned numbers, so that combining them stays unsigned arithmetic.
 constexpr unsigned kStepClockOn = 0x80;
 constexpr unsigned kStepAnalogOn = 0x40;  // The panel's drive voltages.
 constexpr unsigned kStepLoadTemperature = 0x20;
@@ -74,27 +73,29 @@ constexpr unsigned kStepRefresh = 0x04;
 constexpr unsigned kStepAnalogOff = 0x02;
 constexpr unsigned kStepClockOff = 0x01;
 
-// "Update control 1": treat the old-image plane as blank.
+// "Update control 1": whether the controller treats the old-image plane as
+// blank.
 constexpr std::uint8_t kIgnoreOldPlane = 0x40;
 constexpr std::uint8_t kUseBothPlanes = 0x00;
 
-// Whether a waveform that the driver sends sets the panel's border, so that
-// a full or half refresh must set it back.
+// Returns whether the waveform of the gray pass or of a fast refresh sets the
+// panel's border. If so, each refresh with the panel's own waveform must set the
+// border again.
 constexpr bool BorderChanges(const Ssd1677Panel& panel) noexcept {
   return panel.gray.border != kSsd1677LeaveBorder ||
          (panel.fast != nullptr && panel.fast->border != kSsd1677LeaveBorder);
 }
 
-// If the panel has not reported back after this long, it never will.
+// The longest that the driver waits for the interrupt handler to report the end
+// of an activation. After that, only the level of BUSY counts (Busy()).
 constexpr std::int64_t kMaxBusyUs = std::int64_t{kLongestBusyUs};
 
 // The longest that the driver waits for BUSY to rise after the command that
-// starts an activation. BUSY rises as the controller begins the first of the
-// steps, whichever they are, so this limit does not depend on how long a
-// refresh takes: a slow waveform, as on a cold panel, begins as soon as a fast
-// one. An X4 raises BUSY within 2 ms at every step of its set-up, which counts
-// them (SetUp()). Only a controller that does not act on the command costs the
-// whole wait, so the limit is far longer than BUSY needs.
+// starts an activation. BUSY rises as the controller begins the first step, so
+// the limit does not depend on the length of a refresh, which a cold panel
+// makes longer. An X4 raises BUSY within 2 ms at every step of its set-up. The
+// limit is far longer, because only a controller that ignores the command costs
+// the whole wait.
 constexpr std::uint32_t kMostBeginUs = 20'000;
 
 constexpr std::uint8_t LowByte(std::uint16_t value) noexcept { return static_cast<std::uint8_t>(value); }
@@ -103,9 +104,9 @@ constexpr std::uint8_t HighByte(std::uint16_t value) noexcept { return static_ca
 }  // namespace
 
 const std::array<std::uint8_t, 105> kSsd1677GrayTable = {
-    // The voltage for each phase: neither plane marked; the new plane alone
-    // (not used by the gray pass); the old plane alone; both; and the
-    // common electrode.
+    // The voltage for each phase, in five groups: neither plane marks the
+    // pixel, only the new plane does (the gray pass does not use this group),
+    // only the old plane does, both do, and the common electrode.
     0x00,
     0x00,
     0x00,
@@ -156,8 +157,8 @@ const std::array<std::uint8_t, 105> kSsd1677GrayTable = {
     0x00,
     0x00,
     0x00,  //
-    // How long each phase lasts, ten groups of four phases and a repeat
-    // count: the first three groups use one frame per phase.
+    // The number of frames of each phase: ten groups of four phases and a
+    // repeat count. The first three groups have one frame for each phase.
     0x01,
     0x01,
     0x01,
@@ -217,8 +218,8 @@ const std::array<std::uint8_t, 105> kSsd1677GrayTable = {
 };
 
 bool Ssd1677::Start() noexcept {
-  // On another board these pins may reach anything, so the board says first
-  // whether the panel is its own.
+  // On another board, these pins may be connected to other parts, so the board
+  // must first confirm that it has this panel.
   if (panel_.ready == nullptr || !panel_.ready()) {
     return false;
   }
@@ -226,17 +227,17 @@ bool Ssd1677::Start() noexcept {
   std::uint32_t busyCycles = 0;
   started_ = SetUp(busyCycles);
   analogOn_ = false;
-  // The count records how many of the three set-up steps the panel was
-  // observed working on: fewer than three means that its BUSY line was
-  // not seen to change.
+  // `busyCycles` is the number of set-up steps, of three, that the driver saw
+  // on BUSY. If it is less than three, the driver did not see BUSY rise and
+  // fall for every step.
   BN_TRACE_TOP_SPAN_SINCE(kSpanPanelStart, began, busyCycles);
   return started_;
 }
 
 bool Ssd1677::WriteRows(DisplayPlane plane, std::uint16_t firstRow, std::span<const std::uint8_t> rows) noexcept {
   const std::size_t rowBytes = panel_.size.RowBytes();
-  // The controller accepts nothing while it is busy: anything sent then
-  // is lost silently.
+  // The controller ignores everything that it receives while it is busy, and
+  // reports no error.
   if (!started_ || Busy() || rows.empty() || rows.size() % rowBytes != 0 ||
       firstRow + (rows.size() / rowBytes) > panel_.size.height) {
     return false;
@@ -277,8 +278,8 @@ bool Ssd1677::ReadRows(DisplayPlane plane, std::uint16_t firstRow, std::span<std
     selfReported_ = true;
     ReportSelf();
   }
-  // Select the same rows, in the same order, as a write to them would. The
-  // first byte that the controller sends back is meaningless.
+  // Select the same rows, in the same order, as for a write. The first byte
+  // that the controller returns is meaningless.
   const bool read = SetRows(firstRow, static_cast<std::uint16_t>(rows.size() / rowBytes)) &&
                     link_.Command(kCmdPlaneToRead, static_cast<std::uint8_t>(plane == DisplayPlane::kNew ? 0 : 1)) &&
                     link_.Receive(kCmdReadPlane, 1, rows);
@@ -332,8 +333,7 @@ bool Ssd1677::StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept 
     sent = sent && link_.Command(kCmdWriteTemperature, panel_.halfTemperature);
   }
   if (BorderChanges(panel_)) {
-    // A refresh with a waveform of the driver's own left the border set for
-    // that waveform.
+    // Another waveform may have changed the border.
     sent = sent && link_.Command(kCmdBorderWaveform, panel_.border);
   }
   sent =
@@ -355,11 +355,10 @@ bool Ssd1677::StartGrayRefresh(AfterRefresh after) noexcept {
   return StartWaveformRefresh(panel_.gray, true, kSpanRefreshGray, after);
 }
 
-// Starts a refresh with `waveform`, which the driver sends, in place of the
-// panel's own. The refresh compares both planes if `compare` is set, and
-// otherwise treats the old-image plane as blank. A later refresh with the
-// panel's own waveform loads that waveform again. The panel must be started
-// and idle.
+// Sends `waveform`, and starts a refresh with it. The refresh compares both
+// planes if `compare` is set, and otherwise treats the old-image plane as
+// blank. A later refresh with the panel's own waveform loads that waveform
+// again. The driver must be started and idle.
 bool Ssd1677::StartWaveformRefresh(const Ssd1677Waveform& waveform, bool compare, core::SpanId span,
                                    AfterRefresh after) noexcept {
   unsigned steps = kStepRefresh;
@@ -386,8 +385,8 @@ bool Ssd1677::StartWaveformRefresh(const Ssd1677Waveform& waveform, bool compare
   return sent;
 }
 
-// Sends a waveform's border setting, if it states one, then its table and
-// its voltages. The bus must be held.
+// Sends a waveform's border setting, if it has one, and then its table and its
+// voltages. The caller must hold the bus.
 bool Ssd1677::SendWaveform(const Ssd1677Waveform& waveform) noexcept {
   if (waveform.border != kSsd1677LeaveBorder &&
       !link_.Command(kCmdBorderWaveform, static_cast<std::uint8_t>(waveform.border))) {
@@ -401,10 +400,10 @@ bool Ssd1677::SendWaveform(const Ssd1677Waveform& waveform) noexcept {
 }
 
 bool Ssd1677::Busy() noexcept {
-  // The handler is reporting an end, or an end is still expected and not
-  // overdue. The controller began every activation that is expected to end
-  // (Activate()), so if an end is overdue and BUSY is low, the controller has
-  // finished.
+  // The controller is busy if the handler is reporting the end of a BUSY
+  // period, or if that end is expected and not overdue. Activate() confirms
+  // that the controller began. So if the end is overdue and BUSY is low, the
+  // controller has finished.
   return link_.Watch().Pending(esp_timer_get_time()) || link_.Working();
 }
 
@@ -436,8 +435,8 @@ bool Ssd1677::Sleep() noexcept {
   if (analogOn_ && SendPowerOff()) {
     WaitUntilIdle(2000);
   }
-  // Deep sleep. Only a reset wakes the controller. A controller that did not
-  // get the command is awake and still set up, so Stop() can reset it.
+  // Only a reset wakes the controller from deep sleep. A controller that did
+  // not receive the command is awake and still set up, so Stop() can reset it.
   const bool asleep = link_.Command(kCmdDeepSleep, panel_.deepSleepMode);
   link_.Release();
   if (!asleep) {
@@ -449,24 +448,24 @@ bool Ssd1677::Sleep() noexcept {
 }
 
 void Ssd1677::Stop() noexcept {
-  // Only a controller that Start() has set up: on another board these pins
-  // may reach something else, and a pulse would wake a controller that is
-  // asleep.
+  // Reset only a controller that Start() has set up. On another board, these
+  // pins may be connected to other parts, and a pulse would wake a controller
+  // that is asleep.
   if (!started_) {
     return;
   }
-  // The same pulse as Start() sends, which returns the controller to its
-  // state at power-on and so ends a refresh. The controller's datasheet
-  // does not say what a reset does to the drive voltages; this driver
-  // takes them to be off after one, here as in Start().
+  // The same pulse as in Start() returns the controller to its state at
+  // power-on, and so ends a refresh. The datasheet does not state what a reset
+  // does to the drive voltages. This driver assumes that they are off after a
+  // reset, here and in Start().
   StopExpecting();
   link_.PulseReset(kResetUs);
   started_ = false;
   analogOn_ = false;
 }
 
-// Records what the controller reports about itself. The bus must be held for
-// reading.
+// Records the controller's status and display options in the trace. The caller
+// must hold the bus for reading.
 void Ssd1677::ReportSelf() noexcept {
   std::array<std::uint8_t, 1> status{};
   if (link_.Receive(kCmdReadStatus, 0, status)) {
@@ -482,8 +481,8 @@ void Ssd1677::ReportSelf() noexcept {
   }
 }
 
-// Starts switching the drive voltages off, which the controller does as an
-// activation with only the "off" steps set. The bus must be held.
+// Starts to switch the drive voltages off, with an activation that has only the
+// "off" steps. The caller must hold the bus.
 bool Ssd1677::SendPowerOff() noexcept {
   if (!link_.Command(kCmdUpdateControl1, kIgnoreOldPlane) ||
       !link_.Command(kCmdUpdateControl2, static_cast<std::uint8_t>(kStepAnalogOff | kStepClockOff)) ||
@@ -494,16 +493,15 @@ bool Ssd1677::SendPowerOff() noexcept {
   return true;
 }
 
-// Resets the controller and configures it for this panel, leaving both
-// planes white. `busyCycles` counts the steps that the panel was observed
-// to perform.
+// Resets the controller, configures it for this panel, and makes both planes
+// white. Adds to `busyCycles` the number of steps that the driver saw on BUSY.
 bool Ssd1677::SetUp(std::uint32_t& busyCycles) noexcept {
   if (!link_.Attach()) {
     return false;
   }
-  // The reset wakes the controller from deep sleep and stops whatever it was
-  // doing: the panel may be in the middle of a refresh that began before this
-  // processor last restarted.
+  // The reset wakes the controller from deep sleep and stops its work. The
+  // panel may be in the middle of a refresh that began before this processor
+  // restarted.
   StopExpecting();
   link_.Reset(kResetUs, 20);
 
@@ -519,14 +517,15 @@ bool Ssd1677::SetUp(std::uint32_t& busyCycles) noexcept {
          link_.Command(kCmdTemperatureSensor, std::uint8_t{0x80}) &&
          (panel_.displayOptions.empty() ||
           (link_.SendCommand(kCmdDisplayOptions) && link_.SendData(panel_.displayOptions))) &&
-         // How gently the drive voltages come up: values for this panel.
+         // Set how gradually the drive voltages rise, for this panel.
          link_.Command(kCmdBoosterSoftStart, panel_.boosterSoftStart[0], panel_.boosterSoftStart[1],
                        panel_.boosterSoftStart[2], panel_.boosterSoftStart[3], panel_.boosterSoftStart[4]) &&
-         // The number of rows, and the order they are scanned in.
+         // Set the number of rows, and the order in which the controller scans
+         // them.
          link_.Command(kCmdDriverOutputControl, LowByte(lastRow), HighByte(lastRow), std::uint8_t{0x02}) &&
          link_.Command(kCmdBorderWaveform, panel_.border) && SetRows(0, panel_.size.height);
 
-  // Fill both planes with white, which the controller can do by itself.
+  // The controller can fill a plane by itself.
   constexpr std::uint8_t kAllWhite = 0xF7;
   for (const std::uint8_t fill : {kCmdFillPlaneA, kCmdFillPlaneB}) {
     if (sent) {
@@ -539,24 +538,23 @@ bool Ssd1677::SetUp(std::uint32_t& busyCycles) noexcept {
   return sent;
 }
 
-// Waits for a step of the set-up to finish, and counts it in `busyCycles` if
-// the panel was seen working on it. Returns false if the controller is still
-// busy after kMostSetUpStepMs: it does not answer, and the set-up gives up
-// rather than wait for each later step as well. A step that BUSY was never
-// seen to start counts as done: it may have ended too soon to be seen.
+// Waits for a step of the set-up to finish, and adds 1 to `busyCycles` if the
+// driver saw the step on BUSY. Returns false if the controller is still busy
+// after kMostSetUpStepMs. The set-up then fails without waiting for each later
+// step. If the driver never saw BUSY rise, the step counts as done, because it
+// may have ended before the driver looked.
 bool Ssd1677::SetUpStepDone(std::uint32_t& busyCycles) noexcept {
   busyCycles += WaitUntilIdle(kMostSetUpStepMs) ? 1 : 0;
   return !link_.Working();
 }
 
-// Sends pixels into a plane, at the rows or the window that the driver has
-// pointed the controller at.
+// Sends pixels into a plane, at the rows or the window that SetRows() or
+// SetWindow() selected.
 bool Ssd1677::SendPlane(DisplayPlane plane, std::span<const std::uint8_t> data) noexcept {
   return link_.SendCommand(plane == DisplayPlane::kNew ? kCmdWriteNewPlane : kCmdWriteOldPlane) && link_.SendData(data);
 }
 
-// Points the controller at `rowCount` whole rows starting at `firstRow`,
-// so that the pixel data that follows lands there.
+// Selects `rowCount` whole rows from `firstRow` on for the pixels that follow.
 bool Ssd1677::SetRows(std::uint16_t firstRow, std::uint16_t rowCount) noexcept {
   return SetWindow({.firstRow = firstRow,
                     .rows = rowCount,
@@ -564,12 +562,11 @@ bool Ssd1677::SetRows(std::uint16_t firstRow, std::uint16_t rowCount) noexcept {
                     .bytes = static_cast<std::uint16_t>(panel_.size.RowBytes())});
 }
 
-// Points the controller at a window, so that the pixel data that follows
-// fills it row by row. Its horizontal addresses are in pixels.
+// Selects a window, which the pixels that follow fill row by row. The
+// controller's horizontal addresses are in pixels.
 bool Ssd1677::SetWindow(DisplayWindow window) noexcept {
-  // The panel is mounted with its rows in the opposite order to the
-  // controller's memory, so row 0 is the highest address and the address
-  // counts down as rows are written.
+  // The panel's rows are in the opposite order to the controller's memory. So
+  // row 0 has the highest address, and the address decreases from row to row.
   const auto first = static_cast<std::uint16_t>(panel_.size.height - 1 - window.firstRow);
   const auto last = static_cast<std::uint16_t>(first - (window.rows - 1));
   const auto firstColumn = static_cast<std::uint16_t>(window.firstByte * 8);
@@ -583,11 +580,11 @@ bool Ssd1677::SetWindow(DisplayWindow window) noexcept {
          link_.Command(kCmdRowAddress, LowByte(first), HighByte(first));
 }
 
-// Starts the steps written to "update control 2", and has the interrupt record
-// `span` from now until BUSY falls. Returns false if the command could not be
-// sent, or if the controller did not go busy: a controller that has no power,
-// is asleep or is held in reset does not act on the command, and no end would
-// ever come. The bus must be held.
+// Starts the steps in "update control 2", and makes the interrupt handler
+// record `span` from now until BUSY falls. Returns false if the SPI transfer
+// failed or BUSY did not rise. A controller that has no power, is asleep, or is
+// held in reset ignores the command, so BUSY would never report an end. The
+// caller must hold the bus.
 bool Ssd1677::Activate(core::SpanId span, std::uint32_t argument) noexcept {
   ExpectBusy(span, argument);
   if (!link_.Command(kCmdActivate)) {
@@ -598,24 +595,25 @@ bool Ssd1677::Activate(core::SpanId span, std::uint32_t argument) noexcept {
       kMostBeginUs, [this] { return link_.Working(); }, [](std::uint32_t us) { esp_rom_delay_us(us); });
 }
 
-// Call just before sending something that makes the controller busy: the
-// interrupt will record `span`, from now until BUSY falls.
+// Makes the interrupt handler record `span` from now until BUSY falls. Call
+// this just before a command that makes the controller busy.
 void Ssd1677::ExpectBusy(core::SpanId span, std::uint32_t argument) noexcept {
   link_.Watch().Expect(link_.NewSpell(span, argument, kMaxBusyUs));
 }
 
-// Waits for the work that ExpectBusy() announced to finish; used for the
-// short pauses of setting up and powering off. Returns true if the
-// controller went busy and finished, false if it never went busy or did
-// not finish in time.
+// Waits for the end of the work that ExpectBusy() announced. The driver uses
+// this only for the short waits of setting up and of switching off before
+// sleep. Returns false if the controller never became busy, or did not finish
+// in time.
 bool Ssd1677::WaitUntilIdle(std::uint32_t timeoutMs) noexcept {
-  // BUSY rises within microseconds of the command; allow it 2 ms.
+  // BUSY rises within microseconds of the command. Allow 2 ms.
   for (int i = 0; i < 20 && link_.Watch().Now() == BusyWatch::State::kExpecting && !link_.Working(); ++i) {
     esp_rom_delay_us(100);
   }
   if (!link_.Working()) {
-    // Either the spell has already come and gone, and the interrupt has
-    // taken its end, or it never came.
+    // If the watch still expects an end, BUSY has not risen. Otherwise, the
+    // work is already over, and the handler has taken its end
+    // (BusyWatch::TakeEnd()).
     return !StopExpecting();
   }
   const bool finished = link_.AwaitSignal(std::int64_t{timeoutMs} * 1000);

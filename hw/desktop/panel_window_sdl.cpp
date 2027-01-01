@@ -1,4 +1,4 @@
-// The desktop's window, which uses SDL (third_party/sdl). The build compiles
+// Implements the desktop's window with SDL (third_party/sdl). The build compiles
 // this file only when BN_DESKTOP_WINDOW is on.
 #include <SDL3/SDL.h>  // IWYU pragma: keep (SDL's one header, which includes all the others)
 
@@ -52,17 +52,17 @@ struct Colour {
   std::uint8_t b;
 };
 
-constexpr Colour kOutside{.r = 0x20, .g = 0x20, .b = 0x20};  // Around the device, when the window is another shape.
+constexpr Colour kOutside{.r = 0x20, .g = 0x20, .b = 0x20};  // Around the device, if the aspect ratios differ.
 constexpr Colour kBody{.r = 0x3C, .g = 0x3C, .b = 0x3E};
 constexpr Colour kButton{.r = 0x6A, .g = 0x6A, .b = 0x6E};
 constexpr Colour kButtonDown{.r = 0xE4, .g = 0xE4, .b = 0xE4};
 constexpr Colour kLabel{.r = 0xF0, .g = 0xF0, .b = 0xF0};
 constexpr Colour kLabelDown{.r = 0x20, .g = 0x20, .b = 0x20};
 
-// SDL timestamps an event by its own clock, in nanoseconds since SDL started,
-// and the application's clock is a different one. An event that happened
-// `ticksNs - eventNs` before the moment both clocks were read happened that
-// long before `nowUs`.
+// Converts an event's timestamp to the application's clock. SDL timestamps an
+// event in nanoseconds since SDL started. `ticksNs` and `nowUs` are the times
+// of SDL's clock and the application's clock at one moment. The event happened
+// equally long before that moment on both clocks.
 std::uint64_t OnClock(std::uint64_t eventNs, std::uint64_t ticksNs, std::uint64_t nowUs) {
   const std::uint64_t agoUs = ticksNs > eventNs ? (ticksNs - eventNs) / 1000 : 0;
   return nowUs > agoUs ? nowUs - agoUs : 0;
@@ -122,8 +122,8 @@ class SdlWindow final : public PanelWindow {
   core::Input& Buttons() noexcept override { return input_; }
 
   bool Pump() override {
-    // Read the two clocks together, after SDL has gathered the pending
-    // events, so that every gathered event is timestamped before this moment.
+    // Read the two clocks together, after SDL has gathered the pending events,
+    // so that the timestamp of every gathered event is before this moment.
     SDL_PumpEvents();
     const std::uint64_t nowUs = clock_.NowUs();
     const std::uint64_t ticksNs = SDL_GetTicksNS();
@@ -141,7 +141,7 @@ class SdlWindow final : public PanelWindow {
           break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
-          // Converts to the units the device is laid out in.
+          // Convert to the units of the DeviceLayout.
           SDL_ConvertEventToRenderCoordinates(renderer_, &event);
           OnClick(event.button, OnClock(event.button.timestamp, ticksNs, nowUs));
           break;
@@ -150,7 +150,8 @@ class SdlWindow final : public PanelWindow {
           OnDrag(event.motion, OnClock(event.motion.timestamp, ticksNs, nowUs));
           break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
-          // The window does not receive key releases made while it lacks focus.
+          // The window does not receive a key's release while another window
+          // has the focus.
           keys_ = 0;
           mouse_ = 0;
           input_.Hold(0, nowUs);
@@ -191,9 +192,8 @@ class SdlWindow final : public PanelWindow {
   }
 
  private:
-  // Creates a texture the size of the picture, and sets the window's units to
-  // those of the device around it, which keeps its shape however the window
-  // is sized.
+  // Creates a texture of the picture's size, and sets the window's units to the
+  // layout's. The device keeps its aspect ratio at every size of the window.
   bool MakeTexture() {
     if (texture_ != nullptr) {
       SDL_DestroyTexture(texture_);
@@ -224,13 +224,13 @@ class SdlWindow final : public PanelWindow {
     SDL_RenderTexture(renderer_, texture_, nullptr, &panel);
 
     drawnDown_ = input_.Told();
-    // A button at several places is lit at all of them.
+    // All places of a button show the same state.
     for (const ButtonPlace& place : layout_.Places()) {
       const bool down = (drawnDown_ & core::ButtonBit(place.button)) != 0;
       SetColour(down ? kButtonDown : kButton);
       const SDL_FRect button = ToFRect(place.rect);
       SDL_RenderFillRect(renderer_, &button);
-      // The label in the middle, in SDL's own letters, 8 by 8.
+      // Center the label, in SDL's 8 by 8 letters.
       const auto across = static_cast<float>(std::strlen(place.label) * SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE);
       constexpr auto kHigh = static_cast<float>(SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE);
       SetColour(down ? kLabelDown : kLabel);
@@ -240,7 +240,7 @@ class SdlWindow final : public PanelWindow {
     SDL_RenderPresent(renderer_);
   }
 
-  // Returns false if the window can no longer show the panel.
+  // Returns false if the window cannot show the panel any longer.
   bool OnKey(const SDL_KeyboardEvent& key, std::uint64_t timeUs) {
     if (key.repeat) {
       return true;
@@ -254,7 +254,7 @@ class SdlWindow final : public PanelWindow {
       }
       return true;
     }
-    // Only the device's own buttons can be pressed.
+    // Ignore the keys of buttons that the device does not have.
     if (const std::optional<core::Button> button = ButtonFor(key.key); button && layout_.Has(*button)) {
       const unsigned bit = core::ButtonBit(*button);
       keys_ = static_cast<core::ButtonSet>(key.down ? (keys_ | bit) : (keys_ & ~bit));
@@ -263,12 +263,11 @@ class SdlWindow final : public PanelWindow {
     return true;
   }
 
-  // A button drawn in the window stays held while the mouse button is held,
-  // wherever the mouse moves meanwhile. On a device with a touch panel, the
-  // mouse button going down on the page is a finger landing there, which
-  // follows the mouse until the button comes up, as a finger on the device
-  // reports its moves (TouchTrail). Off the panel, it is at the nearest
-  // place on it.
+  // A click on a button holds it until the mouse button's release, wherever the
+  // mouse moves. On a device with a touch panel, a click on the page is a
+  // finger that lands there, follows the mouse, and lifts at the release
+  // (TouchTrail). If the mouse leaves the panel, the finger stays at the
+  // nearest place on it.
   void OnClick(const SDL_MouseButtonEvent& click, std::uint64_t timeUs) {
     if (click.button != SDL_BUTTON_LEFT) {
       return;
@@ -303,7 +302,7 @@ class SdlWindow final : public PanelWindow {
     }
   }
 
-  // Turns the device the other way, and the window with it.
+  // Switches the device and the window to the other orientation.
   bool Turn() {
     const ViewTurn turn = view_.Turn() == ViewTurn::kAsRead ? ViewTurn::kAsPanel : ViewTurn::kAsRead;
     view_.SetTurn(turn);
@@ -325,11 +324,11 @@ class SdlWindow final : public PanelWindow {
   SDL_Window* window_ = nullptr;
   SDL_Renderer* renderer_ = nullptr;
   SDL_Texture* texture_ = nullptr;
-  core::ButtonSet keys_ = 0;       // Held by keys.
-  core::ButtonSet mouse_ = 0;      // Held by the mouse.
+  core::ButtonSet keys_ = 0;       // The buttons that keys hold down.
+  core::ButtonSet mouse_ = 0;      // The button that the mouse holds down.
   TouchTrail finger_;              // The mouse as a finger on the page.
-  core::ButtonSet drawnDown_ = 0;  // Drawn as held.
-  bool stale_ = true;              // The window needs redrawing.
+  core::ButtonSet drawnDown_ = 0;  // The buttons that the window draws as held.
+  bool stale_ = true;              // Whether the window needs to be drawn again.
   const char* title_ = nullptr;    // The TitleFor() result that the window shows.
 };
 

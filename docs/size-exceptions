@@ -60,16 +60,6 @@ reader/include/reader/page_drawer.h
 # Boards:
 
 # The hardware layer and the firmware:
-docs/panel-and-buttons.md
-docs/power.md
-app/firmware/main/gray_check.h
-app/firmware/main/partition_check.h
-hw/desktop/sim_display.h
-hw/include/hw/desktop.h
-hw/include/hw/level_panel.h
-hw/include/hw/plane_controller.h
-hw/include/hw/plane_panel.h
-hw/parts/tps65185.h
 hw/parts/uc82xx.h
 
 # Device checks:

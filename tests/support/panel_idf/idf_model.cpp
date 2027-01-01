@@ -54,7 +54,7 @@
 
 struct tskTaskControlBlock {
   std::condition_variable turn;
-  // While the task waits: what it waits for, and until when.
+  // While the task waits: its condition (ready) and its deadline.
   bool waiting = false;
   std::function<bool()> ready;
   std::uint64_t deadlineUs = 0;
@@ -76,13 +76,12 @@ struct esp_lcd_panel_io {
   esp_lcd_panel_io_color_trans_done_cb_t done;
   void* context;
   std::size_t depth;
-  std::deque<int> waiting;  // The rows behind the one going out.
+  std::deque<int> waiting;  // The times of the rows after the one on the bus.
   bool sending = false;
-  // The rows that the driver has not taken back. Their memory is not free: the
-  // bus may still read it.
+  // The rows whose memory the bus may still read.
   std::deque<const void*> held;
-  std::size_t finished = 0;  // Those of them that are out.
-  int select = -1;           // The pin that is low while a row goes out.
+  std::size_t finished = 0;  // How many of the held rows the bus has finished.
+  int select = -1;           // The pin that is low while the bus sends a row.
 };
 
 namespace bn::test::idf {
@@ -93,7 +92,7 @@ constexpr std::uint64_t kNever = std::numeric_limits<std::uint64_t>::max();
 constexpr std::size_t kPins = 64;
 constexpr std::size_t kPwmChannels = 2;
 
-// What a part on the I2C bus is known by: its place here is its address.
+// A device's handle points into this array, at the index of its I2C address.
 std::array<std::byte, 128> i2cParts{};
 
 std::uint8_t AddressOf(i2c_master_dev_handle_t device) {
@@ -109,7 +108,7 @@ struct PwmChannel {
   std::uint32_t next = 0;
   std::uint32_t duty = 0;
   bool accepts = true;
-  // Whether it was set up to go on in light sleep.
+  // Whether the driver configured the channel to continue in light sleep.
   bool keptAlive = false;
 };
 
@@ -120,8 +119,8 @@ struct PwmTimer {
   std::uint64_t periodUs = 0;
 };
 
-// The whole model. Only the task whose turn it is touches it. The mutex
-// orders the turns.
+// The state of the model. Only the task that is running (`current`) uses it. A
+// task locks the mutex only to start the next one and to wait for its own turn.
 struct Model {
   std::mutex mutex;
   std::vector<std::unique_ptr<tskTaskControlBlock>> tasks;
@@ -135,7 +134,8 @@ struct Model {
   std::array<bool, kPins> readBack{};
   std::array<std::pair<gpio_isr_t, void*>, kPins> handlers{};
   std::array<gpio_int_type_t, kPins> interrupts{};
-  // The pins that wake the chip, and whether one ended the last light sleep.
+  // The pins that can wake the chip, and whether one ended the last light
+  // sleep.
   std::array<bool, kPins> wakes{};
   bool pinsCanWake = false;
   bool wokenByPin = false;
@@ -152,11 +152,11 @@ struct Model {
   bool fromPowerOff = false;
   std::uint64_t chipStartedUs = 0;
   std::uint8_t i2cAddress = 0;
-  std::deque<int> spiClocks;  // Of each device; a device's handle is its place here.
+  std::deque<int> spiClocks;  // Each device's clock rate. A device's handle points to its rate.
   int spiClockHz = 0;
   std::array<PwmChannel, kPwmChannels> pwm{};
   PwmTimer pwmTimer;
-  // The requests that the domain of the low-power pins stay on.
+  // The number of requests to keep the domain of the low-power pins on.
   unsigned lowPowerPinRequests = 0;
   PowerManagement power;
   std::array<bool, kPins> kept{};
@@ -164,11 +164,11 @@ struct Model {
   bool markedAsleep = false;
   bool wasMarkedAsleep = false;
   bool busMade = false;
-  esp_lcd_panel_io_handle_t io = nullptr;  // The bus's one device, or none.
+  esp_lcd_panel_io_handle_t io = nullptr;  // The bus's only device, or null.
 };
 
-// Never destroyed: the drivers' tasks still wait for a turn as the program
-// ends.
+// Returns the model. It is never destroyed, because the drivers' tasks still
+// wait in it when the program ends.
 Model& Get() {
   static Model& model = *[] {
     auto* made = new Model;
@@ -187,7 +187,7 @@ std::uint64_t NextEventUs() {
   return next;
 }
 
-// Counts the time up to `us`, and runs each event due by then at its time.
+// Advances the time to `us`, and runs each event when it is due.
 void CountUpTo(std::uint64_t us) {
   Model& model = Get();
   for (std::uint64_t next = NextEventUs(); next <= us; next = NextEventUs()) {
@@ -200,8 +200,8 @@ void CountUpTo(std::uint64_t us) {
   model.nowUs = std::max(model.nowUs, us);
 }
 
-// The task to run next, once the calling one waits or has ended. Of those
-// that are ready, the one of the highest priority.
+// Returns the ready task with the highest priority. If no task is ready,
+// advances the time until one is.
 tskTaskControlBlock* NextTask() {
   const Model& model = Get();
   for (;;) {
@@ -221,13 +221,13 @@ tskTaskControlBlock* NextTask() {
       return next;
     }
     if (soonest == kNever) {
-      std::abort();  // Every task waits for something that never comes.
+      std::abort();  // Every task waits for an event that never comes.
     }
     CountUpTo(soonest);
   }
 }
 
-// Waits until `ready` or `us` microseconds have passed.
+// Waits until `ready` returns true, or until `us` microseconds have passed.
 void Wait(std::uint64_t us, std::function<bool()> ready) {
   Model& model = Get();
   tskTaskControlBlock* const self = model.current;
@@ -270,7 +270,7 @@ void SendNextRow(esp_lcd_panel_io_handle_t io) {
   });
 }
 
-// Takes back a row that is out, or waits for one without a limit.
+// Releases the oldest held row, and first waits until the bus has finished it.
 void TakeRowBack(esp_lcd_panel_io_handle_t io) {
   if (io->finished == 0) {
     Wait(kNever, [io] { return io->finished > 0; });
@@ -307,7 +307,7 @@ void EndRows() {
   if (io == nullptr || io->held.size() == io->finished) {
     return;
   }
-  // Rows that are only slow end by themselves.
+  // Rows that are only slow finish in this time.
   constexpr std::uint64_t kSlowestRowUs = 10'000'000;
   WaitUs(kSlowestRowUs);
   io->waiting.clear();
@@ -355,7 +355,7 @@ bool SleepLightly(std::int64_t us, int risingPin) {
     (void)callbacks.enter_cb(us, callbacks.enter_cb_user_arg);
   }
   model.wasMarkedAsleep = model.markedAsleep;
-  // Only a level wakes the chip.
+  // Only a level can wake the chip, not an edge.
   model.wokenByPin = risingPin >= 0 && model.pinsCanWake && model.wakes.at(static_cast<std::size_t>(risingPin)) &&
                      model.interrupts.at(static_cast<std::size_t>(risingPin)) == GPIO_INTR_HIGH_LEVEL;
   for (const auto& callbacks : model.sleepCallbacks) {
@@ -421,10 +421,10 @@ BaseType_t xTaskCreate(TaskFunction_t code, const char* name, std::uint32_t stac
   return xTaskCreatePinnedToCore(code, name, stackBytes, argument, priority, task, 0);
 }
 
-// The task ends when its function returns, which is at once afterward.
+// Does nothing. The task ends when its function returns, right after this call.
 void vTaskDelete(TaskHandle_t /*task*/) {}
 
-// Ends at a tick, as FreeRTOS's does.
+// Ends at a tick, as FreeRTOS's function does.
 void vTaskDelay(TickType_t ticks) {
   const std::uint64_t tickUs = TicksUs(1);
   Wait(TicksUs(ticks) - (Get().nowUs % tickUs), [] { return false; });
@@ -458,7 +458,7 @@ BaseType_t xSemaphoreTake(SemaphoreHandle_t semaphore, TickType_t wait) {
   return std::exchange(semaphore->given, false) ? pdTRUE : pdFALSE;
 }
 
-// A mutex is free until it is taken.
+// A new mutex is free, unlike a new binary semaphore.
 SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t* memory) {
   *memory = {.given = true};
   return memory;
@@ -596,7 +596,7 @@ esp_err_t gpio_isr_handler_add(gpio_num_t pin, gpio_isr_t handler, void* context
 }
 esp_err_t gpio_isr_handler_remove(gpio_num_t pin) { return gpio_isr_handler_add(pin, nullptr, nullptr); }
 
-// The converter, whose readings are millivolts.
+// The converter.
 
 esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t* /*config*/, adc_oneshot_unit_handle_t* unit) {
   static std::byte made{};
@@ -622,7 +622,7 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t /*scheme*/, int reading, int
   return ESP_OK;
 }
 
-// Power management, a restart, and why and when the chip started.
+// Power management, restarts, and the chip's start.
 
 esp_err_t esp_pm_configure(const void* config) {
   const auto& given = *static_cast<const esp_pm_config_t*>(config);
@@ -638,7 +638,7 @@ esp_err_t esp_pm_light_sleep_register_cbs(esp_pm_sleep_cbs_register_config_t* ca
 void esp_restart() { std::abort(); }
 esp_reset_reason_t esp_reset_reason() { return Get().fromPowerOff ? ESP_RST_POWERON : ESP_RST_SW; }
 
-// A cycle of the RTC's counter takes 8 microseconds.
+// A cycle of the model's RTC counter takes 8 microseconds.
 std::uint32_t esp_clk_slowclk_cal_get() { return 8; }
 std::uint64_t rtc_time_get() { return (Get().nowUs - Get().chipStartedUs) / esp_clk_slowclk_cal_get(); }
 std::uint64_t rtc_time_slowclk_to_us(std::uint64_t cycles, std::uint32_t period) { return cycles * period; }
@@ -670,7 +670,7 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_devic
 }
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t /*device*/) { return ESP_OK; }
 
-// Each byte after the second goes to the register after it.
+// Each byte after the second goes to the next register.
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const std::uint8_t* bytes, std::size_t count,
                               int /*timeoutMs*/) {
   Get().i2cAddress = AddressOf(device);
@@ -686,7 +686,7 @@ esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const std::uint8_t
   return ESP_OK;
 }
 
-// Each byte after the first comes from the register after it.
+// Each byte after the first comes from the next register.
 esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const std::uint8_t* bytes, std::size_t count,
                                       std::uint8_t* out, std::size_t outCount, int /*timeoutMs*/) {
   Get().i2cAddress = AddressOf(device);
@@ -706,7 +706,7 @@ esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const std:
 
 namespace {
 
-// Gives `channel` a duty, which it puts out once the timer's next period
+// Gives `channel` a duty, which takes effect when the timer's next period
 // begins.
 void PutOut(PwmChannel& channel, std::uint32_t duty) {
   bn::test::idf::After(Get().pwmTimer.periodUs, [&channel, duty] {
@@ -745,7 +745,7 @@ esp_err_t ledc_channel_config(const ledc_channel_config_t* config) {
   if (channel.keptAlive) {
     Get().kept.at(static_cast<std::size_t>(config->gpio_num)) = true;
     if (Get().inMetalio4Plus) {
-      // The driver does this for a low-power pin of an ESP32-S31.
+      // ESP-IDF's driver does this for a low-power pin of an ESP32-S31.
       return esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
     }
   }
@@ -895,7 +895,7 @@ namespace bn::hw {
 
 AwakeHold::AwakeHold(const char* /*name*/) noexcept {}
 
-// The model has no power management, so there are no locks to hold: it only
+// The model has no locks of ESP-IDF's power management, so an AwakeHold only
 // counts.
 void AwakeHold::Hold() noexcept {
   test::idf::AwakeHolds() += held_ ? 0 : 1;

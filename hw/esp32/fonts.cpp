@@ -12,15 +12,14 @@
 #include "esp32/flash_mapping.h"
 #include "hw/platform.h"
 
-// The fonts image as the firmware stores it: the flash data partition named
-// `fonts`. The firmware reads a stretch of it by mapping the stretch into the
-// processor's address space.
+// Maps stretches of the fonts image into the processor's address space. The
+// image is in the flash data partition named `fonts` (docs/fonts.md, Fonts on a
+// device).
 //
 // The processor maps flash in pages of 64 KB, at most 128 of them, and the
-// firmware's own code and constants share those pages. So a 14 MB partition
-// cannot be mapped whole at once: the code that reads it maps the stretch it
-// needs and unmaps the stretch afterwards. A stretch occupies every page it
-// touches.
+// firmware's code and constants share those pages. The whole partition
+// therefore does not fit, so code maps the stretch that it reads, and then
+// unmaps the stretch. A stretch occupies every page that it touches.
 
 namespace bn::hw {
 
@@ -32,8 +31,9 @@ constexpr std::size_t kPageBytes = 65536;
 // The most stretches mapped at once.
 constexpr std::size_t kMostStretches = FlashMappingPool::kMappings;
 
-// Stretches mapped since start, those rejected for lack of address space or
-// of a free slot in the list, and the most room ever occupied at once.
+// The stretches mapped since start, the requests that failed (usually because
+// no address space or no slot was free), and the address space that the mapped
+// stretches occupy. The gauge also keeps the largest value.
 core::Counter fontMaps{"font_maps"};
 core::Counter fontMapsRefused{"font_maps_refused"};
 core::Gauge fontMappedKb{"font_mapped_kb"};
@@ -63,7 +63,7 @@ class FontsPartition final : public core::ByteMap {
       fontMapsRefused.Add();
       return {};
     }
-    // The mapping begins at the page the stretch's first byte is in.
+    // The mapping begins at the page that contains the stretch's first byte.
     const std::size_t pages = (((partition_->address + at) % kPageBytes) + length + kPageBytes - 1) / kPageBytes;
     *free =
         Stretch{.data = static_cast<const std::uint8_t*>(address), .length = length, .handle = handle, .pages = pages};

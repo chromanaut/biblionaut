@@ -23,8 +23,8 @@ void PutBe32(std::vector<std::uint8_t>& out, std::uint32_t value) {
   out.push_back(static_cast<std::uint8_t>(value));
 }
 
-// One PNG chunk: length, four-letter type, data, and a checksum of the type
-// and data.
+// Appends a PNG chunk: the length, a four-letter type, the data, and a checksum
+// of the type and data.
 void PutChunk(std::vector<std::uint8_t>& out, const char* type, std::span<const std::uint8_t> data) {
   PutBe32(out, static_cast<std::uint32_t>(data.size()));
   const std::size_t checksummedFrom = out.size();
@@ -43,11 +43,11 @@ std::uint32_t Adler32(std::span<const std::uint8_t> data) {
   return (b << 16U) | a;
 }
 
-// Encodes a grayscale PNG, `depth` bits per pixel (0 black), from rows of
-// `rowBytes` bytes each, not compressed.
+// Encodes an uncompressed grayscale PNG file with `depth` bits per pixel, where
+// 0 is black, from rows of `rowBytes` bytes.
 std::vector<std::uint8_t> EncodeGrayPng(std::uint32_t width, std::uint32_t height, std::uint8_t depth,
                                         std::size_t rowBytes, std::span<const std::uint8_t> rows) {
-  // The image data PNG wants: each row with a "no filter" byte in front.
+  // PNG requires a filter byte before each row. 0 means no filter.
   std::vector<std::uint8_t> raw;
   raw.reserve(height * (rowBytes + 1));
   for (std::size_t y = 0; y < height; ++y) {
@@ -56,7 +56,7 @@ std::vector<std::uint8_t> EncodeGrayPng(std::uint32_t width, std::uint32_t heigh
     raw.insert(raw.end(), row.begin(), row.end());
   }
 
-  // That, wrapped as a zlib stream of stored (uncompressed) blocks.
+  // Wrap the rows in a zlib stream of stored (uncompressed) blocks.
   std::vector<std::uint8_t> zlib = {0x78, 0x01};
   constexpr std::size_t kMaxStored = 65535;
   std::size_t at = 0;
@@ -92,7 +92,8 @@ std::vector<std::uint8_t> EncodeGrayPng(std::uint32_t width, std::uint32_t heigh
 }  // namespace
 
 std::vector<std::uint8_t> EncodePng(core::DisplaySize size, std::span<const std::uint8_t> rows) {
-  // A plane's rows are already a 1-bit PNG's: 0 is black, 1 is white.
+  // A plane's rows already have the format of a 1-bit PNG: 0 is black, and 1 is
+  // white.
   return EncodeGrayPng(size.width, size.height, 1, size.RowBytes(), rows);
 }
 
@@ -136,15 +137,15 @@ const std::vector<std::uint8_t>& SimDisplay::Memory(hw::DisplayPlane plane) cons
 std::span<const std::uint8_t> SimDisplay::Plane(hw::DisplayPlane plane) const noexcept { return Memory(plane); }
 
 bool SimDisplay::Start() noexcept {
-  // Resetting a panel stops a refresh in progress. (A real one would be
-  // left part-way between the two pictures; here it counts as finished.)
+  // A reset stops a refresh in progress. A real panel would stay between the
+  // two pictures. Here, the refresh counts as finished.
   busy_ = false;
-  // Setting up a panel clears both planes and puts them back in their
-  // original places. What the panel shows does not change.
+  // The set-up of a panel makes both planes white and returns them to their
+  // original roles. It does not change what the panel shows.
   for (std::vector<std::uint8_t>& memory : memory_) {
     std::ranges::fill(memory, std::uint8_t{0xFF});
   }
-  // Every pixel white, level 3, in both images of a panel of levels.
+  // For a panel of levels, make every pixel of both images white, level 3.
   std::ranges::fill(shownImage_, std::uint8_t{0xFF});
   std::ranges::fill(next_, std::uint8_t{0xFF});
   newIs_ = 0;
@@ -202,9 +203,9 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) no
   std::uint64_t durationUs = device_.times.fullRefreshUs;
   core::SpanId span = kSpanRefreshFull;
   if (mode == core::RefreshMode::kFast) {
-    // Where both planes hold white (a set bit), the panel stays as it is,
-    // right or wrong, including any gray. Everywhere else it goes to the
-    // value in the new-image plane.
+    // If both planes hold white (a set bit) for a pixel, the refresh does not
+    // drive the pixel, even if the panel shows it wrong or gray. The refresh
+    // drives every other pixel to its value in the new-image plane.
     std::vector<std::uint8_t> driven(shown_.size());
     for (std::size_t i = 0; i < shown_.size(); ++i) {
       const unsigned leftAlone = static_cast<unsigned>(newPlane[i]) & oldPlane[i];
@@ -212,9 +213,9 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) no
       driven[i] = static_cast<std::uint8_t>(~leftAlone);
     }
     ShowLevels(newPlane, driven);
-    // On a panel that swaps, the planes swap places: the image just shown
-    // becomes the old image. (When this happens within the refresh cannot
-    // matter: nothing can be written or read until the refresh is over.)
+    // On a panel that swaps, the image just shown becomes the old image. The
+    // planes may swap here, before the refresh ends, because no code can read
+    // or write them until then.
     if (device_.planes == hw::PlaneKeeping::kSwapping) {
       newIs_ = 1 - newIs_;
     }
@@ -234,7 +235,6 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode, hw::AfterRefresh after) no
 }
 
 void SimDisplay::KeepAfterRefresh() noexcept {
-  // On a panel that copies, both planes hold the image just shown.
   if (device_.planes == hw::PlaneKeeping::kCopying) {
     Memory(hw::DisplayPlane::kOld) = Memory(hw::DisplayPlane::kNew);
   }
@@ -257,16 +257,17 @@ bool SimDisplay::StartGrayRefresh(hw::AfterRefresh after) noexcept {
       if ((oldPlane[byte] & bit) == 0) {
         continue;
       }
-      // Toward white: two levels for a light gray, one for a dark gray.
+      // Move the pixel toward white: two levels for a light gray, and one for a
+      // dark gray.
       std::uint8_t& level = shownLevels_[(y * width) + x];
       const unsigned moved = level + ((newPlane[byte] & bit) != 0 ? 1U : 2U);
       level = static_cast<std::uint8_t>(moved > 3 ? 3U : moved);
     }
   }
-  // Assumed to copy as the other refreshes do: an X3 sends the gray pass with
-  // the same setting that turns the copy on, though nobody has tested whether
-  // a gray pass copies. Either way, what the planes hold afterward does not
-  // describe the picture.
+  // This assumes that a gray pass copies as the other refreshes do. An X3's
+  // driver sends the gray pass with the setting that enables the copy, but
+  // nobody has tested it. In either case, the planes do not describe the
+  // picture after a gray pass.
   KeepAfterRefresh();
   Finish(device_.times.grayRefreshUs, kSpanRefreshGray, after, Refresh{.gray = true});
   return true;
@@ -285,10 +286,9 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode) noexcept {
   }
   shownBefore_ = shown_;
   shownLevelsBefore_ = shownLevels_;
-  // A driven pixel ends at its level in the next image, whatever it showed
-  // before. A fast refresh drives only the pixels whose level in the image
-  // shown differs from their level in the next image. In the black-and-white
-  // copy of what is shown, a gray counts as black.
+  // A driven pixel ends at its level in the next image, and its earlier level
+  // has no effect. A fast refresh drives only the pixels whose levels in the
+  // two images differ. In `shown_`, a gray counts as black.
   const bool fast = mode == core::RefreshMode::kFast;
   const std::size_t width = device_.panel.width;
   const std::size_t levelRowBytes = LevelRowBytes(width);
@@ -318,8 +318,8 @@ bool SimDisplay::StartRefresh(core::RefreshMode mode) noexcept {
     durationUs = device_.times.halfRefreshUs;
     span = kSpanRefreshHalf;
   }
-  // On the device, the voltages go down after every refresh, once it has been
-  // reported finished. The simulation leaves that time out.
+  // On the device, the voltages fall after the firmware has reported the
+  // refresh as finished. The simulation leaves out that time.
   Finish(durationUs, span, hw::AfterRefresh::kPowerOff, Refresh{.mode = mode});
   return true;
 }
@@ -342,11 +342,12 @@ void SimDisplay::ShowLevels(std::span<const std::uint8_t> rows, std::span<const 
 void SimDisplay::Finish(std::uint64_t durationUs, core::SpanId span, hw::AfterRefresh after, Refresh refresh) {
   const bool powerOff = after == hw::AfterRefresh::kPowerOff;
   if (powerOff && device_.planes == hw::PlaneKeeping::kSwapping) {
-    // Follows the rule measured for a separate switch-off. Nobody has read
-    // back a device's planes after a switch-off made as part of a refresh.
+    // This is the rule measured for a separate switch-off. Nobody has read a
+    // device's planes after a switch-off that was part of a refresh.
     newIs_ = 0;
   }
-  // A gray pass directly after a monochrome pass shares its power cycle.
+  // While the voltages are still up from an earlier refresh, a refresh does not
+  // need the time to switch them on.
   if (!powered_) {
     durationUs += device_.times.powerOnUs;
   }
@@ -389,7 +390,7 @@ bool SimDisplay::PowerOff() noexcept {
   if (powered_) {
     powered_ = false;
     if (device_.planes == hw::PlaneKeeping::kSwapping) {
-      newIs_ = 0;  // The planes return to their original places.
+      newIs_ = 0;  // The planes return to their original roles.
     }
     BeginBusy(device_.times.powerOffUs, kSpanPanelPowerOff, 0);
   }
@@ -409,8 +410,8 @@ void SimDisplay::Stop() noexcept {
   if (!started_) {
     return;
   }
-  // A reset stops a refresh in progress, as in Start(), and leaves the
-  // voltages off.
+  // A reset stops a refresh in progress, as in Start(), and leaves the voltages
+  // off.
   busy_ = false;
   started_ = false;
   powered_ = false;
@@ -444,10 +445,9 @@ std::vector<std::uint8_t> SimDisplay::Picture() const {
     }
     return EncodeGrayPng(device_.panel.width, device_.panel.height, 8, device_.panel.width, shown);
   }
-  // Saves the picture in black and white while that is all the panel shows,
-  // so that the picture is the same as before the panel had grays.
-  // (A plain loop: in a build with sanitizers, an algorithm that calls a
-  // predicate for each of the panel's pixels takes seconds.)
+  // Use 1 bit per pixel if the panel shows only black and white. This is a
+  // plain loop because in a build with sanitizers, an algorithm that calls a
+  // predicate for every pixel takes seconds.
   const auto white = static_cast<std::uint8_t>(device_.levels - 1);
   bool grays = false;
   for (std::size_t at = 0; at < shownLevels_.size() && !grays; ++at) {

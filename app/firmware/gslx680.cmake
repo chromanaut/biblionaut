@@ -1,6 +1,9 @@
-# Only the A4 needs a SPARC assembler. Homebrew keeps LLVM off PATH, and so do
-# LLVM's own packages for Ubuntu (tools/setup-ubuntu.sh), which put each major
-# version in a directory of its own.
+# Downloads, assembles, and embeds the program that the Eegoread A4's GSLX680
+# touch controller runs (docs/eegoreada4.md, Touch).
+#
+# The controller is a SPARC, so this needs LLVM's SPARC assembler. Neither
+# Homebrew nor LLVM's own packages for Ubuntu (tools/setup-ubuntu.sh) put LLVM on
+# PATH. The Ubuntu packages put each major version in a separate directory.
 file(STRINGS "${bn_root}/tools/llvm-version" gsl_llvm_version LIMIT_COUNT 1)
 set(gsl_llvm_paths /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin "/usr/lib/llvm-${gsl_llvm_version}/bin")
 find_program(gsl_mc llvm-mc PATHS ${gsl_llvm_paths} NO_CMAKE_FIND_ROOT_PATH REQUIRED)
@@ -26,7 +29,7 @@ execute_process(
   COMMAND "${gsl_python}" "${gsl_packer}" combined.text gslx680.bin
   WORKING_DIRECTORY "${gsl_dir}" COMMAND_ERROR_IS_FATAL ANY)
 
-# Require the exact 22 pages from the pinned release.
+# The result must be exactly the 22 pages of the pinned release.
 file(SHA256 "${gsl_dir}/gslx680.bin" gsl_hash)
 if(NOT gsl_hash STREQUAL "e8bb0a02196e87552b1972ec6edb425032e7e41e27b14cc7e46de3879b525e32")
   message(FATAL_ERROR "Unexpected packed GSLX680 program: ${gsl_hash}")

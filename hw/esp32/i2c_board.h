@@ -11,18 +11,20 @@
 
 namespace bn::hw {
 
-// These boards keep the I2C bus that identified them. Only a successful
-// probe grants access to the bus and permits a driver to use the other
-// pins. Call from one task at startup before starting the drivers.
+// Detects the board by the parts on its I2C bus, and keeps the bus open
+// (docs/building.md, Which device). Drivers may use the bus and the board's
+// other pins only after a probe has succeeded. Call it first at start, from one
+// task, before the drivers start.
 class I2cBoard {
  public:
   // Opens the bus, looks for the board's parts, and prepares the board if it
-  // finds them. If it does not, it closes the bus again and returns null, and
-  // has driven nothing but the bus's two pins: DetectOnce() may call it again.
+  // finds them. Otherwise it closes the bus and returns null. A probe that
+  // fails must have driven only the bus's two pins, because DetectOnce() may
+  // call it again.
   using Probe = i2c_master_bus_handle_t (*)() noexcept;
 
-  // How often DetectOnce() probes again after a probe that failed, and how
-  // long it waits before each. Both were chosen, not measured.
+  // The number of times that DetectOnce() repeats a failed probe, and its wait
+  // before each. Both values are estimates, not measurements.
   static constexpr int kMoreProbes = 3;
   static constexpr std::uint32_t kProbeAgainUs = 5'000;
 
@@ -32,13 +34,13 @@ class I2cBoard {
   [[nodiscard]] bool Found() const noexcept { return Bus() != nullptr; }
 
   // Probes until a probe succeeds, 1 + kMoreProbes times at most, on the bus
-  // whose pins are `Data` and `Clock`. One failed transfer fails a probe, and
-  // it may say nothing about the board: a part may still be starting, or may
-  // hold the data line because the last run ended in the middle of a
-  // transfer, so this frees the bus before it probes again.
+  // with the pins `Data` and `Clock`. One failed transfer fails a probe, even
+  // on the right board: a part may still be starting, or may hold the data line
+  // low because the last run ended in the middle of a transfer. This function
+  // therefore frees the bus before it probes again.
   //
-  // Cache failure too. Repeating a probe later could reconfigure pins while a
-  // driver uses them. Each board owns its probe and its startup sequence.
+  // It caches the result, including a failure, because a later probe could
+  // configure pins that a driver already uses.
   template <Probe ProbeBoard, gpio_num_t Data, gpio_num_t Clock>
   static i2c_master_bus_handle_t DetectOnce() noexcept {
     static const auto kBus = Detect(ProbeBoard, Data, Clock);

@@ -4,59 +4,57 @@
 
 #include "hw/touch_gate.h"
 
-// Whether a finger is on a touch panel, from readings that can miss it.
-
 namespace bn::hw {
 
-// What one reading of a touch controller found.
+// The result of one reading of a touch controller.
 enum class TouchReading : std::uint8_t {
-  kNoAnswer = 0,  // Nothing new: the controller did not answer, or has no fresh report.
-  kUp = 1,        // No finger, or a finger that has just lifted.
+  kNoAnswer = 0,  // The controller did not answer, or has no new report.
+  kUp = 1,        // No finger.
   kDown = 2,      // A finger.
 };
 
-// A finger that rests lightly, or on the edge of the glass, can disappear from
-// a reading or two. If that counted as a lift, the next reading would be
-// another landing, which turns another page. So a finger has lifted only once
-// the readings have shown none for kLiftUs, or once none has shown anything
-// for kLostUs. A landing counts at once, so a page turns as soon as before.
+// Decides whether a finger is on a touch panel, from readings that can miss it.
+// A light contact can disappear from a reading or two and return, which must
+// not count as a second landing (docs/panel-and-buttons.md, Touches as the
+// device starts).
 //
-// A finger that the gate does not take reads as no finger at all.
-//
-// Not for use from two tasks at once, apart from the gate.
+// It reports a landing at the first reading, and a lift only after the readings
+// have shown no finger for kLiftUs, or nothing new for kLostUs. It reports no
+// finger while the gate rejects the finger. One task uses it at a time.
 class TouchContact {
  public:
-  // How long the readings show no finger before it has lifted. The
-  // controllers scan the glass about every 10 ms, so this outlasts two missed
-  // scans. Two quick taps leave the glass clear for longer.
+  // The shortest time without a finger that counts as a lift. The controllers
+  // scan the glass about every 10 ms, so this outlasts two missed scans, but
+  // not the pause between two quick taps.
   static constexpr std::uint64_t kLiftUs = 30'000;
-  // How long after the last reading of a finger, with nothing new since, it
-  // counts as lifted.
+  // How long a finger counts as down after the last reading that showed it, if
+  // the controller reports nothing new.
   static constexpr std::uint64_t kLostUs = 100'000;
 
   enum class Finger : std::uint8_t {
     kUp,
     kDown,
-    kUnsure,  // It may have lifted: change nothing until a later reading.
+    kUnsure,  // The finger may have lifted. Change nothing until a later reading.
   };
 
-  // `gate` must outlive the object.
+  // `gate` must outlive this object.
   explicit constexpr TouchContact(TouchGate& gate) noexcept : gate_(gate) {}
 
-  // Takes a reading made at `now`.
+  // Returns whether a finger is down after a reading at `now`.
   [[nodiscard]] Finger Read(TouchReading reading, std::uint64_t now) noexcept {
     const Finger finger = Settle(reading, now);
     return finger == Finger::kUnsure || gate_.Takes(finger == Finger::kDown) ? finger : Finger::kUp;
   }
 
-  // Whether a finger is down, or may have lifted (kUnsure), also one that the
-  // gate does not take. While one is, the readings after it decide when it
-  // lifted, so they must keep coming.
+  // Returns whether a finger is down or may have lifted, even if the gate does
+  // not accept it. While this is true, the readings must continue, because they
+  // decide when the finger has lifted.
   bool Following() const noexcept { return down_; }
-  // Whether the latest readings showed no finger where one was, for less than
-  // kLiftUs so far.
+  // Returns whether the last readings showed no finger, but not yet for
+  // kLiftUs.
   bool Lifting() const noexcept { return lifting_; }
-  // When the last finger lifted: the first of the readings that showed none.
+  // Returns when the last finger lifted: the time of the first reading that
+  // showed no finger, or of the reading that ended the wait of kLostUs.
   std::uint64_t LiftedUs() const noexcept { return liftedUs_; }
 
  private:

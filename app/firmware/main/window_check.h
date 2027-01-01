@@ -1,30 +1,30 @@
 #pragma once
 
-// The window check: a firmware that finds out, at start, whether the
-// panel's controller accepts windows narrower than whole rows, and what they
-// cost. A picture shown on a panel turned a quarter, as the X4's is, has its
-// rows running down the panel's columns, so eight of its rows form a window
-// one byte wide and the panel's height. If the firmware writes such windows
-// as the rows are produced, a picture needs no buffer of the whole panel.
+// The window check: a firmware that checks at start that the panel's controller
+// accepts windows narrower than whole rows, and times them
+// (docs/panel-and-buttons.md, Windows of a plane).
 //
 //   tools/idf -DBN_WINDOW_CHECK=ON build flash    (back to normal: -DBN_WINDOW_CHECK=OFF)
 //
-// At start, before the application, it fills each plane with a pattern in
-// several ways, reads the plane back, and logs to the console what it found
-// and how long each way took:
+// The firmware uses such windows for pictures. The X4's panel is turned a quarter,
+// so eight rows of a picture are a window one byte wide and as tall as the panel.
+// The firmware can write each such window as soon as it has the rows, without a
+// buffer for the whole panel.
 //
-//   - whole rows, the way pictures are written now (the reference);
-//   - windows one byte wide and the panel's height, one for each eight
-//     columns;
-//   - windows of eight rows the panel's width, one for each eight rows;
-//   - a few windows of odd sizes and places over a plane already filled,
-//     which must change those bytes and no others.
+// Before the application starts, the check fills each plane with a pattern in
+// these ways, and reads the plane back:
 //
-// For a way that leaves a plane different from what it should be, the check
-// logs how many bytes were wrong, and the first of them. Then the
-// application starts as usual.
-// In a normal build this does nothing and window_check.cpp is not
-// compiled, so the entry point calls it unconditionally.
+//   - in whole rows, for comparison;
+//   - in windows one byte wide and as tall as the panel;
+//   - in windows of eight rows, as wide as the panel;
+//   - in a few windows of other sizes over a filled plane, which must change only
+//     their own bytes.
+//
+// For each way, the check logs the time to the console. If the plane is wrong, the
+// check also logs the number of wrong bytes and the first one.
+//
+// A build without BN_WINDOW_CHECK does not compile window_check.cpp, and
+// RunWindowCheck() does nothing.
 
 namespace bn::firmware {
 

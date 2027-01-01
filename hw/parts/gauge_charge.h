@@ -9,20 +9,21 @@
 
 namespace bn::hw {
 
-// Tells from a BQ27220's readings that its battery's charge has finished
-// (hw/charge_end.h), for a board whose firmware does not ask the charger.
-// The gauge reports a current within 5 mA of zero as zero, with TI's default
-// settings, and a device that is awake draws more than that from its battery.
+// Determines from a BQ27220's readings whether the battery has finished
+// charging (hw/charge_end.h), for a board whose firmware does not read the
+// charger's status. With TI's default settings, the gauge reports a current
+// within 5 mA of zero as zero. An awake device draws more than that from its
+// battery, so a current of zero means that external power runs the device.
 //
 // Used by one task.
 class GaugeCharge {
  public:
-  // `fullMillivolts` as for ChargeEnd.
+  // `fullMillivolts` is the same as for ChargeEnd.
   explicit constexpr GaugeCharge(std::uint16_t fullMillivolts) noexcept : end_(fullMillivolts) {}
 
-  // Whether the charge is done. A caller may ask at every turn of the loop:
-  // this asks the gauge at most every kAskEveryUs, and a gauge that does not
-  // answer leaves the last answer as it was.
+  // Returns whether the charge has finished. The caller may call this in every
+  // turn of the loop, because it reads the gauge at most once per kAskEveryUs.
+  // If the gauge does not answer, Done() returns its last result.
   bool Done(Bq27220& gauge) noexcept {
     const auto now = static_cast<std::uint64_t>(esp_timer_get_time());
     if (asked_ && now - askedUs_ < kAskEveryUs) {

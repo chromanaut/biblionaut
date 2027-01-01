@@ -7,8 +7,9 @@ namespace bn::hw {
 
 namespace {
 
-// Stands in for the device's USB serial line: appends everything to a file,
-// so a desktop run can be decoded with the same tools as a device capture.
+// Replaces the device's USB serial line: writes everything to the file that
+// BN_SERIAL_OUT names, so that the tools that decode a device's capture can
+// also decode a desktop run.
 class FileSerial final : public core::ByteSink {
  public:
   FileSerial() noexcept {
@@ -33,7 +34,7 @@ class FileSerial final : public core::ByteSink {
 
   [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) noexcept override {
     if (file_ == nullptr || bytes.empty()) {
-      return true;  // Nowhere to send it; behave like a line nobody is listening to.
+      return true;  // Discard it, like a serial line without a listener.
     }
     const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file_) == bytes.size();
     std::fflush(file_);

@@ -18,12 +18,10 @@ namespace {
 
 constexpr std::uint64_t kHeartbeatIntervalUs = 1'000'000;
 constexpr std::uint64_t kMetricsIntervalUs = 5'000'000;
-// Upper bound on Pump() calls in Flush(), in case the sink never has room.
+// Ends Flush() if the serial line never has room.
 constexpr int kMaxFlushRounds = 64;
-// Pieces of a crash report sent by one Start() or Tick(), so a report does
-// not crowd out the trace.
+// Leaves room on the serial line for the trace.
 constexpr int kMaxCrashPiecesPerTick = 4;
-// Most input events that one Tick() reads.
 constexpr int kMaxInputEventsPerTick = 16;
 
 core::Counter appTicks{"app_ticks"};
@@ -34,28 +32,25 @@ core::Gauge turnTime{"turn_us"};
 core::Gauge screenTime{"screen_us"};
 // Trace records overwritten in the ring before they could be sent.
 core::Gauge traceDropped{"trace_dropped"};
-// Log and metrics frames the serial line had no room for.
+// Log and metrics frames for which the serial line had no room.
 core::Gauge streamLost{"stream_lost"};
 
-// The heap in the chip's own RAM: free now, the largest block that could be
-// allocated now, and the least that was ever free. The system tracks the
-// last, so it catches dips between samples.
+// The heap in the chip's own RAM. The system tracks the low water mark, so it
+// includes dips between two samples.
 core::Gauge heapFree{"heap_free"};
 core::Gauge heapLargestBlock{"heap_largest_block"};
 core::Gauge heapLowWater{"heap_low_water"};
-// The same for the heap in PSRAM, on a device that has it.
 core::Gauge psramFree{"psram_free"};
 core::Gauge psramLargestBlock{"psram_largest_block"};
 core::Gauge psramLowWater{"psram_low_water"};
-// Stack that the task running the application has never used.
+// The stack that the application's task has never used.
 core::Gauge stackHeadroom{"stack_headroom"};
-// 1 if the buttons can be read, 0 if not.
+// 1 if the input started, and otherwise 0.
 core::Gauge inputOk{"input_ok"};
-// 1 if storage is ready for use, 0 if not: no card, or none that can be
-// read.
+// 1 if storage started, and otherwise 0, such as without a card.
 core::Gauge storageOk{"storage_ok"};
 
-// What the log says of where the battery's level comes from.
+// Returns the source of the battery's level, as the log names it.
 std::string_view BasisText(BatteryLevel::Basis basis) noexcept {
   switch (basis) {
     case BatteryLevel::Basis::kNone:
@@ -72,8 +67,8 @@ std::string_view BasisText(BatteryLevel::Basis basis) noexcept {
   return "?";
 }
 
-// Measure active work only. A device may sleep indefinitely between turns.
-// Keep the same unsigned microsecond arithmetic as the trace clock.
+// Records how long the turn worked, without the pause before it. The time is in
+// 32 bits, like the times in the trace.
 void FinishTurn(core::Clock& clock, std::uint64_t start, std::uint32_t screenUs) noexcept {
   const auto elapsed = static_cast<std::uint32_t>(clock.NowUs() - start);
   turnTime.Set(elapsed);
@@ -179,32 +174,25 @@ void App::Start() noexcept {
   }
   inputOk.Set(services_.input.Start() ? 1 : 0);
   if (const core::BatteryModel* model = services_.power.Model()) {
-    // Only a port that has a battery model is started here: on another
-    // device, starting the power port could change how it detects USB
-    // power, for no use.
     battery_ = BatteryLevel(model);
     batteryStarted_ = StartPower();
     nextBatteryUs_ = startedAtUs_;
   }
   if (screen_ != nullptr && screen_->WantsLightSleep()) {
-    // Before the screen starts and allocates the rest of its memory, since a
-    // port may allocate some for light sleep: ESP-IDF allocates room to keep
-    // the processor's state while the chip sleeps.
+    // Must come before the screen allocates its memory, because ESP-IDF
+    // allocates a buffer for the processor's state during light sleep.
     StartLightSleep();
   }
   if (screen_ != nullptr) {
-    // What it shows comes from storage, which has to be ready first.
+    // The screen reads the card as soon as it starts.
     StartStorage();
     screen_->Start();
     return;
   }
   viewer_.Start();
-  // Starts storage after the panel has received its first picture, which
-  // the panel takes seconds to show: finding the card then delays nothing
-  // that anyone can see.
+  // The panel needs seconds to show the test pattern, so a slow card delays
+  // nothing that the reader can see.
   StartStorage();
-  // Without a card, only a check that begins without storage, as the power
-  // check does: it still reports what it finds on the stream.
   BeginChecks(!storageReady_);
 }
 
@@ -258,7 +246,7 @@ void App::Tick() noexcept {
     ReadBattery();
   }
   if (lightSleep_) {
-    // A computer cannot reach a sleeping device over USB.
+    // A computer cannot reach a device over USB while it sleeps lightly.
     awakeForUsb_ = now - startedAtUs_ < kAwakeAtStartUs || services_.power.ExternalPower();
     if (now - sleepLoggedAtUs_ >= kSleepLogIntervalUs) {
       LogLightSleep(now);
@@ -269,8 +257,8 @@ void App::Tick() noexcept {
   for (int count = 0; count < kMaxInputEventsPerTick && services_.input.Next(event); ++count) {
     usedAtUs_ = now;
 #if BN_TRACE_LEVEL >= 3
-    // The port timestamps input independently of this loop. A response
-    // starts at the same timestamp even if a busy turn delayed dispatch.
+    // The port records the time of the press, so this span shows how long the
+    // press waited for a turn.
     if (event.kind == core::InputEventKind::kPress || event.kind == core::InputEventKind::kHold) {
       const auto id = event.kind == core::InputEventKind::kPress ? kSpanPressToDispatch : kSpanHoldToDispatch;
       BN_TRACE_SPAN_SINCE(id, static_cast<std::uint32_t>(event.timeUs),
@@ -323,8 +311,6 @@ void App::Tick() noexcept {
     services_.input.TakeTouches();
   }
   if (sleepAsked_ && resting) {
-    // The panel is at rest and asleep, or the application can do nothing
-    // more with it.
     FinishTurn(services_.clock, now, screenUs);
     GoToSleep();
     return;
@@ -342,15 +328,15 @@ void App::Tick() noexcept {
     SampleMemory();
   }
 
-  // Trace goes out before the metrics, so what reaches the serial line stays
-  // in time order: the metrics are stamped now, after every record above.
+  // Sends the trace before the metrics, so that the serial line carries both in
+  // the order of their times.
   stream_.Pump();
 
   if (metricsDue) {
     stream_.SendMetrics(core::DefaultMetrics());
     nextMetricsUs_ = now + kMetricsIntervalUs;
   }
-  // Include pumping and sending metrics. This turn is in the next report.
+  // The next metrics report this turn, which includes the time to send these.
   FinishTurn(services_.clock, now, screenUs);
 }
 
@@ -369,18 +355,15 @@ bool App::StartPower(bool retry) noexcept {
 void App::OnPower(std::uint64_t pressedAtUs, bool held) noexcept {
   if (HasChecks()) {
     if (held) {
-      return;  // The checks run again at the press.
+      return;  // The press has already begun the checks.
     }
-    // The checks own the button. A card may have been put in since the
-    // last look, or taken out and put back. Starting storage again finds
-    // the card in either case, and changes nothing if the card that was
-    // there still answers.
+    // Finds a card that someone inserted after the last start. This changes
+    // nothing if the same card still answers.
     StartStorage();
     BeginChecks();
     return;
   }
-  // Only a hold puts the device to sleep, so that a bump of the button, in a
-  // bag or as the device is held, does not.
+  // A short press does nothing, because it can be an accident, such as in a bag.
   if (held) {
     BeginSleep(pressedAtUs);
   }
@@ -396,8 +379,8 @@ void App::BeginSleep(std::uint64_t askedAtUs) noexcept {
 void App::RestScreen(std::uint64_t askedAtUs) noexcept {
   sleepAsked_ = true;
   sleepAskedAtUs_ = askedAtUs;
-  // Input may keep polling through sleep, as on USB power on the Metalio.
-  // Waking starts a new run with the reader's saved choice.
+  // The input may keep polling after the run ends, as it does on a Metalio on
+  // USB power, and must not buzz then. The next run restores the saved setting.
   if (services_.haptics != nullptr) {
     services_.haptics->SetOn(false);
   }
@@ -438,12 +421,13 @@ void App::SleepIfUnused(std::uint64_t now) noexcept {
 }
 
 void App::SwitchOffIfLow(std::uint64_t now) noexcept {
+  // The power check has its own limit, so this one does not apply during checks.
   const std::uint16_t limitMv = services_.power.SwitchOffUnderMv();
   if (limitMv == 0 || sleepAsked_ || HasChecks()) {
     return;
   }
   if (now < nextLowReadingUs_) {
-    // A cable can come and go between two readings.
+    // Someone can connect and remove a cable between two readings.
     if (lowReadings_ != 0 && services_.power.ExternalPower()) {
       lowReadings_ = 0;
     }
@@ -453,8 +437,7 @@ void App::SwitchOffIfLow(std::uint64_t now) noexcept {
   if (!StartPower(true)) {
     return;
   }
-  // A reading that failed says nothing about the battery, so it neither
-  // counts nor begins the count again.
+  // A failed reading does not change the count.
   const core::BatteryReading battery = services_.power.Battery();
   if (services_.power.ExternalPower() || (battery.ok && battery.millivolts >= limitMv)) {
     lowReadings_ = 0;
@@ -463,8 +446,8 @@ void App::SwitchOffIfLow(std::uint64_t now) noexcept {
   if (!battery.ok || ++lowReadings_ < kLowReadings) {
     return;
   }
-  // Check before putting the screen to sleep. If SwitchOff() returns,
-  // GoToSleep() will still put the device to sleep.
+  // Must come before RestScreen(), after which the run always ends, even if
+  // USB power returns.
   if (!services_.power.ConfirmOnBattery()) {
     lowReadings_ = 0;
     return;
@@ -483,23 +466,19 @@ void App::SwitchOffIfLow(std::uint64_t now) noexcept {
 }
 
 void App::GoToSleep() noexcept {
-  // Trace times are the low half of the clock that timed the press, or the
-  // turn at which the application decided by itself.
   BN_TRACE_TOP_SPAN_SINCE(kSpanPressToSleep, static_cast<std::uint32_t>(sleepAskedAtUs_), 0);
-  // Sends everything first: on a device, nothing returns from sleep.
+  // On a device, Sleep() does not return.
   Flush();
   asleep_ = true;
   if (switchOff_) {
     services_.power.SwitchOff();
-    // Still on: the device sleeps instead, where it can, which draws less
-    // than staying awake.
+    // If SwitchOff() returns, the device is still on, so Sleep() below at least
+    // saves power.
   }
   services_.power.Sleep();
 }
 
 void App::ReadBattery() noexcept {
-  // A device with no gauge, or whose gauge measures no current, has only the
-  // voltage, and perhaps the gauge's percentage.
   const core::BatteryCurrent current = services_.power.Current();
   const core::BatteryReading voltage = services_.power.Battery();
   if (!voltage.ok) {
@@ -536,13 +515,12 @@ void App::ReadBattery() noexcept {
 }
 
 void App::StartLightSleep() noexcept {
-  // A port that cannot sleep lightly refuses, and the device stays awake.
   if (!services_.power.SetMode(core::PowerMode::kLightSleep)) {
     (void)stream_.SendText("power: the device stays awake while the book viewer waits for a press");
     return;
   }
-  // The port reads USB power once it has started, whatever its battery
-  // reading does.
+  // The port reads USB power only once it has started. It can do so even if
+  // Start() fails.
   (void)StartPower();
   lightSleep_ = true;
   sleepLogged_ = services_.power.Sleeping();
@@ -554,7 +532,6 @@ void App::StartLightSleep() noexcept {
 
 void App::LogLightSleep(std::uint64_t now) noexcept {
   const core::SleepStats stats = services_.power.Sleeping();
-  // Nothing for a minute without sleep, such as every minute on USB power.
   if (stats.sleeps != sleepLogged_.sleeps) {
     core::LogLine line;
     line.Text("power: asleep ")
@@ -570,8 +547,8 @@ void App::LogLightSleep(std::uint64_t now) noexcept {
 }
 
 void App::SampleMemory() noexcept {
-  // Traced because reading the largest free block walks the heap; how long
-  // that takes is worth seeing.
+  // The search for the largest free block walks the whole heap, which can be
+  // slow.
   BN_TRACE_SCOPE(kSpanSampleMemory);
   if (const std::optional<core::HeapStats> heap = services_.memory.Heap()) {
     heapFree.Set(heap->freeBytes);
@@ -592,8 +569,7 @@ void App::SendCrashReport() noexcept {
   for (int pieces = 0; crashReport_ != nullptr && pieces < kMaxCrashPiecesPerTick; ++pieces) {
     const std::size_t sent = stream_.SendCrashPiece(*crashReport_, crashSent_);
     if (sent == 0) {
-      // Either the serial line is full, and the next tick tries again, or
-      // the whole report has been sent.
+      // The serial line is full, or there is nothing left to send.
       if (crashSent_ >= core::EncodedCrashReportSize(*crashReport_)) {
         crashReport_ = nullptr;
       }

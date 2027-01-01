@@ -1,33 +1,29 @@
-# The Unicode Character Database's data on how a letter composes with the
-# marks after it, made into the tables that unicode/composition.h reads:
-# each character's canonical combining class, and the pairs of characters
-# that canonical composition combines into one (Unicode Standard Annex #15).
-# And its case mappings, made into the tables that unicode/case.h reads.
+# Builds tables from the Unicode Character Database:
 #
-# None of Unicode's data is in this repository. When the build is
-# configured, it downloads the files below from the Unicode Character
-# Database of the named version (cmake/BnDownload.cmake), and checks each
-# against its hash. During the build, composition.cmake extracts from them
-# each character's class and each pair of characters that composes, and
-# writes them out as C++ that composition.cpp packs into its tables as it
-# compiles. case.cmake does the same with the case mappings, for case.cpp.
-# The build downloads NormalizationTest.txt, Unicode's own test of
-# normalization, only when it builds the tests, which check the tables
-# against it. They check the case tables against UnicodeData.txt and
-# SpecialCasing.txt themselves.
+#   - for unicode/composition.h, each character's canonical combining class,
+#     and the pairs of characters that canonical composition combines into
+#     one (Unicode Standard Annex #15);
+#   - for unicode/case.h, the case mappings.
 #
-# BN_UNICODE_DIR is the folder that the build copies the files to, under
-# their own names.
+# Unicode's data is not in this repository. At configure time, the build
+# downloads the files below, of the version named below, and checks each
+# against its SHA-256 (cmake/BnDownload.cmake). During the build,
+# composition.cmake and case.cmake extract the data that the tables need and
+# write it as C++, which composition.cpp and case.cpp pack at compile time.
+# A build with tests also downloads NormalizationTest.txt, Unicode's own test
+# of normalization, and checks the mark composer against it. The tests check
+# the case tables against UnicodeData.txt and SpecialCasing.txt.
 #
-# To move to another version: change it and every hash together. The hashes
-# are the SHA-256 of the files as Unicode publishes them for that version.
+# BN_UNICODE_DIR is the folder to which the build copies the files.
+#
+# To use another version, change the version and every hash together.
 include(BnDownload)
 set(bn_unicode_version 17.0.0)
 set(bn_unicode_url "https://www.unicode.org/Public/${bn_unicode_version}/ucd")
 set(BN_UNICODE_DIR "${CMAKE_BINARY_DIR}/_deps/unicode" CACHE PATH
     "The folder the Unicode Character Database's files are copied to")
 
-# Fetches the file `name` of the database.
+# Copies the database's file `name` to BN_UNICODE_DIR.
 function(bn_unicode_fetch name hash)
   bn_download_to("${bn_unicode_url}/${name}" "${hash}" "${BN_UNICODE_DIR}/${name}")
 endfunction()
@@ -70,19 +66,16 @@ add_library(bn_unicode STATIC composition.cpp case.cpp "${bn_unicode_classes}" "
                               ${bn_unicode_cases})
 target_include_directories(bn_unicode PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(bn_unicode PRIVATE bn_options)
-# composition.cpp and case.cpp each pack a few thousand entries as they
-# compile, in single passes, well within the constant-evaluation steps that
-# GCC and clang allow. MSVC allows far fewer by default, so the build gives
-# it as many.
+# composition.cpp and case.cpp pack a few thousand entries at compile time.
+# That is well within the constant-evaluation steps that GCC and clang allow.
+# MSVC allows far fewer by default, so the build raises its limit.
 if(MSVC)
   target_compile_options(bn_unicode PRIVATE /constexpr:steps1048576)
 endif()
-# The version, for any code that reports which version the tables are of.
+# The version that unicode::Version() returns.
 target_compile_definitions(bn_unicode PRIVATE "BN_UNICODE_VERSION=\"${bn_unicode_version}\"")
-# Unicode's test of normalization, for the tests that check the tables
-# against it.
+# The paths of Unicode's files against which the tests check the mark composer
+# and the case tables.
 set_target_properties(bn_unicode PROPERTIES BN_NORMALIZATION_TEST "${BN_UNICODE_DIR}/NormalizationTest.txt")
-# And the files the case tables are made from, for the tests that check the
-# tables against them.
 set_target_properties(bn_unicode PROPERTIES BN_UNICODE_DATA "${BN_UNICODE_DIR}/UnicodeData.txt"
                                             BN_SPECIAL_CASING "${BN_UNICODE_DIR}/SpecialCasing.txt")

@@ -1,16 +1,15 @@
-# Each line of text ends in a line feed, in the repository and in every
-# checkout, including on Windows: the scripts and the tests expect it.
+# The scripts and the tests expect each line of text to end in a line feed,
+# in every checkout, including on Windows.
 * text=auto eol=lf
 
-# Except Windows' own scripts: its command interpreter misreads them
-# without a carriage return before each line feed.
+# The Windows command interpreter misreads its own scripts unless a carriage
+# return precedes each line feed.
 *.cmd text eol=crlf
 *.bat text eol=crlf
 
-# The fuzz inputs are bytes, in which a carriage return is a byte like any
-# other, so git checks them out exactly as they were written. git still
-# shows their changes as text.
+# A carriage return in a fuzz input is part of the input, so git checks these
+# files out unchanged. git still shows their changes as text.
 tests/fuzz/inputs/** -text
 
-# The repository keeps the test books byte for byte as they were fetched.
+# git must not change a byte of a test book.
 corpus/**/*.epub binary

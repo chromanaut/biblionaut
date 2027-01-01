@@ -1,7 +1,9 @@
 name: Firmware image trial
 
-# Leave ci.yml as the baseline until a cold pull beats the existing setup.
-# A PR can build and test locally on a runner but cannot publish a package.
+# Measures whether CI's firmware jobs would start faster from a Docker image
+# that contains ESP-IDF and the tools (docs/checks.md, Firmware image trial).
+# ci.yml does not use the image. A pull request builds and checks the image,
+# but only main publishes it.
 on:
   pull_request:
     paths: &inputs
@@ -72,7 +74,8 @@ jobs:
           echo "image=$digest" >> "$GITHUB_OUTPUT"
           echo "Published \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
 
-  # Each board gets a fresh machine with no layers from the publishing job.
+  # Each board runs on a fresh machine, which has none of the image's layers,
+  # so that the job measures a complete pull.
   benchmark:
     needs: publish
     runs-on: ubuntu-24.04

@@ -1,44 +1,40 @@
-# Writes the Unicode Character Database's case mappings as C++, each kind as
-# the lines of an array, for case.cpp to pack into its tables:
+# Extracts the case mappings from the Unicode Character Database, and writes
+# each kind as the lines of a C++ array, which case.cpp packs into its tables:
 #
 #   cmake -DDATA=UnicodeData.txt -DSPECIAL=SpecialCasing.txt -DUPPER=upper.inc
 #         -DLOWER=lower.inc -DTITLE=title.inc -DLONG=long.inc -P case.cmake
 #
-# UPPER and LOWER receive each character that UnicodeData.txt gives a simple
-# uppercase or lowercase mapping, with the character it maps to, in the
-# order of their numbers: `{0x0061, 0x0041},`.
+# UPPER and LOWER receive each character that has a simple uppercase or
+# lowercase mapping in UnicodeData.txt, and the character that it maps to, in
+# code point order: `{0x0061, 0x0041},`.
 #
 # TITLE receives each character whose simple titlecase mapping differs from
-# its uppercase mapping, with its titlecase mapping, in the same order:
-# `{0x01C4, 0x01C5},`. UnicodeData.txt leaves a character's titlecase field
-# empty where it is the uppercase mapping, and a character with neither maps
-# to itself, so for most characters the uppercase mapping is the titlecase
-# mapping too.
+# its uppercase mapping, and the titlecase mapping, in the same order:
+# `{0x01C4, 0x01C5},`. For every other character, the uppercase mapping is the
+# titlecase mapping too. A character without an uppercase mapping maps to
+# itself.
 #
-# LONG receives each mapping of SpecialCasing.txt that holds in every
-# language and context and maps a character to more than one character,
-# which UnicodeData.txt has no field for: the kind (0 uppercase, 1
-# lowercase, 2 titlecase), the character, and the two or three characters
-# it maps to, with a 0 after two, `{0, 0x00DF, 0x0053, 0x0053, 0x0000},`,
-# sorted by kind and then by character. The script leaves out the mappings
-# that SpecialCasing.txt gives with a condition: the final sigma, and those
-# of Lithuanian, Turkish and Azeri. Each mapping of the file that holds
-# everywhere and maps to one character is the same as UnicodeData.txt's, as
-# the tests check.
+# LONG receives each mapping of SpecialCasing.txt to two or three characters
+# that applies in every language and context: the kind (0 uppercase,
+# 1 lowercase, 2 titlecase), the character, and the characters that it maps
+# to, with a 0 in place of a missing third:
+# `{0, 0x00DF, 0x0053, 0x0053, 0x0000},`. The lines are in order of kind, and
+# then of character. The script leaves out the mappings that have a condition:
+# the final sigma, and those of Lithuanian, Turkish, and Azeri. It also leaves
+# out a mapping to one character, because UnicodeData.txt has the same mapping
+# (the tests check this).
 #
-# This script does the work during the build, rather than case.cpp doing it
-# as it compiles, because a compiler limits the number of steps it spends on
-# what it computes while compiling, and some compilers allow fewer steps
-# than this work takes.
+# A script does this work, and not constexpr code in case.cpp, because some
+# compilers allow fewer constant-evaluation steps than the work needs.
 #
-# A script that runs by itself has the policies of no version of CMake
-# unless it names one. This one names the oldest version that the builds
-# that run it require (the firmware's).
+# A script that `cmake -P` runs must state a CMake version. Otherwise CMake sets
+# no policies. This script states the oldest version that its builds require
+# (the firmware's).
 cmake_minimum_required(VERSION 3.22)
 
-# The fields of UnicodeData.txt before the three case mappings, the twelfth
-# to the fourteenth: the character, and eleven more. CMake's regular
-# expressions have no counted repetition.
+# Matches the fields of UnicodeData.txt before the three case mappings: the
+# character, and eleven more. CMake's regular expressions have no counted
+# repetition.
 set(field "[^;]*;")
 set(before "^([0-9A-F]+);${field}${field}${field}${field}${field}${field}${field}${field}${field}${field}${field}")
 
@@ -52,8 +48,9 @@ file(STRINGS "${DATA}" titled REGEX "${before}[0-9A-F]*;[0-9A-F]*;[0-9A-F]+$")
 list(TRANSFORM titled REPLACE "${before}([0-9A-F]*);[0-9A-F]*;([0-9A-F]+)$" "\\1 x\\2 \\3")
 set(title "")
 foreach(line IN LISTS titled)
-  # The character, its uppercase mapping (after an x, so that an empty one is
-  # still a field), and its titlecase mapping.
+  # The character, its uppercase mapping, and its titlecase mapping. An x
+  # before the uppercase mapping keeps an empty mapping as an element of the
+  # list.
   string(REPLACE " " ";" parts "${line}")
   list(GET parts 0 character)
   list(GET parts 1 uppercase)
@@ -67,7 +64,8 @@ foreach(line IN LISTS titled)
   endif()
 endforeach()
 
-# A number in hexadecimal as six digits, so that sorting text sorts numbers.
+# Sets `var` to the hexadecimal number `hex` with six digits, so that the order
+# of the text is the order of the numbers.
 function(bn_six hex var)
   string(LENGTH "${hex}" length)
   math(EXPR missing "6 - ${length}")
@@ -75,8 +73,8 @@ function(bn_six hex var)
   set(${var} "${zeros}${hex}" PARENT_SCOPE)
 endfunction()
 
-# The lines of SpecialCasing.txt that give no condition: the character, then
-# its lowercase, titlecase and uppercase mappings, and then the comment.
+# The lines of SpecialCasing.txt without a condition: the character, its
+# lowercase, titlecase, and uppercase mappings, and the comment.
 file(STRINGS "${SPECIAL}" special REGEX "^[0-9A-F]+; [0-9A-F ]*; [0-9A-F ]*; [0-9A-F ]*; #")
 list(TRANSFORM special REPLACE "^([0-9A-F]+); ([0-9A-F ]*); ([0-9A-F ]*); ([0-9A-F ]*); #.*$" "\\1,\\4,\\2,\\3")
 set(long "")

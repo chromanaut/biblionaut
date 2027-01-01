@@ -1,33 +1,30 @@
-# The font files of the presets (tools/font/presets): the typefaces from
-# which a fonts image can be made without anyone supplying fonts of their
-# own. Each is under the SIL Open Font License 1.1, and THIRD_PARTY.md lists
-# what that license requires of a firmware distributed with an image made
-# from them. So the build also downloads each typeface's license file, with
-# its copyright notice, for the notices that go with an image.
+# The font files of the presets (tools/font/presets). With them, the build can
+# make a fonts image without fonts of your own. Each typeface is under the SIL
+# Open Font License 1.1. THIRD_PARTY.md lists what that license requires of a
+# firmware that is distributed with such an image. The build also downloads
+# each typeface's license file, for the notices that go with an image.
 #
-# None of them is in this repository, and the build downloads none of them
-# when it is configured. It downloads a file when it builds something that
-# needs the file (the `fonts` target, tools/font/CMakeLists.txt). It
-# downloads the file from its typeface's own repository at the named commit,
-# into the downloads folder that every build of the checkout shares
-# (cmake/BnDownload.cmake), and checks it against its hash.
+# The fonts are not in this repository. The build downloads a file when a
+# target first needs it, such as `fonts` (tools/font/CMakeLists.txt), and not
+# at configure time. It downloads the file from the typeface's own repository
+# at the commit named below, and checks it against its SHA-256
+# (cmake/BnDownload.cmake).
 #
-# BN_FONTS_DIR is the folder that the build copies them to, with each family
-# in its own subfolder. Another build can point BN_FONTS_DIR at the folder
+# BN_FONTS_DIR is the folder to which the build copies the files, with a
+# subfolder for each family. Another build can set BN_FONTS_DIR to the folder
 # of a build that already has them.
 #
-# This directory gives whoever adds it two lists for each family below, of
-# the files as they are once downloaded: its font files,
-# BN_FONT_FILES_<family>, and its license files, BN_FONT_LICENSES_<family>.
+# For each family, this file defines two lists in the scope that adds this
+# directory: BN_FONT_FILES_<family>, the paths of the font files, and
+# BN_FONT_LICENSES_<family>, the paths of the license files.
 #
-# To move a family to another commit: change the commit and the hashes of
-# its files together. The hashes are the SHA-256 of the files as they are
-# at that commit.
+# To use another commit of a family, change the commit and the hashes of its
+# files together.
 include(BnDownload)
 set(BN_FONTS_DIR "${CMAKE_BINARY_DIR}/_deps/fonts" CACHE PATH "The folder the presets' font files are copied to")
 
-# Has the build copy one file to BN_FONTS_DIR/`file` when something needs it,
-# and adds it to the list `list`.
+# Adds a rule that copies the file at `url` to BN_FONTS_DIR/`file`, and
+# appends that path to the list `list`.
 function(bn_font_download list file url hash)
   set(path "${BN_FONTS_DIR}/${file}")
   add_custom_command(
@@ -48,14 +45,15 @@ macro(bn_font_file family url hash)
   bn_font_download(BN_FONT_FILES_${family} "${family}/${bn_font_name}" "${url}" ${hash})
 endmacro()
 
-# Adds a license file of `family`, which the build names `name`.
+# Adds a license file of `family`, which the build saves as `name`.
 macro(bn_font_license family name url hash)
   bn_font_download(BN_FONT_LICENSES_${family} "${family}/${name}" "${url}" ${hash})
 endmacro()
 
-# Noto Serif, Noto Sans and Noto Sans Mono; and Noto Sans Math, Noto Sans
-# Symbols and Noto Sans Symbols 2, the fallback for symbols
-# (tools/font/presets/symbols.preset).
+# Noto Serif, Noto Sans, and Noto Sans Mono. Noto Sans Math, Noto Sans
+# Symbols, and Noto Sans Symbols 2 are the fallback for symbols
+# (tools/font/presets/symbols.preset). Noto Sans Hebrew and the files after it
+# are the script fonts of the fonts partition (docs/fonts.md).
 set(bn_noto_url "https://raw.githubusercontent.com/notofonts/notofonts.github.io/d14cc173a70dc57962ed2d4ad278fc9df83bf9f3")
 bn_font_file(noto "${bn_noto_url}/fonts/NotoSerif/unhinted/ttf/NotoSerif-Regular.ttf"
              a15cfbbc1539d707115111d672d590a3d70d4f74b4c0a315956da20ae19a14e1)
@@ -116,7 +114,7 @@ bn_font_file(noto "${bn_noto_url}/fonts/NotoSansGeorgian/unhinted/ttf/NotoSansGe
 bn_font_license(noto noto-license.txt "${bn_noto_url}/fonts/LICENSE"
                 f2095b08bed08b23a6fe26112fcd679a2bee3f002eef077eb05d215ed1051bd8)
 
-# IBM Plex Serif, Sans and Mono.
+# IBM Plex Serif, Sans, and Mono.
 set(bn_plex_url "https://raw.githubusercontent.com/IBM/plex/ba3013d72a8419a22c758cc51c44e04ac7ea565b")
 bn_font_file(plex "${bn_plex_url}/packages/plex-serif/fonts/complete/ttf/IBMPlexSerif-Regular.ttf"
              6c490ccd38e856c674e0d163f3f40742a75058b7b935998dbfbc1745ba54e474)
@@ -141,7 +139,7 @@ bn_font_file(plex "${bn_plex_url}/packages/plex-mono/fonts/complete/ttf/IBMPlexM
 bn_font_license(plex plex-license.txt "${bn_plex_url}/LICENSE.txt"
                 7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da)
 
-# Source Serif 4, Source Sans 3 and Source Code Pro.
+# Source Serif 4, Source Sans 3, and Source Code Pro.
 set(bn_source_serif_url "https://raw.githubusercontent.com/adobe-fonts/source-serif/80d3f8894c09c937bebfa9011247d2e1c79fd6f4")
 bn_font_file(source "${bn_source_serif_url}/TTF/SourceSerif4-Regular.ttf"
              e5a4ee6a3d87bb9024796be390c6771e2a0eb1883dae25effaf57ca01668e24b)
@@ -181,7 +179,8 @@ bn_font_file(courier-prime "${bn_courier_url}/fonts/ttf/CourierPrime-Bold.ttf"
 bn_font_license(courier-prime courier-prime-license.txt "${bn_courier_url}/OFL.txt"
                 9a755af092b494944c99f471be6fddd19b006a448fefdc4717e4ee0aa09a97b0)
 
-# Barlow supplies only the interface of the optional built-in font pack.
+# Barlow, for the interface text in the image that the target `fonts` makes
+# (tools/font/presets/builtin.preset).
 set(bn_barlow_url "https://raw.githubusercontent.com/google/fonts/6d63f9ffb47704699f74fed2aa77f378bd908081/ofl/barlow")
 bn_font_file(barlow "${bn_barlow_url}/Barlow-Regular.ttf"
              95aa02c7c43096e0dd44d787ba6216864a67157e402adab59b35572e0c1577ea)
@@ -192,20 +191,19 @@ bn_font_file(barlow "${bn_barlow_url}/Barlow-Italic.ttf"
 bn_font_license(barlow barlow-license.txt "${bn_barlow_url}/OFL.txt"
                 186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f)
 
-# Defines a target for each family (bn_font_files_noto and so on), so that
-# the downloads above are part of the build, and passes the lists to
-# whoever added this directory.
+# Defines a target for each family, such as bn_font_files_noto, that downloads
+# its files, and passes the lists to the scope that added this directory.
 foreach(family noto plex source courier-prime barlow)
   add_custom_target(bn_font_files_${family} DEPENDS ${BN_FONT_FILES_${family}} ${BN_FONT_LICENSES_${family}})
   set(BN_FONT_FILES_${family} "${BN_FONT_FILES_${family}}" PARENT_SCOPE)
   set(BN_FONT_LICENSES_${family} "${BN_FONT_LICENSES_${family}}" PARENT_SCOPE)
 endforeach()
 
-# The tests check how bn-font reads kerning on two real fonts that kern:
-# Noto Serif Italic, which kerns Greek with different lookups from Latin,
-# and Noto Sans Regular, which has a rule that an image cannot hold. They
-# also check a fallback that draws from two files, Noto Sans Regular and
-# Courier Prime. The X4 paragraph comparison uses Noto Serif Regular.
+# The tests check how bn-font reads kerning from two real fonts. Noto Serif
+# Italic kerns Greek with different lookups from Latin, and Noto Sans Regular
+# has a rule that a fonts image cannot hold. The tests also use Noto Sans
+# Regular, with Courier Prime, for a fallback that draws from two files. The
+# X4 paragraph comparison uses Noto Serif Regular.
 set(BN_FONT_FILES_TESTS "${BN_FONTS_DIR}/noto/NotoSerif-Italic.ttf" "${BN_FONTS_DIR}/noto/NotoSans-Regular.ttf"
     "${BN_FONTS_DIR}/noto/NotoSerif-Regular.ttf")
 set(BN_FONT_FILES_TESTS "${BN_FONT_FILES_TESTS}" PARENT_SCOPE)

@@ -1,34 +1,33 @@
-# Writes the Unicode Character Database's data on composition as C++, each
-# kind as the lines of an array, for composition.cpp to pack into its
-# tables:
+# Extracts the data for canonical composition from the Unicode Character
+# Database, and writes each kind as the lines of a C++ array, which
+# composition.cpp packs into its tables:
 #
 #   cmake -DDATA=UnicodeData.txt -DEXCLUSIONS=CompositionExclusions.txt
 #         -DCLASSES=classes.inc -DPAIRS=pairs.inc -P composition.cmake
 #
 # CLASSES receives each character whose canonical combining class is not 0,
-# with the class, in the order of their numbers: `{0x0300, 230},`.
+# and the class, in code point order: `{0x0300, 230},`.
 #
 # PAIRS receives each pair of characters that canonical composition combines
-# into one (a primary composite, UAX #15): the composite, and the two
-# characters of its canonical decomposition, `{0x00C0, 0x0041, 0x0300},`,
-# sorted by the second character and then by the first. Of the characters
-# whose canonical decomposition is two characters, the script leaves out
-# those that CompositionExclusions.txt names, those that have a class, and
-# those whose decomposition begins with a character that has a class.
-# UnicodeData.txt marks a decomposition that is not canonical with a tag in
-# angle brackets, and gives a range of characters by its first and last
-# character, and no character in such a range has a class or a
-# decomposition. The script extracts neither kind of line.
+# into one, a primary composite (UAX #15). Each line has the composite and the
+# two characters of its canonical decomposition, `{0x00C0, 0x0041, 0x0300},`.
+# The lines are in order of the second character, and then of the first.
 #
-# This script does the work during the build, rather than composition.cpp
-# doing it as it compiles, because a compiler limits the number of steps it
-# spends on what it computes while compiling, and some compilers allow fewer
-# steps than this work takes.
+# Of the characters whose canonical decomposition has two characters, the
+# script leaves out those that CompositionExclusions.txt names, those whose own
+# class is not 0, and those whose decomposition begins with a character whose
+# class is not 0. It also skips each decomposition that UnicodeData.txt marks
+# with a tag in angle brackets, because those are not canonical. UnicodeData.txt
+# lists only the first and last character of some ranges. The script needs
+# nothing from those ranges, because the file gives them no class other than 0
+# and no decomposition.
 #
-# A script that runs by itself has the policies of no version of CMake
-# unless it names one, and so reads `if(... IN_LIST ...)` as CMake before
-# 3.3 did. This one names the oldest version that the builds that run it
-# require (the firmware's).
+# A script does this work, and not constexpr code in composition.cpp, because
+# some compilers allow fewer constant-evaluation steps than the work needs.
+#
+# A script that `cmake -P` runs must state a CMake version. Otherwise CMake sets
+# no policies, and reads `if(... IN_LIST ...)` as versions before 3.3 did. This
+# script states the oldest version that its builds require (the firmware's).
 cmake_minimum_required(VERSION 3.22)
 
 file(STRINGS "${DATA}" class_lines REGEX "^[0-9A-F]+;[^;]*;[^;]*;[1-9][0-9]*;")
@@ -43,7 +42,8 @@ endforeach()
 file(STRINGS "${EXCLUSIONS}" excluded REGEX "^[0-9A-F]+")
 list(TRANSFORM excluded REPLACE "^([0-9A-F]+).*$" "\\1")
 
-# A number in hexadecimal as six digits, so that sorting text sorts numbers.
+# Sets `var` to the hexadecimal number `hex` with six digits, so that the order
+# of the text is the order of the numbers.
 function(bn_six hex var)
   string(LENGTH "${hex}" length)
   math(EXPR missing "6 - ${length}")

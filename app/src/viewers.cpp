@@ -19,9 +19,8 @@ namespace bn::reader {
 
 namespace {
 
-// Gives the application a viewer to show, and returns the viewer if the
-// application took it. The application destroys a viewer that it does not
-// take.
+// Makes `viewer` the application's screen, and returns it. Returns null if the
+// allocation failed, or if the application refused the viewer and deleted it.
 template <typename Viewer>
 Viewer* Shown(App& app, Viewer* viewer) noexcept {
   return app.Show(viewer) ? viewer : nullptr;
@@ -107,11 +106,11 @@ ScreenSwitcher* ViewBookSwitcher(App& app, bool tour, std::string_view justify, 
   viewer->UseButtonRow(device.buttonRow);
   viewer->NameDevice(device.deviceName, device.serialNumber);
   viewer->SleepAfter(sleepAfterUs.value_or(BookViewer::kSleepAfterUs));
-  // An alignment asked for wins over the one the settings keep.
+  // Overrides the saved setting.
   if (!justify.empty()) {
     viewer->Justify(justification);
   }
-  // Without PSRAM, the importer does not fit beside the viewer.
+  // Without PSRAM, the importer and the viewer do not both fit in memory.
   if (device.heapPsramBytes < epub::kLeastPsramBytes) {
     viewer->GiveUpMemoryToImport();
   }

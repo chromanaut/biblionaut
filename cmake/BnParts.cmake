@@ -1,8 +1,8 @@
-# The portable parts, in dependency order. Used by the host build and by the
-# device build (app/firmware), so both compile the parts from one definition.
+# Adds the portable parts, in dependency order. The host build and the
+# firmware build (app/firmware) both use this definition.
 #
-# Dependency rules. Each part can only include headers
-# from the parts it links, because every part has its own include directory:
+# Every part has its own include directory, so a part can include headers only
+# from the parts that it links (docs/architecture.md):
 #
 #   app/desktop, app/firmware  ->  app, checks, hw (the entry points)
 #   app/firmware (book viewer), tools/font, bn_font_trials -> fonts
@@ -17,18 +17,17 @@
 #   epub, layout, draw  ->  core (never hw)
 #   hw        ->  core
 #
-# A part may also include what the parts it links pass on: library, for
-# example, uses books, ui, and core.
+# A part also passes on the parts that it links: library, for example, uses
+# books, ui, and core.
 #
-# hw is not added here: the host build adds the desktop port (hw/), the device
-# build adds device support as an ESP-IDF component
-# (app/firmware/components/bn_hw).
+# The caller adds hw: the host build adds the desktop port (hw/), and the
+# firmware build adds an ESP-IDF component (app/firmware/components/bn_hw).
 #
-# Before the parts, bn_add_portable_parts adds the third-party code they
-# use, which the files under third_party/ fetch and build: expat, for epub;
-# Unicode's composition tables, for epub and layout; and the table of American
-# English hyphenation patterns, for books and checks, which bn-hyphen generates
-# during the build. The caller sets BN_HYPHEN to the bn-hyphen to run
+# bn_add_portable_parts first adds the third-party code that the parts use:
+# expat for epub, Unicode's composition and case tables for epub and layout,
+# and the American English hyphenation table for books, reader, and checks.
+# bn-hyphen generates that table during the build. Before the call, set
+# BN_HYPHEN to the bn-hyphen program to run
 # (third_party/hyph-en-us/CMakeLists.txt).
 function(bn_add_portable_parts binary_root)
   add_subdirectory("${BN_ROOT}/third_party/expat" "${binary_root}/third_party/expat")

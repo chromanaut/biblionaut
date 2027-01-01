@@ -10,12 +10,8 @@
 namespace bn::unicode {
 namespace {
 
-// The data that case.cmake extracted from Unicode's data, as it wrote it:
-// the characters with a simple uppercase or lowercase mapping, in order;
-// the characters whose titlecase mapping is not their uppercase mapping;
-// and the mappings to more than one character, by kind and then by
-// character. The program holds only the tables that the code below packs
-// from them.
+// The mappings as case.cmake writes them, in the order that it documents. The
+// program contains only the tables that the code below packs from them.
 struct RawMapping {
   std::uint32_t character;
   std::uint32_t mapped;
@@ -25,7 +21,7 @@ struct RawLong {
   std::uint32_t character;
   std::uint32_t first;
   std::uint32_t second;
-  std::uint32_t third;  // 0 where the character maps to two.
+  std::uint32_t third;  // 0 if the character maps to two.
 };
 constexpr auto kRawUpper = std::to_array<RawMapping>({
 #include "case_upper.inc"
@@ -40,19 +36,19 @@ constexpr auto kRawLong = std::to_array<RawLong>({
 #include "case_long.inc"
 });
 
-// A plane of 65,536 characters, within which every mapping stays.
+// The bits of a character's position in its plane of 65,536 characters. Every
+// mapping stays in its character's plane (Fits(), below).
 constexpr std::uint32_t kPlaneMask = 0xFFFF;
 
-// The difference between a character and what it maps to, modulo the
-// plane's size: added to the character's place in its plane, it gives the
-// place of the character it maps to.
+// Returns the distance from a character to the character that it maps to,
+// modulo the plane's size.
 constexpr std::uint16_t DeltaOf(const RawMapping& m) { return static_cast<std::uint16_t>(m.mapped - m.character); }
 
-// The runs of a mapping: characters one after another, or every other one,
-// that each map to the character the same distance away. Each run's head
-// packs its first character (from bit 8), its length less one (seven bits
-// from bit 1), and whether it takes every other character (bit 0). Its
-// delta is at the same index of `deltas`.
+// The runs of a mapping. A run is a series of consecutive characters, or of
+// every other character, that all map the same distance away. Each run's head
+// packs its first character (from bit 8), its length minus one (seven bits
+// from bit 1), and whether the run has only every other character (bit 0).
+// The distance is at the same index in `deltas`.
 constexpr std::uint32_t kFirstShift = 8;
 constexpr std::uint32_t kLengthShift = 1;
 constexpr std::uint32_t kMostRun = 128;
@@ -64,8 +60,8 @@ struct Runs {
   std::size_t count = 0;
 };
 
-// The runs of a mapping, in an array as large as the mapping, of which the
-// first `count` are used.
+// Returns the runs of a mapping, in an array as large as the mapping. The first
+// `count` are in use.
 template <std::size_t N>
 constexpr Runs<N> MakeRuns(const std::array<RawMapping, N>& raw) {
   Runs<N> runs;
@@ -105,7 +101,7 @@ constexpr Runs<N> MakeRuns(const std::array<RawMapping, N>& raw) {
   return runs;
 }
 
-// The runs of a mapping, in arrays of their own size.
+// The runs of a mapping, in arrays of exactly the size that they need.
 template <std::size_t N>
 struct RunTable {
   std::array<std::uint32_t, N> heads{};
@@ -125,10 +121,9 @@ constexpr auto kUpper = Packed<kRawUpper>();
 constexpr auto kLower = Packed<kRawLower>();
 constexpr auto kTitle = Packed<kRawTitle>();
 
-// The mappings to more than one character: in the order of kRawLong, each
-// as the character and the characters it maps to, with a 0 after the
-// second where there are two. kLongFrom[kind] is the index at which a
-// kind's mappings begin, and kLongFrom[kind + 1] where they end.
+// A mapping to two or three characters, with a 0 in place of a missing third.
+// kLong has the order of kRawLong. The mappings of a kind begin at the index
+// kLongFrom[kind] and end before kLongFrom[kind + 1].
 struct LongMapping {
   std::uint16_t character;
   std::array<std::uint16_t, 3> mapped;
@@ -156,9 +151,7 @@ constexpr auto kLongFrom = [] {
   return from;
 }();
 
-// Whether the extracted data is in order and fits the packing, so that the
-// packing loses nothing. The static_assert below checks it as the program
-// compiles; the tests check the tables against Unicode's own files.
+// Returns whether the mappings are in order and the packing can hold them.
 template <std::size_t N>
 constexpr bool MappingsFit(const std::array<RawMapping, N>& raw) {
   for (std::size_t i = 0; i < N; ++i) {
@@ -191,8 +184,8 @@ static_assert(std::to_underlying(Case::kUpper) == 0 && std::to_underlying(Case::
                   std::to_underlying(Case::kTitle) == 2,
               "case.cmake numbers the kinds of the long mappings as Case does");
 
-// What a run of `table` maps `character` to, or nothing if no run holds
-// it.
+// Returns the character that a run of `table` maps `character` to, or nullopt
+// if no run contains it.
 template <std::size_t N>
 std::optional<std::uint32_t> RunMapped(const RunTable<N>& table, std::uint32_t character) noexcept {
   const auto at = std::ranges::upper_bound(

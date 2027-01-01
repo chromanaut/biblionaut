@@ -1,17 +1,13 @@
 name: Conflicts
 
 # On every push to main, this workflow cancels the unfinished runs of each
-# open pull request that now conflicts with main
-# (tools/stop-conflicting-runs.py; docs/checks.md, Pull requests that
-# conflict with main). Such a run tests a merge with an older main, and the
-# pull request cannot merge until someone pushes to it, which starts a new
-# run, so the old run would only hold runners, the project's Mac among them.
-# GitHub works out whether a pull request conflicts only when asked, so a run
-# takes from a few seconds to about two minutes, on GitHub's own runner.
+# open pull request that conflicts with main (tools/stop-conflicting-runs.py;
+# docs/checks.md, Pull requests that conflict with main). Such a run tests a
+# merge with an older main. The pull request needs a push before it can merge,
+# and that push starts a new run, so the old run only occupies runners.
 #
-# Only a push to main or a person starts this workflow, never a pull
-# request, so no code from a pull request runs with its permission to cancel
-# runs.
+# A pull request must never start this workflow: its code would run with this
+# workflow's permission to cancel runs.
 #
 #   gh workflow run conflicts.yml     # to run it now
 
@@ -20,8 +16,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# A newer push to main cancels the run in progress, and the newer run asks
-# about every pull request again.
+# A newer push to main cancels the run in progress, because the newer run
+# checks every open pull request again.
 concurrency:
   group: conflicts
   cancel-in-progress: true

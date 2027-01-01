@@ -6,9 +6,9 @@
 #   BN_VERSION_STRING  the release and the commit, for example
 #                      "0.1.0-dev+5e068ca", for the name of a file
 #
-# The last two go stale until CMake configures the build again. The version that
-# the program reports does not: cmake/write_version.cmake reads the commit at
-# every build.
+# After a commit, BN_COMMIT_TIME and BN_VERSION_STRING are out of date until
+# CMake configures the build again. The version that the program reports stays
+# current, because cmake/write_version.cmake reads the commit at every build.
 set(BN_VERSION_BASE "0.1.0-dev")
 
 find_package(Git QUIET)

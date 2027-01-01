@@ -1,11 +1,13 @@
-# Writes the version header (settings/version.h). reader/CMakeLists.txt runs this
-# script at every build, because a commit, a pull or an edit does not make CMake
-# configure the build again. The script rewrites the file only when the version
-# changes, so an unchanged build compiles nothing.
+# Writes build_version.h, which settings/src/version.cpp includes.
+# settings/CMakeLists.txt runs this script at every build, because CMake does
+# not configure the build again after a commit, a pull, or an edit. The script
+# rewrites the header only if the version changes, so that an unchanged build
+# compiles nothing.
 #
 #   cmake -DBN_ROOT=... -DBN_GIT=... -DBN_RELEASE=... -DBN_HEADER=... -P write_version.cmake
 #
-# BN_GIT may be empty. Outside a Git checkout, the commit is "unknown".
+# BN_GIT may be empty. Without Git, or outside a Git checkout, the script
+# writes "unknown" as the commit.
 cmake_minimum_required(VERSION 3.22)
 
 set(commit "unknown")
@@ -19,9 +21,9 @@ if(BN_GIT)
     OUTPUT_STRIP_TRAILING_WHITESPACE
     ERROR_QUIET
     RESULT_VARIABLE head_result)
-  # Without the optional locks, so that a build never blocks another Git command.
-  # Untracked files do not count as changes: a source file is part of the build
-  # only if a tracked file names it.
+  # --no-optional-locks keeps a build from blocking another Git command.
+  # Untracked files do not count as changes, because a source file is part of
+  # the build only if a tracked file names it.
   execute_process(
     COMMAND "${BN_GIT}" --no-optional-locks status --porcelain --untracked-files=no
     WORKING_DIRECTORY "${BN_ROOT}"

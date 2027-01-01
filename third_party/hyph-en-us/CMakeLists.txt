@@ -1,29 +1,29 @@
-# TeX's hyphenation patterns for American English, made into the table that
-# layout/hyphenator.h reads, labeled with the language `en-US`, and compiled
-# in among the built-in tables (hyphenation/built_in.h).
+# Builds the American English hyphenation table, labeled `en-US`, from TeX's
+# patterns, and compiles it in as a built-in table (hyphenation/built_in.h).
+# layout/hyphenator.h reads the table.
 #
-# None of the patterns are in this repository. When the build is
-# configured, it downloads the two files below from the sources of the
-# hyph-utf8 package at the named commit (cmake/BnDownload.cmake), and
-# checks each against its hash. They are the package's plain-text form of
-# hyph-en-us.tex, whose header gives the terms: the patterns, and the words
-# written out with their breaks. During the build, bn-hyphen packs them into
-# a table, bytes.cmake writes the table out as numbers, and
-# american_english.cpp includes those numbers as an array.
+# The patterns are not in this repository. At configure time, the build
+# downloads two files from the hyph-utf8 package's repository at the commit
+# named below, and checks each against its SHA-256 (cmake/BnDownload.cmake).
+# The files are the package's plain-text form of hyph-en-us.tex, whose header
+# states the license. One has the patterns. The other has the exceptions,
+# which are words written out with their hyphenation points. During the
+# build, bn-hyphen packs both files into a table, bytes.cmake writes the
+# table's bytes as numbers, and american_english.cpp includes those numbers
+# as an array.
 #
-# Whoever adds this directory names, in BN_HYPHEN, the bn-hyphen that packs
-# them, as a target or a path. BN_HYPHEN_DEPENDS names anything that
-# must be built first. The host build passes the bn-hyphen it builds
-# (tools/). The firmware build compiles one for the computer it is building
-# on (app/firmware/CMakeLists.txt).
+# Before you add this directory, set BN_HYPHEN to the bn-hyphen that packs the
+# patterns, as a target or a path, and BN_HYPHEN_DEPENDS to anything that the
+# build must make first. The host build passes the bn-hyphen that it builds
+# (tools/). The firmware build passes a bn-hyphen that it compiles for the
+# build computer (app/firmware/CMakeLists.txt).
 #
-# BN_HYPH_EN_US_DIR is the folder that the build copies the two files to,
-# under their own names. Another build can point BN_HYPH_EN_US_DIR at the
-# folder of a build that already has them, as the firmware build does for
-# the build of bn-hyphen that it makes.
+# BN_HYPH_EN_US_DIR is the folder to which the build copies the two files.
+# Another build can set BN_HYPH_EN_US_DIR to the folder of a build that
+# already has them. The firmware build does so for the separate build that
+# compiles its bn-hyphen.
 #
-# To move to another commit: change it and both hashes together. The
-# hashes are the SHA-256 of the files as they are at that commit.
+# To use another commit, change the commit and both hashes together.
 if(NOT BN_HYPHEN)
   message(FATAL_ERROR "third_party/hyph-en-us needs BN_HYPHEN: the bn-hyphen that packs the patterns.")
 endif()
@@ -36,7 +36,7 @@ set(bn_hyph_url
 set(BN_HYPH_EN_US_DIR "${CMAKE_BINARY_DIR}/_deps/hyph-en-us" CACHE PATH
     "The folder the American English hyphenation patterns are copied to")
 
-# Fetches the file `name` of the package's patterns.
+# Copies the package's file `name` to BN_HYPH_EN_US_DIR.
 function(bn_hyph_fetch name hash)
   bn_download_to("${bn_hyph_url}/${name}" "${hash}" "${BN_HYPH_EN_US_DIR}/${name}")
 endfunction()
@@ -44,8 +44,8 @@ endfunction()
 bn_hyph_fetch(hyph-en-us.pat.txt 0f57318b878b132547ae92db39a6e1d1cf2a05d9008874955d6ecb910007a463)
 bn_hyph_fetch(hyph-en-us.hyp.txt 5e785c27e151f878c312991d937b5582615b77737ab30bac413d5967d6aa21da)
 
-# The minimum numbers of letters before a break and after one are the ones
-# the file states (hyphenmins: 2 and 3).
+# --left and --right are the fewest letters before and after a hyphenation
+# point, as hyph-en-us.tex states them (hyphenmins).
 set(bn_hyph_table "${CMAKE_CURRENT_BINARY_DIR}/american_english.bnhy")
 set(bn_hyph_bytes "${CMAKE_CURRENT_BINARY_DIR}/american_english_bytes.inc")
 add_custom_command(
@@ -63,6 +63,6 @@ add_custom_command(
 add_library(bn_hyph_en_us STATIC american_english.cpp "${bn_hyph_bytes}")
 target_include_directories(bn_hyph_en_us PUBLIC include PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(bn_hyph_en_us PRIVATE bn_options)
-# The table as a file, for anything that passes the same table to bn-lines
-# or bn-hyphen (the end-to-end tests do).
+# The path of the table's file. The tests read the file, or pass it to a tool
+# such as bn-lines.
 set_target_properties(bn_hyph_en_us PROPERTIES BN_TABLE_FILE "${bn_hyph_table}")

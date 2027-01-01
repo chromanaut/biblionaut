@@ -27,20 +27,22 @@
 
 namespace bn::reader {
 
-// The screens that the application shows for reading books, as the one Screen
-// that App::Show() takes (docs/screens.md). The screen switcher owns the desk,
-// the shelf and the settings session that its screens use. It passes each call
-// from the application to the screen that has the panel.
+// The screen that the application runs for reading books (App::Show()). It owns
+// the book viewer, the library, and the screen of the Settings and Stats tabs,
+// and passes each call from the application to the screen that has the panel. It
+// also owns what those screens share: the desk, the book shelf, the settings
+// session, and the workspace. docs/screens.md explains the design.
 //
-// The desk, the book viewer and the library are one block of the heap. On a device
-// without PSRAM, the order in which the screens allocate the rest of their memory
-// decides how the heap is split up, and so which chapters can be imported
-// (reader/page_memory.h). The settings' screen has a block of its own, only while
-// it shows, so that reading a book never pays for it.
+// Set the switcher up before Start(). ViewBook() (app/viewers.h) does this for
+// an application.
+//
+// The switcher is one block of the heap, except the screen of the Settings and
+// Stats tabs, which it allocates only while that screen has the panel. On a
+// device without PSRAM, the order in which the screens allocate the rest of
+// their memory decides which chapters can be imported (reader/page_memory.h).
 class ScreenSwitcher final : public ui::Screen {
  public:
-  // The parameters are the book viewer's (reader/book_viewer.h), and the display
-  // and the fonts image's bytes are the desk's.
+  // The book viewer's header explains the parameters (reader/book_viewer.h).
   ScreenSwitcher(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
                  core::ByteMap& fonts, std::string_view defaultLanguage, std::uint16_t margin,
                  const epub::MemoryBudget& budget);
@@ -48,9 +50,12 @@ class ScreenSwitcher final : public ui::Screen {
   ScreenSwitcher(const ScreenSwitcher&) = delete;
   ScreenSwitcher& operator=(const ScreenSwitcher&) = delete;
 
-  // Zero when the viewer uses individual heap allocations.
+  // Returns the size of the workspace, or 0 if the viewer allocates each piece
+  // of memory separately.
   std::size_t WorkspaceBytes() const noexcept { return workspace_.Bytes(); }
-  // Optional surplus while reading. Reacquire after every import.
+  // Returns memory of the workspace that the viewer does not need for pages
+  // (ReaderWorkspace::PageCache()). Call this before each use, because an import
+  // can reclaim the memory.
   std::span<std::uint8_t> PageCache(std::size_t bytes, std::size_t minimumPrimary) noexcept {
     return workspace_.PageCache(bytes, minimumPrimary);
   }
@@ -65,21 +70,22 @@ class ScreenSwitcher final : public ui::Screen {
   void OfferGlyphSpace(std::size_t reserved) noexcept { desk_.panel.OfferSpare(reserved); }
   void LimitPlacements(std::size_t count) noexcept { desk_.panel.LimitPlacements(count); }
 
-  // Install before the first page. A glyph source can borrow the decoder's
-  // workspace while resolving a page, if the decoder is not using it.
+  // Sets where the panel gets its glyphs. Call it before the first page. Returns
+  // the decoder's region of the workspace, which `source` may use while it
+  // prepares a page's glyphs, if the decoder is not using the region.
   WorkspaceRegion& UseGlyphSource(ui::GlyphPanel::GlyphSource& source) noexcept {
     desk_.panel.UseGlyphSource(source);
     return workspace_.Primary();
   }
 
-  // Has a half refresh show the first page, whichever screen draws it. Call
-  // before Start().
+  // Uses a half refresh, not a full one, for the first page that any of the
+  // screens shows. Call it before Start().
   void StartWithHalfRefresh() noexcept { desk_.panel.StartWithHalfRefresh(); }
 
   DeviceSettings& Device() noexcept { return settings_.Device(); }
 
-  // Automated page tests start with a book even on a fresh card, or where the
-  // device went to sleep in the library.
+  // For automated tests: starts in a book even if the settings name none, or if
+  // the device went to sleep in the library.
   void OpenFirstIfMissing() noexcept { openFirst_ = true; }
   void Start() noexcept override;
   void OnInput(const core::InputEvent& event) noexcept override;
@@ -90,45 +96,45 @@ class ScreenSwitcher final : public ui::Screen {
   bool Resting() const noexcept override;
   bool WorkWaiting() const noexcept override;
   bool Idle() const noexcept override;
-  // The library and the screen shared by Settings and Stats.
+  // The library, or null while another screen has the panel.
   const LibraryScreen* Library() const noexcept { return view_ == View::kLibrary ? &library_ : nullptr; }
+  // The screen of the Settings and Stats tabs, or null while another screen has
+  // the panel.
   const SettingsScreen* Settings() const noexcept { return settingsScreen_.get(); }
   bool WantsLightSleep() const noexcept override { return book_.WantsLightSleep(); }
-  // The same timeout applies while browsing the library.
+  // The library uses the book viewer's timeout.
   std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
-  // The first page, note or library page counts, whichever the start shows.
   bool ReadyForTouch() const noexcept override { return book_.ReadyForTouch() || library_.ReadyForTouch(); }
   bool TakeSleepRequest() noexcept override { return view_ == View::kBook && book_.TakeSleepRequest(); }
 
  private:
-  // Opens the book that the settings name, where the card holds it, or shows the
-  // library with that book first if the device went to sleep there; on a tour, or
-  // for a test, opens the first book; and otherwise shows the library.
+  // Opens the book or shows the library, as docs/screens.md (The screen
+  // switcher) explains.
   void Begin() noexcept;
-  // Lists the first book, or on a tour the book after the open one, a turn
-  // at a time, and opens it.
+  // Begins to list the folder for the first book, or, with `next`, for the book
+  // after the open one. ListBooks() does one turn of the listing, and opens the
+  // book that it finds.
   void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
-  // Shows the library, after the book or after the settings.
   void EnterLibrary() noexcept;
   void EnterTab(LibraryTab tab) noexcept;
-  // Loads the viewer's statistics from the card, and returns what the Stats tab
-  // shows of them. If the card fails, the tab says so, and the next opening of
-  // the tab tries again.
+  // Loads the viewer's statistics from the card for the Stats tab. If the card
+  // fails, the tab shows a message instead.
   LibraryStats LoadLibraryStats() noexcept;
-  // What a turn does while the library, or the settings, show.
+  // Runs one turn while the library has the panel.
   void LibraryTurn() noexcept;
+  // Runs one turn while the screen of the Settings and Stats tabs has the panel.
   void SettingsTurn() noexcept;
-  // Gives the library the viewer's pictures for its covers, and what its row for
-  // the open book shows, from the bundle and the page on the panel.
+  // Lets the library make its covers in the viewer's memory for pictures, and
+  // gives the library the texts of the open book's row.
   void TellLibraryOpenBook() noexcept;
   bool WarningDue() const noexcept { return !library_.CardWarning() && book_.CardBlocked(); }
   void ShowCardWarning() noexcept;
-  // Saves that the device sleeps in the library, and which part of the book its row
-  // there names.
+  // Saves two things for the next start: that it must show the library, and the
+  // title of the book's part that the last book's row shows.
   void SaveAsleepInLibrary() noexcept;
-  // Whether to finish saving the old book's page count now, while the library or
-  // the settings have nothing to do, or before they put the panel to sleep.
+  // Returns whether to save the next part of the open book's page count in this
+  // turn: the screen that has the panel is idle, or waits to sleep.
   bool CountSaveDue() const noexcept;
 
   core::Clock& clock_;
@@ -139,15 +145,15 @@ class ScreenSwitcher final : public ui::Screen {
   SettingsSession settings_;
   BookViewer book_;
   LibraryScreen library_;
-  std::unique_ptr<SettingsScreen> settingsScreen_;  // Only in kSettings.
+  std::unique_ptr<SettingsScreen> settingsScreen_;  // Allocated only in View::kSettings.
   enum class View : std::uint8_t { kListing, kBook, kLibrary, kSettings };
   View view_ = View::kBook;
-  // The saved book, while the shelf has opened no book since a start in the library,
-  // and otherwise empty. Views the texts in the settings, which stay the same until a
-  // book opens.
+  // The saved book, if the run started in the library and has not opened a book
+  // yet. Otherwise empty. Its texts are views into the settings, which do not
+  // change them until a book opens.
   LastBook lastBook_;
   bool openFirst_ = false;
-  bool listingNext_ = false;  // The listing is for the book after the open one, on a tour.
+  bool listingNext_ = false;  // Whether the listing looks for the book after the open one, on a tour.
 };
 
 }  // namespace bn::reader

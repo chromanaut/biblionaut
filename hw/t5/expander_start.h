@@ -5,41 +5,39 @@
 #include "parts/tps65185.h"
 #include "parts/try_again.h"
 
-// The T5's expander (TI's PCA9535) as the board sets it at start
-// (t5/board.h). It has no ESP-IDF in it, so the desktop tests run it
+// Sets up the T5's expander, a PCA9535, at start (docs/t5.md, Detecting the
+// board). This header uses no ESP-IDF, so desktop tests can run it
 // (tests/unit/hw/t5_expander_start_test.cpp).
 
 namespace bn::hw::t5 {
 
-// The expander's registers, each a pair, for port 0 and port 1.
+// The expander's registers for port 0. Each register for port 1 is the next
+// address.
 inline constexpr std::uint8_t kExpanderInput0 = 0x00;
 inline constexpr std::uint8_t kExpanderOutput0 = 0x02;
 inline constexpr std::uint8_t kExpanderPolarity0 = 0x04;
 inline constexpr std::uint8_t kExpanderConfig0 = 0x06;
-// Port 0: IO0_0 switches on the rail for a radio, which the Lite does not
-// have; the rest are not connected. All stay as the expander starts them:
-// inputs.
+// Port 0 stays in its power-on state, with every pin an input. IO0_0 switches
+// the power rail of a radio that the Lite does not have, and the other pins are
+// not connected.
 inline constexpr std::uint8_t kPort0Output = 0xFF;
 inline constexpr std::uint8_t kPort0Config = 0xFF;
-// Port 1: IO1_0 the panel's OE, IO1_1 its MODE, IO1_2 the user key (in),
-// IO1_3 the power chip's PWRUP, IO1_4 its VCOM_CTRL, IO1_5 its WAKEUP,
-// IO1_6 its PWR_GOOD (in), IO1_7 its INT (in). The outputs are all low,
-// which keeps the power chip asleep: it generates no voltage and does not
-// answer on I2C.
+// Port 1 has the panel's outputs (kT5PanelOutputs, t5/board.h), and three
+// inputs: the user key (IO1_2), and the power chip's PWR_GOOD (IO1_6) and INT
+// (IO1_7). Low outputs keep the power chip asleep, so that it generates no
+// voltage.
 inline constexpr std::uint8_t kPort1Output = 0x00;
 inline constexpr std::uint8_t kPort1Config = 0xC4;
 
-// Sets the expander's outputs to the state they keep while the panel is not
-// in use. `write` writes a value to a register and returns whether the
-// expander accepted it; `wait` waits a millisecond. It tries each write as
-// often as the power chip's driver tries to lower a line. Returns whether
-// every write was accepted.
+// Switches off the panel's power, and returns whether the expander accepted
+// every write. `write(reg, value)` writes a register and returns whether the
+// expander accepted it. `wait` waits a millisecond. The function tries each
+// write up to Tps65185::kLowerTries times.
 //
-// A run that ended during a refresh leaves the power chip awake, so the
-// write that puts it to sleep comes first, and nothing that fails afterward
-// matters to it. An expander that has just been powered has every output
-// latched high and every line an input: port 1's lines become outputs only
-// once their levels are known to be low, or the chip would power the panel.
+// The write that lowers port 1's outputs comes first, because a run that ended
+// during a refresh leaves the power chip awake. It must also succeed before the
+// pins become outputs: at power-on, the expander latches every output high, and
+// those levels would make the power chip power the panel.
 template <typename Write, typename Wait>
 bool HoldPanelOff(Write write, Wait wait) noexcept {
   const auto send = [&write, &wait](std::uint8_t reg, std::uint8_t value) {

@@ -28,7 +28,8 @@
 
 namespace bn::hw {
 
-// ESP-IDF embeds the verified pages in the application image.
+// The controller's program, which the build embeds in the application image
+// (app/firmware/gslx680.cmake).
 extern "C" const std::uint8_t kGslx680Program[Gslx680::kProgramBytes];
 
 namespace {
@@ -39,8 +40,10 @@ constexpr TickType_t kCheckRelease = pdMS_TO_TICKS(30);
 core::Counter failures{"touch_failed"};
 std::atomic<bool> parking{false};
 
-// Only the latest scan is readable. Coalesce edges and keep the semaphore
-// alive even if the worker exits while the other core handles an interrupt.
+// The storage of the semaphore that wakes the touch task. The semaphore is
+// binary, because the task can read only the latest scan, however many edges
+// came. The storage is static, so that the semaphore stays valid if the touch
+// task ends while the other core handles an interrupt.
 StaticSemaphore_t storage{};
 std::atomic<SemaphoreHandle_t> pending{nullptr};
 
@@ -52,16 +55,19 @@ void OnReport(void* context) noexcept {
   }
 }
 
-// The controller raises the interrupt pin for about 1 ms at each scan that
-// finds something on the glass, 54 times a second. The chip sees no edge while
-// it sleeps lightly, and only a level can wake it. So the pin wakes the chip by
-// its high level during a sleep, and interrupts at its rising edge otherwise.
+// Whether the controller has woken the chip since the last call to
+// ReadTouchThatWokeTheChip().
+//
+// During light sleep, the chip detects no edge, and only a level can wake it.
+// So the interrupt pin wakes the chip by its high level during a sleep, and
+// interrupts at its rising edge otherwise (docs/eegoreada4.md, Waking on a
+// touch).
 //
 // ESP-IDF calls the two functions below around each light sleep, in the idle
-// task (esp_pm_light_sleep_register_cbs()). They must not give the semaphore:
-// that task holds the scheduler's lock for the whole of the sleep. OnReport()
-// waits for that lock with the semaphore's own lock held, and if it does so on
-// the other core, neither would ever go on.
+// task (esp_pm_light_sleep_register_cbs()). They must not give the semaphore,
+// because that could deadlock. The idle task holds the scheduler's lock for the
+// whole sleep, and OnReport() on the other core can wait for that lock while it
+// holds the semaphore's.
 std::atomic<bool> wokeChip{false};
 
 esp_err_t BeforeSleep(std::int64_t /*expectedUs*/, void* /*context*/) noexcept {
@@ -77,8 +83,9 @@ esp_err_t AfterSleep(std::int64_t /*sleptUs*/, void* /*context*/) noexcept {
   }
   (void)gpio_wakeup_disable(kInterrupt);
   (void)gpio_set_intr_type(kInterrupt, GPIO_INTR_POSEDGE);
-  // The pulse that woke the chip may be over by now, or may still last, and
-  // then its edge has gone unseen.
+  // Check the cause of the wake, because the pulse that woke the chip may be
+  // over. Also check the pin, because a pulse that began while the chip woke
+  // caused no interrupt.
   constexpr std::uint32_t kByPin = 1U << unsigned{std::to_underlying(ESP_SLEEP_WAKEUP_GPIO)};
   if ((esp_sleep_get_wakeup_causes() & kByPin) != 0 || gpio_get_level(kInterrupt) != 0) {
     wokeChip.store(true);
@@ -117,7 +124,7 @@ bool EegoreadTouch::Reset() noexcept {
       gpio_hold_dis(kReset) != ESP_OK) {
     return false;
   }
-  // A reset loses the program, so light sleep must not let the line float.
+  // A reset erases the program, so the line must not float in light sleep.
   KeepPinThroughSleep(kReset);
   Wait(20);
   if (parking.load() || gpio_set_level(kReset, 1) != ESP_OK) {
@@ -128,7 +135,7 @@ bool EegoreadTouch::Reset() noexcept {
 }
 
 void EegoreadTouch::Wait(unsigned ms) noexcept {
-  vTaskDelay(pdMS_TO_TICKS(ms) + 1);  // The first tick can come immediately.
+  vTaskDelay(pdMS_TO_TICKS(ms) + 1);  // One more, because the first tick can come immediately.
 }
 
 bool EegoreadTouch::Write(std::uint8_t reg, std::span<const std::uint8_t> data) noexcept {
@@ -141,8 +148,8 @@ bool EegoreadTouch::Write(std::uint8_t reg, std::span<const std::uint8_t> data) 
   if (i2c_master_transmit(device_, packet.data(), data.size() + 1, kBoardI2cTimeoutMs) != ESP_OK) {
     return false;
   }
-  // A half page occupies the bus for about 6 ms. Give the gauge and
-  // clock a turn before this higher-priority task starts another transfer.
+  // A half page occupies the bus for about 6 ms. Let a lower-priority task read
+  // the gauge or the clock before the next transfer.
   if (data.size() == 64) {
     vTaskDelay(1);
   }
@@ -158,7 +165,7 @@ bool EegoreadTouch::Start() noexcept {
   auto bus = kEegoreadA4Board.Bus();
   i2c_device_config_t config{};
   config.device_address = kEegoreadTouchAddress;
-  config.scl_speed_hz = 100'000;  // Keep the lab bus speed for this part only.
+  config.scl_speed_hz = 100'000;  // The speed at which gslx680-lab tested the program.
   if (!bus || parking.load() || i2c_master_bus_add_device(bus, &config, &device_) != ESP_OK ||
       !controller_.Start(*this, kGslx680Program, EegoreadLight() != nullptr)) {
     return false;

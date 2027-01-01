@@ -5,8 +5,8 @@
 
 #include "eegoreada4/board.h"
 
-// The card of the Eegoread A4 and A4 Lite has its own SPI bus (MOSI 38, SCK
-// 39, MISO 40, select 47). kEegoreadA4Board.Found() has switched the card's power on.
+// The card of the Eegoread A4 and A4 Lite has its own SPI bus.
+// kEegoreadA4Board.Found() switches the card's power on.
 
 namespace bn::hw {
 

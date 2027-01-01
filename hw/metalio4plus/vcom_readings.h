@@ -3,13 +3,15 @@
 #include <cstddef>
 #include <cstdint>
 
-// The Metalio's VCOM measurement (metalio4plus/panel.cpp). Take one
-// reading in each second that the line floats. A conversion that has not
-// finished by the next second fails the measurement: earlier readings
-// cannot tell us where the voltage settled.
+// The timing of the VCOM measurement (metalio4plus/panel.cpp): one reading per
+// second while VCOM floats. The measurement fails if a conversion has not
+// finished by the next second, because the earlier readings cannot show where
+// VCOM settled.
 
 namespace bn::hw {
 
+// How long VCOM floats. On the T5, it took about 22 s to settle. This board may
+// have another capacitor on the line, so the firmware allows more.
 inline constexpr std::uint64_t kVcomFloatUs = 45'000'000;
 inline constexpr std::uint64_t kVcomReadingEveryUs = 1'000'000;
 inline constexpr std::uint64_t kVcomFirstReadingUs = 100'000;
@@ -17,8 +19,9 @@ inline constexpr std::size_t kVcomReadingCount = kVcomFloatUs / kVcomReadingEver
 
 enum class VcomStep : std::uint8_t { kWait, kStart, kPoll, kComplete, kMissed };
 
-// After each frame, given the time since VCOM began to float, the number
-// of completed readings and whether a conversion is in progress.
+// Returns the next step of the measurement, after each frame: `floatedUs` is
+// the time since VCOM began to float, `count` the number of completed readings,
+// and `measuring` whether a conversion is in progress.
 constexpr VcomStep NextVcomStep(std::uint64_t floatedUs, std::size_t count, bool measuring) noexcept {
   if (count == kVcomReadingCount) {
     return floatedUs >= kVcomFloatUs ? VcomStep::kComplete : VcomStep::kWait;

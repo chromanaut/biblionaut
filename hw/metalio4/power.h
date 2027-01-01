@@ -5,13 +5,12 @@
 
 namespace bn::hw {
 
-// The power port of the Metalio E-Ink 4 (hw/metalio4/power.cpp): it reads the
-// battery from the gauge, and puts the device to sleep by switching it off.
-// It returns useful values only after kMetalio4Board.Found() (metalio4/board.h) has
-// detected the board.
+// Returns the power port of the Metalio E-Ink 4 (docs/metalio4.md, Power). On
+// another board, its Start() fails, and it drives no pin.
 core::Power& Metalio4PowerPort() noexcept;
 
-// The press of the power key that started the device (esp32/start_press.h).
+// Returns the press of the power key that started the device
+// (esp32/start_press.h).
 StartPress& Metalio4StartPress() noexcept;
 
 }  // namespace bn::hw

@@ -20,21 +20,19 @@ constexpr gpio_num_t kPinClock = GPIO_NUM_8;
 constexpr gpio_num_t kPinDataOut = GPIO_NUM_10;
 constexpr gpio_num_t kPinDataIn = GPIO_NUM_7;
 
-// What a card answers to the reset command: "idle, no errors".
+// A card's reply to the reset command: "idle, no errors".
 constexpr std::uint8_t kSdCardIdle = 0x01;
 // The byte read when nothing answers.
 constexpr std::uint8_t kNoReply = 0xFF;
 
-// Commands an SD card to stay off the bus, and returns its reply.
+// Switches an SD card to SPI mode, in which it ignores the bus unless it is
+// selected. Returns the card's reply.
 //
-// A card starts in its native mode, in which it has no select line: it
-// treats everything on the clock and data-out wires as addressed to it, and
-// may answer by driving the data-out wire itself. Pixel data for the panel
-// would reach it as a stream of garbled commands. The first step of talking
-// to a card over SPI, the reset command sent with its select line low,
-// switches it permanently to a mode in which it ignores the bus unless
-// selected. This function takes only that one step. The storage layer,
-// which uses the card, starts with the same command.
+// A card starts in its native mode, in which it ignores its select line. It
+// would treat pixel data for the panel as commands, and could answer by driving
+// the data-out line itself. The reset command, sent with the select line low,
+// switches the card to SPI mode until it loses power. The storage code later
+// sends the same command when it starts the card.
 std::uint8_t ParkSdCard() noexcept {
   // The select line: an output, high (not selected) from the start.
   gpio_set_level(kPinSdCardSelect, 1);
@@ -43,15 +41,15 @@ std::uint8_t ParkSdCard() noexcept {
   select.mode = GPIO_MODE_OUTPUT;
   gpio_config(&select);
   gpio_set_level(kPinSdCardSelect, 1);
-  // With no card in the slot the data-in wire would float; this makes it
-  // read as "no reply".
+  // Without a card, the data-in line would float. The pull-up makes it read as
+  // kNoReply.
   gpio_pullup_en(kPinDataIn);
 
-  // Cards must be addressed slowly until they are set up.
+  // A card accepts only a slow clock until it is set up.
   spi_device_interface_config_t config = {};
   config.clock_speed_hz = 400'000;
   config.mode = 0;
-  config.spics_io_num = -1;  // The code drives the select line by hand, above and below.
+  config.spics_io_num = -1;  // This function drives the select line itself.
   config.queue_size = 1;
   spi_device_handle_t card = nullptr;
   if (spi_bus_add_device(kSharedSpiHost, &config, &card) != ESP_OK) {
@@ -72,7 +70,8 @@ std::uint8_t ParkSdCard() noexcept {
 
   std::uint8_t reply = kNoReply;
   for (int attempt = 0; attempt < 3 && reply != kSdCardIdle; ++attempt) {
-    // A card needs some clock pulses, unselected, before its first command.
+    // A card needs clock pulses before its first command, while it is not
+    // selected.
     for (int i = 0; i < 10; ++i) {
       exchange(0xFF);
     }
@@ -82,13 +81,13 @@ std::uint8_t ParkSdCard() noexcept {
     for (const std::uint8_t byte : kResetCommand) {
       exchange(byte);
     }
-    // The reply comes within a few bytes; its top bit is clear.
+    // The reply comes within a few bytes. Its top bit is clear.
     reply = kNoReply;
     for (int i = 0; i < 8 && (reply & 0x80U) != 0; ++i) {
       reply = exchange(0xFF);
     }
     gpio_set_level(kPinSdCardSelect, 1);
-    exchange(0xFF);  // A few more pulses, so that the card releases the data-in wire.
+    exchange(0xFF);  // More clock pulses, so that the card releases the data-in line.
   }
 
   spi_device_release_bus(card);
@@ -120,8 +119,8 @@ bool StartSharedSpiBus() noexcept {
 
   const std::uint8_t reply = ParkSdCard();
   BN_TRACE_INSTANT(kInstantSdCardParked, reply);
-  // The pins that this code drives stay driven while the chip sleeps: the
-  // card and the panel are still listening.
+  // The card and the panel still read these lines while the chip sleeps
+  // lightly, so none of them may float.
   KeepPinThroughSleep(kPinClock);
   KeepPinThroughSleep(kPinDataOut);
   KeepPinThroughSleep(kPinSdCardSelect);

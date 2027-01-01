@@ -5,20 +5,18 @@
 
 #include "t5/board.h"
 
-// The T5's card has its own SPI bus (MOSI 13, SCK 14, MISO 21, select 12).
-// A radio, which the Lite does not have, would share it.
-
 namespace bn::hw {
 
 namespace {
 
+// A T5 with a radio has the radio on this bus too. The Lite has no radio.
 constinit OwnCardBus cardBus{
     SPI2_HOST, {.dataOut = GPIO_NUM_13, .dataIn = GPIO_NUM_21, .clock = GPIO_NUM_14, .select = GPIO_NUM_12}};
 
 }  // namespace
 
 bool StartCardBus(CardBus& bus) noexcept {
-  // On another board these pins serve other purposes.
+  // On another board, these pins have other uses.
   return kT5Board.Found() && cardBus.Start(bus);
 }
 

@@ -4,12 +4,11 @@
 
 #include "hw/usb_supply.h"
 
-// When the E-Ink 4 Plus's Sleep() may put the chip into light sleep
-// (metalio4plus/power.cpp). A computer cannot reach a sleeping chip, so the
-// chip stays awake on USB power. If the charger does not answer, the port asks
-// again, and the chip sleeps only once every answer has failed for
-// kGiveUpUs: a charger that has stopped answering must not keep the device
-// awake until its battery is empty.
+// Decides when the E-Ink 4 Plus's Sleep() may put the chip into light sleep
+// (metalio4plus/power.cpp). The chip stays awake on USB power, because a
+// computer cannot reach a sleeping chip. If the charger does not answer, the
+// port asks again. After kGiveUpUs without an answer, the chip may sleep, so
+// that a faulty charger cannot drain the battery.
 
 namespace bn::hw {
 
@@ -17,7 +16,7 @@ class LightSleepGate {
  public:
   static constexpr std::int64_t kGiveUpUs = 1'000'000;
 
-  // Whether the chip may sleep, given the charger's answer at `nowUs`.
+  // Returns whether the chip may sleep, given the charger's answer at `nowUs`.
   [[nodiscard]] bool MaySleep(Supply supply, std::int64_t nowUs) noexcept {
     if (supply != Supply::kUnknown) {
       failing_ = false;
@@ -30,8 +29,8 @@ class LightSleepGate {
     return nowUs - failingSinceUs_ >= kGiveUpUs;
   }
 
-  // The chip has slept. Nothing asked the charger meanwhile, so failures are
-  // counted from the beginning again.
+  // Call this after the chip has slept. The port did not ask the charger during
+  // the sleep, so kGiveUpUs starts again at the next failure.
   void Slept() noexcept { failing_ = false; }
 
  private:

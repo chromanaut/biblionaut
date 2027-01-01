@@ -18,26 +18,22 @@
 #include "xteink/adc.h"
 #include "xteink/power.h"
 
-// The Xteink X4's buttons, and the X3's, which are wired alike.
+// The buttons of the Xteink X4 and X3, which are wired alike.
 //
-// Six of the seven share two analog pins. Each button connects its pin to a
+// Six of the seven buttons share two analog pins. Each connects its pin to a
 // different point on a chain of resistors, so the pin's voltage shows which
-// button is down; with nothing down, the pin reads the full voltage. Only the
-// power button has its own pin. A voltage cannot raise an interrupt, so a
-// timer reads the pins every few milliseconds, whatever the rest of the
-// firmware is doing, and queues what the readings show as events.
+// button is down. If no button is down, the pin reads the full voltage. Only
+// Power has its own pin. A voltage cannot raise an interrupt, so a timer reads
+// the pins (esp32/polled_input.h).
 //
-// That timer does not wake a chip that sleeps while the application is idle.
-// The timer then reads the pins once each time something else wakes the
-// chip, which the application's loop does every few tens of milliseconds. A
-// reading that shows a change keeps the chip awake, so that the readings
-// after it come at the timer's rate and the sampler accepts a press as soon
-// as it would have if the chip had not slept. A button that is down also
-// keeps the chip awake, until it is released. The Power button wakes the
-// chip by itself.
+// The timer does not wake the chip from light sleep. During light sleep, it
+// reads the pins once each time something else wakes the chip, which the
+// application's loop does every 30 ms (esp32/loop.cpp). A button that is down
+// or changing keeps the chip awake, so that the next readings come at the
+// timer's rate. Power also wakes the chip.
 //
-// The pins and the voltage levels follow the OpenX4 community SDK (see
-// THIRD_PARTY.md), which measured them on real devices.
+// The pins and the voltage levels come from the OpenX4 community SDK
+// (THIRD_PARTY.md), which measured them on devices.
 
 namespace bn::hw {
 
@@ -47,21 +43,22 @@ constexpr adc_channel_t kFrontButtons = ADC_CHANNEL_1;  // GPIO 1: Back, Confirm
 constexpr adc_channel_t kSideButtons = ADC_CHANNEL_2;   // GPIO 2: Up, Down.
 constexpr gpio_num_t kPinPower = GPIO_NUM_3;            // Low while the button is down.
 
-// A reading above this (of 4095) means no button on the pin is down.
+// A reading above this, of 4095, means that no button on the pin is down.
 constexpr int kNothingDown = 3900;
 
-// One step of a pin's chain: readings above `above`, and below the previous
-// step, mean this button.
+// One step of a pin's chain. Readings above `above`, up to the previous step's
+// `above`, mean this button.
 struct Level {
   int above;
   core::Button button;
 };
 
-// Readings measured with each button down, on an X4: Back about 3510,
-// Confirm 2690, Left 1490, Right 5; Up about 2240, Down 5. On an X3: Back
-// 3565, Confirm 2722, Left 1484 to 1492, Right 0; Up 2267 to 2269, Down 4
-// to 5. Each boundary lies halfway between neighboring X4 readings, and every
-// X3 reading falls on the correct side of each boundary.
+// Each boundary is halfway between two neighboring readings of an X4, and is
+// also correct for an X3. The readings measured with each button down:
+//
+//         Back  Confirm  Left          Right  Up            Down
+//   X4    3510  2690     1490          5      2240          5
+//   X3    3565  2722     1484 to 1492  0      2267 to 2269  4 to 5
 constexpr std::array<Level, 4> kFrontLevels = {{
     {3100, core::Button::kBack},
     {2090, core::Button::kConfirm},
@@ -101,9 +98,9 @@ class XteinkInput final : public PolledInput {
     power.mode = GPIO_MODE_INPUT;
     power.pull_up_en = GPIO_PULLUP_ENABLE;
     gpio_config(&power);
-    // While the chip sleeps, this pin going low wakes it. If that cannot be
-    // set up, the next reading finds the button down, as it does for the
-    // others.
+    // A low level on this pin wakes the chip from light sleep. If this set-up
+    // fails, the next reading still finds the button down, as it does for the
+    // other buttons.
     if (gpio_wakeup_enable(kPinPower, GPIO_INTR_LOW_LEVEL) == ESP_OK) {
       (void)esp_sleep_enable_gpio_wakeup();
     }
@@ -122,8 +119,7 @@ class XteinkInput final : public PolledInput {
     if (Sampler().Settled()) {
       X4StartPress().See((Sampler().Down() & core::ButtonBit(core::Button::kPower)) != 0, now);
     }
-    // A button change is in progress or a button is down: keep the chip
-    // awake for the readings that will resolve it.
+    // Keep the chip awake while a button is down or changing.
     if (!Sampler().Settled() || Sampler().Down() != 0) {
       watching_.Hold();
     } else {
@@ -131,8 +127,8 @@ class XteinkInput final : public PolledInput {
     }
   }
 
-  // Which button on one pin is down. A failed reading counts as no button;
-  // one such reading alone changes nothing, since two must agree.
+  // Returns the button that is down on a pin. A failed reading counts as no
+  // button. A single failure changes nothing, because two readings must agree.
   template <std::size_t Count>
   core::ButtonSet ReadPin(adc_channel_t pin, const std::array<Level, Count>& levels) noexcept {
     int reading = 0;

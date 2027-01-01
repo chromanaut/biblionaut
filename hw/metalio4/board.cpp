@@ -26,8 +26,7 @@ namespace {
 
 constexpr gpio_num_t kPinData = GPIO_NUM_41;
 constexpr gpio_num_t kPinClock = GPIO_NUM_42;
-// The board's name, which the shared functions put at the start of each
-// line they log (esp32/bring_up.h).
+// The start of each line of the startup report.
 constexpr const char* kBoard = "Metalio 4";
 
 // The vibration motor, which runs while the pin is high.
@@ -39,35 +38,33 @@ constexpr gpio_num_t kPinCardSelect = GPIO_NUM_46;
 // The expander: a TCA9555 (parts/tca9555.h).
 constexpr std::uint8_t kExpanderAddress = 0x20;
 
-// The expander's lines that this firmware drives (board.h), as bits of
-// their ports.
+// The expander's lines that this firmware drives, as bits of their ports.
 constexpr unsigned kAmplifier = 0x10U;          // P04.
 constexpr unsigned kPanelAndCardPower = 0x20U;  // P05.
 constexpr unsigned kMainPower = 0x40U;          // P06.
 constexpr unsigned kTouchReset = 0x02U;         // P11.
 constexpr unsigned kSwitchOffPulse = 0x08U;     // P13.
 
-// How many times the start tries to set the rails, and how long it waits
-// before each further try. Both were chosen, not measured.
+// The tries to set the rails at startup, and the wait before each further try.
+// These values are not measured.
 constexpr int kRailTries = 3;
 constexpr std::uint32_t kRailsAgainUs = 1'000;
 
-// The pulses that switch the board off, as the maker's firmware sends them
-// until the power goes. This firmware stops after 5 s, since USB power can
-// keep the board on.
+// The pulses that switch the board off. The maker's firmware sends them until
+// the power goes off. This firmware stops after 5 s, because USB power can keep
+// the board on.
 constexpr int kSwitchOffPulses = 25;
 constexpr std::uint32_t kSwitchOffPulseMs = 100;
 
 // The clock: a PCF8563.
 constexpr std::uint8_t kClock = 0x51;
-// The touch controller: a CST816S, whose chip ID is in register 0xA7 (0xB4
-// for a CST816S) and its firmware's version in 0xA9. It answers only while
-// it is awake, and it sleeps until a finger touches the panel.
+// The touch controller: a CST816S, whose chip ID (0xB4) is in register 0xA7,
+// and its firmware's version in 0xA9. It does not answer while it sleeps.
 constexpr std::uint8_t kTouch = 0x15;
 constexpr std::uint8_t kTouchChipId = 0xA7;
 constexpr std::uint8_t kTouchFirmware = 0xA9;
-// The charger: a CX25601N, with its part in register 0x38 and its status in
-// registers 0x1E and 0x1F, as the maker's firmware reads them.
+// The charger: a CX25601N, with its part number in register 0x38 and its status
+// in registers 0x1E and 0x1F, as the maker's firmware reads them.
 constexpr std::uint8_t kCharger = 0x6B;
 constexpr std::uint8_t kChargerPart = 0x38;
 constexpr std::uint8_t kChargerStatus = 0x1E;
@@ -78,13 +75,13 @@ Tca9555 expander;
 // The expander's registers before the firmware changed them.
 Tca9555::Registers expanderFound{};
 bool expanderFoundRead = false;
-// The level of the card's DAT3 before the firmware drove it, with the
-// chip's pulls off: high if the board pulls the line up itself.
+// The level of the card's DAT3 before the firmware drove it, with the chip's
+// pull-ups and pull-downs off.
 bool cardSelectFoundHigh = false;
 bool keysReady = false;
-// Set once the board is switching off. The switch-off sets it before it takes
-// the expander's lock to stop the motor, so a change to the motor that holds
-// the lock after that sees it (SetMetalio4Motor()).
+// Whether the board is switching off. PulseMetalio4Off() sets it before it
+// takes the expander's lock to stop the motor, so SetMetalio4Motor() sees it in
+// every later call that holds the lock.
 std::atomic<bool> switchingOff{false};
 
 constexpr std::uint64_t Bit(gpio_num_t pin) noexcept { return 1ULL << static_cast<unsigned>(std::to_underlying(pin)); }
@@ -96,8 +93,8 @@ bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t
 
 bool LooksLikeMetalio4() noexcept { return Tca9555::Answers(bus, kExpanderAddress) && I2cClockAnswers(bus, kClock); }
 
-// Makes a pin an output at `high`, and then releases any hold on it, so that
-// the pin goes straight from a held level to this one.
+// Makes a pin an output at `high`. It releases any hold last, so that the pin
+// changes directly from the held level to this one.
 void Drive(gpio_num_t pin, bool high) noexcept {
   gpio_set_level(pin, high ? 1 : 0);
   gpio_config_t config = {};
@@ -108,8 +105,8 @@ void Drive(gpio_num_t pin, bool high) noexcept {
   gpio_hold_dis(pin);
 }
 
-// Reads the card's DAT3 with the chip's pulls off, and leaves it an input
-// that the chip pulls up, as the maker's firmware keeps it, until the card's
+// Reads the card's DAT3 without the chip's pull-ups and pull-downs. Then leaves
+// it an input with a pull-up, as the maker's firmware does, until the card's
 // bus drives it.
 void LookAtCardSelect() noexcept {
   gpio_hold_dis(kPinCardSelect);
@@ -136,14 +133,14 @@ i2c_master_bus_handle_t Look() noexcept {
   esp_rom_delay_us(2000);
   metalio = metalio && LooksLikeMetalio4();
   if (!metalio || !expander.Start(bus, kExpanderAddress)) {
-    // Not an E-Ink 4: release the pins, and do nothing more with them.
+    // On another board, these pins may be connected to anything.
     i2c_del_master_bus(bus);
     bus = nullptr;
     return nullptr;
   }
-  // The bus rests with both lines high, partly by the chip's own pull-ups,
-  // which light sleep would switch off. A line that then sank would look to
-  // the parts on the bus like the start of a transfer.
+  // Light sleep would switch off the chip's pull-ups, which help to keep both
+  // lines high. The parts on the bus would take a falling line for the start of
+  // a transfer.
   KeepPinThroughSleep(kPinData);
   KeepPinThroughSleep(kPinClock);
   expanderFoundRead = expander.Read(expanderFound);
@@ -162,7 +159,8 @@ i2c_master_bus_handle_t Look() noexcept {
   return bus;
 }
 
-// A line of the expander's port 0, as the part it controls sees it.
+// Returns the state of a line of the expander's port 0: its level, and whether
+// it is an input.
 const char* LineState(const Tca9555::Registers& registers, unsigned line) noexcept {
   if ((unsigned{registers[6]} & line) != 0) {
     return (unsigned{registers[0]} & line) != 0 ? "an input that reads high" : "an input that reads low";
@@ -236,8 +234,7 @@ void ReadyMetalio4Keys() noexcept {
   config.mode = GPIO_MODE_INPUT;
   config.pull_up_en = GPIO_PULLUP_ENABLE;
   (void)gpio_config(&config);
-  // Light sleep must not switch the pull-ups off: a reading just after the
-  // chip wakes could then find a key down.
+  // Without these, a reading just after the chip wakes could find a key down.
   KeepPullUpThroughSleep(kMetalio4Boot);
   KeepPullUpThroughSleep(kMetalio4Power);
   keysReady = true;
@@ -250,8 +247,9 @@ void ResetMetalio4Touch() noexcept {
     return;
   }
   (void)expander.Set(1, kTouchReset, 0);
-  // The controller needs 5 ms; the maker's firmware holds the line for 10.
-  // A delay of n ticks can end just after n - 1, hence the extra tick.
+  // The controller needs 5 ms, and the maker's firmware holds the line for 10.
+  // The extra tick is necessary because a delay of n ticks can end just after
+  // n - 1.
   vTaskDelay(pdMS_TO_TICKS(10) + 1);
   (void)expander.Set(1, kTouchReset, kTouchReset);
 }
@@ -262,7 +260,8 @@ bool SetMetalio4Motor(bool on) noexcept {
   }
   const Tca9555::Lock lock(expander);
   if (switchingOff.load(std::memory_order_acquire)) {
-    // The switch-off keeps the rail on: only the motor's own line changes.
+    // Switching the board off needs the rail on, so change only the motor's
+    // pin.
     gpio_set_level(kPinMotor, 0);
     return !on;
   }

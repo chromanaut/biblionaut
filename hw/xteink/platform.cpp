@@ -11,10 +11,8 @@
 
 namespace bn::hw {
 
-// The X4 and the X3 have the same chip, but they read their batteries in
-// different ways, and the pins on which the X4 reads its battery and its USB
-// power are the X3's I2C wires. The port returned depends on which of the
-// two devices this is.
+// The X4 reads its battery and USB power on two pins that are the X3's I2C bus,
+// so each device needs its own port.
 core::Power& SystemPower() noexcept { return FindBoard() == Board::kX3 ? X3Power() : X4Power(); }
 
 core::Light* SystemLight() noexcept { return nullptr; }

@@ -15,34 +15,24 @@
 #include "xteink/power.h"
 #include "xteink/spi_bus.h"
 
-// The Xteink X4's panel: 800 x 480 pixels, black and white, with two grays
-// between them after a gray pass, on an SSD1677 controller, which the driver
-// in hw/parts/ssd1677.h drives. This file states what that driver needs to
-// know about this panel.
+// The Xteink X4's panel, on an SSD1677 controller. The driver in
+// hw/parts/ssd1677.h drives it, and this file supplies this panel's values
+// (docs/panel-and-buttons.md).
 //
-// The panel's maker has set the controller to swap the roles of its two
-// memories after every fast refresh ("RAM ping-pong" in its datasheet).
-// Testing found that switching the drive voltages off returns them to their
-// original roles after fast refreshes alone, but leaves them in another
-// arrangement when a half or full refresh was among them
-// (hw/plane_controller.h). The driver passes this behavior on unchanged, and
-// core/display.h describes what it means for the code that drives the panel.
-//
-// The values sent while setting up the panel and the waveform of the gray
-// pass follow the OpenX4 community SDK (see THIRD_PARTY.md), which worked
-// them out for this panel.
+// The set-up values and the waveform of the gray pass come from the OpenX4
+// community SDK (THIRD_PARTY.md), which worked them out for this panel.
 
 namespace bn::hw {
 
 namespace {
 
-// Whether this is an X4 and the bus that its panel shares with the card is
-// set up.
+// Returns whether this is an X4, and the bus that its panel shares with the
+// card is set up.
 bool Ready() noexcept {
-  // In an X3 these pins reach a controller of another kind, which would
-  // interpret the driver's commands differently, so leave it alone. Hold
-  // its select line, the same pin, high, so that the controller ignores
-  // what the firmware sends to the card over the same wires.
+  // WARNING: Never send these commands to an X3. Its panel has another kind of
+  // controller, which interprets them differently. Its select line is the same
+  // pin. Hold it high, so that the controller ignores what the firmware sends
+  // to the card on the same bus.
   const Board board = FindBoard();
   if (board != Board::kX4) {
     gpio_set_level(kPinPanelSelect, 1);
@@ -63,15 +53,15 @@ constexpr Ssd1677Panel kPanel = {
                .clockHz = 40'000'000,
                .mostTransferBytes = kSpiMaxTransferBytes},
     .ready = &Ready,
-    // A bump of Power must not change what the panel shows.
+    // Switches the device off if a bump of Power started it, before the panel
+    // changes (esp32/start_press.h).
     .beforeRefresh = []() noexcept { X4StartPress().Confirm(X4Power()); },
     .size = {.width = 800, .height = 480},
-    // The panel's rows run across the device, turned a quarter-turn
-    // counterclockwise from the way a book is read on it.
+    // The panel's rows are turned a quarter-turn counterclockwise from the
+    // reading orientation.
     .turn = core::PanelTurn::kClockwise,
-    // The panel's maker has set the controller to swap its memories after a
-    // fast refresh, and where switching the voltages off leaves them is not
-    // always known (see the top of this file).
+    // The panel's maker set the controller to swap the roles of its two
+    // memories after every fast refresh ("RAM ping-pong" in its datasheet).
     .planesKept = PlaneKeeping::kSwapping,
     .boosterSoftStart = {0xAE, 0xC7, 0xC3, 0xC0, 0x40},
     .displayOptions = {},

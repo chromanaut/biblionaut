@@ -6,18 +6,12 @@
 #include "esp32/loop.h"
 #include "metalio4/board.h"
 
-// The E-Ink 4's card is wired for the S3's SDMMC host, with one data line:
-// CLK on GPIO38, CMD on 40, D0 on 39 and DAT3 on 46, as the maker's firmware
-// has them. The firmware drives the card in SPI mode on the same wires, as
-// the storage code drives every board's card (esp32/sd_storage.cpp): CLK is
-// the clock, CMD carries data to the card, D0 carries data from it, and DAT3
-// selects it. The board connects neither D1 nor D2 to the chip.
+// The E-Ink 4's card is wired for the S3's SDMMC host, with one data line. The
+// firmware drives it in SPI mode on the same wires (docs/metalio4.md, The
+// card). kMetalio4Board.Found() switches the card's power on.
 //
-// The maker's firmware takes GPIO46 for a pin that can only be an input, as
-// it is on the ESP32-S2. On the S3 it is an output too.
-//
-// The chip pulls D0 up, which the card drives only while it is selected.
-// kMetalio4Board.Found() has switched the card's power on.
+// The chip pulls D0 up, because the card drives the line only while it is
+// selected.
 
 namespace bn::hw {
 

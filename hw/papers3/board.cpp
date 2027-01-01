@@ -26,8 +26,7 @@ namespace {
 
 constexpr gpio_num_t kPinData = GPIO_NUM_41;
 constexpr gpio_num_t kPinClock = GPIO_NUM_42;
-// The board's name, which the shared functions put at the start of each
-// line they log (esp32/bring_up.h).
+// Begins each line of the startup report.
 constexpr const char* kBoard = "PaperS3";
 
 // The clock: a BM8563, whose registers are a PCF8563's.
@@ -43,12 +42,10 @@ bool AddDevice(std::uint8_t address, i2c_master_dev_handle_t& device) noexcept {
   return AddI2cPart(bus, address, device);
 }
 
-// Reads `count` bytes from register `reg` of the device at `address`.
 bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t count) noexcept {
   return ReadI2cPart(bus, address, reg, out, count);
 }
 
-// Whether the motion sensor returns its chip ID.
 bool MotionAnswers() noexcept {
   std::uint8_t id = 0;
   return Read(kMotion, kMotionChipId, &id, 1) && id == kBmi270Id;
@@ -56,10 +53,10 @@ bool MotionAnswers() noexcept {
 
 bool LooksLikePaperS3() noexcept { return I2cClockAnswers(bus, kClock) && MotionAnswers(); }
 
-// Holds the panel's two power pins low, as outputs whose level can also be
-// read back (SayPanelPins()), also while the chip is in light sleep. The last
-// run may have left both high, so they fall in the order in which a refresh
-// lowers them (papers3/panel.h).
+// Holds the panel's two power pins low, also in light sleep. SayPanelPins()
+// reads their levels back, so the pins are inputs too. The last run may have
+// left both high, so this function lowers them in the same order as the end of
+// a refresh.
 void HoldPanelOff() noexcept {
   gpio_config_t config = {};
   config.pin_bit_mask = (1ULL << unsigned{std::to_underlying(kPaperS3PanelLogic)}) |
@@ -76,10 +73,10 @@ void HoldPanelOff() noexcept {
 }
 
 // Lowers the panel's two power pins in a crash (esp32/crash_action.h), in the
-// same order. They keep their levels through the restart, and the panel would
-// stay driven until the firmware starts again and finds the board. It lowers
-// them whether or not one is high: that takes no transfer, and does nothing to
-// a pin that is low.
+// same order as the end of a refresh. The pins keep their levels through the
+// restart, so the panel would otherwise stay driven until the firmware has
+// started again. Lowering a pin that is already low does no harm, so this
+// function does not check the levels.
 void LowerPanelPinsInCrash() noexcept {
   LowerPinInCrash(kPaperS3PanelHighVoltages);
   esp_rom_delay_us(kPaperS3HighVoltagesDownUs);
@@ -95,16 +92,16 @@ i2c_master_bus_handle_t Look() noexcept {
   esp_rom_delay_us(2000);
   papers3 = papers3 && LooksLikePaperS3();
   if (!papers3) {
-    // Not a PaperS3: release the pins, and do nothing more with them.
+    // This may be another board, so release its pins.
     i2c_del_master_bus(bus);
     bus = nullptr;
     return nullptr;
   }
   HoldPanelOff();
   SetCrashAction(&LowerPanelPinsInCrash);
-  // The bus rests with both lines high, partly by the chip's own pull-ups,
-  // which light sleep would switch off. A line that then sank would look to
-  // the parts on the bus like the start of a transfer.
+  // The chip's pull-ups help to hold both lines of the idle bus high, and light
+  // sleep would switch them off. If a line then fell, the parts on the bus
+  // could interpret it as the start of a transfer.
   KeepPinThroughSleep(kPinData);
   KeepPinThroughSleep(kPinClock);
   return bus;
@@ -153,7 +150,8 @@ void SayPower() noexcept {
   } else {
     esp_rom_printf("PaperS3: battery: voltage unavailable");
   }
-  // Report presence and voltage from the same set of samples.
+  // Use the same samples for the voltage and for the presence of USB power, so
+  // that the two agree.
   const int usb = PaperS3UsbDetectMillivolts();
   if (usb >= 0) {
     esp_rom_printf("; USB power %s (%d mV on USB_DET)", usb > kPaperS3UsbPresentMv ? "present" : "absent", usb);

@@ -8,39 +8,38 @@
 #include "s3panel/panel_bus.h"
 #include "s3panel/panel_supply.h"
 
-// The order in which a panel with no controller is powered, driven and let go
-// (s3panel/panel_supply.h). Everything that drives such a panel goes through
-// DrivePanel(): a refresh (s3panel/panel_controller.h), the T5's first light
-// (t5/first_light.h), and the measurement of VCOM on the Metalio E-Ink 4 Plus
-// (metalio4plus/panel.h).
+// The order of the steps that power, drive, and release a panel without a
+// controller (docs/panel-and-buttons.md, Panel power and completion). Drive
+// such a panel only through DrivePanel(), so that every user keeps this order.
 
 namespace bn::hw {
 
-// How far DrivePanel() came.
+// The result of DrivePanel().
 enum class PanelDrive : std::uint8_t {
-  kBusHeld,  // A row that never went out still holds the bus. No voltage came up.
+  kBusHeld,  // The bus still waits for an earlier row. No voltage came up.
   kNotUp,    // The voltages did not come up.
   kFailed,   // The bus or the panel's drivers did not start, or the frames failed.
   kSent,
 };
 
-// Drives a panel once. It checks that the bus is free, calls `up`, starts the
-// bus, enables the panel's drivers and calls `sendFrames`. Then it switches
-// the drivers off and stops the bus, whatever `sendFrames` returned. `up`
-// brings the voltages up through `supply`; `sendFrames` sends the frames. Both
-// return whether they succeeded.
+// Drives a panel once: brings the voltages up, starts the bus, enables the
+// panel's drivers, sends the frames, disables the drivers, and stops the bus.
+// `up` brings the voltages up through `supply`, and `sendFrames` sends the
+// frames. Both return whether they succeeded. The bus's interrupt runs on
+// `core`.
 //
-// It leaves the voltages up. The caller then calls PanelDown() until that
-// returns true, whatever this returned: a start that fails partway may leave
-// some of them up, and where none came up, PanelDown() does nothing.
+// This function leaves the voltages up. After every call, including one that
+// fails, call PanelDown() until it returns true. A failed start may leave some
+// of the voltages up.
 //
-// If the drivers may still be on, this drives the panel's lines low in place
-// of stopping the bus, and PanelDown() stops it. Lines that floated could
-// select rows at random while the drivers read them.
+// If the drivers may still be on, this function drives the panel's lines low
+// and leaves it to PanelDown() to release them. If the lines floated, they
+// could select rows at random.
 template <typename Up, typename SendFrames>
 [[nodiscard]] PanelDrive DrivePanel(PanelSupply& supply, S3PanelBus& bus, std::uint32_t clockHz,
                                     S3PanelBus::InterruptCore core, Up up, SendFrames sendFrames) noexcept {
-  // With the bus held, no frame could be sent, so the voltages stay down.
+  // While an earlier row holds the bus, the bus can send no frame, so the
+  // voltages stay down.
   if (!S3PanelBus::Reclaim()) {
     return PanelDrive::kBusHeld;
   }
@@ -57,8 +56,8 @@ template <typename Up, typename SendFrames>
   return sent ? PanelDrive::kSent : PanelDrive::kFailed;
 }
 
-// Takes the voltages down (PanelSupply::Down()), and then lets go of lines
-// that DrivePanel() left driven low. Returns whether the voltages are down.
+// Switches the voltages off (PanelSupply::Down()), and then releases the lines
+// if DrivePanel() left them low. Returns whether the voltages are off.
 [[nodiscard]] inline bool PanelDown(PanelSupply& supply, S3PanelBus& bus) noexcept {
   if (!supply.Down()) {
     return false;
@@ -69,11 +68,11 @@ template <typename Up, typename SendFrames>
   return true;
 }
 
-// How long TakePanelDown() waits before it tries again.
+// The time between two tries of TakePanelDown().
 inline constexpr TickType_t kPanelDownAgainTicks = pdMS_TO_TICKS(500);
 
-// Takes the voltages down, for code that no refresh task follows. It returns
-// only once they are down, and calls `warn` after each try that failed.
+// Switches the voltages off, for code that runs without the refresh task. It
+// returns only once they are off, and calls `warn` after each failed try.
 template <typename Warn>
 void TakePanelDown(PanelSupply& supply, S3PanelBus& bus, Warn warn) noexcept {
   while (!PanelDown(supply, bus)) {

@@ -4,11 +4,17 @@
 
 namespace bn::hw {
 
-// The A4 connects the warm string to bank A and the cool one to B.
-// One caller at a time, including when the reader goes to sleep.
+// Controls TI's LM3630A, which drives the front light of the Eegoread A4: warm
+// LEDs on bank A, and cool LEDs on bank B (docs/eegoreada4.md, The front
+// light).
+//
+// The caller provides the bus and the enable pin (Port), which must outlast
+// this object. Call Probe() first, and Set() only if it returned true. Only one
+// task may call at a time.
 class Lm3630a {
  public:
   static constexpr std::uint8_t kAddress = 0x36;
+  // The brightness code of each bank. 0 is off.
   struct Codes {
     std::uint8_t warm;
     std::uint8_t cool;
@@ -16,6 +22,7 @@ class Lm3630a {
     bool operator==(const Codes&) const = default;
   };
 
+  // Each function that returns a bool returns false if it failed.
   class Port {
    public:
     virtual bool Enable(bool high) noexcept = 0;
@@ -29,10 +36,15 @@ class Lm3630a {
 
   explicit Lm3630a(Port& port) noexcept : port_(port) {}
 
-  // Probe once with both outputs off. The Lite has no light.
+  // Returns whether the chip answers with its reset values. Leaves the LEDs and
+  // the enable pin off.
   [[nodiscard]] bool Probe() noexcept;
+  // Returns the codes for a brightness, out of core::kLightWhole, and a warmth,
+  // out of core::kWarmthMost.
   static Codes Mix(std::uint16_t thousandths, std::uint8_t warmth) noexcept;
-  // Zero and any failure lower the hardware enable pin.
+  // Sets the light to a brightness and a warmth, as for Mix(). A brightness of
+  // 0 switches the chip off at its enable pin. So does any fault or failed
+  // transfer, after which this returns false.
   [[nodiscard]] bool Set(std::uint16_t thousandths, std::uint8_t warmth) noexcept;
 
  private:

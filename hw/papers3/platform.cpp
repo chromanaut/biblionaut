@@ -12,22 +12,11 @@
 #include "papers3/power.h"
 #include "s3panel/absent_panel.h"
 
-// The parts of the PaperS3 that the firmware does not drive yet, which this
-// file reports as absent.
-//
-// Its panel, the T5's ED047TC1, has no controller: the processor generates
-// every frame of a refresh itself. papers3/panel.h does this, in a firmware
-// built with -DBN_PAPERS3_PANEL=ON, under a LevelPanel (hw/level_panel.h).
-// Without that option the panel is an absent controller
-// (s3panel/absent_panel.h), so the drawing code finds that the panel cannot
-// be set up, and the rest (the card, touch, the checks) runs as on any
-// device. The board keeps the panel's power pins low (papers3/board.h).
-//
-// The PaperS3 also has no controller with two planes of one bit per pixel,
-// which only the X4's and the X3's controller checks use, so that controller
-// is absent too.
-//
-// Its power port is the one in papers3/power.h.
+// The PaperS3's implementation of hw/platform.h. Levels() returns the
+// controller that the display uses. -DBN_PAPERS3_PANEL=ON selects the real
+// panel. In any other build, the controller fails to start
+// (s3panel/absent_panel.h), and the panel's power pins stay low
+// (papers3/board.h).
 
 namespace bn::hw {
 

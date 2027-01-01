@@ -29,7 +29,7 @@ struct Report {
   bool cancel = false;
   bool home = false;
   unsigned id = 0;
-  PagePlace place;  // Used only for a single screen contact.
+  PagePlace place;  // The last screen contact. Valid only if `id` is not 0.
 };
 
 std::optional<Report> Decode(const Burst& bytes) noexcept {
@@ -53,7 +53,8 @@ std::optional<Report> Decode(const Burst& bytes) noexcept {
       report.home = true;
       continue;
     }
-    // The controller lists ID 1 and/or 2 in order, then optional Home.
+    // The program lists the screen contacts in the order of their IDs, 1 and 2,
+    // and then Home.
     const auto id = slot >> 28U;
     const auto x = static_cast<std::uint16_t>(slot);
     const auto rawX = (slot >> 16U) & 0xFFFU;
@@ -73,8 +74,9 @@ std::optional<Report> ReadReport(Port& port) noexcept {
     if (!port.Read(0x80, bytes)) {
       break;
     }
-    // The publisher invalidates the trailer first and writes the header
-    // last. Retry only if a scan may have changed during the burst.
+    // The program invalidates the trailer before it changes a report, and
+    // writes the header last. If the two match, the report did not change
+    // during the read.
     const auto header = Word(bytes, 0);
     if ((header & 0x8000U) != 0 && header == Word(bytes, 20) && (header >> 16U) == (Word(bytes, 16) & 0xFFFFU)) {
       return Decode(bytes);
@@ -102,8 +104,9 @@ bool Halt(Port& port) noexcept {
   return true;
 }
 
-// Keep the reset sequence and timing used to test this program on the Lite.
-// The first read primes the page selector and may fail just after reset.
+// Resets the controller and prepares it for the program. Keep this sequence and
+// its timing, with which the program was tested on an A4 Lite. The first read
+// prepares the page selector, and may fail just after a reset.
 bool Prepare(Port& port) noexcept {
   std::array<std::uint8_t, 1> page{};
   if (!port.Reset()) {
@@ -140,7 +143,8 @@ bool Gslx680::Start(Port& port, std::span<const std::uint8_t> program, bool hasL
   if (!Set(port, 0xE0, 0, 0)) {
     return false;
   }
-  // A prior signature can survive reset. Require a live, advancing heartbeat.
+  // The signature of an earlier run can survive a reset, so it does not prove
+  // that the program runs. Also require the scan counter to advance.
   std::uint32_t previous = 0;
   for (unsigned attempt = 0; attempt < 100; ++attempt) {
     port.Wait(20);
@@ -190,7 +194,7 @@ std::optional<core::InputEvent> Gslx680::Read(Port& port, std::uint64_t nowUs) n
     return Miss(nowUs);
   }
   if (report->scan - lastScan_ >= 0x80000000U) {
-    failed_ = true;  // A restart, allowing for normal counter wrap.
+    failed_ = true;  // The counter went back, so the controller restarted. A wrap is not a restart.
     return Cancel(nowUs);
   }
   lastScan_ = report->scan;
@@ -203,8 +207,9 @@ std::optional<core::InputEvent> Gslx680::Read(Port& port, std::uint64_t nowUs) n
     }
     return finger_.Lift(nowUs);
   }
-  // The reader follows one finger. A survivor, a change of ID or a
-  // screen/bezel slide must never start a second gesture before all clear.
+  // Read() follows one contact. After a second contact, a change of ID, or
+  // a slide between the screen and the bezel, no gesture may begin until
+  // nothing is on the glass.
   if (waitForClear_ || report->cancel || report->count != 1 || (home_.IsDown() && !report->home) ||
       (finger_.IsDown() && report->id != fingerId_)) {
     return Cancel(nowUs);

@@ -132,15 +132,6 @@ reader/include/reader/book_viewer.h
 reader/include/reader/page_drawer.h
 
 # Boards:
-docs/eegoreada4.md
-docs/metalio4.md
-docs/metalio4plus.md
-docs/t5.md
-hw/metalio4/board.h
-hw/metalio4plus/board.h
-hw/metalio4plus/panel.h
-hw/s3panel/panel_bus.h
-hw/s3panel/panel_controller.h
 
 # The hardware layer and the firmware:
 docs/panel-and-buttons.md

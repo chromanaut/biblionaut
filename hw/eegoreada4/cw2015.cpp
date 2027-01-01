@@ -15,7 +15,7 @@ namespace {
 
 constexpr std::uint8_t kVersion = 0x00;
 constexpr std::uint8_t kVoltage = 0x02;  // 14 bits in two bytes, the high byte first.
-constexpr std::uint8_t kCharge = 0x04;   // Whole percent; the byte after it holds 256ths of a percent.
+constexpr std::uint8_t kCharge = 0x04;   // Whole percent. The next byte holds 256ths of a percent.
 constexpr std::uint8_t kMode = 0x0A;
 
 // The mode register's top two bits, both set while the gauge sleeps.

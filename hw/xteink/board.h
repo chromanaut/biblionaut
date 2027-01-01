@@ -4,12 +4,10 @@
 
 #include <cstdint>
 
-// Which of the Xteink devices this processor is in.
-//
-// The X4 and the X3 have the same chip and most of the same wiring, so a
-// firmware can be flashed onto the device it was not built for, and it would
-// then send its panel's commands to a controller of another kind. The X3
-// has three chips on I2C that the X4 lacks, and they identify the device.
+// Detects which of the Xteink devices this processor is in. One firmware runs
+// on the X4 and on the X3, which have the same chip and most of the same
+// wiring, but panels with different kinds of controller (docs/building.md,
+// Which device).
 
 namespace bn::hw {
 
@@ -18,22 +16,18 @@ enum class Board : std::uint8_t {
   kX3 = 1,
 };
 
-// "x4" or "x3".
+// Returns "x4" or "x3".
 const char* BoardName(Board board) noexcept;
 
 // Detects the board on the first call, and returns the same result on every
-// later call. It looks twice, 2 ms apart, for the X3's fuel gauge, clock and
-// motion sensor, and each chip must return a plausible value, not just
-// answer. The board is an X3 if two or more chips do so both times, and an
-// X4 otherwise: a look that cannot decide counts as an X4, which has nothing
-// on those wires. On an X4, the pins it probes carry the line that reports
-// USB attached and the battery's voltage, every read fails, and detection
-// took 22 ms. Call it first from one task, before other tasks can call it.
+// later call. It looks twice, 2 ms apart, for the X3's battery gauge, clock,
+// and motion sensor. The board is an X3 if at least two of these chips return
+// plausible values both times, and otherwise an X4, which has nothing on I2C.
+// Make the first call from one task, before other tasks can call it.
 Board FindBoard() noexcept;
 
-// The bus for the X3's gauge and clock. The first call opens it, after board
-// detection has released the pins, so make it at start, from one task.
-// Returns null on an X4 or on failure.
+// Returns the I2C bus for the X3's gauge and clock, or null on an X4 or after a
+// failure. The first call opens the bus. Make it at startup, from one task.
 i2c_master_bus_handle_t X3Bus() noexcept;
 
 }  // namespace bn::hw

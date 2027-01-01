@@ -20,33 +20,33 @@ namespace bn::hw {
 
 namespace {
 
-// A row of the ED047TC1, 248 bytes, takes 15.5 us at 16 MHz, and one of the
-// E0470A14-AF, 314 bytes, takes 15.7 us at 20 MHz. A row that is not in
-// after this long is late, and the code stops waiting for it.
+// The time after which a row counts as late. The bytes of a row take about 16
+// us on both panels.
 constexpr std::uint64_t kShiftLimitUs = 1'000;
 
-// The rows that the bus's driver holds at once: one going out and one behind
-// it. Given another while both are outstanding, it waits without a limit.
+// The most rows that ESP-IDF's driver has room for. If it receives another row
+// while both are outstanding, it waits without a limit.
 constexpr std::uint32_t kMostOutstanding = 2;
 
-// An interrupt from the bus counts as near the gate clock's fall from this
-// long before the end of a row's time.
+// An interrupt counts as near the fall of the gate clock from this long before
+// the end of a row's time until the clock falls.
 constexpr std::uint32_t kNearFallUs = 10;
 
 // The stack of the task that creates or frees the bus on the other core.
 constexpr std::uint32_t kHelperStackBytes = 4096;
 
-// The one whose Stop() could not free the LCD unit's bus, or none. Atomic,
-// because the task that measures VCOM may leave it to the refresh task.
+// The S3PanelBus whose Stop() could not free the LCD unit's bus, or null. It is
+// atomic because one task may keep a bus that another reclaims: the task that
+// measures VCOM, and then the refresh task.
 std::atomic<S3PanelBus*> keptBus{nullptr};
 
 constexpr std::uint64_t PinMask(gpio_num_t pin) noexcept {
   return 1ULL << static_cast<unsigned>(std::to_underlying(pin));
 }
 
-// Runs `work` in a new task on core `core` and waits for it to end, so that
-// any interrupt that `work` sets up belongs to that core. The task returns
-// the result through the waiter's task notification, which orders it.
+// Runs `work` in a new task on `core`, and waits for it to end. An interrupt
+// that `work` sets up then runs on that core. The task's notification makes its
+// result visible to the waiting task.
 template <typename Work>
 bool RunOnCore(int core, Work work) noexcept {
   struct Call {
@@ -80,7 +80,7 @@ std::uint64_t S3PanelBus::EveryPin() const noexcept {
   return mask;
 }
 
-// Sets every pin of the panel's lines to an input with no pull.
+// Makes every pin an input without a pull.
 void S3PanelBus::LetGo() noexcept {
   gpio_config_t config = {};
   config.pin_bit_mask = EveryPin();
@@ -92,8 +92,8 @@ void S3PanelBus::LetGo() noexcept {
 }
 
 void S3PanelBus::HoldLow() noexcept {
-  // The gate clock and the latch first: while both are low, no row is driven
-  // and no code is taken over, whatever the other lines do.
+  // Lower the gate clock and the latch first. While both are low, the panel
+  // drives no row and latches no codes, even if the other lines change.
   for (const gpio_num_t pin :
        {pins_.gateClock, pins_.latch, pins_.sourceClock, pins_.sourceStart, pins_.dataOrCommand, pins_.gateStart}) {
     gpio_set_level(pin, 0);
@@ -101,8 +101,8 @@ void S3PanelBus::HoldLow() noexcept {
   for (const gpio_num_t pin : pins_.data) {
     gpio_set_level(pin, 0);
   }
-  // Takes the bus's own pins from the LCD unit: as plain outputs they have the
-  // levels just set.
+  // As plain outputs, the bus's pins have the levels set above, and ignore the
+  // LCD unit.
   gpio_config_t config = {};
   config.pin_bit_mask = EveryPin();
   config.mode = GPIO_MODE_OUTPUT;
@@ -120,9 +120,8 @@ bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   if (io_ != nullptr) {
     return true;
   }
-  // Sets the lines that the processor drives to their resting levels: the
-  // latch and the gate clock low, and the gate driver's start high (the
-  // gate driver starts on low).
+  // The gate driver starts a frame if its start line is low, so keep that line
+  // high between frames.
   gpio_config_t lines = {};
   lines.pin_bit_mask = PinMask(pins_.latch) | PinMask(pins_.gateClock) | PinMask(pins_.gateStart);
   lines.mode = GPIO_MODE_OUTPUT;
@@ -133,10 +132,10 @@ bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
     Stop();
     return false;
   }
-  // Makes the bus's own pins ordinary outputs, low, before the bus claims
-  // them: from ESP-IDF 5.4 the bus no longer sets their direction, and a
-  // pin left open-drain from start-up would stay open-drain (M5GFX found
-  // this with this panel).
+  // Make the bus's own pins plain outputs before the bus claims them. Since
+  // ESP-IDF 5.4, the bus does not set their direction, so a pin that is
+  // open-drain after a reset would stay open-drain (M5GFX found this with this
+  // panel).
   gpio_config_t own = {};
   own.pin_bit_mask = PinMask(pins_.sourceClock) | PinMask(pins_.dataOrCommand);
   for (const gpio_num_t pin : pins_.data) {
@@ -170,8 +169,7 @@ bool S3PanelBus::Start(std::uint32_t clockHz, InterruptCore core) noexcept {
   return true;
 }
 
-// Creates the bus and its device on whichever core this runs on; the bus's
-// interrupt then runs on that core.
+// Creates the bus. Its interrupt runs on the core that calls this function.
 bool S3PanelBus::MakeBus(std::uint32_t clockHz) noexcept {
   esp_lcd_i80_bus_config_t bus = {};
   bus.dc_gpio_num = pins_.dataOrCommand;
@@ -222,21 +220,21 @@ void S3PanelBus::FreeBus() noexcept {
 
 void S3PanelBus::Stop() noexcept {
   if (io_ != nullptr) {
-    // The driver frees the bus only once every row it accepted is in, and
-    // waits for that without a limit. The panel's voltages are still up, so
-    // this waits for as long as those rows may take, and then goes on.
+    // To free the bus, ESP-IDF's driver waits without a limit for every row
+    // that it accepted. The panel's voltages are still up, so wait here
+    // instead, for a limited time.
     const std::uint64_t began = NowUs();
     while (Outstanding() != 0 && NowUs() - began <= kMostOutstanding * kShiftLimitUs) {
     }
     if (Outstanding() != 0) {
       keptBus.store(this, std::memory_order_release);
-      // As inputs, the pins no longer follow the bus, whatever it does. They
-      // must not drive the panel while its supply goes down.
+      // As inputs, the pins ignore the bus. They must not drive the panel while
+      // its supply goes down.
       LetGo();
       return;
     }
   }
-  // Frees the bus on the core that created it, which owns its interrupt.
+  // The core that created the bus has its interrupt, so free the bus there.
   if (otherCore_ >= 0 && (io_ != nullptr || bus_ != nullptr)) {
     (void)RunOnCore(otherCore_, [this] {
       FreeBus();
@@ -266,7 +264,7 @@ bool S3PanelBus::OnShifted(esp_lcd_panel_io_handle_t /*io*/, esp_lcd_panel_io_ev
   auto* bus = static_cast<S3PanelBus*>(self);
   bus->shiftEndedUs_.store(static_cast<std::uint32_t>(esp_timer_get_time()), std::memory_order_relaxed);
   bus->shifted_.fetch_add(1, std::memory_order_release);
-  return false;  // No task woken.
+  return false;  // This woke no task.
 }
 
 void S3PanelBus::Measure(std::uint32_t rowUs, std::uint32_t slackUs) noexcept {
@@ -287,9 +285,9 @@ void S3PanelBus::SetGateClock(bool high) noexcept {
   const auto heldUs = static_cast<std::uint32_t>(now - gateRoseUs_);
   ++times_.gateHighs;
   times_.longestHighUs = std::max(times_.longestHighUs, heldUs);
-  // The time from the rise until the bus reported the last row in. For a
-  // row that went in before the rise, the difference wraps around to a
-  // large number, which lies past the fall.
+  // The time from the rise until the bus reported the end of a transfer. If the
+  // report came before the rise, the difference wraps around to a large number,
+  // which counts as after the fall.
   const std::uint32_t inAfterRiseUs =
       shiftEndedUs_.load(std::memory_order_relaxed) - static_cast<std::uint32_t>(gateRoseUs_);
   const bool interruptNearFall = inAfterRiseUs + kNearFallUs >= rowUs_ && inAfterRiseUs <= heldUs;
@@ -329,16 +327,15 @@ bool S3PanelBus::WaitShifted() noexcept {
   std::uint64_t began = NowUs();
   bool late = false;
   while (Outstanding() != 0) {
-    // The frame goes on without a late row, which may still come in: the
-    // next wait is for it as well. But the frame goes on only once the driver
-    // has room for the next row. The gate clock is low during this wait, so
-    // no row is driven, and it is high when the next row is sent.
+    // If the driver has room for the next row, continue the frame without
+    // waiting for the late row. The next wait then covers both rows. The gate
+    // clock is low during this wait, so the panel drives no row.
     if (late && Outstanding() < kMostOutstanding) {
       return true;
     }
     if (NowUs() - began > kShiftLimitUs) {
-      // Counts each further kShiftLimitUs as well, so that a row that never
-      // comes in ends the frame.
+      // Count each further kShiftLimitUs too, so that a row that never finishes
+      // ends the frame.
       ++lateShifts_;
       if (Failed()) {
         return false;
@@ -357,8 +354,8 @@ bool S3PanelBus::WaitShifted() noexcept {
 std::uint64_t S3PanelBus::NowUs() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
 void S3PanelBus::WaitUntil(std::uint64_t us) noexcept {
-  // Spins on the same clock that measures a row's time: a delay counted in
-  // the processor's cycles is only as exact as its count.
+  // Read the clock that measures a row's time. The accuracy of a delay that
+  // counts the processor's cycles would depend on that count.
   while (NowUs() < us) {
   }
 }

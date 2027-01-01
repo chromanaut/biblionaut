@@ -23,23 +23,14 @@
 #include "hw/trace_ids.h"
 #include "parts/uc82xx.h"
 
-// The panel of the Eegoread A4 and A4 Lite: 768 x 552 pixels, black and white,
-// with two grays between them after a gray pass, on a UC8279C controller, which
-// the driver in hw/parts/uc82xx.h drives over an SPI bus of the panel's own.
-// This file states what that driver needs to know about this panel, and does
-// what this controller needs done differently from the X3's:
+// The panel of the Eegoread A4 and A4 Lite, on a UC8279C controller. The driver
+// in hw/parts/uc82xx.h drives it, and this file supplies the values and the
+// steps that this panel needs (docs/eegoreada4.md, The panel).
 //
-//  - A half refresh is the maker's, and a full refresh drives each pixel to the
-//    other color and back before it. Both depend on the new image alone.
-//  - The controller's memory has 600 rows, of which the glass has the first 552.
-//    The rest stay white.
-//  - The driver switches the voltages off before it resets the controller
-//    (BeforeReset()).
-//  - After each refresh FreeInk's driver writes the old image again. This one
-//    does not need to, because the controller copies the new image into it.
-//
-// The values sent while setting up the panel come from FreeInk's driver for the
-// A4 (see THIRD_PARTY.md), which took them from the maker's firmware.
+// The set-up values come from FreeInk's driver for the A4 (THIRD_PARTY.md),
+// which took them from the maker's firmware. FreeInk's driver writes the old
+// image again after each refresh. This driver does not, because the controller
+// copies the new image into the old one.
 
 namespace bn::hw {
 
@@ -56,18 +47,18 @@ constexpr Uc82xxPanel kPanel = {
                .busy = GPIO_NUM_41,
                .clockHz = 20'000'000,
                .mostTransferBytes = Uc82xx::kBufferBytes},
-    // A bump of Power must not change what the panel shows.
+    // Switches the device off if a bump of Power started it, before the panel
+    // changes (esp32/start_press.h).
     .beforeRefresh = []() noexcept { EegoreadA4StartPress().Confirm(EegoreadA4PowerPort()); },
-    // Both models have rounded corners. This estimate leaves 34 pixels clear
-    // on each side of a line eight pixels from the top or bottom.
+    // The corner radius is an estimate for both models. It leaves 34 pixels
+    // clear on each side of a line eight pixels from the top or bottom.
     .size = {.width = 768, .height = 552, .cornerRadius = 64},
-    // FreeInk's notes say that the 2 ms which reset the X3's controller are too
-    // short for this one.
+    // FreeInk's notes say that the X3's 2 ms are too short for this controller.
     .resetUs = 10'000,
     // FreeInk's pause after a reset.
     .afterResetMs = 100,
 };
-// The rows of the controller's memory.
+// The rows of the controller's memory. The glass shows the first 552.
 constexpr std::uint16_t kMemoryRows = 600;
 
 // The common electrode's voltage, as the maker's firmware sets it. The best
@@ -75,13 +66,13 @@ constexpr std::uint16_t kMemoryRows = 600;
 constexpr std::uint8_t kVcom = 0x32;
 
 // "VCOM and data interval", as the maker's firmware sends it. Its top two bits
-// choose how the controller drives the edge around the picture: not at all, or
-// as a pixel that goes from black to white.
+// select how the controller drives the edge around the picture: not at all
+// (kEdgeAlone), or as a pixel that goes from black to white (kEdgeToWhite).
 constexpr std::array<std::uint8_t, 1> kEdgeAlone = {0xD7};
 constexpr std::array<std::uint8_t, 1> kEdgeToWhite = {0x97};
 
-// The tables depend on the new image alone, so the old one need not hold what
-// the panel shows.
+// The half refresh. Like the full refresh, it depends on the new image alone,
+// so the old image does not have to match the panel.
 constexpr Uc82xxBank kFlashBank = {.interval = kEdgeToWhite,
                                    .common = eegoreada4::kFlashCommon,
                                    .whiteToWhite = eegoreada4::kFlashToWhite,
@@ -100,9 +91,10 @@ constexpr Uc82xxBank kFastBank = {.interval = kEdgeAlone,
                                   .blackToWhite = eegoreada4::kFastToWhite,
                                   .whiteToBlack = eegoreada4::kFastToBlack,
                                   .blackToBlack = eegoreada4::kFastToBlack};
-// In a gray pass the two images hold marks, not pictures: a set bit in the old
-// one for every gray, and in the new one too for a dark gray
-// (PlaneController::StartGrayRefresh()).
+// In a gray pass, the two images hold marks. The old image has a set bit for
+// every gray pixel, and the new image for every dark gray one
+// (PlaneController::StartGrayRefresh()). The names of the tables therefore
+// describe only these bits, not colors.
 constexpr Uc82xxBank kGrayBank = {.interval = kEdgeAlone,
                                   .common = eegoreada4::kGrayCommon,
                                   .whiteToWhite = eegoreada4::kGrayDark,
@@ -110,12 +102,10 @@ constexpr Uc82xxBank kGrayBank = {.interval = kEdgeAlone,
                                   .whiteToBlack = eegoreada4::kGrayLight,
                                   .blackToBlack = eegoreada4::kGrayCommon};
 
-// Before a reset, how long the driver waits for the controller to finish what
-// it is doing, which is longer than any refresh takes and shorter than the
-// watchdog allows; how long it then waits for the voltages to be off, twice
-// what that takes on an A4 Lite; and how many times it tells the controller to
-// switch them off.
+// The limits of BeforeReset(). The wait for the controller to finish is longer
+// than any refresh and shorter than the watchdog's limit.
 constexpr std::int64_t kMostFinishingUs = 2'500'000;
+// The wait for the voltages to be off: twice what an A4 Lite needs.
 constexpr std::int64_t kMostStoppingUs = 100'000;
 constexpr int kSwitchOffTries = 3;
 
@@ -161,14 +151,14 @@ class EegoreadA4Display final : public Uc82xx {
     bus.quadhd_io_num = -1;
     bus.max_transfer_sz = static_cast<int>(kPanel.wiring.mostTransferBytes);
     busUp_ = spi_bus_initialize(kPanel.wiring.host, &bus, SPI_DMA_CH_AUTO) == ESP_OK;
-    // The controller has power and is still listening while the chip sleeps
-    // lightly, so none of its lines may float. The driver keeps the others.
+    // The controller still has power and reads its lines while the chip sleeps
+    // lightly, so none of them may float. SpiPanelLink keeps the others.
     KeepPinThroughSleep(kPinClock);
     KeepPinThroughSleep(kPinDataOut);
     return busUp_;
   }
 
-  // The maker's set-up, as FreeInk sends it.
+  // Sends the maker's set-up, as FreeInk's driver does.
   [[nodiscard]] bool SendSetUp() noexcept override {
     return Command(kPanelSetting, std::uint8_t{0x3F}, std::uint8_t{0x4A}) &&
            Command(kPowerOffSequence, std::uint8_t{0x20}) &&
@@ -182,11 +172,10 @@ class EegoreadA4Display final : public Uc82xx {
            FillWhite(DisplayPlane::kNew, kMemoryRows) && AwaitBusyHigh(kMaxSettleUs);
   }
 
-  // Returns false also if BUSY never fell (eegoreada4/busy.h).
+  // Also returns false if the controller did not begin (eegoreada4/busy.h).
   [[nodiscard]] bool SendAndWatch(std::uint8_t command, const BusySpell& spell) noexcept override {
     if (command == kPowerOn) {
-      // From here on they may be on, even if the driver never sees the
-      // controller begin.
+      // The voltages may be on from here, even if BUSY never falls.
       SetVoltagesOn(true);
     }
     return Command(command) && eegoreada4::WatchBusy(
@@ -196,15 +185,16 @@ class EegoreadA4Display final : public Uc82xx {
 
   [[nodiscard]] bool SwitchOffForSleep() noexcept override { return SwitchOffAndWait(kMaxPowerUs); }
 
-  // Switches the voltages off, if they may be on, before the controller is
-  // reset: nothing has shown what a reset does to them, and FreeInk's driver
-  // switches them off before every reset. A controller at work accepts no
-  // command, so this waits for it to finish first. One that never finishes is
-  // reset as it is, because only a reset can still stop it.
+  // Switches the voltages off if they may be on, because the effect of a reset
+  // on them is unknown (docs/eegoreada4.md, Stopping the controller). A busy
+  // controller accepts no command, so this function first waits for it to
+  // finish. If the controller never finishes, the function returns with the
+  // voltages on, because only a reset can still stop the controller.
   void BeforeReset() noexcept override {
     if (!resetBefore_) {
-      // A run that crashed may have ended in a refresh, and the controller has
-      // kept its voltages on since: it does not restart with the processor.
+      // The last run may have crashed in the middle of a refresh. The
+      // controller does not restart with the processor, so its voltages may
+      // still be on.
       const core::StartCause cause = WhyStarted();
       SetVoltagesOn(cause == core::StartCause::kCrash || cause == core::StartCause::kWatchdog);
       resetBefore_ = true;
@@ -223,7 +213,7 @@ class EegoreadA4Display final : public Uc82xx {
     if (!BeginSpell(kPowerOff, kSpanPanelPowerOff, 0, maxUs)) {
       return false;
     }
-    // The controller may already have finished before we armed the watch.
+    // The controller may have finished before BeginSpell() armed the watch.
     const bool finished = !BusyLow() || AwaitSignal(maxUs);
     StopExpecting();
     if (!finished || BusyLow()) {
@@ -234,7 +224,7 @@ class EegoreadA4Display final : public Uc82xx {
   }
 
   bool busUp_ = false;
-  bool resetBefore_ = false;  // This run has reset the controller, or begun to.
+  bool resetBefore_ = false;  // Whether BeforeReset() has run in this run of the firmware.
 };
 
 }  // namespace

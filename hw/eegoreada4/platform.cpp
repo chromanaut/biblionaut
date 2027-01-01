@@ -10,10 +10,9 @@
 #include "esp32/start_press.h"
 #include "hw/plane_controller.h"
 
-// The parts of the Eegoread A4 and A4 Lite, as the rest of the firmware asks
-// for them. Their panel has a controller that keeps two images, as the X4's and
-// the X3's panels do, so it goes under a PlanePanel
-// (hw/panel/system_display.cpp). Only the A4 has the light.
+// The functions of hw/platform.h for the Eegoread A4 and A4 Lite. The panel's
+// controller keeps two images, so hw/panel/system_display.cpp drives it through
+// a PlanePanel, as on the X4 and the X3. Only the A4 has the light.
 
 namespace bn::hw {
 

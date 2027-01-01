@@ -9,8 +9,9 @@
 namespace bn::hw {
 namespace {
 
-// TI LM3630A, SNVS974B, section 7.6. Keep the reset values for feedback,
-// the voltage limit (24 V) and the switch current limit.
+// The registers, from TI's datasheet SNVS974B, section 7.6. The driver keeps
+// the reset values for feedback, the voltage limit (24 V), and the switch
+// current limit, and leaves the manufacturing test mode off.
 constexpr std::uint8_t kControl = 0x00;
 constexpr std::uint8_t kConfiguration = 0x01;
 constexpr std::uint8_t kBoost = 0x02;
@@ -30,9 +31,10 @@ constexpr std::uint8_t kOvervoltage = 0x02;
 constexpr std::uint8_t kOvercurrent = 0x04;
 constexpr std::uint8_t kRamp = 0x09;  // 261 ms in either direction.
 
-// Invert the exponential curve in section 7.3.1.13. Each bank has a 5 mA
-// range. The two together get at most 1.5 mA nominal. Codes 1 to 3 are
-// below the driver's minimum.
+// Returns the code for `fraction` of the full brightness. It inverts the
+// exponential curve in section 7.3.1.13. Each bank has a range of 5 mA, and
+// full brightness is 1.5 mA for both banks together. Codes 1 to 3 are below the
+// chip's minimum.
 std::uint8_t Code(float fraction) noexcept {
   const float exponent = std::log(fraction * (1.5F / 5.0F)) / std::log(0.85F);
   const float code = (44.0F - exponent) * (256.0F / 44.0F) - 1.0F;
@@ -46,8 +48,9 @@ Lm3630a::Codes Lm3630a::Mix(std::uint16_t thousandths, std::uint8_t warmth) noex
     return {};
   }
   const float level = static_cast<float>(std::min(thousandths, core::kLightWhole)) / core::kLightWhole;
-  // Keep both strings lit even at the ends. Starting the cool bank alone
-  // tripped the driver's protection. Split the current before encoding it.
+  // The warm share is 10% to 90%, so that both banks stay lit: starting the
+  // cool bank alone tripped the chip's protection. The split is of the current,
+  // because the codes are not linear.
   const unsigned warm = 10U * core::kWarmthMost + 80U * std::min(warmth, core::kWarmthMost);
   constexpr unsigned kWhole = 100U * core::kWarmthMost;
   return {.warm = Code(level * static_cast<float>(warm) / kWhole),
@@ -80,9 +83,10 @@ bool Lm3630a::Probe() noexcept {
 bool Lm3630a::Healthy() noexcept { return Matches(kInterrupt, 0) && Matches(kFault, 0); }
 
 bool Lm3630a::StartupHealthy(std::uint8_t allowed) noexcept {
-  // Interrupt status records events since the last read (TI table 13).
-  // Only tolerate the observed startup events once. A recurring flag or
-  // a latched fault must cut power. Leave manufacturing test mode off.
+  // The interrupt status register records events since the last read (table
+  // 13). This function accepts the events in `allowed` once, because an A4
+  // reported them as the light started. After a repeated flag or a latched
+  // fault, the caller cuts the power.
   std::uint8_t flags = 0;
   return port_.Read(kInterrupt, flags) && (flags & allowed) == flags && Matches(kFault, 0) && Healthy();
 }
@@ -93,7 +97,7 @@ bool Lm3630a::Wake() noexcept {
       !port_.Write(kControl, 0)) {
     return false;
   }
-  // The sleep status bit clears once the chip can accept brightness writes.
+  // The chip clears its sleep status bit once it accepts brightness codes.
   for (unsigned attempt = 0; attempt < 20; ++attempt) {
     port_.Wait(1);
     std::uint8_t control = 0;
@@ -101,7 +105,7 @@ bool Lm3630a::Wake() noexcept {
       return false;
     }
     if (control == 0) {
-      // Waking with both outputs off can log a single overvoltage event.
+      // The chip can record one overvoltage as it wakes with both outputs off.
       return StartupHealthy(kOvervoltage) && Matches(kBoost, 0x38) && Matches(kCurrentA, 0) && Matches(kCurrentB, 0);
     }
   }
@@ -117,8 +121,8 @@ bool Lm3630a::Drive(Codes next) noexcept {
   } else if (!Healthy() || !Matches(kControl, kBoth)) {
     return false;
   }
-  // Reduce the outgoing color first. Leave both banks enabled throughout
-  // a change, so a slider adjustment never restarts the light.
+  // Lower one bank's code before raising the other's. Both banks stay enabled,
+  // so moving a slider never restarts the light.
   if (next.cool < active_.cool) {
     if (!Program(kCool, next.cool) || !Program(kWarm, next.warm)) {
       return false;
@@ -130,8 +134,8 @@ bool Lm3630a::Drive(Codes next) noexcept {
     if (!Healthy() || !Program(kControl, kBoth)) {
       return false;
     }
-    // The boost converter can log a brief event as both strings turn on.
-    // Check again after settling, with no exceptions for later events.
+    // The boost converter can cause one event as both banks start. This wait is
+    // long enough for the dimmest setting, at which the event comes the latest.
     port_.Wait(35);
     if (!StartupHealthy(kOvervoltage | kOvercurrent) || !Matches(kControl, kBoth) || !Matches(kWarm, next.warm) ||
         !Matches(kCool, next.cool)) {

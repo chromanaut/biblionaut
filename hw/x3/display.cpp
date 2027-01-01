@@ -17,29 +17,16 @@
 #include "xteink/panels.h"
 #include "xteink/spi_bus.h"
 
-// The Xteink X3's panel: 792 x 528 pixels, black and white, with two grays
-// between them after a gray pass, on a UC8253 controller, which the driver in
-// hw/parts/uc82xx.h drives. This file states what that driver needs to know
-// about this panel, and does what this controller needs done differently from
-// the Eegoread A4's:
+// The Xteink X3's panel, on a UC8253 controller. The driver in
+// hw/parts/uc82xx.h drives it, and this file supplies the values and the steps
+// that this panel needs (docs/panel-and-buttons.md, The X3's panel).
 //
-//  - A full refresh is two refreshes. The full table drives each pixel by
-//    both planes, and the old-image plane does not hold what the panel
-//    shows if the caller has written it, or after a gray pass, or after
-//    Start(). The half table drives each pixel by the new-image plane
-//    alone, so it goes first and leaves the panel showing the new image.
-//    The copy then leaves both planes holding that image, and the full
-//    table runs on correct planes.
-//  - It runs at 26.7 MHz, the fastest clock the chip provides below 40
-//    MHz, not at 40 MHz as the X4's does.
-//  - The driver resets it without switching its voltages off first. On a
-//    reset the controller disables every function and releases its source,
-//    gate, border and VCOM outputs, as its datasheet states, so a refresh in
-//    progress ends.
+// The driver resets this controller without switching its voltages off first.
+// Its datasheet states that on a reset it disables every function and releases
+// its source, gate, border, and VCOM outputs, so a refresh in progress ends.
 //
-// The values sent while setting up the panel, and the tables, come from the
-// OpenX4 community SDK (see THIRD_PARTY.md), which worked them out for this
-// panel; testing on the X3 itself established the rest.
+// The set-up values and the tables come from the OpenX4 community SDK
+// (THIRD_PARTY.md), which worked them out for this panel.
 
 namespace bn::hw {
 
@@ -51,9 +38,8 @@ constexpr Uc82xxPanel kPanel = {
                .dataNotCommand = GPIO_NUM_4,
                .reset = GPIO_NUM_5,
                .busy = GPIO_NUM_6,
-               // 80 MHz divided by 3: the fastest clock the chip provides below
-               // 40 MHz. At 40 MHz the controller accepts neither commands nor
-               // data.
+               // 80 MHz divided by 3, the chip's fastest clock below 40 MHz. At
+               // 40 MHz, the controller accepts neither commands nor data.
                .clockHz = 26'666'667,
                .mostTransferBytes = kSpiMaxTransferBytes},
     .size = {.width = 792, .height = 528},
@@ -62,14 +48,11 @@ constexpr Uc82xxPanel kPanel = {
     .afterResetMs = 70,
 };
 
-// "VCOM and data interval": its first byte differs between the banks, and its
-// second is the same for all.
-//
-// 29h: bit 3 set, which turns on the copy of the new image into the old, as
-// the maker's own loaders send it with the full table.
+// "VCOM and data interval". Bit 3 of the first byte turns on the copy of the
+// new image into the old one. The maker's firmware sends 29h with the full
+// table.
 constexpr std::array<std::uint8_t, 2> kInterval = {0x29, 0x07};
-// A9h, as the maker's firmware sends it with the half table, also with bit
-// 3 set.
+// The maker's firmware sends A9h with the half table, also with bit 3 set.
 constexpr std::array<std::uint8_t, 2> kHalfInterval = {0xA9, 0x07};
 
 constexpr Uc82xxBank kFullBank = {.interval = kInterval,
@@ -90,16 +73,13 @@ constexpr Uc82xxBank kFastBank = {.interval = kInterval,
                                   .blackToWhite = x3::kFastBw,
                                   .whiteToBlack = x3::kFastWb,
                                   .blackToBlack = x3::kFastBb};
-// The gray pass's tables, each assigned to different pixels than the SDK
-// assigns it to. Measured on an X3, starting from black, the SDK's (0,1)
-// table produces a light gray, its (1,1) table a dark gray, and its (1,0)
-// and (0,0) tables leave a pixel black. core/display.h marks a light gray
-// as (1,0) and a dark gray as (1,1), and leaves (0,0) unchanged. So the
-// light gray's table goes to (1,0), the dark gray's stays at (1,1), and the
-// table that drives nothing goes to (0,1), which the pass does not use, and
-// to (0,0). The caller then writes the planes in the interface's form, for
-// either device. FreeInk does the same with these tables for its own gray
-// pass (THIRD_PARTY.md).
+// The gray pass. Each pair is a pixel's bit in the old and in the new image. On
+// an X3, starting from black, the SDK's table for (0,1) makes a light gray, its
+// table for (1,1) makes a dark gray, and its other two leave the pixel black.
+// PlaneController::StartGrayRefresh() marks a light gray as (1,0) and a dark
+// gray as (1,1). So this bank assigns the SDK's table for (0,1) to (1,0), and
+// the table that drives nothing to (0,1), which the pass does not use, and to
+// (0,0). FreeInk assigns these tables in the same way (THIRD_PARTY.md).
 constexpr Uc82xxBank kGrayBank = {.interval = kInterval,
                                   .common = x3::kGrayVcom,
                                   .whiteToWhite = x3::kGrayWw,
@@ -107,12 +87,10 @@ constexpr Uc82xxBank kGrayBank = {.interval = kInterval,
                                   .whiteToBlack = x3::kGrayBw,
                                   .blackToBlack = x3::kGrayBb};
 
-// The longest that the driver waits for BUSY to fall after a command that makes
-// the controller busy. BUSY falls as the controller begins the command, so this
-// limit does not depend on how long a refresh takes. It falls within
-// microseconds of the command to switch the voltages off. Only a controller that
-// does not act on the command costs the whole wait, so the limit is far longer
-// than BUSY needs.
+// The longest wait for BUSY to fall after a command that makes the controller
+// busy. BUSY falls as the controller begins the command, within microseconds
+// for the switch-off. The limit is far longer, because only a controller that
+// does not act on the command causes the whole wait.
 constexpr std::uint32_t kMostBeginUs = 20'000;
 
 class X3Display final : public Uc82xx {
@@ -120,10 +98,10 @@ class X3Display final : public Uc82xx {
   X3Display() noexcept : Uc82xx(kPanel) {}
 
   [[nodiscard]] bool Start() noexcept override {
-    // In an X4 these pins reach a controller of another kind, which would
-    // interpret this driver's commands differently, so leave it alone. Hold
-    // its select line, the same pin, high, so that the controller ignores
-    // what the firmware sends to the card over the same wires.
+    // WARNING: Never send these commands to an X4. Its panel has another kind
+    // of controller, which interprets them differently. Its select line is the
+    // same pin. Hold it high, so that the controller ignores what the firmware
+    // sends to the card on the same bus.
     const Board board = FindBoard();
     if (board != Board::kX3) {
       gpio_set_level(kPinPanelSelect, 1);
@@ -138,7 +116,10 @@ class X3Display final : public Uc82xx {
   [[nodiscard]] bool StartRefresh(core::RefreshMode mode, AfterRefresh after) noexcept override {
     switch (mode) {
       case core::RefreshMode::kFull:
-        // Two refreshes: see the top of this file.
+        // The full table depends on both planes, and the old image may not
+        // match the panel. The half table depends on the new image alone, and
+        // the controller then copies the new image into the old one. So the
+        // half table goes first.
         return StartChain(std::array{Refresh{.bank = &kHalfBank, .span = kSpanRefreshFullFirst},
                                      Refresh{.bank = &kFullBank, .span = kSpanRefreshFull}},
                           after);
@@ -157,9 +138,9 @@ class X3Display final : public Uc82xx {
  private:
   [[nodiscard]] bool StartBus() noexcept override { return StartSharedSpiBus(); }
 
-  // The SDK's set-up, as it sends it. The resolution is 792 sources by 600
-  // gates, of which the first 528 reach the glass. "Data stop" goes only after
-  // whole planes, as in the SDK (see hw/parts/uc82xx.h).
+  // Sends the SDK's set-up. The resolution is 792 sources by 600 gates, of
+  // which the glass shows the first 528. "Data stop" is safe only after a whole
+  // plane (hw/parts/uc82xx.h).
   [[nodiscard]] bool SendSetUp() noexcept override {
     return Command(kPanelSetting, std::uint8_t{0x3F}, std::uint8_t{0x0A}) &&
            Command(kResolution, std::uint8_t{0x03}, std::uint8_t{0x18}, std::uint8_t{0x02}, std::uint8_t{0x58}) &&
@@ -174,11 +155,10 @@ class X3Display final : public Uc82xx {
            FillWhite(DisplayPlane::kNew, kPanel.size.height) && Command(kDataStop);
   }
 
-  // Returns false also if the controller begins neither the refresh nor the
-  // switch-off that it was sent: no end would ever come. When the voltages are
-  // already on, this controller answers a command to switch them on with no
-  // spell of BUSY at all, so that is no failure. The driver then expects no end,
-  // and sends the refresh next, which shows whether the controller answers.
+  // Also returns false if the controller does not begin a refresh or a
+  // switch-off. It returns true if the controller does not begin to switch the
+  // voltages on, because BUSY does not change if they are already on. The
+  // driver then sends the refresh, which shows whether the controller works.
   [[nodiscard]] bool SendAndWatch(std::uint8_t command, const BusySpell& spell) noexcept override {
     Watch().Expect(spell);
     if (!Command(command)) {
@@ -190,11 +170,12 @@ class X3Display final : public Uc82xx {
     return began || command == kPowerOn;
   }
 
-  // The controller goes to sleep even if it did not begin to switch the
-  // voltages off, or did not report the end.
+  // Always returns true: the controller goes to sleep even if it did not begin
+  // or finish the switch-off.
   [[nodiscard]] bool SwitchOffForSleep() noexcept override {
     if (BeginSpell(kPowerOff, kSpanPanelPowerOff, 0, kMaxPowerUs)) {
-      // The interrupt also signals an end that it has already taken.
+      // If the switch-off is already over, the interrupt has signaled its end,
+      // and this returns immediately.
       (void)AwaitSignal(kMaxPowerUs);
       StopExpecting();
     }

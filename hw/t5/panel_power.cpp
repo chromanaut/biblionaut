@@ -17,8 +17,8 @@ namespace bn::hw {
 
 namespace {
 
-// The wait before StopDriving() tries to lower OE again, the one that the
-// power chip's lines have (Tps65185::kLowerTries).
+// The wait before StopDriving() tries again to lower OE. The power chip's
+// driver waits as long between its tries.
 constexpr std::uint32_t kDriversOffAgainUs = 1'000;
 
 }  // namespace

@@ -8,16 +8,10 @@
 #include "metalio4/board.h"
 #include "metalio4/power.h"
 
-// The parts of the Metalio E-Ink 4, as the rest of the firmware asks for
-// them, and the parts that the firmware does not drive, which this file
-// reports as absent.
-//
-// Its panel has a controller that keeps two images, an SSD1677, as the X4's
-// panel does, so the panel goes under a PlanePanel
-// (hw/panel/system_display.cpp, metalio4/display.cpp).
-//
-// The vibration motor's switch for the application (SystemHaptics()) is in
-// metalio4/input.cpp, beside the input that buzzes the motor.
+// The functions of hw/platform.h for the Metalio E-Ink 4, except
+// SystemHaptics(), which is in metalio4/input.cpp with the code that drives the
+// motor. The panel's controller keeps two images, so
+// hw/panel/system_display.cpp drives it through a PlanePanel, as on the X4.
 
 namespace bn::hw {
 

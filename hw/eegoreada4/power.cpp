@@ -28,36 +28,17 @@
 #include "esp32/usb_wait.h"
 #include "hw/charge_end.h"
 
-// The power of the Eegoread A4 and A4 Lite.
+// The power port of the Eegoread A4 and A4 Lite (docs/eegoreada4.md, Power).
 //
-// A CW2015 gauge measures the battery's voltage and works out the percentage
-// of its charge that is left, from a profile of the battery that the maker's
-// firmware gave it. It measures no current, so the port reports none.
+// The CW2015 gauge measures the battery. An older unit has no gauge, and its
+// battery's voltage reaches GPIO10 through a divider while GPIO6 is high
+// (eegoreada4/board.cpp). The pin and the divider come from FreeInk's SDK,
+// which reports a unit that read 4,120 to 4,080 mV that way (THIRD_PARTY.md).
+// This firmware has not run on an older unit.
 //
-// An older unit has no gauge. Its battery's voltage reaches GPIO10 through a
-// divider while GPIO6 is high, as board detection leaves it on such a unit
-// (eegoreada4/board.cpp). The pin and the divider follow FreeInk's SDK, which
-// reports a unit that read 4,120 to 4,080 mV that way (THIRD_PARTY.md). This
-// firmware has not run on an older unit.
-//
-// No pin is known that shows whether USB power is present. The charger holds
-// GPIO11 high while it charges, and the chip's USB unit can tell whether a
-// computer is at the other end of the cable, so the port counts either as USB
-// power. With a full battery on a wall charger it therefore reports none.
-// While a computer is connected and the charger does not charge, a battery
-// that reads close to the 4.2 V it is charged to is full (hw/charge_end.h).
-//
-// GPIO4 keeps the board's power on while it is high. The port switches the
-// device off by pulling the pin low, as the maker's firmware does when the
-// battery is empty, and the Power key starts it again through the board's own
-// wiring. That is also how the device sleeps (Sleep()), as the X4 does. After a
-// start from power-off, the firmware switches the device off again unless the
-// key stays down long enough (EegoreadA4StartPress()).
-//
-// Between turns of the application's loop the chip can sleep lightly, once
-// the application asks for it (SetMode()), with the front light on or off:
-// the light's driver keeps it on by itself. While the chip is awake, its clock
-// stays at full speed.
+// No known pin shows USB power, so the port reports USB power while the battery
+// charges or a computer is connected. The device sleeps by switching
+// off: while GPIO4 is low, the board has no power from the battery.
 
 namespace bn::hw {
 
@@ -65,20 +46,20 @@ namespace {
 
 constexpr int kFullSpeedMhz = 240;
 
-// How long the card gets to finish its last command before the power goes.
+// The time for the card to finish its last command before the power goes off.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
-// An estimate, not a measurement (docs/battery-calibration.md): the PaperS3's
-// table, and 97% of the rated 2,000 mAh. The level comes from the gauge's
-// percentage, so only an older unit uses the table.
+// An estimate (docs/battery-calibration.md): the PaperS3's table, and 97% of
+// the rated 2,000 mAh. Only an older unit uses the table, because the level
+// otherwise comes from the gauge's percentage.
 constexpr core::BatteryModel kEegoreadA4Battery = {
     .capacityMah = 1950,
     .millivoltsAtTenths = {3400, 3645, 3720, 3755, 3775, 3805, 3855, 3905, 3965, 4045, 4130},
 };
-// The least that the full battery reads while USB power runs the device.
+// The lowest voltage of a full battery while USB power runs the device.
 constexpr std::uint16_t kFullMv = 4050;
-// The power check asks whether the charge is done at every turn of the loop,
-// but the port measures only this often.
+// The interval between measurements for ChargeDone(), which the power check
+// calls in every turn of the loop.
 constexpr std::uint64_t kLookAtChargeEveryUs = 1'000'000;
 
 // The battery of an older unit, on an analog pin.
@@ -149,9 +130,8 @@ class BatteryPin {
   static constexpr int kDividerThousandths = 1559;
   // The number of readings averaged into one voltage.
   static constexpr int kReadings = 64;
-  // The voltage that the converter's full reading represents where the chip
-  // has no calibration of its own to apply: its nominal range at this
-  // setting.
+  // The voltage of the converter's full reading, if the chip has no
+  // calibration: the nominal range at this attenuation.
   static constexpr int kNominalFullScaleMv = 3100;
   static constexpr int kFullReading = 4095;
 
@@ -176,17 +156,16 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
       onPin_ = ready_;
       return ready_;
     }
-    // The startup report can be the only caller. Retry a failed transfer
-    // once here, and let a later Start try again if the bus is still down.
+    // The startup report may be the only caller, so retry a failed transfer
+    // once here. A later call to Start() tries again.
     for (int attempt = 0; attempt < 2 && !ready_; ++attempt) {
       ready_ = gauge_.Start(bus);
     }
     return ready_;
   }
 
-  // Nobody has tried a lowered clock on this board, so the port refuses it.
-  // Each part's code exempts its own pins from being switched off in light
-  // sleep.
+  // Refuses a lowered clock, which has not been tried on this board. Each
+  // part's code keeps its own pins on through light sleep.
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
     if (!kEegoreadA4Board.Found()) {
       return mode == core::PowerMode::kAwake;
@@ -213,7 +192,7 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
   // The gauge measures no current.
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
 
-  // A gauge without a usable value can hold more than 100 here.
+  // A gauge without a usable estimate can return more than 100.
   [[nodiscard]] std::optional<std::uint8_t> GaugePercent() noexcept override {
     std::uint8_t percent = 0;
     if (!ready_ || onPin_ || !gauge_.Percent(percent) || percent > 100) {
@@ -242,19 +221,18 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
     return battery.ok ? charge_.Update(true, battery.millivolts, now) : charge_.Done();
   }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kEegoreadA4Battery; }
-  // The application does not switch an A4 or an A4 Lite off by itself: that
-  // needs the voltage at which its battery is empty, which no full discharge has
-  // shown yet (docs/battery-calibration.md, The full discharge).
+  // The application does not switch this board off when the battery is low,
+  // because the voltage of its empty battery has not been measured
+  // (docs/battery-calibration.md, The full discharge).
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }
 
   bool CanSleep() noexcept override { return kEegoreadA4Board.Found(); }
 
-  // On USB power the chip stays awake, so that a computer can still reach it,
-  // and the Power key, held, restarts the chip (esp32/usb_wait.h). If USB
-  // power goes meanwhile, the port switches the device off. On its battery,
-  // the port switches it off at once.
+  // Switches the device off. On USB power, it first waits, awake, until USB
+  // power ends, so that a computer can still reach the chip. Meanwhile, holding
+  // Power restarts the chip (esp32/usb_wait.h).
   void Sleep() noexcept override {
     if (!kEegoreadA4Board.Found()) {
       return;
@@ -269,19 +247,17 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
     if (!kEegoreadA4Board.Found()) {
       return;
     }
-    // Light sleep has no place in what follows.
+    // The chip must not sleep lightly during the delay below.
     (void)SetMode(core::PowerMode::kAwake);
     ParkEegoreadLight();
     ParkEegoreadTouch();
     vTaskDelay(kBeforeOff);
-    // Release the board's power, and hold the pin at that level through what
-    // follows.
+    // Switch the board's power off, and hold the pin low through deep sleep.
     gpio_set_level(kEegoreadA4PowerHold, 0);
     gpio_hold_en(kEegoreadA4PowerHold);
     gpio_deep_sleep_hold_en();
-    // Where something else still powers the chip, this is its deepest sleep,
-    // which the Power key ends. Either way, the firmware next starts from the
-    // beginning.
+    // If something else still powers the chip, it enters deep sleep, which the
+    // Power key ends. The firmware then starts from the beginning.
     (void)esp_sleep_enable_ext0_wakeup(kEegoreadA4Power, 1);
     esp_deep_sleep_start();
   }
@@ -305,8 +281,8 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
   BatteryPin pin_;
   LightSleepCount sleeps_;
   bool ready_ = false;
-  bool onPin_ = false;  // An older unit: the pin measures the battery.
-  // Whether the charge is done, and when the port last looked.
+  bool onPin_ = false;  // Whether this is an older unit, whose battery `pin_` measures.
+  // Whether the charge is done, and when the port last measured.
   ChargeEnd charge_{kFullMv};
   bool lookedAtCharge_ = false;
   std::uint64_t lookedAtChargeUs_ = 0;

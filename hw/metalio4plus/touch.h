@@ -5,10 +5,10 @@
 
 namespace bn::hw {
 
-// The E-Ink 4 Plus's touch panel (hw/drawn_key_touch.h). It reports in the
-// page's reading orientation: x runs across the page to 684 and y down it to
-// 1216. The keys drawn below the page come as points at y 1600, as the
-// maker's firmware finds them: within 30 of a key's point.
+// The layout of the E-Ink 4 Plus's touch panel (hw/drawn_key_touch.h). The
+// controller reports positions in the page's reading orientation. It reports a
+// finger on a key drawn below the page as a point at y 1600. Both are as the
+// maker's firmware reads them.
 inline constexpr DrawnKeyLayout kMetalio4PlusTouch = {
     .frame = {.xMax = 684, .yMax = 1216, .swap = false, .flipAcross = false, .flipDown = false},
     .reach = 30,

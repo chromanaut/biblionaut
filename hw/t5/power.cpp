@@ -18,29 +18,13 @@
 #include "t5/board.h"
 #include "t5/light.h"
 
-// The T5's power.
-//
-// A BQ27220 gauge (parts/bq27220.h) measures its battery, and a
-// BQ25896 charges it. The charger also reports whether USB power is present
-// and can disconnect the battery. Both are on the board's I2C bus
-// (t5/board.h). The charger's registers are as in TI's datasheet (SLUSC76C,
+// docs/t5.md (Power, Light sleep while reading) describes the T5's power. The
+// charger's registers are as in TI's datasheet for the BQ25896 (SLUSC76C,
 // section 9.4).
 //
-// Between turns the chip sleeps lightly while the application is idle, if
-// the application asks for it (SetMode()). Its pins keep their state in light
-// sleep where something outside the chip depends on them: the I2C bus
-// (t5/board.cpp), the card (t5/card_bus.cpp), BOOT (t5/input.cpp) and the
-// front light, whose PWM goes on (esp32/light_pwm.h). The expander keeps the
-// panel's power chip asleep whatever the processor does.
-//
-// The power key wakes the board but the firmware cannot read it, so the book
-// menu offers Sleep.
-//
-// Switching off uses the charger's ship mode: on battery, the board then
-// has no power at all until the power key is pressed or USB power arrives,
-// and the device then starts from nothing. While USB power is present, the
-// charger powers the board from it whatever the firmware commands, and
-// would only stop charging, so the port leaves the device on.
+// Each driver sets the state of its own pins in light sleep: t5/board.cpp for
+// the I2C bus, t5/card_bus.cpp for the card, t5/input.cpp for BOOT, and
+// esp32/light_pwm.cpp for the front light.
 
 namespace bn::hw {
 
@@ -51,39 +35,35 @@ constexpr int kFullSpeedMhz = 240;
 
 constexpr std::uint8_t kCharger = 0x6B;
 
-// REG0B, the charger's status. Bit 2, PG_STAT: the input is present and
-// good. Bits 4 and 3, CHRG_STAT: 11 when the charge has terminated, the
-// battery full.
+// REG0B, the charger's status. Bit 2, PG_STAT, is set while USB power is
+// present and good. Bits 4 and 3, CHRG_STAT, are 11 once the battery is full.
 constexpr std::uint8_t kChargerStatus = 0x0B;
 constexpr unsigned kPowerGood = 0x04U;
 constexpr unsigned kChargeStateMask = 0x18U;
 constexpr unsigned kChargeTerminated = 0x18U;
 
-// The T5's battery, as measured on a T5 that ran from full until its
-// battery read 3,400 mV, awake, with its front light on and its panel
-// refreshing every 10 s half the time (docs/power.md, How much charge is
-// left). It gave 1,462 mAh; the voltages are those at each tenth of that.
+// The T5's battery, as measured in one discharge of a T5 from full to
+// kSwitchOffUnderMv (docs/battery-calibration.md, Where the models come from).
 constexpr core::BatteryModel kT5Battery = {
     .capacityMah = 1460,
     .millivoltsAtTenths = {3398, 3484, 3542, 3577, 3603, 3636, 3698, 3776, 3865, 3963, 4098},
 };
-// The end of the discharge run that gave the model above.
+// The voltage at which that discharge ended.
 constexpr std::uint16_t kSwitchOffUnderMv = 3400;
 
-// REG09. Bit 5, BATFET_DIS: disconnects the battery, which is ship mode.
-// Bit 3, BATFET_DLY: if set, the disconnect happens only after 10 to 15 s.
+// REG09. Bit 5, BATFET_DIS, disconnects the battery (ship mode). If bit 3,
+// BATFET_DLY, is set, the charger waits 10 to 15 s before it does so.
 constexpr std::uint8_t kChargerControl = 0x09;
 constexpr unsigned kBatteryOff = 0x20U;
 constexpr unsigned kBatteryOffLater = 0x08U;
 
-// The loop calls ExternalPower() at every turn, but the port queries the
-// charger only this often.
+// The shortest time between two reads of the charger for ExternalPower(), which
+// the loop calls at every turn.
 constexpr std::int64_t kAskChargerEveryUs = 250'000;
-// How long the card gets to finish its last command before the power goes
-// (as on the X4).
+// The time for the card to finish its last command before the power goes off.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
-// Longer than the board takes to lose its power once the battery is
-// disconnected.
+// Longer than the board keeps its power once the charger has disconnected the
+// battery.
 constexpr TickType_t kAfterOff = pdMS_TO_TICKS(1000);
 
 class T5PowerPort final : public DevicePower {
@@ -96,14 +76,15 @@ class T5PowerPort final : public DevicePower {
     if (bus == nullptr) {
       return false;
     }
-    // Retrying the gauge must leave a running charger alone.
+    // If the gauge fails, a later Start() tries the gauge again, but must not
+    // add the charger to the bus twice.
     if (charger_ == nullptr) {
       (void)AddI2cPart(bus, kCharger, charger_);
     }
     return gauge_.Start(bus);
   }
 
-  // Nobody has tried a lowered clock on this board.
+  // Refuses a lower clock, which nobody has tried on this board.
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
     return kT5Board.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_) : mode == core::PowerMode::kAwake;
   }
@@ -121,7 +102,8 @@ class T5PowerPort final : public DevicePower {
 
   [[nodiscard]] bool ConfirmOnBattery() noexcept override { return ReadSupply() && !external_; }
 
-  // From the same reading of the charger's status as ExternalPower().
+  // ExternalPower() reads the charger if its last reading is too old, and sets
+  // chargeDone_ too.
   [[nodiscard]] bool ChargeDone() noexcept override {
     static_cast<void>(ExternalPower());
     return chargeDone_;
@@ -134,8 +116,10 @@ class T5PowerPort final : public DevicePower {
 
   bool CanSleep() noexcept override { return kT5Board.Found() && charger_ != nullptr; }
 
-  // Sleep restarts the processor if USB keeps it powered. Avoid restarting
-  // a power check that just tried to switch the board off.
+  // Sleep() restarts the processor if USB power keeps the board on, and that
+  // restart would end a power check that has just tried to switch the board
+  // off. So this function returns true only if a new check confirms battery
+  // power.
   [[nodiscard]] bool CanSleepAfterFailedShutdown() noexcept override { return CanSleep() && ConfirmOnBattery(); }
 
   void Sleep() noexcept override {
@@ -143,9 +127,10 @@ class T5PowerPort final : public DevicePower {
       return;
     }
     SwitchOff();
-    // USB may have arrived while the panel refreshed, or the charger may
-    // have refused the command. The reader has ended its run and cannot
-    // see the power key, so start it again.
+    // The board is still powered: USB power arrived during the last refresh, or
+    // the charger did not accept the command. The application has stopped, and
+    // the firmware cannot read the power key, so only a restart makes the
+    // device usable again.
     esp_rom_printf("T5: still powered after sleep request, restarting\n");
     esp_restart();
   }
@@ -164,8 +149,10 @@ class T5PowerPort final : public DevicePower {
   }
 
  private:
-  // Polling may reuse the last reading. Only a successful read now can
-  // authorize sleep or a write to the charger's battery switch.
+  // Reads the charger's status now. Returns false, and keeps the last results,
+  // if the charger does not answer. ConfirmOnBattery() needs a successful read,
+  // because a stale result could let the port disconnect the battery while USB
+  // power is present.
   bool ReadSupply() noexcept {
     asked_ = true;
     askedUs_ = esp_timer_get_time();

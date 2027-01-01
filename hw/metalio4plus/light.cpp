@@ -23,14 +23,16 @@ constexpr gpio_num_t kPinWarm = GPIO_NUM_7;
 constexpr std::array kPins = {kPinCool, kPinWarm};
 constexpr std::array kOutputs = {LightPwm::Output{.channel = LEDC_CHANNEL_0, .pin = kPinCool},
                                  LightPwm::Output{.channel = LEDC_CHANNEL_1, .pin = kPinWarm}};
-// Metalio's firmware dims the light at 20 kHz, above what an ear hears, from
-// an 80 MHz clock that stops while the chip sleeps. The crystal's 40 MHz does
-// not, and gives a period of the same 2,048 steps at no more than this rate.
+// The PWM's clock is the 40 MHz crystal, which can keep running in light sleep,
+// unlike the 80 MHz clock that Metalio's firmware uses. This is the highest
+// rate at which the crystal gives a period of 2,048 steps. Metalio's firmware
+// has as many steps, at 20 kHz.
 constexpr std::uint32_t kLightHz = 19'531;
 constexpr ledc_timer_bit_t kResolution = LEDC_TIMER_11_BIT;
 constexpr std::uint32_t kPeriod = 2048;
-// The duty at the light's full current: a tenth of the period, rounded
-// down, the most that Metalio's firmware gives either color.
+// The duty at the light's full current: a tenth of the period, which is the
+// most that Metalio's firmware gives either color. Do not raise it, because the
+// LED drivers' current is not known.
 constexpr std::uint32_t kFullDuty = kPeriod / 10;
 
 LightLevel level(core::kFirstLightLevel);
@@ -41,20 +43,21 @@ Mutex mutex;
 LightPwm pwm(kLightHz, kResolution, /*lowPowerPins=*/true, kOutputs);
 // A task locks `mutex` to change this, but not to read it.
 std::atomic<std::uint8_t> warmth{core::kWarmthMost / 2};
-// Set once at start, before anything changes the light, and cleared when the
-// pins are held low for sleep.
+// Whether the light has started. StartMetalio4PlusLight() sets it before
+// anything changes the light, and HoldMetalio4PlusLightLow() clears it before
+// it holds the pins low.
 std::atomic<bool> started{false};
 
-// Sets both colors to `thousandths` at the current warmth. Call this with
-// `mutex` locked.
+// Sets both colors to `thousandths` of the full current, at the light's warmth.
+// Call this with `mutex` locked.
 bool Drive(std::uint16_t thousandths) noexcept {
   const LightDuties duties = MixLight(thousandths, warmth.load(std::memory_order_relaxed), kFullDuty);
   return pwm.Drive(std::array{duties.cool, duties.warm});
 }
 
 void HoldPinsLow() noexcept {
-  // Each pin becomes an ordinary output, which takes it from the PWM, at low
-  // before it drives.
+  // Each pin becomes an ordinary output, which disconnects it from the PWM. Set
+  // it low before it drives.
   for (const gpio_num_t pin : kPins) {
     gpio_set_level(pin, 0);
     gpio_set_direction(pin, GPIO_MODE_OUTPUT);
@@ -87,8 +90,8 @@ class Light final : public core::Light {
     }
     const MutexLock lock(mutex);
     warmth.store(std::min(value, core::kWarmthMost), std::memory_order_relaxed);
-    // Every change to the level holds `mutex`, so this reads the level that
-    // the light has now.
+    // Every change to the level holds `mutex`, so this reads the light's
+    // current level.
     static_cast<void>(Drive(level.Level()));
   }
 };
@@ -107,7 +110,7 @@ bool StartMetalio4PlusLight(bool fitted) noexcept {
     gpio_hold_dis(pin);
   }
   if (!fitted || !pwm.Start()) {
-    // With no light, or no PWM to dim it, the drivers stay off.
+    // Keep the LED drivers off.
     HoldPinsLow();
     return false;
   }
@@ -122,9 +125,8 @@ void HoldMetalio4PlusLightLow() noexcept {
     return;
   }
   if (started.exchange(false, std::memory_order_acq_rel)) {
-    // Stops the PWM, which would keep the crystal on in the device's sleep. The
-    // level stays recorded: the device wakes with a restart, after which the
-    // screen sets the light again.
+    // Stop the PWM, which would keep the crystal on in the device's sleep. The
+    // device wakes with a restart, and a screen then sets the light again.
     const MutexLock lock(mutex);
     static_cast<void>(pwm.Off());
     HoldPinsLow();

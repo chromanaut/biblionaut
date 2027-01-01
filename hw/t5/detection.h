@@ -14,13 +14,14 @@ inline constexpr std::uint8_t kGaugeCharge = 0x2C;
 inline constexpr std::uint8_t kCharger = 0x6B;
 inline constexpr std::uint8_t kChargerPart = 0x14;
 
-// Keep the evidence from the failed pass. Reading these registers again
-// to explain a failure could give different answers.
+// The result of one register read. Detect() keeps the results of the failed
+// pass for the log, because a second read could return something else.
 struct Reading {
   int status = 0;
   unsigned value = 0;
 };
 
+// `failedPass` is 1 or 2 if that pass failed, and 0 if both succeeded.
 struct Detection {
   unsigned failedPass = 0;
   Reading expander;
@@ -29,8 +30,10 @@ struct Detection {
   Reading charger;
 };
 
-// A successful read returns zero. The expander must answer both times,
-// each time alongside a plausible gauge reading or the BQ25896 part ID.
+// Detects a T5 in two passes, with a call to `wait` between them. In each pass,
+// the expander must answer, and the gauge must return a plausible voltage or
+// percentage, or the charger the part number of a BQ25896.
+// `read(address, reg, bytes, count)` returns 0 if it succeeds.
 template <typename Read, typename Wait>
 Detection Detect(Read read, Wait wait) noexcept {
   const auto sample = [&](std::uint8_t address, std::uint8_t reg, unsigned count) {

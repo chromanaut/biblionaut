@@ -103,10 +103,9 @@ class ShelfImporter final {
   [[nodiscard]] bool Allocate() noexcept;
   // Does the next step. `deadline` is for BookImporter::Step().
   Result Step(const core::Deadline* deadline = nullptr) noexcept;
-  // Begins importing another chapter after Step() has returned kDone for a
-  // chapter. Returns false if the last work was not such an import, or End() has
-  // ended it. If the importer cannot begin the chapter, ImportNext() returns
-  // true, and the next Step() returns kFailed.
+  // Queues another chapter after Step() returns kDone for a chapter.
+  // Returns false if no completed chapter is open. The next Step() reads
+  // the spine entry and reports any failure.
   [[nodiscard]] bool ImportNext(std::size_t chapter, std::uint64_t nowUs) noexcept;
   // Makes the work fail for `why`, and logs it. The caller uses this for its
   // own reasons, such as kNoMemory.
@@ -162,13 +161,16 @@ class ShelfImporter final {
  private:
   // The progress of the work.
   enum class State : std::uint8_t {
-    kIdle,      // No work has begun.
-    kLooking,   // For a chapter: looking for the EPUB,
-    kOpening,   // checking that it is the bundle's,
-    kLending,   // lending the bundle's file to the importer,
-    kPaths,     // reading the book's paths from the bundle,
-    kChapter,   // importing and committing the chapter,
-    kHeadings,  // and saving the locations of its contents entries.
+    kIdle,      // No import is active.
+    kLooking,   // Check the EPUB's length and the bundle's import rules.
+    kOpening,   // Open the EPUB.
+    kChecking,  // Verify that the EPUB matches the bundle.
+    kLending,   // Reopen the bundle for writing.
+    kLanguage,  // Read the language from the lent file.
+    kPaths,     // Read the book's paths from the bundle.
+    kStarting,  // Read the spine entry for the first or a subsequent chapter.
+    kChapter,   // Import and commit the chapter.
+    kHeadings,  // Cache headings in the idle ZIP window.
     kImported,  // The chapter is imported.
     kFinding,   // For a bundle: looking for the EPUB,
     kReading,   // reading its package,
@@ -180,8 +182,11 @@ class ShelfImporter final {
   // Each of these does one step in one state.
   Result LookStep() noexcept;
   Result OpenStep() noexcept;
+  Result CheckStep() noexcept;
   Result LendStep() noexcept;
+  Result LanguageStep() noexcept;
   Result PathsStep() noexcept;
+  Result StartStep() noexcept;
   Result ChapterStep(const core::Deadline* deadline) noexcept;
   Result FindStep() noexcept;
   Result ReadStep() noexcept;

@@ -13,20 +13,24 @@ These two classes decide when to import, and the viewer shows the notes and mana
 
 ## Importing a chapter
 
-1. `ShelfImporter` looks for the EPUB at the path that the shelf listed.
+1. `ShelfImporter` checks the EPUB size at the path the shelf listed.
    It fails if an importer with other import rules (`kImportTextRules`, `kImportVersion`) made the bundle, because a bundle must not mix chapters imported under different rules.
    The viewer makes such a bundle again only when it opens the book again.
-2. The importer opens the EPUB, and checks that the bundle was made from it ([Adding chapters to an existing bundle](book-importer.md#adding-chapters-to-an-existing-bundle)).
+2. In the next step, the importer opens the EPUB and checks that it matches the bundle ([Adding chapters to an existing bundle](book-importer.md#adding-chapters-to-an-existing-bundle)).
    If the shelf has already compared the checksum of the EPUB's directory, the importer compares only the length.
    The viewer must therefore not start storage again while a book is open.
 3. `Step()` returns `kLending`.
    In the next step, the shelf opens the bundle's file for update, and lends the file to the importer.
    In a foreground import, the viewer first closes the [page finder](page-finder.md), which reads the same bundle.
-4. The importer imports the chapter and commits it.
+   The viewer can handle input before the importer reads the language from the file.
+   It can resume with the same file or return it without reading.
+4. The importer reads the paths, then yields before it reads the spine entry.
+   It imports the chapter and commits it.
 5. `ShelfImporter` updates the [book progress](book-progress.md), and [saves the locations of contents entries](contents-places.md) in the chapter.
    If something interrupts this step, the chapter stays committed.
 
-`ImportNext()` then imports another chapter with the same open EPUB and the same file, and so skips steps 1 to 3.
+`ImportNext()` queues another chapter with the same open EPUB and bundle, skipping steps 1 to 3.
+The next `Step()` reads the spine entry so the search cannot start another read after its slice ends.
 
 If the reader is waiting for a page, the caller can pass a `WantedStart`, which states how much of the chapter that page needs.
 The importer then imports only [the start of a long chapter](chapter-import.md#the-start-of-a-chapter).
@@ -91,3 +95,4 @@ After `kNoEpub`, it chooses no more chapters of the book.
 ```
 
 `tests/unit/reader/shelf_importer_test.cpp` makes bundles on a simulated card with the real book importer, and steps `ShelfImporter` as the viewer does.
+It checks that the viewer can cancel or resume before the first read without borrowing the file twice.

@@ -106,12 +106,18 @@ ShelfImporter::Result ShelfImporter::Step(const core::Deadline* deadline) noexce
       return LookStep();
     case State::kOpening:
       return OpenStep();
+    case State::kChecking:
+      return CheckStep();
     case State::kLending:
       return LendStep();
-    case State::kChapter:
-      return ChapterStep(deadline);
+    case State::kLanguage:
+      return LanguageStep();
     case State::kPaths:
       return PathsStep();
+    case State::kStarting:
+      return StartStep();
+    case State::kChapter:
+      return ChapterStep(deadline);
     case State::kHeadings:
       if (titles_->Step()) {
         return Result::kWorking;
@@ -156,6 +162,11 @@ ShelfImporter::Result ShelfImporter::LookStep() noexcept {
   if (!shelf_.HasCurrentRules()) {
     return Failed(NotImported::kOtherRules);
   }
+  state_ = State::kOpening;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::OpenStep() noexcept {
   // If the shelf has already checked the EPUB's directory, compare only the
   // length. The card cannot have changed since that check: if someone takes the
   // card out and puts it back, it does not answer until storage starts again. The
@@ -165,11 +176,11 @@ ShelfImporter::Result ShelfImporter::LookStep() noexcept {
           shelf_.EpubChecked() ? BookImporter::Check::kLengthOnly : BookImporter::Check::kDirectory)) {
     return Failed(WhyNotRead());
   }
-  state_ = State::kOpening;
+  state_ = State::kChecking;
   return Result::kWorking;
 }
 
-ShelfImporter::Result ShelfImporter::OpenStep() noexcept {
+ShelfImporter::Result ShelfImporter::CheckStep() noexcept {
   if (importer_->Step()) {
     return Result::kWorking;
   }
@@ -199,7 +210,14 @@ ShelfImporter::Result ShelfImporter::LendStep() noexcept {
     stream_.SendText(cannot.View());
     return Failed(NotImported::kFailed);
   }
+  // Reopening the file can take most of a slice. End() must return it
+  // even if a press cancels the import before the first read.
   lent_ = true;
+  state_ = State::kLanguage;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::LanguageStep() noexcept {
   bundlePath_ = shelf_.BundlePath();
   if (!importer_->BeginAddingTo(shelf_.Bundle(), shelf_.File(), bundlePath_)) {
     return Failed(WhyNotRead());
@@ -212,8 +230,15 @@ ShelfImporter::Result ShelfImporter::PathsStep() noexcept {
   if (importer_->Step()) {
     return Result::kWorking;
   }
-  if (importer_->CurrentState() != BookImporter::State::kAdding ||
-      !importer_->BeginChapter(chapter_, {.characters = start_.characters, .documentBytes = 0, .id = start_.id})) {
+  if (importer_->CurrentState() != BookImporter::State::kAdding) {
+    return Failed(WhyNotRead());
+  }
+  state_ = State::kStarting;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::StartStep() noexcept {
+  if (!importer_->BeginChapter(chapter_, {.characters = start_.characters, .documentBytes = 0, .id = start_.id})) {
     return Failed(WhyNotRead());
   }
   state_ = State::kChapter;
@@ -274,11 +299,7 @@ bool ShelfImporter::ImportNext(std::size_t chapter, std::uint64_t nowUs) noexcep
   chapter_ = chapter;
   start_ = {};
   beganUs_ = nowUs;
-  if (!importer_->BeginChapter(chapter)) {
-    Fail(WhyNotRead());
-    return true;
-  }
-  state_ = State::kChapter;
+  state_ = State::kStarting;
   return true;
 }
 

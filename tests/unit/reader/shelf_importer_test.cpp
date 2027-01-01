@@ -258,12 +258,19 @@ TEST(ForegroundImport, ReleasesTheImporterBeforeRestoringPagesOnCancellation) {
   EXPECT_FALSE(run.NoteDue(111, 10));
   ASSERT_TRUE(fixture.importer.Allocate());
   ASSERT_EQ(fixture.Run(), Result::kLending);
+  // Cancel after reopening for update but before the first bundle read.
+  const auto opens = fixture.storage.opens;
+  const auto reads = fixture.storage.reads.size();
+  ASSERT_EQ(run.Step(), Step::kMore);
+  EXPECT_EQ(fixture.storage.opens, opens + 1);
+  EXPECT_EQ(fixture.storage.reads.size(), reads);
   ASSERT_EQ(run.Cancel(), Step::kEnd);
   EXPECT_EQ(run.End([&fixture] {
     EXPECT_EQ(fixture.storage.OpenCount(), 1);
     return false;
   }),
             Step::kNoMemory);
+  EXPECT_EQ(fixture.storage.opens, opens + 2);  // Reopened for reading.
   EXPECT_EQ(fixture.StateOf(1), ChapterState::kNotImported);
 }
 
@@ -288,6 +295,50 @@ TEST(ImportAhead, YieldsDuringTheSearchAndTheImportWithoutLosingTheChapter) {
   EXPECT_EQ(run.Step(0, false, deadline), Work::kMore);
   EXPECT_EQ(run.Imported(), 1U);
   EXPECT_EQ(run.End(false, [] { return true; }), Finish::kReady);
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
+}
+
+TEST(ImportAhead, YieldsWithTheFileLentBeforeTheFirstReadAndCanHandItOver) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(0));
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ASSERT_EQ(run.Step(0, false, {fixture.clock, UINT64_MAX}), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+
+  // Let the lookup finish with no time left for the EPUB.
+  const auto opens = fixture.storage.opens;
+  ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
+  EXPECT_EQ(fixture.storage.opens, opens);
+  ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
+  ASSERT_GT(fixture.storage.opens, opens);
+
+  // The shelf already checked the ZIP directory. The next step lends
+  // the bundle to the importer. A press must defer its first read.
+  ASSERT_TRUE(fixture.shelf.EpubChecked());
+  bn::test::FakeInput input;
+  input.Press(bn::core::Button::kDown, fixture.clock.NowUs());
+  const auto reads = fixture.storage.reads.size();
+  const auto beforeLoan = fixture.storage.opens;
+  ASSERT_EQ(run.Step(0, false, {fixture.clock, UINT64_MAX, &input}), Work::kMore);
+  EXPECT_EQ(fixture.storage.opens, beforeLoan + 1);
+  EXPECT_EQ(fixture.storage.reads.size(), reads);
+  bn::core::InputEvent event{};
+  ASSERT_TRUE(input.Next(event));
+  ASSERT_EQ(run.Press(0, Destination::kNextChapter, true), Response::kContinue);
+  run.HandOver();
+  ForegroundImport foreground(fixture.shelf, fixture.importer);
+  foreground.TakeOver(fixture.clock.NowUs());
+  using Step = ForegroundImport::Work;
+  auto work = Step::kMore;
+  for (int step = 0; step < 10000 && work == Step::kMore; ++step) {
+    work = foreground.Step();
+  }
+  ASSERT_EQ(work, Step::kEnd);
+  EXPECT_FALSE(foreground.Failed());
+  EXPECT_EQ(fixture.storage.opens, beforeLoan + 1);
+  EXPECT_EQ(foreground.End([] { return true; }), Step::kReady);
   EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
 }
 
@@ -535,7 +586,9 @@ TEST(ShelfImporter, ImportsARunOfChaptersWithTheEpubOpenedOnce) {
   ASSERT_EQ(fixture.Run(), Result::kLending);
   ASSERT_EQ(fixture.Run(), Result::kDone);
   for (const std::size_t chapter : {std::size_t{2}, std::size_t{3}, std::size_t{0}}) {
+    const auto reads = fixture.storage.reads.size();
     ASSERT_TRUE(fixture.importer.ImportNext(chapter, fixture.clock.NowUs()));
+    EXPECT_EQ(fixture.storage.reads.size(), reads);
     ASSERT_EQ(fixture.Run(), Result::kDone) << "chapter " << chapter;
     // Between two chapters, the shelf can read the bundle through the same
     // file.

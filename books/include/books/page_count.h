@@ -11,47 +11,46 @@
 
 namespace bn::reader {
 
-// Counts the pages of one spine document. SectionPages combines these
-// counts for the section named in the footer. The book viewer lays the
-// document out page by page from its first line, each page down from where the
-// page before it ended, as Down shows them, and passes each page to Add().
-// Once the pages reach the chapter's end, the count is done.
+// Counts the pages of one chapter (one document of the spine), and knows where
+// they begin. SectionPages (books/section_pages.h) combines these counts into
+// the number that the footer shows.
 //
-// A page's number is how many of the counted pages begin before the page's
-// end. A page that Down reached from the chapter's first page begins where a
-// counted page begins, so its number is that page's. A page that begins
-// elsewhere, such as the page where the book was left in another size, or a
-// page that Up filled anew from its end, has the number of the counted page
-// that holds its last line. So the page that ends the chapter always has the
-// chapter's last number, wherever it begins. StartAt() and StartBefore() say
-// where the counted pages begin, so that the viewer can show those instead.
+// The caller lays out the pages in order, each from where the previous page
+// ends. Next() returns the page to lay out, and Add() adds it to the count. The
+// count is done when a page ends at the chapter's end.
 //
-// Each place takes four bytes. Once the chapter outgrows the array, keep
-// every second start, then every fourth, up to every sixteenth. The pages
-// from one kept start to the next form a stretch. The end of the same array
-// then holds the starts within a few nearby stretches. A page filled down
-// from a known start gives the next start for free. After a jump the viewer
-// can find missing starts by laying out pages from the nearest kept start.
+// A page's number is the number of counted pages that begin before the page's
+// end. A page that begins between two counted starts, such as a page that the
+// pager filled upward, therefore has the number of the counted page that holds
+// its last line.
 //
-// A chapter with more pages, or with a page that begins at a place too far
-// into the chapter to keep in 4 bytes, has no count (TooLong()).
+// The count keeps each start in 4 bytes. For a chapter of more than kMostKept
+// pages, it keeps only every second start, and then every fourth, up to every
+// kMostApart-th. A stretch is the pages from one kept start to the next. If
+// the count keeps only some starts, the end of the array holds the other starts
+// of up to kStretches stretches. To find those starts, the caller lays out the
+// pages again: Next() returns these pages too. Remember() uses pages that the
+// viewer lays out anyway.
+//
+// A chapter cannot be counted, and TooLong() returns true, if it has more than
+// kMostPages pages or a start that does not fit in 4 bytes.
 //
 // Used by one task.
 class PageCount {
  public:
-  static constexpr std::size_t kMostKept = 1024;
-  static constexpr std::size_t kMostApart = 16;
-  static constexpr std::size_t kStretches = 4;
+  static constexpr std::size_t kMostKept = 1024;  // The most starts in the array.
+  static constexpr std::size_t kMostApart = 16;   // The most pages from one kept start to the next.
+  static constexpr std::size_t kStretches = 4;    // The most stretches whose other starts the count keeps.
+  // The most starts of the whole chapter if it keeps only some of them.
   static constexpr std::size_t kSparse = kMostKept - kStretches * kMostApart;
   static constexpr std::size_t kMostPages = kSparse * kMostApart;
 
-  // Begins counting `chapter` anew, from its first line.
+  // Begins the count of `chapter` from its first line.
   void Begin(std::size_t chapter) noexcept;
-  // Forgets the count, for example when how pages are laid out has changed.
+  // Forgets the count. Call this when the layout of pages changes.
   void Reset() noexcept;
 
-  // The chapter being counted or counted, if Begin() has been called since
-  // the last Reset().
+  // The chapter that Begin() or PageIndex set, or nothing after Reset().
   std::optional<std::size_t> Chapter() const noexcept { return chapter_; }
 
   // A page to lay out: where it begins, and its number.
@@ -59,32 +58,36 @@ class PageCount {
     layout::ChapterPlace first;
     std::size_t number = 0;
   };
-  // Count the whole chapter, then find how many pages begin before `target`
-  // (the end of a page to number) and fill the preceding stretch for a turn
-  // back.
-  // Returns nothing when ready, paused or unable to count.
+  // Returns the page to lay out next. Until the count is done, this is the
+  // chapter's next page. After that, it is a page whose layout gives a missing
+  // start. `target` is the end of the page to number: Next() first looks for
+  // missing starts before `target` in its stretch, and then in the previous
+  // stretch, for a turn back. Returns nothing if neither lacks a start, or if
+  // the count is paused or has failed.
   std::optional<Page> Next(layout::ChapterPlace target) const noexcept;
-  // Use a page the viewer already laid out if it supplies a missing start.
+  // Adds the next start from a page that the viewer laid out, if that start is
+  // missing and Next() would return the same page.
   void Remember(const layout::ChapterPage& page) noexcept;
-  // A pause in finding nearby starts leaves the completed count intact.
+  // Returns whether the whole chapter is counted. This includes a paused count,
+  // because only the search for missing starts is paused.
   bool Done() const noexcept { return state_ == State::kDone || Paused(); }
   bool Paused() const noexcept { return state_ == State::kPaused; }
   bool TooLong() const noexcept { return state_ == State::kTooLong; }
-  // How many of the chapter's pages it has counted so far.
+  // The number of pages counted so far.
   std::size_t Pages() const noexcept { return pages_; }
 
-  // Counts the page that Next(target) returned; `end` is the chapter's end. A
-  // page that ends at the chapter's end is its last. A page that does not move
-  // on from where it began ends the count as failed, and so does a page that
-  // runs past its stretch when it is laid out again.
+  // Adds the page that Next(target) returned, as the caller laid it out. `end`
+  // is the chapter's end. The count fails if the page does not end after its
+  // start, or contradicts a start that the count has.
   void Add(layout::ChapterPlace target, const layout::ChapterPage& page, layout::ChapterPlace end) noexcept;
-  // The pager could not supply a reliable page. Stop an unfinished count,
-  // or pause a lookup until the viewer shows another page.
+  // Call this if the page cannot be laid out reliably. An unfinished count
+  // fails. A finished one pauses, and Next() returns nothing until Resume().
   void LayoutFailed() noexcept;
   void Resume() noexcept;
 
-  // Does a reliable page laid out from a known start agree with the
-  // boundaries we kept? A jump or a page filled upward can differ.
+  // Returns whether `page` agrees with the starts of a finished count. Also
+  // returns true for a page that cannot be compared, such as a page that the
+  // pager filled upward, or a page that begins inside a counted page.
   bool Fits(const layout::ChapterPage& page) const noexcept;
 
   // A page's number and the chapter's page count, once the count is done.
@@ -92,28 +95,30 @@ class PageCount {
     std::size_t page = 0;
     std::size_t pages = 0;
   };
-  // The number of `page` of `chapter`, if the chapter is the one counted, the
-  // count is done, and the count keeps either where the pages around the end of
-  // `page` begin or that a counted page begins where `page` does.
+  // Returns the number of `page`. Returns nothing if the count is not done or
+  // is for another chapter. Also returns nothing if the count lacks the starts
+  // around the page's end, and the page does not begin at a known start.
   std::optional<Number> NumberOf(std::size_t chapter, const layout::ChapterPage& page) const noexcept;
-  // Where the counted page that holds the line at `place` begins, and where the
-  // last counted page that begins before `place` does. Both know the pages
-  // counted so far, before the count is done. They return nothing for a place
-  // past those pages, or in a sparse stretch whose starts are still missing.
+  // StartAt() returns where the counted page that holds the line at `place`
+  // begins. StartBefore() returns the last counted start before `place`. Both
+  // also work on an unfinished count. They return nothing for a place after the
+  // pages counted so far, or if the start is missing.
   std::optional<layout::ChapterPlace> StartAt(layout::ChapterPlace place) const noexcept;
   std::optional<layout::ChapterPlace> StartBefore(layout::ChapterPlace place) const noexcept;
-  // Number of page starts strictly before a section boundary. A missing
-  // start within a sparse stretch needs a replay from Next(boundary).
+  // Returns how many counted pages begin before `boundary`, such as a heading.
+  // Returns nothing if the count is not done, or lacks the starts around the
+  // boundary: lay out the pages of Next(boundary) to find them.
   std::optional<std::size_t> StartsBefore(layout::ChapterPlace boundary) const noexcept;
-  // Check a cached rank against the stretch containing the heading.
+  // Returns whether StartsBefore(cut) could be `rank`, as far as the count
+  // knows. Use it to check a rank that ContentsPlaces saved.
   bool AllowsRank(layout::ChapterPlace cut, std::size_t rank) const noexcept;
-  // The page number written as "12/34" into `out`. Returns an empty view where there
-  // is no number, or `out` is too small.
+  // Writes the number as "12/34" into `out`, and returns it. Returns an empty
+  // text if there is no number, or if `out` is too small.
   static std::string_view Write(std::optional<Number> number, std::span<char> out) noexcept;
 
  private:
-  // PageIndex decodes directly into an idle count. Only Restore makes
-  // the starts visible, after the last sector passes its checks.
+  // PageIndex reads saved starts directly into kept_, and calls Restore() once
+  // it has checked all of them.
   friend class PageIndex;
   static std::uint8_t ApartFor(std::size_t pages) noexcept;
   static std::size_t KeptFor(std::size_t pages) noexcept;
@@ -122,45 +127,44 @@ class PageCount {
   void Restore(std::size_t chapter, std::size_t pages, layout::ChapterPlace end) noexcept;
   void ClearSlots() noexcept;
 
-  // A place in 4 bytes, in the same order as places: the block in the high 18
-  // bits and the characters into it in the low 14. A block holds at most
-  // epub::kSegmentMostBlockCharacters (8,192), so the characters fit.
+  // A packed place: the block in the high 18 bits, and the characters into it
+  // in the low 14. Packed places compare as places do. A block has at most
+  // epub::kSegmentMostBlockCharacters (8,192) characters, so they always fit.
   static constexpr unsigned kIntoBits = 14;
   static constexpr std::uint32_t kMostBlock = (std::uint32_t{1} << (32U - kIntoBits)) - 1U;
   static constexpr std::uint32_t kMostInto = (std::uint32_t{1} << kIntoBits) - 1U;
   static std::optional<std::uint32_t> Pack(layout::ChapterPlace place) noexcept;
-  // The same, where a place too far into the chapter to pack is past every
-  // place that is not.
+  // Returns the packed place, or the largest number if the place does not fit.
   static std::uint32_t PackOrLast(layout::ChapterPlace place) noexcept;
   static layout::ChapterPlace Unpack(std::uint32_t packed) noexcept;
 
-  // Each slot has one word for its stretch index and the number of starts
-  // that follow it, then room for the fifteen starts after the first.
+  // Returns where in kept_ the slot for a stretch begins. A slot holds all
+  // starts of one stretch except the first. The slot's first word gives the
+  // number of the stretch, and how many starts follow.
   static constexpr std::size_t Slot(std::size_t which) noexcept { return kSparse + (which % kStretches) * kMostApart; }
   static_assert(kSparse % 2 == 0 && kMostKept % 2 == 0 && kMostKept / 2 <= kSparse);
 
-  // How many pages the count keeps for the whole chapter, which is how many
-  // stretches it has.
+  // Returns the number of starts kept for the whole chapter, which is also the
+  // number of stretches.
   std::size_t Kept() const noexcept { return (pages_ + apart_ - 1) / apart_; }
-  // The stretch that holds a place.
+  // Returns the stretch that holds a place.
   std::size_t StretchAt(std::uint32_t packed) const noexcept;
-  // The last start at or before a place on a page counted so far.
+  // Returns the last counted start at or before a place, if the count has it.
   std::optional<layout::ChapterPlace> LastStart(std::uint32_t packed) const noexcept;
-  // How many pages of a stretch come after its first.
+  // Returns how many pages a stretch has after its first page.
   std::size_t PagesAfterFirst(std::size_t which) const noexcept;
-  // Where the pages of a stretch after its first begin, as far as they have
-  // been laid out again.
+  // Returns the starts that the count has in a stretch, without the first.
   std::span<const std::uint32_t> StartsIn(std::size_t which) const noexcept;
-  // Which stretch, if any, needs another page laid out.
+  // Returns the stretch in which Next() is to find a start, or nothing.
   std::optional<std::size_t> Missing(layout::ChapterPlace target) const noexcept;
-  // Counts a page of the whole chapter, and one of a stretch laid out again.
+  // Add() for an unfinished count, and for a stretch of a finished one.
   void AddToChapter(const layout::ChapterPage& page, layout::ChapterPlace end) noexcept;
   void AddToStretch(std::size_t which, layout::ChapterPlace next, layout::ChapterPlace end) noexcept;
 
   std::optional<std::size_t> chapter_;
   layout::ChapterPlace next_;
   std::size_t pages_ = 0;
-  // How many pages apart the pages in kept_ are.
+  // The number of pages in a stretch, except in the last, which can be shorter.
   std::uint8_t apart_ = 1;
   enum class State : std::uint8_t { kCounting, kDone, kPaused, kTooLong, kFailed };
   State state_ = State::kCounting;

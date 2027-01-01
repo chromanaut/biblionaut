@@ -8,42 +8,42 @@
 
 namespace bn::reader {
 
-// The order in which the library lists the books: the open book, then the books
-// that have been read, the one read last first, and then the others by their
-// names. This gives each book a number, and the shelf lists the books with
-// higher numbers first (BookShelf::BeginList()).
+// Gives each book a number for the order of the library's list: first the open
+// book, then the books that the reader has opened, the most recent first, and
+// then the others by name. The shelf lists books with higher numbers first
+// (BookShelf::BeginList()).
 //
-// The library fills it in from its index before it first lists the folder
-// (LibraryIndex::BeginOrder()), and then keeps it as it is until it ends, so
-// that all pages of the list are of one order.
+// The library fills this from its index (LibraryIndex::BeginOrder()) before it
+// first lists the folder, and does not change it afterward, so that all pages
+// of the list have the same order.
 //
-// It keeps 8 bytes on the heap for each book, of the kMostBooks read last at
-// most. The books read before those, and all of them where the heap has no room,
-// are among the others.
+// Keeps the kMostBooks books read last, in 8 bytes of the heap each. The list
+// shows books read before those by name or, if the allocation fails, all books
+// except the open book.
 class ReadingOrder final {
  public:
   static constexpr std::size_t kMostBooks = 512;
-  // The number of the open book, and of one whose name differs from the open
-  // book's only in the case of ASCII letters. A card takes the two for one name,
-  // but a folder on a computer can hold both.
+  // The number of the open book, and the number of a book whose name differs
+  // from the open book's only in the case of ASCII letters. A card treats the
+  // two as the same name, but a folder on a computer can hold both.
   static constexpr std::uint32_t kOpen = std::numeric_limits<std::uint32_t>::max();
   static constexpr std::uint32_t kOpenInOtherCase = kOpen - 1;
 
-  // Forgets every book. `open` is the name of the open book's EPUB, or empty,
-  // and must outlast the order's use of it.
+  // Forgets every book. `open` is the file name of the open book's EPUB, or
+  // empty. The text must stay valid until the next Begin().
   void Begin(std::string_view open) noexcept;
-  // Allocates room for `books` books, or for kMostBooks where that is fewer. It
-  // has no room without this.
+  // Allocates room for `books` books, but at most kMostBooks. Call this before
+  // Add(), which otherwise does nothing.
   void MakeRoom(std::size_t books) noexcept;
-  // Adds a book, by the name and the size of its EPUB. `read` says how recently
-  // it was read: a later number is more recent, and 0 is a book never opened,
-  // which the order does not keep. The size tells the book from another of that
-  // name, which has not been read (books/library_index.h).
+  // Adds a book with the name and the size of its EPUB. A higher `read` is more
+  // recent. Does nothing if `read` is 0, which is a book that the reader has
+  // never opened. The size distinguishes the book from another that has
+  // replaced it under the same name (books/library_index.h).
   void Add(std::string_view name, std::uint32_t bytes, std::uint32_t read) noexcept;
-  // The number of a book: 0 for one that it does not keep. It takes one book for
-  // another where their hashes of 32 bits are the same.
+  // Returns a book's number, or 0 if the order does not have the book. Two
+  // books with the same 32-bit hash have the same number.
   std::uint32_t ReadOf(std::string_view name, std::uint32_t bytes) const noexcept;
-  // How many books it keeps, besides the open one.
+  // Returns how many books Add() has kept.
   std::size_t Count() const noexcept { return count_; }
 
  private:
@@ -54,8 +54,7 @@ class ReadingOrder final {
   static std::uint32_t HashOf(std::string_view name, std::uint32_t bytes) noexcept;
 
   std::string_view open_;
-  // A heap, in the sense of std::push_heap(), with the book read longest ago
-  // first.
+  // A heap as std::push_heap() makes it, with the book read longest ago first.
   std::unique_ptr<Book[]> books_;
   std::size_t room_ = 0;
   std::size_t count_ = 0;

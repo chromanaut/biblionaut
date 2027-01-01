@@ -21,21 +21,20 @@ namespace bn::reader {
 
 namespace {
 
-// The longest book name that the shelf lists.
+// The most bytes in the name of a book that the shelf lists.
 constexpr std::size_t kLongestName = 255;
 
-// What a book's place in a listing depends on.
+// The values by which a listing orders the books.
 struct Key {
-  std::uint32_t read;  // Its number in the listing's order (books/reading_order.h), or 0.
+  std::uint32_t read;  // The book's number in the listing's ReadingOrder, or 0.
   std::string_view name;
 };
 Key KeyOf(const ListedBook& book) noexcept { return {.read = book.read, .name = book.name}; }
 
-// Whether the book named `a` comes before the book named `b` in the order of
-// their names: byte by byte, with ASCII's capital letters as its small ones,
-// and, for names that differ in nothing but that case, by the bytes as they
-// are, so that any two names have an order. The bytes are compared without a
-// sign, so that the characters beyond ASCII come after it on every device.
+// Returns whether name `a` comes before name `b`. Ignores the case of ASCII
+// letters, except between names that differ only in case, so that every two
+// names have an order. Compares unsigned bytes, so that characters beyond ASCII
+// come last on every device.
 bool NameComesBefore(std::string_view a, std::string_view b) noexcept {
   if (core::SameButForCase(a, b)) {
     return a < b;
@@ -44,22 +43,21 @@ bool NameComesBefore(std::string_view a, std::string_view b) noexcept {
   return std::ranges::lexicographical_compare(a, b, {}, small, small);
 }
 
-// Whether a book comes before another in a listing: the one with the higher
-// number, or else the one whose name comes first.
+// Returns whether book `a` comes before book `b` in a listing: by number,
+// highest first, and then by name.
 bool ComesBefore(const Key& a, const Key& b) noexcept {
   return a.read == b.read ? NameComesBefore(a.name, b.name) : a.read > b.read;
 }
 
-// Adds a book to `kept`, in the listing's order.
+// Inserts a book into `kept`, in the listing's order.
 void Keep(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& epub) {
   const auto after = std::ranges::upper_bound(kept, book, ComesBefore, KeyOf);
   kept.insert(after, ListedBook{.name = std::string(book.name), .epub = epub, .read = book.read});
 }
 
-// Adds a book to `kept`, which holds in order the books that come first of those
-// the shelf has found so far, `most` at most: a book that comes after `most`
-// others is left out, or pushes the last one out. Copies the name only if it
-// keeps it.
+// Adds a book to `kept`, the first `most` books found so far, unless it comes
+// after all of them. Removes the last book if there are too many. Copies the
+// name only if it keeps the book.
 void KeepFirst(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& epub, std::size_t most) {
   if (kept.size() == most && (most == 0 || ComesBefore(KeyOf(kept.back()), book))) {
     return;
@@ -70,8 +68,8 @@ void KeepFirst(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& 
   Keep(kept, book, epub);
 }
 
-// Adds a book to `kept`, which holds in order the books that come last of those
-// the shelf has found so far, `most` at most.
+// Adds a book to `kept`, the last `most` books found so far, unless it comes
+// before all of them. Removes the first book if there are too many.
 void KeepLast(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& epub, std::size_t most) {
   if (kept.size() == most && (most == 0 || ComesBefore(book, KeyOf(kept.front())))) {
     return;
@@ -82,16 +80,16 @@ void KeepLast(std::vector<ListedBook>& kept, const Key& book, const EpubStamp& e
   Keep(kept, book, epub);
 }
 
-// Frees the books and the room that `books` holds.
+// Empties `books` and frees its memory.
 void Free(std::vector<ListedBook>& books) noexcept { std::vector<ListedBook>().swap(books); }
 
-// The statuses of a bundle that must be rebuilt from its EPUB.
+// Returns whether the caller has to make a bundle with this status again.
 bool IsUnusable(epub::BundleStatus status) noexcept {
   return status == epub::BundleStatus::kNotBundle || status == epub::BundleStatus::kOtherVersion ||
          status == epub::BundleStatus::kDamaged;
 }
 
-// A bundle's tables, in the order in which the shelf checks them.
+// The order in which the shelf checks a bundle's tables.
 constexpr std::array<epub::BundleTable, epub::kBundleTables> kTables = {
     epub::BundleTable::kStrings, epub::BundleTable::kSpine, epub::BundleTable::kPictures, epub::BundleTable::kContents,
     epub::BundleTable::kPaths};
@@ -129,7 +127,8 @@ void BookShelf::CancelList() noexcept {
 void BookShelf::ForgetListed() noexcept { Free(listed_); }
 
 void BookShelf::BeginList(const Window& window, const ReadingOrder* order) noexcept {
-  // The name may be one of those the last listing kept.
+  // Copy the name first, because it may point into the previous listing, which
+  // this function discards.
   from_ = window.name;
   CancelList();
   Free(listed_);
@@ -180,7 +179,7 @@ std::optional<core::StorageStatus> BookShelf::ListStep() noexcept {
     return core::StorageStatus::kOk;
   }
 
-  // Keep the names of the window whatever order the card lists them in.
+  // The card can list the books in any order, so insert each at its place.
   const std::string_view found(name.data(), std::min(length, name.size()));
   if (info.isDirectory || !IsBookName(found)) {
     return std::nullopt;
@@ -271,9 +270,9 @@ void BookShelf::CloseBundle() noexcept {
 }
 
 core::StorageStatus BookShelf::OpenFileAgain(core::OpenMode mode) noexcept {
-  // The bundle keeps the file object, which stays the same, and what it has
-  // read of the file stays true: nothing but the shelf's objects writes to
-  // the bundle while it is open.
+  // The bundle refers to file_, which stays the same object. What the bundle
+  // has read from it stays valid, because only the shelf's objects write to an
+  // open bundle.
   const core::StorageStatus opened = file_.Open(storage_, BundlePath(), mode);
   if (opened != core::StorageStatus::kOk) {
     CloseBundle();
@@ -283,8 +282,7 @@ core::StorageStatus BookShelf::OpenFileAgain(core::OpenMode mode) noexcept {
 
 void BookShelf::MendFile() noexcept {
   if (bundle_.IsOpen() && file_.Failed()) {
-    // A file that cannot be opened now stays failed for the next call, and
-    // until then every read of the bundle reports that storage failed.
+    // If this fails, the file stays failed, and the next call tries again.
     static_cast<void>(file_.Reopen(storage_, BundlePath()));
   }
 }
@@ -337,7 +335,7 @@ bool BookShelf::OpenStep() noexcept {
     }
     return false;
   } else if (!tablesChecked_) {
-    // The bundle is open, and its tables come next.
+    // The bundle is open. Check its tables next.
     table_ = 0;
   }
   if (table_ < kTables.size()) {
@@ -369,9 +367,8 @@ bool BookShelf::TableChecked(epub::BundleStatus status) noexcept {
     ToMakeAgain(Remake::kUnusable);
     return false;
   }
-  // A card can fail one read and succeed at the next, and making the bundle
-  // again would lose every chapter imported into it, so the shelf keeps it,
-  // as it does when the card fails to read the EPUB (CannotCheck()).
+  // Accept the bundle, because the next read may succeed, and making the bundle
+  // again would lose every chapter imported into it.
   line.Text("book: the card failed to read the ")
       .Text(epub::BundleTableName(table))
       .Text(" table of its bundle (")
@@ -397,7 +394,8 @@ bool BookShelf::BeginCheck() noexcept {
     return false;
   }
   const std::string path = EpubPath();
-  // The shelf does not check an EPUB removed since it listed the books.
+  // The card may no longer have the EPUB. The book is still readable from its
+  // bundle.
   const std::expected<core::FileInfo, core::StorageStatus> info = storage_.Stat(path);
   if (!info || info->isDirectory) {
     return false;
@@ -408,9 +406,8 @@ bool BookShelf::BeginCheck() noexcept {
   }
   if (!HasCurrentRules()) {
     const epub::BundleBook& book = bundle_.Book();
-    // The importer would add chapters under its own rules to those the bundle
-    // has under others, and a chapter the bundle has would stay as the older
-    // rules made it.
+    // Reject the bundle, so that it never holds chapters imported under
+    // different rules.
     core::LogLine line;
     line.Text("book: its bundle was made under text rules ")
         .Number(book.textRules)
@@ -440,7 +437,7 @@ bool BookShelf::BeginCheck() noexcept {
     stream_.SendText(line.View());
     return false;
   }
-  // An EPUB that is not a ZIP file cannot be one a bundle was built from.
+  // If the file is not a ZIP file, it is not the EPUB of the bundle.
   if (const epub::ZipStatus opened = check_->archive.Open(check_->file); opened != epub::ZipStatus::kOk) {
     check_.reset();
     if (opened == epub::ZipStatus::kStorageFailed) {
@@ -478,19 +475,18 @@ bool BookShelf::CheckStep() noexcept {
 }
 
 void BookShelf::CannotCheck() noexcept {
-  // A card can fail one read and succeed at the next, and the bundle is far
-  // more likely to be the EPUB's than not, so the shelf keeps it, with every
-  // chapter imported into it, rather than make it again.
+  // Accept the bundle, because it probably matches the EPUB, and making it
+  // again would lose every chapter imported into it.
   stream_.SendText("book: the card failed to read the EPUB of its bundle; the shelf uses the bundle as it is");
 }
 
 bool BookShelf::Opened() noexcept {
-  // The bundle stays open after the card fails to read one of its tables.
+  // If the card failed, the bundle may be open although the shelf did not check
+  // all of its tables.
   if (remake_ != Remake::kNo || !bundle_.IsOpen()) {
     return false;
   }
   chapters_ = bundle_.Book().documents;
-  // Treats a language that cannot be read as none named.
   language_ = bundle_.ReadString(epub::BundleString::kLanguage, languageRoom_).value_or(std::string_view{});
   MendFile();
   return true;
@@ -535,7 +531,7 @@ bool BookShelf::ReadPlace() noexcept {
   const std::string path = PlacePath();
   std::expected<epub::SavedPlace, epub::PlaceStatus> read = places.Read(path);
   if (!read && read.error() == epub::PlaceStatus::kStoreFailed) {
-    // A card can fail one read and succeed at the next.
+    // The next read may succeed.
     read = places.Read(path);
   }
   if (!read && read.error() == epub::PlaceStatus::kNone) {
@@ -543,8 +539,8 @@ bool BookShelf::ReadPlace() noexcept {
   }
   core::LogLine line;
   if (!read) {
-    // The file may hold a place, so the shelf does not save the book's first
-    // page over it (KeepPlace()).
+    // The file may hold a place, so KeepPlace() must not replace it with the
+    // page at which the book opens.
     unread_ = true;
     line.Text("book: the shelf could not read where it was left (")
         .Text(epub::PlaceStatusName(read.error()))
@@ -561,7 +557,7 @@ bool BookShelf::ReadPlace() noexcept {
     stream_.SendText(line.View());
     return false;
   }
-  // The saved place stays as it is until the viewer shows a page elsewhere.
+  // SavePlace() writes nothing until the viewer shows another page.
   hasSaved_ = true;
   saved_ = place;
   left_ = place;
@@ -587,9 +583,9 @@ void BookShelf::KeepPlace(std::size_t chapter, layout::ChapterPlace first, std::
   pending_.into = first.into;
   pending_.source = source;
   if (unread_) {
-    // The card failed to read the saved place, and this is the page that the
-    // book opened at instead. The shelf treats its place as the one saved, so
-    // SavePlace() saves a place only once the reader turns to another page.
+    // This is the page at which the book opened because the card failed to read
+    // the place. Treat it as saved, so that SavePlace() writes nothing until
+    // the reader turns to another page.
     unread_ = false;
     hasSaved_ = true;
     saved_ = pending_;
@@ -617,8 +613,7 @@ void BookShelf::SavePlace() noexcept {
   const epub::PlaceStatus status = places.Write(path, place);
   core::LogLine line;
   if (status != epub::PlaceStatus::kOk) {
-    // The place stays kept, so that the viewer's next request to save it, the
-    // one before the device sleeps at the latest, tries again.
+    // Keep the place, so that the next SavePlace() tries again.
     placesMade_ = false;
     kept_ = ++placeTries_ < kMostPlaceTries;
     line.Text("book: the shelf could not save its place (")

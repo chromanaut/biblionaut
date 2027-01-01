@@ -1,52 +1,69 @@
 # The pagination key
 
-`PageFinder::CountKey(chapter)` identifies the page breaks of the open chapter.
-A saved count and its page starts belong to that chapter only when **both** parts of the key match.
-The finder reads the open bundle's metadata and the setting that the pager uses.
+The [book viewer](book-viewer.md) saves a chapter's page count and the places where its pages begin in the [page index](page-index.md).
+The count and the places are valid only while the chapter's text, the fonts, and the reading choices stay the same.
+A `PaginationKey` (`books/pagination_key.h`) identifies these inputs with two checksums, and the viewer uses a saved count only if both match.
+
+`PageFinder::CountKey(chapter)` returns the key of the open chapter.
 It reads no files, maps no glyphs, and allocates no memory.
 
-## Layout
+## The layout checksum
 
-The layout part applies to every chapter in the book under the same reading choices.
-It includes the [font layout checksum](fonts.md#reading-the-image) and all the choices that the [face setting](face-setting.md) applies.
-These include the book's body class, page dimensions and margin, alignment, spacing limits, and costs of hyphens.
-Two requested sizes that select the same step give the same key.
-Switching back to the original choices restores the original key.
+`layout` is the same for every chapter of a book under the same reading choices.
+It covers:
 
-`kPaginationRules` in `books/pagination_key.h` identifies the rules that turn those inputs into pages.
-Raise it when a change to measurement, line breaking, hyphenation, or page selection can move a page boundary for identical inputs.
-This includes changes to limits that can change the pager's result.
-An unrelated firmware update or a change to the program's version string leaves the key alone.
+- **The fonts**, through the layout checksum that `FaceSetting::LayoutChecksum()` returns.
+  For a [fonts image](fonts.md#reading-the-image), this is the checksum that the image records.
+  For reading fonts from [the partition's font files](fonts.md#built-in-font-partition), it also covers the files' checksums, the installed script fonts, and the rules and memory limits that decide which file supplies a run.
+- **The choices that the [face setting](face-setting.md) applies**: the family, the size, the book's body class, the size and the margin of the page, the alignment, the limits on a block's spacing, and the costs of hyphens.
+  If the setting chooses the same installed size for two requested sizes, both give the same key.
+- **`kPaginationRules`**, which identifies the rules that turn these inputs into pages.
+  Raise it when a change to measuring, line breaking, hyphenation, or page breaking can move a page's start for the same inputs.
+  This includes a change to a limit that can change the result.
+  The firmware's version is not part of the key.
 
-## Chapter
+If you change which font file supplies a run, or how a file's text is sized, without changing the partition's version, raise `kLayoutRules` in `RunFaces::LayoutChecksum()`.
 
-The chapter part includes the following inputs.
+## The chapter checksum
 
-- The [bundle](bundle.md) identifies the EPUB by its size, ZIP directory checksum, and package checksum.
-  The bundle records both import versions because a change that preserves the text can still change its style or picture sizes.
-- The chapter number, import state, segment length, directory checksum, block count, and character count identify the imported chapter within that book.
-  Moving a segment, touching the EPUB, or rebuilding the same bundle under a different program name preserves the key.
-- Each language number with a [hyphenation table](hyphenation.md#choosing-a-table-by-language) contributes its number and the identifier of the selected table.
-  This includes language zero, which uses the application's default when the book names no language.
-  Equivalent tags that select the same table have the same effect.
+`chapter` covers:
 
-The finder returns no key for a chapter it does not have open, a failed choice of faces, a font image without a layout checksum, or a selected table with no known identifier.
-A mixed trial with installed reading faces omits the key because the image checksum alone excludes the run source's scalable metrics and fallback choices.
-For a file-only reading family the key combines the image checksum with the partition version, ordered file checksums, measurement and layout rules and limits that can change the selected face.
-Changing the body size or family also changes the key.
-A transient failure to map a file, run the worker or hold measurements invalidates the count even when a fallback allowed the page to be drawn.
-A missing character in a known file is a repeatable fallback.
-Bump the layout rules in `RunFaces::LayoutChecksum` when changing which file supplies a run without changing the partition version.
-An absent checksum differs from a checksum of zero.
-The key pairs the role with the selected family number, leaving the old value unchanged for family zero.
-The image checksum covers the built-in family table, including the names and the face assignments.
-A catalog with a separate override table supplies no checksum because the image checksum omits that table.
+- **The book**: the size of the EPUB, and the checksums of its ZIP directory and its package document, as the [bundle](bundle.md) records them.
+- **Both versions of the import** (`kImportTextRules` and `kImportVersion`), because a change that keeps the text can still change a style or a picture's size.
+- **The chapter**: its number, its import state, and the length, directory checksum, block count, and character count of its [segment](segment.md).
+- **The hyphenation tables**: each language number that has a [table](hyphenation.md#choosing-a-table-by-language), and the table's identifier.
+  Number 0 is the book's own language, or the application's default language if the book names none.
 
-Each part is a CRC-32 over a fixed sequence of little-endian 32-bit numbers.
-These checksums can collide.
-They identify the inputs the reader expects and cannot establish that saved page positions are valid or that the [segment](segment.md) is intact.
+The key does not change if a segment moves within the bundle, if the EPUB's modification time changes, or if another firmware version makes the same bundle again.
+
+## When there is no key
+
+Without a key, the viewer counts the pages in memory, and neither loads nor saves a count.
+`CountKey()` returns no key in these cases:
+
+- The chapter is not open, or only [its start](page-finder.md#the-start-of-a-chapter) is imported.
+- **Fonts of the book or of the card are open** ([Embedded fonts](fonts.md#embedded-fonts-in-the-book-viewer)).
+  The checksum does not cover these fonts, so a saved count could not show with which of them it was made.
+- The fonts image records no layout checksum, or the caller gave the face setting a separate table of font families, which the image's checksum does not cover.
+- The image has installed sizes of the chosen family while the font files are also in use.
+  Neither checksum covers this mix.
+- A font file could not be mapped or measured.
+  The viewer still draws the page with other faces, but its lines may break at other places.
+  A character that a font file lacks is different: the firmware always replaces it in the same way, so the key stays valid.
+- The face setting could not choose a size.
+- A hyphenation table is not one of the built-in tables, and so has no identifier.
+
+## Limits
+
+Each part is a CRC-32 over a fixed sequence of little-endian 32-bit numbers, so two different inputs can have the same checksum.
+A checksum of 0 is as valid as any other.
+A matching key does not prove that the saved places are valid or that the segment is intact.
+The page index and the pager check those themselves.
 
 ## Tests
 
-`tests/unit/reader/pagination_key_test.cpp` checks the encoding, varies the inputs individually, and checks table selection.
-`tests/unit/reader/page_finder_test.cpp` checks the key against an open chapter, including changes of size and page height, and checks that asking for a key makes no storage reads.
+`tests/unit/reader/pagination_key_test.cpp` tests the encoding and each input, and `tests/unit/reader/page_finder_test.cpp` tests `CountKey()` with an open chapter.
+
+```
+./build/host/tests/reader_tests --gtest_filter='PaginationKey.*:PageFinder.*Count*'
+```

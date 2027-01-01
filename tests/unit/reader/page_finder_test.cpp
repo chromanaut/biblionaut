@@ -51,15 +51,14 @@ BookChapter NotImported() {
   return chapter;
 }
 
-// The first `count` paragraphs of a chapter, of which the importer has imported
-// no more.
+// A chapter of which only the first `count` paragraphs are imported.
 BookChapter Started(std::size_t count) {
   BookChapter chapter = Paragraphs(count);
   chapter.state = bn::epub::ChapterState::kStarted;
   return chapter;
 }
 
-// A chapter that was imported and has nothing in it.
+// A chapter that was imported and has no content.
 BookChapter Empty() { return {}; }
 
 // A chapter that the importer refused because it ran out of memory.
@@ -79,7 +78,7 @@ BookChapter WithId(std::size_t count, std::size_t block, const std::string& id) 
   return chapter;
 }
 
-// The goal of an entry of a table of contents that points to an id in chapter
+// The goal for an entry of the table of contents that points to an id in
 // `chapter`.
 PageFinder::Goal AtAnId(std::size_t chapter) {
   return {.chapter = chapter, .entry = Entry::kAbout, .place = {}, .direction = 1};
@@ -131,7 +130,7 @@ TEST(PageFinder, CountKeyNeedsAFontChecksumAndTheOpenChapter) {
   const auto key = fixture.finder.CountKey(0);
   ASSERT_TRUE(key);
   EXPECT_FALSE(fixture.finder.CountKey(1));
-  // This image has just one size, so the same step serves both requests.
+  // The image has one size, so the setting uses it for both requests.
   fixture.choices.size = 21;
   ASSERT_TRUE(fixture.setting.Choose(fixture.choices));
   EXPECT_EQ(fixture.finder.CountKey(0), key);
@@ -143,7 +142,7 @@ TEST(PageFinder, CountKeyNeedsAFontChecksumAndTheOpenChapter) {
   EXPECT_EQ(fixture.finder.CountKey(0), key);
   EXPECT_EQ(fixture.storage.reads.size(), reads);
 
-  // Even with identical paragraphs the two chapters have distinct keys.
+  // Two chapters with identical paragraphs have different keys.
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   EXPECT_FALSE(fixture.finder.CountKey(0));
@@ -171,14 +170,13 @@ TEST(PageFinder, ReportsAChapterThatIsNotImportedAndFindsItsPageOnceItIs) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), NotImported(), Paragraphs(3)});
 
-  // The finder does not skip this chapter when it arrives from the one before.
+  // The finder does not skip the chapter when it enters from the previous one.
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.Wanted().chapter, 1U);
   EXPECT_EQ(fixture.finder.Wanted().entry, Entry::kStart);
 
-  // Once the chapter is imported and the book is opened again, the finder looks
-  // for the same page.
+  // After the import, Again() finds the same page.
   fixture.file.Close();
   fixture.Open({Paragraphs(3), Paragraphs(2), Paragraphs(3)});
   fixture.finder.Again();
@@ -188,7 +186,7 @@ TEST(PageFinder, ReportsAChapterThatIsNotImportedAndFindsItsPageOnceItIs) {
 }
 
 TEST(PageFinder, ShowsAPageOfAChaptersStartOnlyWhereTheStartGoesOnPastIt) {
-  // Five lines to a page: the start has a page and two lines.
+  // A page has five lines, so the start has one page and two more lines.
   Fixture fixture;
   fixture.Open({Started(7), Paragraphs(3)});
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
@@ -197,15 +195,16 @@ TEST(PageFinder, ShowsAPageOfAChaptersStartOnlyWhereTheStartGoesOnPastIt) {
   const std::vector<ChapterLine> first = Copy(fixture.finder.Lines());
   const ChapterPlace next = fixture.finder.Page().next;
   EXPECT_EQ(next, (ChapterPlace{.block = 5, .into = 0}));
-  // It has no count of pages, and nothing after it is laid out ahead, not even
-  // the next chapter's first page.
+  // The finder does not count the pages of a start. It also does not lay out
+  // the next page ahead, because that page reaches the end of the start, or
+  // look in the next chapter.
   EXPECT_FALSE(fixture.finder.CanCount(0));
   EXPECT_FALSE(fixture.finder.CountKey(0));
   fixture.finder.AheadStep(0, next, UINT64_MAX);
   EXPECT_FALSE(fixture.finder.AheadSet(0, next));
   EXPECT_FALSE(fixture.finder.CanFindNext(0));
 
-  // The page after it needs all of the chapter.
+  // The next page needs the whole chapter.
   fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.Wanted().chapter, 0U);
@@ -218,7 +217,7 @@ TEST(PageFinder, ShowsAPageOfAChaptersStartOnlyWhereTheStartGoesOnPastIt) {
   EXPECT_FALSE(fixture.finder.HasStart(0));
   EXPECT_EQ(fixture.finder.Page().first, next);
   EXPECT_EQ(fixture.finder.Lines().size(), 5U);
-  // The first page of the whole chapter is the one that its start gave.
+  // The whole chapter has the same first page as its start.
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   ExpectSameLines(Copy(fixture.finder.Lines()), first);
@@ -268,12 +267,12 @@ TEST(PageFinder, AsksForTheStartOfAnotherChapterAfterItNeededAllOfOne) {
   fixture.finder.Go(pastStart);
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   ASSERT_EQ(fixture.finder.StartWanted().characters, 0U);
-  // The caller looks for another page.
+  // The caller searches in another chapter.
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_GE(fixture.finder.StartWanted().characters, PageFinder::kStartCharacters);
-  // The finder itself goes on to the next chapter: once all of the first is
-  // imported, it turns out to have no more than its start had.
+  // The finder advances to the next chapter itself, because the whole first
+  // chapter has no more text than its start.
   fixture.finder.Go(pastStart);
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   fixture.file.Close();
@@ -295,7 +294,7 @@ TEST(PageFinder, NeedsAllOfAChapterThatItEntersAtItsEnd) {
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.Wanted().chapter, 0U);
   EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
-  // One of which nothing is imported.
+  // A chapter of which nothing is imported.
   fixture.file.Close();
   fixture.Open({NotImported(), Paragraphs(3)});
   fixture.finder.Go({.chapter = 0, .entry = Entry::kEnd, .place = {}, .direction = -1});
@@ -306,10 +305,9 @@ TEST(PageFinder, NeedsAllOfAChapterThatItEntersAtItsEnd) {
 TEST(PageFinder, AsksForTheStartOfAChapterForItsFirstPageOrAnIdAndForAllOfItOtherwise) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), NotImported(), NotImported()});
-  // Until the class of the body's font is settled, enough of the chapter to
-  // settle it.
+  // The body class is not settled, so the finder requests enough to settle it.
   constexpr std::uint32_t kUnsettled = PageFinder::kStartCharacters + std::uint32_t{bn::layout::kBodyClassCharacters};
-  // From the page before, over a chapter boundary.
+  // Down from the last line of the previous chapter.
   fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = {.block = 3, .into = 0}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.Wanted().chapter, 1U);
@@ -319,7 +317,7 @@ TEST(PageFinder, AsksForTheStartOfAChapterForItsFirstPageOrAnIdAndForAllOfItOthe
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.StartWanted().characters, kUnsettled);
   EXPECT_EQ(fixture.finder.StartWanted().id, "part");
-  // A place inside it, and the place where a book was left.
+  // A place inside the chapter, and the place where the reader left the book.
   fixture.finder.Go({.chapter = 1, .entry = Entry::kDown, .place = {.block = 8, .into = 0}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
@@ -330,7 +328,7 @@ TEST(PageFinder, AsksForTheStartOfAChapterForItsFirstPageOrAnIdAndForAllOfItOthe
   ASSERT_EQ(fixture.Look(), Found::kNotImported);
   EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
 
-  // With the class settled, enough for the page.
+  // The body class is settled, so the finder requests only enough for the page.
   fixture.file.Close();
   BookChapter settled;
   for (std::size_t i = 0; i < 2; ++i) {
@@ -357,7 +355,7 @@ TEST(PageFinder, FindsAnIdInAChaptersStartAndNeedsAllOfTheChapterForAnyOther) {
     ASSERT_EQ(fixture.Look(), Found::kNotImported) << id;
     EXPECT_EQ(fixture.finder.StartWanted().characters, 0U) << id;
   }
-  // The finder still looks for the id once the chapter is imported.
+  // After the import, the finder still looks for the id.
   fixture.file.Close();
   BookChapter whole = WithId(40, 20, "end");
   fixture.Open({whole});
@@ -381,7 +379,7 @@ TEST(PageFinder, OpensABookInTheStartOfAChapterOnlyWhereItWasLeftInIt) {
     }
     ASSERT_EQ(fixture.Look(), Found::kNotImported) << block;
     EXPECT_EQ(fixture.finder.StartWanted().characters, 0U);
-    // The place stays the one that the book was left at.
+    // The finder keeps the place where the reader left the book.
     fixture.file.Close();
     fixture.Open({Paragraphs(40)});
     fixture.finder.Again();
@@ -391,9 +389,8 @@ TEST(PageFinder, OpensABookInTheStartOfAChapterOnlyWhereItWasLeftInIt) {
 }
 
 TEST(PageFinder, NeedsAllOfAChapterForAPlaceThatWasLeftUnderOtherTextRules) {
-  // The finder finds such a place by where its block began in the document,
-  // which may be after the start. Paragraph 0 begins at byte 100, and each other
-  // 100 bytes after the one before it.
+  // The finder looks for this place by its source position, which may be after
+  // the start. Paragraph n begins at byte 100 * (n + 1) of the document.
   Fixture fixture;
   fixture.Open({Started(20)});
   bn::epub::SavedPlace place;
@@ -438,9 +435,8 @@ TEST(PageFinder, FindsThePageAboutAnIdInItsChapter) {
   ASSERT_EQ(fixture.Look(), Found::kPage);
   EXPECT_EQ(fixture.finder.Chapter(), 1U);
   EXPECT_EQ(fixture.finder.Page().first, (ChapterPlace{.block = 23, .into = 0}));
-  // The goal has the place found.
   EXPECT_EQ(fixture.finder.Wanted().place, (ChapterPlace{.block = 23, .into = 0}));
-  // A search without an id does not look for that one.
+  // The next search has no id, and does not use the previous one.
   fixture.finder.Go(AtAnId(1));
   ASSERT_EQ(fixture.Look(), Found::kPage);
   EXPECT_EQ(fixture.finder.Page().first, ChapterPlace{});
@@ -459,7 +455,7 @@ TEST(PageFinder, FindsThePageAboutAnIdOnceItsChapterIsImported) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), NotImported()});
   {
-    // The finder keeps its own copy of the id.
+    // The finder copies the id.
     std::string id = "there";
     fixture.finder.Go(AtAnId(1), id);
     id = "gone!";
@@ -501,8 +497,7 @@ TEST(PageFinder, ReportsWhenThereIsNoFurtherChapterInTheDirectionOfTheSearch) {
 
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   EXPECT_EQ(fixture.Look(), Found::kNoChapter);
-  // The chapter before the first one, as the viewer requests it: one less than
-  // chapter 0.
+  // The viewer requests the chapter before chapter 0 as 0 - 1.
   fixture.finder.Go({.chapter = SIZE_MAX, .entry = Entry::kEnd, .place = {}, .direction = -1});
   EXPECT_EQ(fixture.Look(), Found::kNoChapter);
   EXPECT_EQ(fixture.finder.Wanted().direction, -1);
@@ -520,7 +515,7 @@ TEST(PageFinder, ReturnsARefusedChapterAsItsNote) {
   Fixture fixture;
   fixture.Open({Paragraphs(3), Refused(), Paragraphs(3)});
 
-  // The finder enters it from the chapter before, and from the chapter after.
+  // From the previous chapter, and from the next one.
   fixture.finder.Go({.chapter = 1, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kRefused);
   EXPECT_EQ(fixture.finder.Chapter(), 1U);
@@ -537,14 +532,13 @@ TEST(PageFinder, FindsTheNoteAfterTheLastPageOfAChapterThatWasCutShort) {
   cut.state = bn::epub::ChapterState::kCutShort;
   fixture.Open({cut});
 
-  // Its first page is its text.
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   ASSERT_EQ(fixture.finder.Lines().size(), 3U);
   const ChapterPlace end = fixture.finder.Page().next;
   ASSERT_EQ(end, fixture.finder.End());
-  // Down from its last line, and entering the chapter at its end, the finder
-  // finds the note.
+  // The finder finds the note down from the last line, and at the chapter's
+  // end.
   fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = end, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kCutShort);
   EXPECT_EQ(fixture.finder.OpenRecord().state, bn::epub::ChapterState::kCutShort);
@@ -593,7 +587,7 @@ TEST(PagePreparation, WaitsForNoCountToAlignAPageOfAChaptersStart) {
                                             fixture.storage);
     const bn::reader::BookShelf shelf(fixture.storage, fixture.clock, fixture.stream);
     preparation.BeginAligning();
-    // The page shown, in another size.
+    // The goal of the page shown after a change of the text size.
     const auto aligning = preparation.AlignStep(
         shelf, {.chapter = 0, .entry = Entry::kAbout, .place = {.block = 7, .into = 0}, .direction = 0}, false, 0);
     EXPECT_EQ(aligning == bn::reader::PagePreparation::Aligning::kDone, started);
@@ -601,7 +595,7 @@ TEST(PagePreparation, WaitsForNoCountToAlignAPageOfAChaptersStart) {
 }
 
 TEST(PagePreparation, ReturnsACountedPageOnlyForARequestThatCouldBeginBetweenTwo) {
-  // Pages counted from paragraphs 0, 5, 10 and 15.
+  // The counted pages begin at paragraphs 0, 5, 10, and 15.
   Fixture fixture;
   fixture.Open({Paragraphs(20), Paragraphs(20)});
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
@@ -629,11 +623,11 @@ TEST(PagePreparation, ReturnsACountedPageOnlyForARequestThatCouldBeginBetweenTwo
   EXPECT_EQ(counted(Entry::kUp, 12, -1), 10U);
   EXPECT_EQ(counted(Entry::kUp, 10, -1), 5U);
   EXPECT_EQ(counted(Entry::kEnd, 0, -1), 15U);
-  // A page laid out again, and the page of an entry of the contents, which
-  // begins with its heading.
+  // The viewer can show the counted page when it lays out the page shown again,
+  // but not for an entry of the contents, whose page begins with the heading.
   EXPECT_EQ(counted(Entry::kAbout, 12, 0), 10U);
   EXPECT_FALSE(counted(Entry::kAbout, 12, 1));
-  // A page down, and the page where a book was left.
+  // The next page, and the page where the reader left the book.
   EXPECT_FALSE(counted(Entry::kDown, 12, 1));
   EXPECT_EQ(counted(Entry::kDown, 12, 1, true), 10U);
   EXPECT_FALSE(counted(Entry::kDown, 10, 1, true)) << "it begins there already";
@@ -660,7 +654,7 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
     }
   };
 
-  // The second of a chapter's four pages, and the page after it.
+  // The second and the third of a chapter's four pages.
   fixture.Open({Paragraphs(20)});
   fixture.finder.Go({.chapter = 0, .entry = Entry::kDown, .place = {.block = 5, .into = 0}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
@@ -670,7 +664,7 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
                                           fixture.storage);
   ASSERT_TRUE(preparation.NeedsDrawing(0, page.next));
 
-  // The viewer draws the page after, and that takes every face.
+  // The viewer draws the next page, which uses every face.
   bn::test::FakeDisplay display;
   bn::hw::PlanePanel planes{display, fixture.clock};
   bn::ui::GlyphPanel panel{planes, fixture.clock, fixture.fonts};
@@ -682,8 +676,8 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
   ASSERT_GT(fixture.fonts.Held(), PageFinder::kKeptFaces);
   const std::size_t held = fixture.fonts.Held();
 
-  // The finder lays out neither the page before nor, once it has forgotten its
-  // work, the page after again.
+  // The finder does not lay out the previous page. After Forget(), it does not
+  // lay out the next page again.
   const PageFinder::Goal up{.chapter = 0, .entry = Entry::kUp, .place = page.first, .direction = -1};
   ASSERT_TRUE(fixture.finder.CanSetBefore(up));
   fixture.finder.BeforeStep(up, UINT64_MAX);
@@ -697,7 +691,8 @@ TEST(PagePreparation, KeepsTheFacesThatAPageDrawnAheadIsInUntilItsDrawingIsTaken
   EXPECT_FALSE(fixture.finder.CanSetAhead(0));
   EXPECT_FALSE(fixture.finder.AheadSet(0, page.next));
 
-  // Without the drawing, it releases them and lays out the page after.
+  // Once the drawing is discarded, the finder releases the faces and lays out
+  // the next page.
   preparation.Discard();
   fixture.finder.Forget();
   fixture.finder.AheadStep(0, page.next, UINT64_MAX);
@@ -713,8 +708,6 @@ TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
   const ChapterPlace next = fixture.finder.Page().next;
   ASSERT_NE(next, ChapterPlace{});
 
-  // The finder lays out the next page ahead from the end of the page shown, one
-  // turn at a time.
   ASSERT_TRUE(fixture.finder.CanSetAhead(0));
   EXPECT_FALSE(fixture.finder.CanSetAhead(1));
   int turns = 0;
@@ -730,7 +723,7 @@ TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
   const std::vector<ChapterLine> ahead = Copy(fixture.finder.Lines());
   const ChapterPlace aheadFirst = fixture.finder.Page().first;
 
-  // The same page, laid out when the viewer requests it.
+  // The same page, laid out by a search.
   fixture.finder.ForgetCameAhead();
   fixture.finder.Go(down);
   ASSERT_EQ(fixture.Look(), Found::kPage);
@@ -740,8 +733,8 @@ TEST(PageFinder, TakesAPageLaidOutAheadThatMatchesTheOneLaidOutOnRequest) {
 }
 
 TEST(PageFinder, FindsAPageOfTheSameChapterWhereverItAbandonsAnotherSearch) {
-  // A search for a page about a block, and one for an id, each abandoned after
-  // every number of its steps for the first page of the same chapter.
+  // For a search for a block and a search for an id: abandons the search after
+  // each possible number of steps, and searches for the chapter's first page.
   for (const std::string_view id : {"", "here"}) {
     Fixture fixture;
     fixture.Open({WithId(300, 250, "here"), Paragraphs(3)});
@@ -751,7 +744,7 @@ TEST(PageFinder, FindsAPageOfTheSameChapterWhereverItAbandonsAnotherSearch) {
     bool over = false;
     std::size_t steps = 0;
     for (; !over && steps < 1000; ++steps) {
-      // The chapter is open, and the pager keeps no block's location.
+      // Open the chapter, and make the pager forget the blocks' locations.
       fixture.finder.Go(start);
       ASSERT_EQ(fixture.Look(), Found::kPage);
       fixture.finder.Forget();
@@ -774,8 +767,8 @@ TEST(PageFinder, FindsAPageOfTheSameChapterWhereverItAbandonsAnotherSearch) {
   }
 }
 
-// Has the finder show the last page of chapter 0, whose end is `end`, and
-// find out that the page after it is in another chapter.
+// Finds the last page of chapter 0, sets `end` to the place where it ends, and
+// makes the finder record that the next page is in another chapter.
 void ShowLastPage(Fixture& fixture, ChapterPlace& end) {
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
@@ -793,7 +786,7 @@ void ShowLastPage(Fixture& fixture, ChapterPlace& end) {
 }
 
 TEST(PageFinder, FindsTheFirstPageOfTheNextChapterAheadAndTakesItAtAnyStep) {
-  // The next chapter with something in it is the third.
+  // The next chapter that has content is the third.
   const std::vector<BookChapter> book = {Paragraphs(7), Empty(), Paragraphs(12)};
   std::vector<ChapterLine> wanted;
   ChapterPlace wantedNext;
@@ -832,8 +825,8 @@ TEST(PageFinder, FindsTheFirstPageOfTheNextChapterAheadAndTakesItAtAnyStep) {
       EXPECT_EQ(fixture.finder.AheadPage().first, ChapterPlace{});
       EXPECT_EQ(fixture.finder.AheadPage().next, wantedNext);
       ExpectSameLines(Copy(fixture.finder.Lines()), wanted);
-      // That chapter is the open one: the finder does nothing more in the
-      // chapter of the page shown.
+      // The finder has closed the chapter shown, so it can do no more work
+      // there.
       EXPECT_TRUE(fixture.finder.HasOpen(2));
       EXPECT_FALSE(fixture.finder.HasOpen(0));
       EXPECT_FALSE(fixture.finder.CanCount(0));
@@ -846,7 +839,7 @@ TEST(PageFinder, FindsTheFirstPageOfTheNextChapterAheadAndTakesItAtAnyStep) {
     paged = paged || taken == Found::kPaging;
     EXPECT_TRUE(fixture.finder.CameAhead());
     EXPECT_FALSE(fixture.finder.CanTakeAhead(down));
-    // The search goes on from there, as one that began with the press would.
+    // The search continues from there.
     Found found = taken;
     if (found == Found::kPaging) {
       while (fixture.finder.PageStep()) {
@@ -886,7 +879,8 @@ TEST(PageFinder, FindsAnyOtherPageAfterItHasLookedInTheNextChapterAhead) {
 
 TEST(PageFinder, LooksInTheNextChapterAheadOnceItIsImportedAndNeverForANote) {
   {
-    // The finder can lay out the page before meanwhile: the chapter stays open.
+    // While the next chapter is not imported, the chapter shown stays open, so
+    // the finder can lay out the previous page.
     Fixture fixture;
     fixture.Open({Paragraphs(7), NotImported()});
     ChapterPlace end;
@@ -954,7 +948,6 @@ TEST(PageFinder, DiscardsWhatItLaidOutAheadWhenHowPagesAreLaidOutChanges) {
 
   fixture.finder.Forget();
   EXPECT_FALSE(fixture.finder.CanTakeAhead(down));
-  // The finder can lay it out ahead again.
   EXPECT_TRUE(fixture.finder.CanSetAhead(0));
 }
 
@@ -964,24 +957,24 @@ TEST(PageFinder, AbandonsThePageItIsLayingOutAheadAsItLendsItsSetter) {
   fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
   ASSERT_EQ(fixture.Look(), Found::kPage);
   const ChapterPlace next = fixture.finder.Page().next;
-  // A step of the page after, whose paragraph is then in the setter.
+  // After one step, the setter has part of the next page.
   fixture.finder.AheadStep(0, next, 0);
   ASSERT_TRUE(fixture.finder.SettingAhead());
   EXPECT_NE(fixture.finder.LendSetter(), nullptr);
   EXPECT_FALSE(fixture.finder.SettingAhead());
-  // It lays the page out anew, from its start.
+  // The finder lays out the page again from its beginning.
   const PageFinder::Goal down{.chapter = 0, .entry = Entry::kDown, .place = next, .direction = 1};
   EXPECT_TRUE(fixture.finder.CanSetAhead(0));
   fixture.finder.AheadStep(0, next, UINT64_MAX);
   EXPECT_TRUE(fixture.finder.CanTakeAhead(down));
-  // With its memory freed, it has none to lend.
   fixture.finder.Stop();
   EXPECT_EQ(fixture.finder.LendSetter(), nullptr);
 }
 
 TEST(PageFinder, FindsAPageAfterASearchForAnotherStoppedAtAnyStep) {
-  // As when a press asks for another page while the pager looks a block up. The
-  // finder must not take the chapter for one that it cannot read, and skip it.
+  // A press can interrupt the pager while it looks up a block. The next search
+  // must not mistake this for a chapter that it cannot read, and skip the
+  // chapter.
   bool more = true;
   for (int steps = 0; more; ++steps) {
     ASSERT_LT(steps, 1000);
@@ -1022,15 +1015,14 @@ TEST(PageFinder, FindsThePageWhereABookWasLeft) {
   EXPECT_EQ(fixture.finder.Lines()[0].block, 7U);
 }
 
-// Searches for the page that `go` requests, in the second of three chapters,
-// once for each read that the search makes, with the card failing that read
-// and no other. The chapter is longer than the 4 KB that the file reads at
-// once, so the search reads the card at each of its stages. Returns how many
-// reads it failed.
+// Searches for the page that `go` requests in the second of three chapters, and
+// repeats the search once for each of its reads, which then fails. The chapter
+// is longer than the 4 KB that the file reads at once, so each stage of the
+// search reads the card. Returns the number of reads that failed.
 template <typename Go>
 std::size_t FailEachReadOfASearch(Go go) {
   const std::vector<BookChapter> chapters = {Paragraphs(3), WithId(600, 500, "there"), Paragraphs(3)};
-  // The page that the search finds when no read fails.
+  // The page found if no read fails.
   ChapterPlace wanted;
   {
     Fixture fixture;
@@ -1049,14 +1041,13 @@ std::size_t FailEachReadOfASearch(Go go) {
     fixture.storage.failReadAfter = after;
     const Found found = fixture.Look();
     if (fixture.storage.readsFailed == 0) {
-      // The search made no more reads than succeeded.
+      // The search finished before the read that would have failed.
       EXPECT_EQ(found, Found::kPage) << "after " << after << " reads";
       return failed;
     }
     ++failed;
-    // The finder does not skip the chapter. The search ends with its goal
-    // unchanged, and the same search then finds the page, once the caller has
-    // opened the file again.
+    // The finder keeps the goal instead of skipping the chapter, and finds the
+    // page after the caller opens the file again.
     EXPECT_EQ(found, Found::kCardFailed) << "after " << after << " reads";
     EXPECT_EQ(fixture.finder.Wanted().chapter, goal.chapter) << "after " << after << " reads";
     EXPECT_EQ(fixture.finder.Wanted().entry, goal.entry) << "after " << after << " reads";
@@ -1071,8 +1062,8 @@ std::size_t FailEachReadOfASearch(Go go) {
 }
 
 TEST(PageFinder, ReportsAFailedReadOfTheCardAndDoesNotSkipTheChapter) {
-  // A page in the middle of the chapter. The finder reads the chapter's record
-  // and opens its segment, and the pager reads the page's blocks.
+  // At least three reads: the chapter's record, its segment, and the blocks of
+  // the page.
   const std::size_t failed = FailEachReadOfASearch([](Fixture& fixture) {
     fixture.finder.Go({.chapter = 1, .entry = Entry::kDown, .place = {.block = 300, .into = 0}, .direction = 1});
   });
@@ -1080,8 +1071,8 @@ TEST(PageFinder, ReportsAFailedReadOfTheCardAndDoesNotSkipTheChapter) {
 }
 
 TEST(PageFinder, FindsWhereABookWasLeftAfterAFailedReadOfTheCard) {
-  // The place under the bundle's own text rules, which the finder reads
-  // nothing more to find.
+  // A place under the bundle's own text rules, which the finder uses without
+  // another read.
   std::size_t failed = FailEachReadOfASearch([](Fixture& fixture) {
     bn::epub::SavedPlace place;
     bn::epub::PlaceTheBook(fixture.bundle.Book(), place);
@@ -1090,9 +1081,8 @@ TEST(PageFinder, FindsWhereABookWasLeftAfterAFailedReadOfTheCard) {
     fixture.finder.GoWhereLeft(place);
   });
   EXPECT_GE(failed, 3U);
-  // The place under other text rules, which the finder finds by where its
-  // block began in the source. Each paragraph begins 100 bytes after the one
-  // before it.
+  // A place under other text rules, which the finder looks for by its source
+  // position. Paragraph n begins at byte 100 * (n + 1) of the document.
   failed = FailEachReadOfASearch([](Fixture& fixture) {
     bn::epub::SavedPlace place;
     bn::epub::PlaceTheBook(fixture.bundle.Book(), place);

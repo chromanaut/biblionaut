@@ -1,24 +1,33 @@
 # Page history
 
-When a reader turns back a page, the [book viewer](book-viewer.md) tries to show the same lines again.
-For example, the [page chooser](page-chooser.md) may have ended a page early to keep a heading with the paragraph below it.
-Filling the page upward from the heading could bring an extra line onto the page.
+When the reader turns back, the [book viewer](book-viewer.md) tries to show exactly the page that the reader saw before.
+The page's position alone is not enough for this.
+The [page finder](page-finder.md) can lay out a page down from its first line or up from its last line, and the results can differ.
+For example, the [page chooser](page-chooser.md) may have ended a page early to keep a heading with its paragraph.
+If the finder then filled the page upward from the heading, an extra line could fit at the top.
 
-## Which pages the viewer remembers
+`PageHistory` (`books/page_history.h`) therefore records the pages that the panel has shown, with the direction in which the finder laid out each one.
+The [page route](page-route.md) owns the history.
 
-The viewer calls `reader::PageHistory::Remember()` once the panel shows a page of the book.
-It leaves out notes and pages skipped on the way to another page.
-A fixed array holds 32 ranges, each with its chapter, first line, line after the last, direction of layout, and whether it ends a whole chapter.
-A second visit to the same range leaves its original record in place.
-When the array fills, each new range replaces the oldest.
+## Which pages it records
+
+The viewer calls `Remember()` when the panel has shown a page of text.
+It does not record notes, or pages that a later press skipped.
+Each record has the chapter, the first line, the line after the last, the direction of layout, and whether the page ends a whole chapter.
+
+The history keeps the last `PageHistory::kCapacity` different pages.
+When it is full, a new page replaces the page that it recorded first.
+If the reader visits a page again, its record keeps its position in this order.
 
 ## Turning back
 
-`Before()` searches from newest to oldest for a range in the same chapter that ends where the current page starts.
-At the start of a chapter it accepts only the last page of the chapter immediately before it, and only if the importer read that chapter whole.
-This lets the reader reach the note at the end of a chapter that was cut short.
+`Before()` searches from the newest record to the oldest, for a page of the same chapter that ends where the page shown begins.
+For the first page of a chapter, it searches for the last page of the previous chapter.
+It accepts that page only if the importer imported that chapter whole.
+A chapter that was cut short ends with a [note](book-notes.md), which the viewer must show first.
 
-For a match, the [page finder](page-finder.md) fills the page down from its first line or up from its end, just as it did before.
-Otherwise the viewer shows the [counted page](page-preparation.md#the-page-that-holds-a-line) that holds the line above.
-Without a count it asks the finder to work backward from the current page or to open the preceding chapter at its end.
-The viewer clears the history with `Clear()` when the book, type size, typeface, alignment, or margin changes.
+If it finds a page, the page finder lays the page out again in the same direction.
+Otherwise, the viewer shows the [counted page](page-preparation.md#the-page-that-holds-a-line) that holds the previous line.
+If there is no count, the finder fills a page upward from the page shown, or opens the previous chapter at its end.
+
+The viewer clears the history when it opens a book, and when the layout changes, for example with the type size or the margins.

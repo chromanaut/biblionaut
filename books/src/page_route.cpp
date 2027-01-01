@@ -15,7 +15,7 @@ PageRoute::Decision PageRoute::Pending(Asked asked, Progress progress, bool from
   if (fromShown && Reverses(asked)) {
     return Decision::kReverse;
   }
-  // Until there is a page to return to, skip only fully drawn pages.
+  // Until there is a page to return to, skips only a page that is fully drawn.
   if (Full() || progress == Progress::kFinding || (!fromShown && progress != Progress::kDrawn)) {
     return Decision::kWait;
   }
@@ -28,9 +28,10 @@ PageRoute::Leg PageRoute::Previous(Page page) const noexcept {
       return {.goal = *before, .asked = Asked::kPreviousPage, .asShown = true};
     }
   }
-  // Before the first chapter, the finder recognizes the out-of-range goal.
-  // A refused chapter has a note at its start. A cut-short chapter has its
-  // note at the end, above which is the chapter's last page.
+  // Before chapter 0, the chapter's number wraps around, and the finder rejects
+  // it. The note about a refused chapter is at the chapter's start. The note
+  // about a chapter that was cut short is at its end, after the chapter's last
+  // page.
   const Goal goal = page.first == layout::ChapterPlace{}
                         ? Goal{.chapter = page.chapter - 1, .entry = Entry::kEnd, .place = {}, .direction = -1}
                         : Goal{.chapter = page.chapter, .entry = Entry::kUp, .place = page.first, .direction = -1};
@@ -55,7 +56,7 @@ const PageRoute::Leg* PageRoute::Append(Asked asked, Page page, std::size_t entr
         leg.goal = {.chapter = page.chapter, .entry = Entry::kDown, .place = page.next, .direction = 1};
         break;
       }
-      // A chapter's note is its last page.
+      // A note about a chapter is the chapter's last page.
       [[fallthrough]];
     case Asked::kNextChapter:
       leg.goal = {.chapter = page.chapter + 1, .entry = Entry::kStart, .place = {}, .direction = 1};

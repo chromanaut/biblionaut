@@ -14,7 +14,7 @@ namespace bn::reader {
 
 namespace {
 
-// The checksum of `path` with A to Z in lower case, a piece at a time.
+// Returns the CRC-32 of `path` with A to Z in lower case.
 std::uint32_t PathChecksum(std::string_view path) {
   std::uint32_t sum = 0;
   std::array<std::uint8_t, 64> piece{};
@@ -54,7 +54,7 @@ std::string BundleName(std::string_view epubPath) {
   if (core::EndsWithButForCase(name, kBookEnding)) {
     name.remove_suffix(kBookEnding.size());
   }
-  // The start ends between two characters, not inside one.
+  // Cut the name between two characters.
   name = core::Part(name, 0, core::WholeCharacterBytes(name, kBundleNameStart));
   std::string bundle(name);
   bundle += '~';

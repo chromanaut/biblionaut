@@ -1,56 +1,54 @@
 # The chooser of chapters to import ahead
 
-`reader::ImportAheadChooser` (`books/import_ahead_chooser.h`) chooses which chapter the [book viewer](book-viewer.md) imports next while the reader reads the page shown.
-The viewer decides when it imports ahead.
-[ImportAhead](import-ahead.md) reads the records for the chooser, steps the [shelf importer](shelf-importer.md), and decides how a press interrupts the run.
+`ImportAheadChooser` (`books/import_ahead_chooser.h`) chooses the chapter that the [book viewer](book-viewer.md) imports next while the reader reads a page.
+It only chooses: [`ImportAhead`](import-ahead.md) reads the chapters' records for it, steps the [shelf importer](shelf-importer.md), and handles presses.
 
 ## Which chapter
 
-How far the chooser goes is its reach (`ImportAheadChooser::Reach`):
+The chooser checks the chapters in the order in which the reader probably needs them:
 
-- `kRestOfBook`: every chapter that has not been imported, outward from the chapter shown.
-  It names the chapter shown first, then the chapters after it, nearest first, and then those before it, nearest first, so after the chapter shown, the chapter that Down reaches comes first.
-- `kNextChapter`: only the chapter shown and the chapter that Down from it reaches.
-- `kNothing`: none.
+1. The chapter shown, if only [its start](chapter-import.md#the-start-of-a-chapter) is imported, because the reader needs the rest of it a page or two later.
+2. The chapters after it, the nearest first.
+3. The chapters before it, the nearest first.
 
-The chapter shown needs importing where only [its start](chapter-import.md#the-start-of-a-chapter) is imported.
-It comes first because the reader needs the rest of it a page or two later.
+The reach (`ImportAheadChooser::Reach`) limits the choice.
+`kRestOfBook` includes every chapter.
+`kNextChapter` includes only the chapter shown and the chapter that the Down button reaches from it.
+`kNothing` turns imports ahead off.
 
-The chapter that Down reaches is the first after the chapter shown that has something to show or has not been imported, since the [page finder](page-finder.md) skips chapters with nothing to show (`PageFinder::HoldsOf()`).
-The chooser returns that chapter too (`DownTo()`), so that the viewer knows whether a press needs the chapter being imported.
+Down does not always reach the chapter directly after the one shown, because the [page finder](page-finder.md) skips chapters with nothing to show (`PageFinder::HoldsOf()`).
+It reaches the next chapter that has something to show, or that has not been imported.
+Only the import of a chapter reveals whether it has anything to show.
+`DownTo()` returns the chapter that Down reaches, so that `ImportAhead` knows whether a press needs the chapter that it is importing.
 
-## How the run uses it
+## One record at a time
 
-The chooser reads nothing itself.
-It names one chapter at a time (`Next()`), the run reads that chapter's record in the book's [bundle](bundle.md), and the chooser decides from what the record holds (`Add()`) whether the viewer imports the chapter, reads the next record, or has nothing to import.
-So the run can stop between any two records when its turn is over, and goes on from there in the next turn.
+`Next()` returns a chapter, `ImportAhead` reads its record from the [bundle](bundle.md), and `Add()` decides from the record whether to import the chapter, continue with the next one, or stop.
+`ImportAhead` can therefore stop between two records when its turn is over, and continue in the next turn.
 
-After the run has imported a chapter, the chooser names the same chapter again, whose record now has the chapter's contents, and goes on outward from it.
-The run begins again from the chapter shown once that chapter changes, after it has freed the importer, and after a press has interrupted it while it was reading the records.
-Where there is nothing to import, or the viewer could not read a chapter's record, the run records that (`Finish()`), and does not read the records again from the same chapter.
+After an import, `Next()` returns the same chapter again, and its record then shows that it is imported.
+The chooser continues from there, and does not need the earlier records again.
+
+`Finish()` records that a search from a chapter ended, because there was nothing more to import or the card failed to read a record.
+`ImportAhead` then does not repeat the search while the reader stays in that chapter.
 
 ## Chapters that could not be imported
 
-The viewer passes the chooser each chapter that it could not import, ahead or at the press, and why (`Failed()`).
-The chooser does not choose that chapter again until a book is opened, and goes on with the other chapters.
+`ImportAhead` reports each failed import with its reason (`Failed()`), both for imports ahead and for imports that the reader waited for.
+The chooser then skips that chapter until the viewer opens a book.
 
-It chooses nothing more in the book (`MayImport()` returns false, and `Next()` names no chapter) in two cases:
+In two cases it chooses nothing more in the book, and `MayImport()` returns false:
 
-- The reason holds for every chapter: the EPUB is not on the card, the bundle was made under other import rules, the card is full, the importer does not fit in the memory, or the book is too large for the importer's memory.
-- More than eight chapters failed (`kMostFailed`), which is as many as it records.
+- **The reason applies to every chapter**: the EPUB is not on the card, the bundle was made under other import rules, the card is full, the importer does not fit in the free memory, or the book needs more memory than the importer has.
+- **More than `kMostFailed` chapters failed**, the most that the chooser can record.
 
 ## Tests
 
-`tests/unit/reader/import_ahead_chooser_test.cpp` gives the chooser what each chapter of a made-up book holds.
-It checks that:
+```
+./build/host/tests/reader_tests --gtest_filter='ImportAheadChooser.*'
+```
 
-- the chooser names the chapters after the chapter shown and then those before it, nearest first;
-- it chooses the chapter shown before any other where only its start is imported, and does not take it for the chapter that Down reaches;
-- in every book of up to five chapters, each of which has a page, has not been imported, or has nothing to show, and from each of its chapters, it chooses every chapter that has not been imported once, in that order, and finds the chapter that Down reaches;
-- once a chapter is imported, it goes on from that chapter's record and reads none before it again;
-- with the reach of the next chapter, it goes no further than the chapter that Down reaches, whether that chapter was imported or failed;
-- it passes over a chapter that failed until a book is opened;
-- it stops in the book for each reason that holds for every chapter, and once more chapters failed than it records, where a chapter that fails twice counts once;
-- it chooses nothing where the reach is nothing.
-
-The book viewer's tests check the imports themselves ([The book viewer](book-viewer.md#tests)).
+`tests/unit/reader/import_ahead_chooser_test.cpp` runs the chooser over invented books.
+One test covers every combination of chapter states in books of up to five chapters.
+It starts from each chapter, and compares the chooser's order with an order that it computes separately.
+The [book viewer's tests](book-viewer.md#tests) cover the imports themselves.

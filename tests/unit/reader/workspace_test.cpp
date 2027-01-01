@@ -327,7 +327,8 @@ void CheckHeapRetry(bn::reader::PageMemory::StartupFailure failure) {
   EXPECT_FALSE(workspace.Reserved());
   EXPECT_EQ(memory.BitmapBytes().size(), bn::reader::PageMemory::kBitmapBytes);
 
-  // The shelf must use the heap too. The next restore must still succeed.
+  // The shelf and the importer must use the heap too, and the next restore must
+  // still succeed.
   bn::reader::BookShelf shelf(fixture.storage, fixture.clock, fixture.stream, &workspace);
   bn::reader::ShelfImporter importer(fixture.storage, fixture.clock, fixture.stream, shelf,
                                      bn::epub::kBudgetWithoutPsram);
@@ -346,8 +347,8 @@ TEST(ReaderWorkspace, RetriesOnTheHeapWhenTheBitmapsFitButThePicturesDoNot) {
   CheckHeapRetry(bn::reader::PageMemory::StartupFailure::kPictures);
 }
 
-// Give each document a different PNG so the cache cannot hide a failure
-// to allocate the decoder again after an import.
+// A book whose chapters show different PNGs, so that the viewer cannot use a
+// cached picture and has to allocate the decoder again after each import.
 auto IllustratedBook(std::size_t chapters, std::size_t pictures) {
   auto files = bn::test::BookOfManyFiles(chapters, pictures);
   const std::string last = "p" + std::to_string(pictures - 1) + ".png";
@@ -362,8 +363,8 @@ auto IllustratedBook(std::size_t chapters, std::size_t pictures) {
   return bn::test::Epub(files);
 }
 
-// The most pictures that a book of one chapter can have while the table of its
-// paths leaves room for the picture-size reader in the workspace.
+// Returns the most pictures that a book of one chapter can have while its table
+// of paths leaves room in the workspace for the picture-size reader.
 std::size_t MostPicturesBesideTheSizer() {
   ReaderWorkspace workspace;
   EXPECT_TRUE(workspace.Reserve(WorkspaceSizesFor(480)) && workspace.SwitchTo(Use::kImport));
@@ -372,7 +373,8 @@ std::size_t MostPicturesBesideTheSizer() {
 }
 
 TEST(ReaderWorkspace, KeepsPictureSizesAcrossThePathTableBoundaryAndOnReopen) {
-  // A table that leaves room for the reader of the sizes, and two that do not.
+  // One table that leaves room for the picture-size reader, and two that do
+  // not.
   const std::size_t most = MostPicturesBesideTheSizer();
   for (const auto pictures : {most, most + 10, most + 200}) {
     SCOPED_TRACE(pictures);
@@ -463,8 +465,8 @@ TEST(ReaderWorkspace, ShowsPicturesAgainAfterEachVisitToTheLibrary) {
   fixture.storage.Put(Fixture::EpubOf("book"), IllustratedBook(3, 200));
   fixture.Start();
   fixture.Settle();
-  // An import returns all of the pages' memory, so every chapter is imported
-  // before the first visit.
+  // An import frees all the memory of the pages, so import every chapter before
+  // the first visit.
   fixture.Go(bn::core::Button::kRight);
   fixture.Go(bn::core::Button::kRight);
   ASSERT_EQ(fixture.viewer->ChaptersImported(), 3U);

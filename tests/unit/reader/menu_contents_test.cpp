@@ -28,8 +28,7 @@ using bn::test::BookContentsEntry;
 
 constexpr std::size_t kChapters = 8;
 
-// The contents of a book of eight chapters with nothing in them, as the menu
-// reads them.
+// A book of empty chapters with the given contents.
 struct Fixture {
   explicit Fixture(const std::vector<BookContentsEntry>& entries) {
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -44,13 +43,12 @@ struct Fixture {
     contents.ReadUntil(UINT64_MAX);
     EXPECT_FALSE(contents.Reading());
   }
-  // Where the entry at `index` leads: the entry that begins there, its chapter
-  // and its id.
+  // Returns the result of Find() as "entry: chapter#id".
   std::string Find(std::size_t index) {
     const std::optional<MenuContents::Destination> found = contents.Find(index);
     return found ? std::to_string(found->entry) + ": " + std::to_string(found->chapter) + "#" + found->id : "nowhere";
   }
-  // The lines logged since the last call.
+  // Returns the lines logged since the last call.
   std::vector<std::string> Lines() {
     std::vector<std::string> lines;
     for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
@@ -74,8 +72,8 @@ struct Fixture {
 
 using Lines = std::vector<std::string>;
 
-// A heading that leads to no chapter, over `under` entries that lead to none
-// either and then one that leads to the third chapter.
+// Makes a heading, `under` entries below it that point to no chapter either,
+// and then an entry that points to the third chapter.
 std::vector<BookContentsEntry> HeadingOver(std::size_t under) {
   std::vector<BookContentsEntry> entries(under + 1, {.depth = 1, .document = kBundleNoChapter, .id = "", .label = ""});
   entries.front().depth = 0;
@@ -83,8 +81,8 @@ std::vector<BookContentsEntry> HeadingOver(std::size_t under) {
   return entries;
 }
 
-// So many entries that their table spans several of the file's blocks, each
-// with an id of its own.
+// Makes so many entries that their table spans several blocks of the file. Each
+// has a different id.
 std::vector<BookContentsEntry> Many() {
   std::vector<BookContentsEntry> entries;
   entries.reserve(1000);
@@ -107,7 +105,7 @@ TEST(MenuContents, HasTheLabelAndTheDepthOfEachEntry) {
   EXPECT_EQ(fixture.contents.Label(1), "two");
   EXPECT_EQ(fixture.contents.Depth(1), 2U);
   EXPECT_EQ(fixture.contents.Label(2), tooLong.substr(1));
-  // There is no fourth.
+  // There is no fourth entry.
   EXPECT_EQ(fixture.contents.Label(3), "");
   EXPECT_EQ(fixture.contents.Depth(3), 0U);
   EXPECT_EQ(fixture.Lines(), Lines{});
@@ -137,7 +135,7 @@ TEST(MenuContents, FindsTheFirstEntryUnderAHeadingThatLeadsToAChapter) {
   // The entries after these two are not under them.
   EXPECT_EQ(fixture.Find(3), "nowhere");
   EXPECT_EQ(fixture.Find(5), "nowhere");
-  // Each line names the entry chosen.
+  // Each line names the chosen entry, not the entry under it.
   EXPECT_EQ(fixture.Lines(), (Lines{"book: entry 1 of the contents: chapter 4, at an id",
                                     "book: entry 2 of the contents: chapter 4, at an id",
                                     "book: entry 4 of the contents: it leads to no chapter",
@@ -154,7 +152,8 @@ TEST(MenuContents, LooksAtNoMoreEntriesUnderAHeadingThanItStates) {
 }
 
 TEST(MenuContents, FindsNoPlaceWhereTheCardFailsToReadTheEntryOrOneUnderIt) {
-  // The first entry that begins past the file's first block of the table.
+  // Finds the first entry that is not in the block of the file that holds the
+  // start of the table, so that reading it needs the card.
   std::vector<BookContentsEntry> entries = Many();
   std::size_t past = 0;
   {
@@ -168,8 +167,9 @@ TEST(MenuContents, FindsNoPlaceWhereTheCardFailsToReadTheEntryOrOneUnderIt) {
   }
   ASSERT_GT(past, 1U);
   ASSERT_LT(past, entries.size());
-  // The entry before it is a heading that leads to no chapter. It has no id,
-  // which the card would fail to read too, and is as long as it was.
+  // Makes the previous entry a heading without a chapter. It has no id, because
+  // the card would fail that read too. Its length does not change, so that the
+  // next entry stays in its block.
   BookContentsEntry& heading = entries[past - 1];
   heading.depth = 0;
   heading.document = kBundleNoChapter;
@@ -186,7 +186,6 @@ TEST(MenuContents, FindsNoPlaceWhereTheCardFailsToReadTheEntryOrOneUnderIt) {
     return "book: entry " + std::to_string(index + 1) + " of the contents: the viewer could not read it (store failed)";
   };
   EXPECT_EQ(fixture.Lines(), (Lines{failed(past - 1), failed(past)}));
-  // Once the file is open again, the heading leads to the entry under it.
   fixture.storage.failReads = false;
   ASSERT_EQ(fixture.file.Reopen(fixture.storage, "/b"), bn::core::StorageStatus::kOk);
   EXPECT_EQ(fixture.Find(past - 1), std::to_string(past) + ": 1#p" + std::to_string(past));
@@ -199,7 +198,7 @@ TEST(MenuContents, HasTheNumberOfEntriesInTheBundleWhileItReads) {
   fixture.contents.Begin(fixture.bundle, 0);
   EXPECT_TRUE(fixture.contents.Reading());
   EXPECT_EQ(fixture.contents.Count(), 1000U);
-  // It reads one step each time where the time is already up.
+  // Each call does one step, although its time has passed.
   std::size_t calls = 0;
   while (fixture.contents.Reading() && calls < 1000) {
     EXPECT_EQ(fixture.contents.Count(), 1000U);
@@ -210,7 +209,7 @@ TEST(MenuContents, HasTheNumberOfEntriesInTheBundleWhileItReads) {
   EXPECT_EQ(calls, (1000 / bn::epub::ContentsIndex::kEntriesPerStep) + 1);
   EXPECT_EQ(fixture.contents.Count(), 1000U);
   EXPECT_EQ(fixture.contents.Label(0), "entry");
-  // Then there is nothing more to read, and nothing to log.
+  // Nothing is left to read or to log.
   fixture.contents.ReadUntil(UINT64_MAX);
   EXPECT_EQ(fixture.Lines(), Lines{});
   fixture.contents.Forget();

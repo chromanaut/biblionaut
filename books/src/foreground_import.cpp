@@ -56,7 +56,8 @@ ForegroundImport::Work ForegroundImport::RoomAvailable(bool allocated) noexcept 
     return Work::kEnd;
   }
   stage_ = Stage::kImporting;
-  // A bundle import has already found the EPUB. Open it immediately.
+  // For a new bundle, the shelf importer has already found the EPUB. Open it in
+  // this call.
   return making_ ? Step() : Work::kMore;
 }
 

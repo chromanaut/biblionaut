@@ -9,20 +9,23 @@
 
 namespace bn::reader {
 
-// Remembers how the finder laid out pages that reached the panel. Filling a
-// page upward from its end can give it a different first line, so Up needs
-// the original direction as well as the page boundaries (docs/page-history.md).
+// Records how the finder laid out the pages that the panel has shown, so that
+// the viewer can show the same page when the reader turns back. A record
+// includes the direction of layout, because the same page can have a different
+// first line if the finder fills it upward. See docs/page-history.md.
 class PageHistory {
  public:
   static constexpr std::size_t kCapacity = 32;
 
-  // Remember each range once. Only the last page of a whole chapter can
-  // precede the start of the next one without an intervening note.
+  // Records a page of text that the panel has shown. Does nothing if the page
+  // is already recorded. `endsChapter` is whether it is the last page of a
+  // chapter that the importer imported whole. After any other last page, a note
+  // comes before the next chapter.
   void Remember(std::size_t chapter, const layout::ChapterPage& page, bool endsChapter) noexcept;
-  // The newest matching page, or no goal if the finder must work backward
-  // from the current page without help from the history.
+  // Returns the goal that shows the recorded page just before the place `first`
+  // in `chapter`, or nothing if the history has no such page.
   std::optional<PageFinder::Goal> Before(std::size_t chapter, layout::ChapterPlace first) const noexcept;
-  // A new book or a change in layout invalidates all the saved boundaries.
+  // Forgets all pages. Call this when the book or the layout changes.
   void Clear() noexcept;
 
  private:

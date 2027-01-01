@@ -49,11 +49,12 @@ using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::array<std::uint8_t, 4> kLevels = {0, 85, 170, 255};
 
-// The level of a test picture's pixel. It is one of the four levels, so that a
-// picture made at its own size in four levels comes out unchanged.
+// Returns the gray level of a test picture's pixel: one of the panel's four
+// levels, so that dithering does not change a picture that is shown at its own
+// size.
 unsigned LevelAt(std::uint32_t x, std::uint32_t y) { return (x + (2 * y)) % 4; }
 
-// An 8-bit gray PNG of those levels.
+// An 8-bit gray PNG of the levels of LevelAt().
 Bytes LevelsPng(std::uint32_t width, std::uint32_t height) {
   bn::test::PngPicture picture;
   picture.width = width;
@@ -67,8 +68,7 @@ Bytes LevelsPng(std::uint32_t width, std::uint32_t height) {
   return bn::test::PngFor(picture, filters);
 }
 
-// A GIF of those levels, whose color table holds the four levels, with its rows
-// interlaced if `interlaced` is true.
+// A GIF of the same levels, with the four levels in its color table.
 Bytes LevelsGif(std::uint32_t width, std::uint32_t height, bool interlaced = false) {
   bn::test::GifImage image;
   image.width = static_cast<std::uint16_t>(width);
@@ -89,7 +89,8 @@ Bytes LevelsGif(std::uint32_t width, std::uint32_t height, bool interlaced = fal
   return gif.Bytes();
 }
 
-// Whether picture `index`, `width` pixels wide, returns its first row.
+// Returns whether Row() returns the first row of picture `index`, which is
+// `width` pixels wide.
 bool HasRow(PagePictures& pictures, std::uint32_t index, std::size_t width) {
   std::vector<std::uint8_t> ink(width);
   return pictures.Row(index, 0, ink);
@@ -101,7 +102,7 @@ struct Fixture {
     EXPECT_EQ(storage.MakeDirectory("/pages"), bn::core::StorageStatus::kOk);
   }
 
-  // Opens the bundle at `path` and passes it to `pictures`, with the path of
+  // Opens the bundle at `path`, and passes it to `pictures` with the path of
   // its EPUB.
   void Open(const std::string& path, const std::string& epub = "/pages/book.epub") {
     file.Close();
@@ -109,7 +110,7 @@ struct Fixture {
     ASSERT_EQ(bundle.Open(file), bn::epub::BundleStatus::kOk);
     pictures.Book(bundle, epub);
   }
-  // Makes the page's pictures, and returns how many steps that took.
+  // Makes the page's pictures. Returns the number of steps.
   int Make() {
     pictures.BeginMaking();
     int steps = 0;
@@ -118,7 +119,8 @@ struct Fixture {
     }
     return steps;
   }
-  // Each row of picture `index`, as ink.
+  // Returns the rows of picture `index` as ink, up to the first row that Row()
+  // does not return.
   std::vector<Bytes> Rows(std::uint32_t index, std::uint16_t width, std::uint16_t height) {
     std::vector<Bytes> rows;
     for (std::uint32_t y = 0; y < height; ++y) {
@@ -262,14 +264,12 @@ TEST(PagePictures, MakesAPictureFromItsBooksEpubAndSuppliesItsRowsAsInk) {
         EXPECT_EQ(rows[y][x], 3 - LevelAt(x, y)) << x << "," << y;
       }
     }
-    // Reading the rows again from the first row, as the panel does when it
-    // requests them for its grays, returns the same rows.
+    // The panel requests the rows a second time for the grays.
     EXPECT_EQ(fixture.Rows(0, 12, 6), rows);
   }
 }
 
-// A device without PSRAM has little heap left beside the workspace, and an
-// import needs every block of the workspace back.
+// An import needs all the blocks of the workspace.
 TEST(PagePictures, BorrowsTheWorkspacesSmallestBlockForTheEpubUntilItFreesItsMemory) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(12, 6)}};
@@ -330,15 +330,15 @@ TEST(PagePictures, ServesCachedRowsWhileAnotherWorkerUsesTheWholeDecoderBlock) {
   EXPECT_TRUE(workspace.SwitchTo(bn::reader::ReaderWorkspace::Use::kImport));
 }
 
-// A level of the four that varies from row to row with no short period, so
-// that a row read from the wrong place in the picture does not match by
-// chance; `seed` makes another picture.
+// Returns one of four levels, in a pattern without a short period, so that a
+// row from a wrong place in the picture does not match by chance. Each `seed`
+// gives another picture.
 unsigned MixedLevelAt(std::uint32_t x, std::uint32_t y, std::uint32_t seed) {
   const std::uint32_t mixed = ((x + 1U) * 2654435761U) ^ ((y + 7U + (seed * 1000U)) * 40503U);
   return (mixed >> 7U) % 4U;
 }
 
-// An 8-bit gray PNG of those levels.
+// An 8-bit gray PNG of the levels of MixedLevelAt().
 Bytes MixedPng(std::uint32_t width, std::uint32_t height, std::uint32_t seed) {
   bn::test::PngPicture picture;
   picture.width = width;
@@ -353,11 +353,11 @@ Bytes MixedPng(std::uint32_t width, std::uint32_t height, std::uint32_t seed) {
 }
 
 TEST(PagePictures, ReadsEachRowOfPicturesSideBySideOncePerPass) {
-  // Two pictures side by side, as the glyph panel reads them: a band of 16
-  // rows of one, then of the other, down the page. First a pass that the
-  // panel abandons halfway, and then two whole passes, as for a page's grays.
-  // Each picture's rows are 25 bytes, and the cache gathers 4 KB, so a
-  // picture fills more than one read of it.
+  // The glyph panel reads two pictures side by side in bands: 16 rows of the
+  // first, then 16 rows of the second, and so on. The test makes one pass that
+  // ends halfway, as an abandoned refresh does, and then two whole passes, as
+  // for a page with grays. Each picture needs more than one read through the
+  // cache's buffer.
   constexpr std::uint16_t kWidth = 100;
   constexpr std::uint16_t kHeight = 300;
   constexpr std::uint32_t kBand = 16;
@@ -371,7 +371,7 @@ TEST(PagePictures, ReadsEachRowOfPicturesSideBySideOncePerPass) {
   fixture.Make();
   ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
   ASSERT_EQ(fixture.pictures.StateOf(1), State::kKept) << fixture.pictures.Note(1);
-  // Each pixel's ink: 3 minus its level.
+  // The ink of a pixel is 3 minus its level.
   std::vector<Bytes> expected[2];
   for (std::uint32_t index = 0; index < 2; ++index) {
     for (std::uint32_t y = 0; y < kHeight; ++y) {
@@ -406,9 +406,9 @@ TEST(PagePictures, ReadsEachRowOfPicturesSideBySideOncePerPass) {
     }
     EXPECT_EQ(banded[0], expected[0]) << pass;
     EXPECT_EQ(banded[1], expected[1]) << pass;
-    // Each picture's first visit reads a gathering of rows. Each visit after
-    // that reads the whole sectors that hold its own rows: at most two sectors
-    // more than the rows. No row is read again from the picture's top.
+    // The first visit to a picture can fill the cache's buffer. Each later
+    // visit reads the sectors with its own rows, at most two sectors more than
+    // the rows. No visit reads the picture from its first row again.
     std::size_t bytes = 0;
     for (const auto& call : fixture.storage.reads) {
       bytes += call.size;
@@ -451,15 +451,15 @@ TEST(PagePictures, ReportsAMissingEpubWhereTheFileAtItsPathIsAnotherOrIsGone) {
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
   EXPECT_EQ(fixture.pictures.EpubPath(), "/books/alice.epub");
 
-  // Another EPUB of the same length at its path, with another file in it; and
-  // no file there at all. Each picture is made at another size, so that the
-  // cache does not have it.
+  // First replace the EPUB with another of the same length, and then remove it.
+  // Show the picture at a new size each time, because the cache does not have
+  // that size.
   const std::vector<PictureFile> others = {{.name = "OEBPS/b.png", .bytes = LevelsPng(8, 8)}};
   const Bytes other = bn::test::PictureEpub(others);
   ASSERT_EQ(other.size(), fixture.storage.Contents("/books/alice.epub").size());
   std::uint16_t size = 4;
   for (const bool gone : {false, true}) {
-    fixture.pictures.NoBook();  // It holds the EPUB open while its book is open.
+    fixture.pictures.NoBook();  // This closes the EPUB, so that the test can change it.
     if (gone) {
       ASSERT_EQ(fixture.storage.Remove("/books/alice.epub"), bn::core::StorageStatus::kOk);
     } else {
@@ -477,8 +477,8 @@ TEST(PagePictures, ReportsAMissingEpubWhereTheFileAtItsPathIsAnotherOrIsGone) {
   }
 }
 
-// A JPEG of one gray, `width` by 32 pixels, whose luminance is sampled
-// `across` by `down` times as often as its chroma.
+// A JPEG of one gray, `width` by 32 pixels, with `across` by `down` luminance
+// samples for each chroma sample.
 Bytes WideJpeg(std::uint32_t width, std::uint8_t across, std::uint8_t down) {
   bn::test::JpegPicture picture;
   picture.width = width;
@@ -490,8 +490,8 @@ Bytes WideJpeg(std::uint32_t width, std::uint8_t across, std::uint8_t down) {
 }
 
 TEST(PagePictures, ReadsAJpegNoSmallerThanThePageShowsIt) {
-  // A page's text is 16 pixels narrower than the page, and a JPEG is read at
-  // a half once that is as wide as the text.
+  // The text is 16 pixels narrower than the page. The decoder reads a JPEG at
+  // half its size if that is at least as wide as the text.
   struct Page {
     std::uint16_t width;
     std::size_t room;
@@ -515,8 +515,8 @@ TEST(PagePictures, ReadsAJpegNoSmallerThanThePageShowsIt) {
 }
 
 TEST(PagePictures, ShowsAJpegWhoseRowsDoNotFitByReadingItSmaller) {
-  // Its rows of units are 32 pixels high, twice those of the JPEGs that the
-  // room is sized for.
+  // The decoder's units are 32 pixels high here, twice the height for which
+  // RowBytesFor() reserves room.
   Fixture fixture(540);
   const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = WideJpeg(600, 2, 4), .kind = MediaType::kJpeg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
@@ -528,9 +528,9 @@ TEST(PagePictures, ShowsAJpegWhoseRowsDoNotFitByReadingItSmaller) {
   EXPECT_EQ(fixture.Rows(0, 524, 28).size(), 28U);
 }
 
-// A gray picture of 64 by 48 whose blocks differ, as a baseline file or as a
-// progressive one with the same coefficients; `before` are segments that the
-// file holds before its frame header.
+// A gray picture of 64 by 48 pixels with different blocks, as a baseline or a
+// progressive JPEG with the same coefficients. The file has the segments
+// `before` ahead of its frame header.
 Bytes TwinJpeg(bool progressive, std::vector<Bytes> before = {}) {
   bn::test::JpegPicture picture;
   picture.width = 64;
@@ -555,19 +555,19 @@ Bytes TwinJpeg(bool progressive, std::vector<Bytes> before = {}) {
 
 bool OnTheCard(bn::test::FakeStorage& storage, const std::string& path) { return storage.Stat(path).has_value(); }
 
-// The file of the pictures of the book at `epub`.
+// Returns the path of the cache's file for the book at `epub`.
 std::string PicturesOf(const std::string& epub = "/pages/book.epub") {
   return bn::reader::PicturesPath("/.picture-cache", epub);
 }
 
-// The pictures in that file.
+// Returns the pictures in that file.
 std::vector<bn::test::StoredPicture> CachedPictures(const bn::test::FakeStorage& storage,
                                                     const std::string& epub = "/pages/book.epub") {
   return bn::test::StoredPictures(storage.Contents(PicturesOf(epub)));
 }
 
-// Changes a byte of the rows of every picture in the cache, in the middle of
-// them, and leaves the headers right.
+// Changes one byte in the middle of the rows of every cached picture, but no
+// byte of a header.
 void DamageCachedRows(bn::test::FakeStorage& storage) {
   const std::vector<bn::test::StoredPicture> pictures = CachedPictures(storage);
   ASSERT_FALSE(pictures.empty());
@@ -576,7 +576,7 @@ void DamageCachedRows(bn::test::FakeStorage& storage) {
   }
 }
 
-// How many headers of pictures the reads since the test cleared them read.
+// Returns how many of the recorded reads began at a picture's header.
 std::size_t HeadersRead(const bn::test::FakeStorage& storage) {
   const std::vector<bn::test::StoredPicture> pictures = CachedPictures(storage);
   return static_cast<std::size_t>(std::count_if(storage.reads.begin(), storage.reads.end(), [&](const auto& read) {
@@ -600,7 +600,8 @@ TEST(PagePictures, MakesAProgressiveJpegFromACopyOfItThatItRemovesAfterward) {
     ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
     ASSERT_EQ(fixture.pictures.StateOf(1), State::kKept) << fixture.pictures.Note(1);
     EXPECT_STREQ(fixture.pictures.KindName(0), "progressive gray");
-    // Read by every scan at its full size, as its twin is.
+    // The decoder used all the scans at full size, so the picture is the same
+    // as the baseline JPEG's.
     EXPECT_TRUE(fixture.pictures.Copied(0));
     EXPECT_EQ(fixture.pictures.Scans(0), 6U);
     EXPECT_EQ(fixture.pictures.ScansLeftOut(0), 0U);
@@ -611,8 +612,8 @@ TEST(PagePictures, MakesAProgressiveJpegFromACopyOfItThatItRemovesAfterward) {
     const std::vector<Bytes> rows = fixture.Rows(0, 64, 48);
     ASSERT_EQ(rows.size(), 48U);
     EXPECT_EQ(rows, fixture.Rows(1, 64, 48));
-    // The copy is gone, and its file is closed. The EPUB and the file of the
-    // book's pictures stay open.
+    // PagePictures has closed and removed the copy. The EPUB and the cache's
+    // file stay open.
     EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
     EXPECT_EQ(fixture.storage.OpenCount(), open + 2);
   }
@@ -622,7 +623,7 @@ TEST(PagePictures, MakesAProgressiveJpegFromItsFirstScanWhereItCannotWriteTheCop
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = TwinJpeg(true), .kind = MediaType::kJpeg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
-  // A folder stands where the copy would be written.
+  // A folder at the copy's path makes creating the copy fail.
   ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
   ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
   fixture.Open("/pages/book.bundle");
@@ -636,7 +637,7 @@ TEST(PagePictures, MakesAProgressiveJpegFromItsFirstScanWhereItCannotWriteTheCop
 }
 
 TEST(PagePictures, MakesAProgressiveJpegLargerThanItCopiesFromItsFirstScan) {
-  // Segments that a reader passes over make the file larger than the limit.
+  // Segments that decoders ignore make the file larger than the limit.
   std::vector<Bytes> before;
   for (std::size_t bytes = 0; bytes <= PagePictures::kMostCopyBytes; bytes += 65535) {
     before.push_back(bn::test::JpegSegment(0xE5, Bytes(65533, 0x20)));
@@ -653,7 +654,8 @@ TEST(PagePictures, MakesAProgressiveJpegLargerThanItCopiesFromItsFirstScan) {
   EXPECT_FALSE(fixture.pictures.Copied(0));
   EXPECT_EQ(fixture.pictures.ReadWidth(0), 8U);
   EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
-  // PagePictures always makes it that way, so the next visit finds it cached.
+  // The JPEG is always too large to copy, so the cache lists the picture made
+  // from its first scan.
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
   fixture.Make();
@@ -661,8 +663,9 @@ TEST(PagePictures, MakesAProgressiveJpegLargerThanItCopiesFromItsFirstScan) {
   EXPECT_FALSE(fixture.pictures.Made(0));
 }
 
-// TwinJpeg() with a comment of 9,000 bytes after its scans, which no reader
-// of the picture reads: several storage blocks of them.
+// TwinJpeg() with a long comment after its scans, which a decoder does not
+// read. It is longer than two of the blocks in which PagePictures reads the
+// EPUB.
 Bytes TwinJpegWithACommentAtItsEnd(bool progressive) {
   Bytes jpeg = TwinJpeg(progressive);
   const Bytes comment = bn::test::JpegSegment(0xFE, Bytes(9000, 0x39));
@@ -670,8 +673,8 @@ Bytes TwinJpegWithACommentAtItsEnd(bool progressive) {
   return jpeg;
 }
 
-// Where that comment's bytes begin in the file at `path`, which holds them
-// as they are.
+// Returns where the comment's bytes begin in the file at `path`, which must
+// store them uncompressed.
 std::uint32_t CommentIn(const bn::test::FakeStorage& storage, const std::string& path) {
   const Bytes& file = storage.Contents(path);
   const auto comment = std::search_n(file.begin(), file.end(), 9000, 0x39);
@@ -679,8 +682,9 @@ std::uint32_t CommentIn(const bn::test::FakeStorage& storage, const std::string&
   return static_cast<std::uint32_t>(comment - file.begin());
 }
 
-// Leave the copy open before its first read. The comment after the scans
-// means the copy must read beyond the header.
+// Runs PagePictures until it has created the copy, before its first read for
+// the copy. The comment makes the JPEG so long that the copy needs more than
+// the block that holds the header.
 void StartCopy(Fixture& fixture, PagePictures& pictures, const std::string& path = "/.picture-cache/scans.tmp") {
   const Bytes jpeg = TwinJpegWithACommentAtItsEnd(true);
   const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = jpeg, .kind = MediaType::kJpeg}};
@@ -703,7 +707,7 @@ TEST(PagePictures, DiscardsThePictureWhenReadingItsEntryFailsDuringTheCopy) {
     Fixture fixture;
     ASSERT_NO_FATAL_FAILURE(StartCopy(fixture, fixture.pictures));
     if (badChecksum) {
-      // Change only the comment, leaving all the JPEG's scans readable.
+      // Change only the comment, so that all the scans stay readable.
       fixture.storage.spoiledByte = CommentIn(fixture.storage, "/pages/book.epub") + 7000;
     } else {
       fixture.storage.failReadAfter = 0;
@@ -713,7 +717,8 @@ TEST(PagePictures, DiscardsThePictureWhenReadingItsEntryFailsDuringTheCopy) {
     EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
     EXPECT_STREQ(fixture.pictures.Note(0), badChecksum ? "bad checksum" : "storage failed");
     EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
-    // Reading the sound file again must make a full-sized picture.
+    // When the card returns the right bytes, PagePictures makes the whole
+    // picture.
     fixture.storage.spoiledByte.reset();
     fixture.Open("/pages/book.bundle");
     ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
@@ -726,9 +731,9 @@ TEST(PagePictures, DiscardsThePictureWhenReadingItsEntryFailsDuringTheCopy) {
 }
 
 TEST(PagePictures, StoresAPictureOnlyIfTheRestOfItsEntryHasTheRightChecksum) {
-  // Pictures whose readers stop before the end of the entry: a JPEG at its
-  // last row, a progressive JPEG that cannot be copied at the end of its
-  // first scan, and a PNG at its last chunk, with bytes after it.
+  // In each of these files, the decoder stops before the end of the ZIP entry:
+  // a JPEG after its last row, a progressive JPEG without a copy after its
+  // first scan, and a PNG after its last chunk.
   Bytes png = LevelsPng(30, 30);
   png.insert(png.end(), 9000, 0x39);
   const struct {
@@ -755,12 +760,12 @@ TEST(PagePictures, StoresAPictureOnlyIfTheRestOfItsEntryHasTheRightChecksum) {
     ASSERT_TRUE(
         bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", {kind.file}, {}, false));
     if (kind.copyBarred) {
-      // A folder stands where the copy would be written.
+      // A folder at the copy's path makes creating the copy fail.
       ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
       ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
     }
-    // The card returns one of those last bytes wrong. The picture's own
-    // bytes are right, so its reader finds nothing amiss.
+    // The card returns a wrong byte after the picture's own data, so the
+    // decoder does not notice it.
     fixture.storage.spoiledByte = CommentIn(fixture.storage, "/pages/book.epub") + 7000;
     fixture.Open("/pages/book.bundle");
     ASSERT_EQ(fixture.pictures.Add(0, kind.width, kind.height), 0U);
@@ -770,9 +775,9 @@ TEST(PagePictures, StoresAPictureOnlyIfTheRestOfItsEntryHasTheRightChecksum) {
     EXPECT_STREQ(fixture.pictures.Note(0), "bad checksum") << kind.name;
     EXPECT_FALSE(HasRow(fixture.pictures, 0, kind.width)) << kind.name;
 
-    // The cache has nothing of it: once the card reads right, the viewer
-    // makes the picture, and the cache has it from then on, but for the first
-    // scan, which each visit makes again while the copy fails.
+    // The cache did not store the picture, so the next visit makes it, and the
+    // visit after that finds it in the cache. The cache does not list the
+    // picture whose copy failed, so each visit makes that picture again.
     fixture.storage.spoiledByte.reset();
     for (const bool made : {true, false}) {
       fixture.Open("/pages/book.bundle");
@@ -791,14 +796,14 @@ TEST(PagePictures, DiscardsAPictureWhenReadingTheRestOfItsEntryFails) {
   png.insert(png.end(), 40000, 0x39);
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = png}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
-  // The middle of the bytes after the picture's last chunk: past the block
-  // of the EPUB that holds that chunk, and before the EPUB's directory.
+  // A range that the decoder does not reach: after the block with the picture's
+  // last chunk, and before the EPUB's directory.
   const std::uint32_t from = CommentIn(fixture.storage, "/pages/book.epub") + 8192;
   const std::uint32_t to = from + 16384;
   fixture.Open("/pages/book.bundle");
   ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
   fixture.pictures.BeginMaking();
-  // The card fails once the picture is made and the rest is being read.
+  // The card fails while PagePictures reads the rest of the entry.
   int steps = 0;
   bool more = true;
   for (; more && steps < 1000; ++steps) {
@@ -812,7 +817,7 @@ TEST(PagePictures, DiscardsAPictureWhenReadingTheRestOfItsEntryFails) {
   ASSERT_TRUE(fixture.storage.failReads);
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
   EXPECT_STREQ(fixture.pictures.Note(0), "storage failed");
-  // The cache has nothing of it.
+  // The cache did not store the picture.
   fixture.storage.failReads = false;
   fixture.Open("/pages/book.bundle");
   ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
@@ -831,8 +836,8 @@ TEST(PagePictures, MakesAPictureAfterTheCardFailedAReadOfTheEpubForAnother) {
   fixture.Open("/pages/book.bundle");
   ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
   ASSERT_EQ(fixture.pictures.Add(1, 20, 20), 1U);
-  // The card fails one read of the first picture's entry, once the EPUB is
-  // found.
+  // After PagePictures has found the EPUB, the card fails one read of the first
+  // picture's entry.
   const std::uint32_t from = CommentIn(fixture.storage, "/pages/book.epub") + 8192;
   fixture.pictures.BeginMaking();
   bool failing = false;
@@ -846,7 +851,7 @@ TEST(PagePictures, MakesAPictureAfterTheCardFailedAReadOfTheEpubForAnother) {
   ASSERT_EQ(fixture.storage.readsFailed, 1);
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
   EXPECT_EQ(fixture.pictures.StateOf(1), State::kKept) << fixture.pictures.Note(1);
-  // The next page that shows the first picture has it.
+  // The next visit makes the first picture.
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
   fixture.Make();
@@ -862,8 +867,8 @@ TEST(PagePictures, MakesAPictureAfterTheCardRejectedAWriteToAnotherFile) {
   ASSERT_EQ(fixture.pictures.Add(0, 30, 30), 0U);
   fixture.Make();
   ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
-  // The page's pictures are done with, and the EPUB stays open, as it does when
-  // the card then rejects a write.
+  // Clear() leaves the EPUB open, so it is open when the card rejects a write
+  // to another file.
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.Add(1, 40, 40), 0U);
   const bn::core::FileHandle other =
@@ -881,8 +886,7 @@ TEST(PagePictures, ReadsTheRestOfAnEntryAFewKilobytesAStep) {
   const std::vector<PictureFile> files = {
       {.name = "a.jpg", .bytes = TwinJpegWithACommentAtItsEnd(false), .kind = MediaType::kJpeg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
-  // Past the block of the EPUB that holds the picture's last row, only
-  // reading the rest of the entry reads the comment.
+  // Only the check of the rest of the entry reads this far.
   const std::uint32_t rest = CommentIn(fixture.storage, "/pages/book.epub") + 4096;
   fixture.Open("/pages/book.bundle");
   ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
@@ -902,12 +906,14 @@ TEST(PagePictures, ReadsTheRestOfAnEntryAFewKilobytesAStep) {
     mostInAStep = std::max(mostInAStep, ofTheRest);
   }
   ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
-  // 4 KB of the entry a step, which lies in at most two blocks of the EPUB.
+  // A step reads at most 4 KB of the entry, which is in at most two blocks of
+  // the EPUB.
   EXPECT_GE(stepsOnTheRest, 2);
   EXPECT_LE(mostInAStep, 8192U);
 
-  // The same of a deflated entry, whose rest takes a few bytes of the EPUB:
-  // 80 KB more of it takes 20 steps more.
+  // For a deflated entry, count the steps instead, because its rest is only a
+  // few bytes in the EPUB. Another 80 KB of uncompressed data needs 20 more
+  // steps.
   std::array<int, 2> steps{};
   for (std::size_t i = 0; i < steps.size(); ++i) {
     Fixture deflated;
@@ -924,20 +930,20 @@ TEST(PagePictures, ReadsTheRestOfAnEntryAFewKilobytesAStep) {
 }
 
 TEST(PagePictures, DoesNotReadTheRestOfAnEntryForAPictureThatTheCacheFailedToStore) {
-  // A picture whose rows are more than the cache gathers before it writes,
-  // with bytes after its last chunk.
+  // The picture's rows need more than one write of the cache's buffer, and the
+  // entry has bytes after the last chunk.
   Fixture fixture;
   Bytes png = LevelsPng(100, 200);
   png.insert(png.end(), 40000, 0x39);
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = png}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
-  // The middle of those bytes: past the block of the EPUB that holds the
-  // picture's last chunk, and before the one that holds the EPUB's directory.
+  // A range that the decoder does not reach: after the block with the picture's
+  // last chunk, and before the EPUB's directory.
   const std::uint32_t from = CommentIn(fixture.storage, "/pages/book.epub") + 8192;
   const std::uint32_t to = from + 16384;
   fixture.Open("/pages/book.bundle");
   ASSERT_EQ(fixture.pictures.Add(0, 100, 200), 0U);
-  // The cache writes its file's header, and then cannot write the rows.
+  // The cache writes the header of its file, and then fails to write the rows.
   fixture.storage.failWriteAfter = 1;
   fixture.Make();
   EXPECT_EQ(fixture.storage.writesFailed, 1);
@@ -963,7 +969,7 @@ TEST(PagePictures, ReadsTheFirstScanWhenWritingTheCopyFailsPartwayThrough) {
 }
 
 TEST(PagePictures, MakesAPictureAgainOnTheNextVisitWhereItsCopyFailed) {
-  // The copy cannot be created, or a write of it fails partway through.
+  // Creating the copy fails, or a later write to it does.
   for (const bool partway : {false, true}) {
     Fixture fixture;
     if (!partway) {
@@ -984,8 +990,8 @@ TEST(PagePictures, MakesAPictureAgainOnTheNextVisitWhereItsCopyFailed) {
     ASSERT_EQ(small.size(), 48U);
     EXPECT_EQ(fixture.Rows(0, 64, 48), small);
 
-    // The card takes the copy again: the next visit makes the picture from
-    // every scan, and the visit after it finds that picture in the cache.
+    // When the card can store the copy, the next visit makes the picture from
+    // all its scans, and the visit after that finds it in the cache.
     if (!partway) {
       ASSERT_EQ(fixture.storage.Remove("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
     }
@@ -1041,7 +1047,7 @@ TEST(PagePictures, LeavesTheLastFileHandleForTheCache) {
   const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = TwinJpeg(true), .kind = MediaType::kJpeg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
   fixture.Open("/pages/book.bundle");
-  // Leave room only for the bundle, the EPUB and the cache.
+  // Leave handles only for the bundle, the EPUB, and the cache's file.
   std::array<bn::core::FileHandle, bn::core::Storage::kMaxOpen - 3> handles{};
   for (auto& handle : handles) {
     handle = fixture.storage.Open("/pages/book.epub", bn::core::OpenMode::kRead).value_or(bn::core::kNoFile);
@@ -1076,7 +1082,7 @@ TEST(PagePictures, RemovesTheCopyOfAProgressiveJpegWhoseMakingIsAbandoned) {
   fixture.pictures.Clear();
   EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
   EXPECT_EQ(fixture.storage.OpenCount(), 2);  // The bundle and the EPUB.
-  // The page's pictures again: made whole.
+  // PagePictures can then make the whole picture.
   ASSERT_EQ(fixture.pictures.Add(0, 64, 48), 0U);
   fixture.Make();
   ASSERT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
@@ -1085,7 +1091,8 @@ TEST(PagePictures, RemovesTheCopyOfAProgressiveJpegWhoseMakingIsAbandoned) {
 }
 
 TEST(PagePictures, ShowsAPngWhoseRowFitsInItsRoomWithAKilobyteMore) {
-  // Four bytes a pixel: 3,840 pixels are 15 KB, and one more is too many.
+  // A pixel needs four bytes, so the first picture's row needs 15 KB, and the
+  // second's is too long.
   for (const std::uint32_t width : {3840U, 3841U}) {
     bn::test::PngPicture picture;
     picture.width = width;
@@ -1101,7 +1108,7 @@ TEST(PagePictures, ShowsAPngWhoseRowFitsInItsRoomWithAKilobyteMore) {
     fixture.Make();
     if (width == 3840) {
       EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept);
-      EXPECT_EQ(fixture.Rows(0, 100, 2), std::vector<Bytes>(2, Bytes(100, 0)));  // White: no ink.
+      EXPECT_EQ(fixture.Rows(0, 100, 2), std::vector<Bytes>(2, Bytes(100, 0)));  // White has no ink.
     } else {
       EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown);
       EXPECT_STREQ(fixture.pictures.Note(0), "no room");
@@ -1113,8 +1120,8 @@ TEST(PagePictures, FindsTheBundlesEpubEvenIfTheFileWasWrittenAtAnotherTime) {
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(4, 4)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/books/book.epub", "/pages/book.bundle", files, {}));
-  // The EPUB is copied again, as from a computer to a card: the same bytes,
-  // written later.
+  // Write the same EPUB again at a later time, as when someone copies it to the
+  // card again.
   const Bytes epub = fixture.storage.Contents("/books/book.epub");
   fixture.storage.Put("/books/book.epub", epub);
   fixture.Open("/pages/book.bundle", "/books/book.epub");
@@ -1159,7 +1166,7 @@ TEST(PagePictures, ReportsWhyAPictureIsNotShown) {
   bn::epub::BundleBook book;
   std::vector<bn::epub::BundleFile> records;
   ASSERT_TRUE(bn::test::DescribeEpub(fixture.storage, "/pages/book.epub", files, book, records));
-  records[4].flags = 0;  // The package names it, and the EPUB does not have it.
+  records[4].flags = 0;  // The package names this file, but the EPUB does not contain it.
   ASSERT_TRUE(bn::test::WriteBundle(fixture.storage, "/pages/book.bundle", {}, 700, book, records));
   fixture.Open("/pages/book.bundle");
   for (std::uint16_t number = 0; number < 7; ++number) {
@@ -1181,8 +1188,8 @@ TEST(PagePictures, ReportsWhyAPictureIsNotShown) {
 }
 
 TEST(PagePictures, DoesNotShowAPictureWithMorePixelsThanThePictureMakerAccepts) {
-  // A screen of 4097 by 4097 with an image of one pixel: a file of a few bytes
-  // that would produce many rows.
+  // A GIF of a few bytes: a screen of 4097 by 4097 pixels with an image of one
+  // pixel.
   bn::test::GifImage image;
   image.indices = {0};
   bn::test::GifFile gif;
@@ -1208,7 +1215,7 @@ TEST(PagePictures, RemakesAPictureWhoseMakingWasAbandoned) {
   for (int step = 0; step < 40; ++step) {
     ASSERT_TRUE(fixture.pictures.Step());
   }
-  // Part of the way through, the viewer requests another page.
+  // The viewer needs another page before the picture is complete.
   fixture.pictures.Clear();
   EXPECT_EQ(fixture.pictures.Count(), 0U);
   ASSERT_EQ(fixture.pictures.Add(0, 40, 40), 0U);
@@ -1230,10 +1237,9 @@ TEST(PagePictures, MakesABoxAgainOnTheVisitAfterItsCachedRowsTurnOutDamaged) {
   const std::vector<Bytes> sound = fixture.Rows(0, 60, 40);
   ASSERT_EQ(sound.size(), 40U);
 
-  // The rows are damaged and the header is not, as a loss of power can leave
-  // them. The cache finds that out at the last row, once the panel has the
-  // rows before it. The panel needs the same strips in each of its passes, so
-  // each pass gets the same rows.
+  // Damage the rows but not the header, as a power loss can. The cache detects
+  // this only at the last row, when the panel already has the other rows. Every
+  // pass of the panel must get the same rows.
   ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.Add(0, 60, 40), 0U);
@@ -1245,9 +1251,10 @@ TEST(PagePictures, MakesABoxAgainOnTheVisitAfterItsCachedRowsTurnOutDamaged) {
   for (int pass = 1; pass < 3; ++pass) {
     EXPECT_EQ(fixture.Rows(0, 60, 40), damaged) << pass;
   }
-  EXPECT_EQ(fixture.storage.OpenCount(), 3);  // The bundle, the EPUB and the book's file of pictures.
+  EXPECT_EQ(fixture.storage.OpenCount(), 3);  // The bundle, the EPUB, and the cache's file.
 
-  // The next visit makes the picture again, and the one after it finds it.
+  // The next visit makes the picture again, and the visit after that finds it
+  // in the cache.
   for (const bool made : {true, false}) {
     fixture.pictures.Clear();
     ASSERT_EQ(fixture.pictures.Add(0, 60, 40), 0U);
@@ -1263,15 +1270,16 @@ TEST(PagePictures, LooksForAPictureInTheCacheOnceHoweverOftenThePanelReadsIt) {
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(80, 80)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
   fixture.Open("/pages/book.bundle");
-  // Seven sizes that the cache stores after 80 by 80, so that a search comes to
-  // that last.
+  // The cache stores seven other sizes after this one, and a search begins with
+  // the newest.
   ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 0U);
   for (std::uint16_t height = 8; height < 15; ++height) {
     ASSERT_NE(fixture.pictures.Add(0, 63, height), PagePictures::kNone);
   }
   fixture.Make();
   ASSERT_EQ(CachedPictures(fixture.storage).size(), bn::draw::PictureCache::kLooks);
-  // The page that made it, and a page that finds it.
+  // First show the page that made the picture, and then a page that finds it in
+  // the cache.
   for (const bool made : {true, false}) {
     if (!made) {
       fixture.pictures.Clear();
@@ -1302,7 +1310,6 @@ TEST(PagePictures, StoresNothingOfAPictureThatCannotBeReadInFull) {
     EXPECT_EQ(fixture.pictures.StateOf(0), State::kNotShown) << time;
     ASSERT_NE(fixture.pictures.Note(0), nullptr);
     EXPECT_STREQ(fixture.pictures.Note(0), "truncated");
-    // PagePictures looks for the picture again and does not find it cached.
     EXPECT_TRUE(fixture.pictures.Made(0));
     EXPECT_FALSE(HasRow(fixture.pictures, 0, 30));
   }
@@ -1319,13 +1326,13 @@ TEST(PagePictures, AddsNoMorePicturesThanAPageMayHaveAndNoneOfZeroSizeOrWiderTha
   EXPECT_EQ(fixture.pictures.Add(0, 4, 0), PagePictures::kNone);
   EXPECT_EQ(fixture.pictures.Add(0, 101, 4), PagePictures::kNone);
   EXPECT_EQ(fixture.pictures.Add(0, 100, 4), 0U);
-  // A picture that has not been made returns no rows.
+  // Row() returns false until the picture is made.
   EXPECT_FALSE(HasRow(fixture.pictures, 0, 100));
   EXPECT_FALSE(HasRow(fixture.pictures, 1, 100));
 }
 
-// The ink of pixel (x, y) of a bitmap `width` by `height` that begins `at`
-// bytes into `bitmaps`, as the glyph panel reads it.
+// Returns the ink of pixel (x, y) of a bitmap, `width` by `height`, that begins
+// at byte `at` of `bitmaps`, as the glyph panel reads it.
 unsigned BitmapInk(const Bytes& bitmaps, std::uint32_t at, std::uint8_t width, std::uint8_t height, std::uint32_t x,
                    std::uint32_t y) {
   bn::draw::Glyph glyph;
@@ -1345,14 +1352,14 @@ TEST(PagePictures, FillsThePagesBitmapsAsTheGlyphPanelReadsThem) {
     fixture.Open("/pages/book.bundle");
     Bytes bitmaps(100, 0xAB);
     std::span<std::uint8_t> room(bitmaps);
-    std::uint32_t used = 2;  // The bytes of a letter before them.
+    std::uint32_t used = 2;  // A drop cap already uses two bytes.
     EXPECT_EQ(fixture.pictures.AddBitmap(0, 12, 6, room, used), 2U);
     EXPECT_EQ(used, 20U);
     EXPECT_EQ(fixture.pictures.AddBitmap(1, 5, 7, room, used), 20U);
     EXPECT_EQ(used, 29U);
-    // Their records are at the end of the bytes, which the caller no longer has.
+    // AddBitmap() has shortened `room` by the two records.
     EXPECT_EQ(room.size(), 100 - (2 * kRecord));
-    // The same picture at the same size takes no more of the bytes.
+    // The same picture at the same size needs no more room.
     EXPECT_EQ(fixture.pictures.AddBitmap(0, 12, 6, room, used), 2U);
     EXPECT_EQ(used, 29U);
     EXPECT_EQ(room.size(), 100 - (2 * kRecord));
@@ -1360,7 +1367,7 @@ TEST(PagePictures, FillsThePagesBitmapsAsTheGlyphPanelReadsThem) {
     ASSERT_EQ(fixture.pictures.BitmapCount(), 2U);
     EXPECT_TRUE(fixture.pictures.Any());
     EXPECT_EQ(fixture.pictures.Bitmap(0).state, State::kWaiting);
-    // Paper until they are made.
+    // The bitmaps are blank until PagePictures makes the pictures.
     EXPECT_TRUE(std::all_of(bitmaps.begin() + 2, bitmaps.begin() + 29, [](std::uint8_t byte) { return byte == 0; }));
     const int steps = fixture.Make();
     for (std::size_t i = 0; i < 2; ++i) {
@@ -1368,7 +1375,7 @@ TEST(PagePictures, FillsThePagesBitmapsAsTheGlyphPanelReadsThem) {
       ASSERT_EQ(picture.state, State::kKept) << i << ": " << picture.note;
       EXPECT_EQ(picture.made, !cached) << i;
       EXPECT_EQ(picture.fileKind, bn::core::PictureKind::kPng) << i;
-      // As a box's rows are: black, level 0, is the most ink.
+      // Black, level 0, is the most ink, as in a box.
       for (std::uint32_t y = 0; y < picture.height; ++y) {
         for (std::uint32_t x = 0; x < picture.width; ++x) {
           EXPECT_EQ(BitmapInk(bitmaps, picture.at, picture.width, picture.height, x, y), 3 - LevelAt(x, y))
@@ -1376,12 +1383,12 @@ TEST(PagePictures, FillsThePagesBitmapsAsTheGlyphPanelReadsThem) {
         }
       }
     }
-    // The bytes around them are as they were.
+    // The bytes around the bitmaps have not changed.
     EXPECT_EQ(bitmaps[1], 0xAB);
     EXPECT_TRUE(std::all_of(bitmaps.begin() + 29, bitmaps.end() - (2 * kRecord),
                             [](std::uint8_t byte) { return byte == 0xAB; }));
     if (cached) {
-      // For each, a look in the cache, then a row a step.
+      // For each picture, one step to search the cache, and one for each row.
       EXPECT_EQ(steps, 1 + 6 + 1 + 7);
     }
     fixture.pictures.Clear();
@@ -1391,7 +1398,7 @@ TEST(PagePictures, FillsThePagesBitmapsAsTheGlyphPanelReadsThem) {
 
 TEST(PagePictures, AddsNoBitmapThatItsMemoryHasNoRoomForOrThatIsTooLarge) {
   Fixture fixture;
-  // Room for three pictures of 4 bytes and one of 2, and the records of three.
+  // Room for two bitmaps of 4 bytes, one of 2 bytes, and three records.
   constexpr std::size_t kRecord = sizeof(PagePictures::BitmapRecord);
   Bytes bitmaps(10 + (3 * kRecord));
   std::span<std::uint8_t> room(bitmaps);
@@ -1402,12 +1409,13 @@ TEST(PagePictures, AddsNoBitmapThatItsMemoryHasNoRoomForOrThatIsTooLarge) {
   EXPECT_EQ(fixture.pictures.AddBitmap(0, 1, 256, room, used), PagePictures::kNone);
   EXPECT_EQ(used, 0U);
   EXPECT_EQ(room.size(), bitmaps.size());
-  // Each 4 by 4 takes 4 bytes.
+  // A bitmap of 4 by 4 pixels needs 4 bytes.
   EXPECT_EQ(fixture.pictures.AddBitmap(0, 4, 4, room, used), 0U);
   EXPECT_EQ(fixture.pictures.AddBitmap(1, 4, 4, room, used), 4U);
   EXPECT_EQ(fixture.pictures.AddBitmap(2, 4, 4, room, used), PagePictures::kNone);
   EXPECT_EQ(used, 8U);
-  // One that the page has needs no room; at another size it is another.
+  // A bitmap that the page already has needs no room. Another size of the same
+  // picture is another bitmap.
   EXPECT_EQ(fixture.pictures.AddBitmap(1, 4, 4, room, used), 4U);
   EXPECT_EQ(fixture.pictures.AddBitmap(1, 4, 3, room, used), PagePictures::kNone);
   EXPECT_EQ(fixture.pictures.AddBitmap(1, 2, 4, room, used), 8U);
@@ -1415,7 +1423,7 @@ TEST(PagePictures, AddsNoBitmapThatItsMemoryHasNoRoomForOrThatIsTooLarge) {
   EXPECT_EQ(room.size(), 10U);
   EXPECT_EQ(fixture.pictures.BitmapCount(), 3U);
 
-  // No more than kMostBitmaps that differ, however much room there is.
+  // The number of different bitmaps is limited even if there is more room.
   fixture.pictures.Clear();
   Bytes large(70000);
   room = large;
@@ -1425,7 +1433,7 @@ TEST(PagePictures, AddsNoBitmapThatItsMemoryHasNoRoomForOrThatIsTooLarge) {
   }
   EXPECT_EQ(fixture.pictures.AddBitmap(PagePictures::kMostBitmaps, 1, 1, room, used), PagePictures::kNone);
   EXPECT_EQ(fixture.pictures.AddBitmap(3, 1, 1, room, used), 3U);
-  // None that would begin past the first 65,535 bytes.
+  // A bitmap cannot begin after byte 65,535.
   fixture.pictures.Clear();
   room = large;
   used = 65536;
@@ -1459,8 +1467,8 @@ TEST(PagePictures, MakesABitmapAgainAtOnceWhereTheCachesCopyIsDamaged) {
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
   fixture.Open("/pages/book.bundle");
   Bytes bitmaps(100);
-  // The first visit makes it; the second finds a damaged copy, and makes it
-  // again before the page is shown; the third finds that one.
+  // The first visit makes the picture. The second finds the damage, and makes
+  // it again at once. The third finds the new picture in the cache.
   for (int visit = 0; visit < 3; ++visit) {
     if (visit == 1) {
       ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
@@ -1494,7 +1502,7 @@ TEST(PagePictures, LeavesADamagedBitmapAsPaperWhereItCannotMakeItAgain) {
   fixture.Make();
   ASSERT_EQ(fixture.pictures.Bitmap(0).state, State::kKept) << fixture.pictures.Bitmap(0).note;
   ASSERT_NO_FATAL_FAILURE(DamageCachedRows(fixture.storage));
-  fixture.pictures.NoBook();  // It holds the EPUB open while its book is open.
+  fixture.pictures.NoBook();  // This closes the EPUB, so that the test can change it.
   ASSERT_EQ(fixture.storage.Remove("/pages/book.epub"), bn::core::StorageStatus::kOk);
   fixture.Open("/pages/book.bundle");
   std::ranges::fill(bitmaps, std::uint8_t{0xAB});
@@ -1509,9 +1517,10 @@ TEST(PagePictures, LeavesADamagedBitmapAsPaperWhereItCannotMakeItAgain) {
 }
 
 TEST(PagePictures, MakesADamagedBitmapAgainOnlyOnceAVisit) {
-  // A card that returns one byte of the cache's file wrong every time: a byte
-  // of the first picture's rows, after the file's header, a sector of lists and
-  // the picture's header. That byte of the EPUB is in a file that nothing reads.
+  // The card always returns one wrong byte at this offset of any file. In the
+  // cache's file it is in the rows of the first picture, after the file's
+  // header, a sector of lists, and the picture's header. In the EPUB, it is in
+  // a file that PagePictures does not read.
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "filler.bin", .bytes = Bytes(9000, 0x39)},
                                           {.name = "a.png", .bytes = LevelsPng(8, 8)}};
@@ -1539,7 +1548,7 @@ TEST(PagePictures, MakesADamagedBitmapAgainOnlyOnceAVisit) {
     EXPECT_TRUE(std::all_of(bitmaps.begin(), bitmaps.begin() + 16, [](std::uint8_t byte) { return byte == 0; }))
         << visit;
   }
-  // Once the card reads right, the next visit makes the picture.
+  // When the card returns the right bytes, the next visit makes the picture.
   fixture.storage.spoiledByte.reset();
   std::span<std::uint8_t> room(bitmaps);
   std::uint32_t used = 0;
@@ -1554,7 +1563,7 @@ TEST(PagePictures, FitsAPictureInABoxWithItsProportionsEnlargingOrReducingIt) {
   struct Case {
     std::uint32_t width, height;        // The picture's own size,
     std::uint16_t boxWidth, boxHeight;  // the box,
-    std::uint16_t fitWidth, fitHeight;  // and the size it is made at.
+    std::uint16_t fitWidth, fitHeight;  // and the size at which the page shows it.
   };
   for (const Case& c :
        {Case{40, 20, 100, 100, 100, 50}, Case{20, 40, 100, 100, 50, 100}, Case{200, 100, 100, 100, 100, 50},
@@ -1571,8 +1580,8 @@ TEST(PagePictures, FitsAPictureInABoxWithItsProportionsEnlargingOrReducingIt) {
     EXPECT_TRUE(fixture.pictures.Made(0));
     EXPECT_EQ(fixture.Rows(0, c.fitWidth, c.fitHeight).size(), c.fitHeight);
 
-    // Added again after a restart, it is in the cache, and PagePictures makes
-    // nothing and leaves the EPUB closed.
+    // After GiveBackMemory(), PagePictures finds the picture in the cache, and
+    // does not open the EPUB.
     const std::vector<Bytes> rows = fixture.Rows(0, c.fitWidth, c.fitHeight);
     fixture.pictures.GiveBackMemory();
     fixture.storage.reads.clear();
@@ -1594,7 +1603,8 @@ TEST(PagePictures, MakesAFittedPictureOnceForEachBoxAndKeepsEachSize) {
   const std::vector<PictureFile> files = {{.name = "OEBPS/a.png", .bytes = LevelsPng(200, 300)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
   fixture.Open("/pages/book.bundle");
-  // Boxes that the picture fills in width and in height, and the same again.
+  // The picture is as wide as the first two boxes, and as high as the third.
+  // The second round finds all three in the cache.
   constexpr std::array<std::array<std::uint16_t, 4>, 3> kBoxes = {
       {{67, 101, 67, 100}, {460, 700, 460, 690}, {460, 301, 200, 301}}};
   for (const bool again : {false, true}) {
@@ -1609,7 +1619,7 @@ TEST(PagePictures, MakesAFittedPictureOnceForEachBoxAndKeepsEachSize) {
     }
   }
   EXPECT_EQ(CachedPictures(fixture.storage).size(), kBoxes.size());
-  // The size at which a page shows it is found the same way.
+  // Add() finds the same picture by its size on the page.
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.Add(0, 200, 301), 0U);
   fixture.Make();
@@ -1659,7 +1669,7 @@ TEST(PagePictures, ShowsAFittedPictureThatTheCacheHasAfterItsEpubIsGone) {
   fixture.Make();
   EXPECT_EQ(fixture.pictures.StateOf(0), State::kKept) << fixture.pictures.Note(0);
   EXPECT_FALSE(fixture.pictures.Made(0));
-  // Not at a size that it does not have.
+  // The cache does not have a picture for this box.
   fixture.pictures.Clear();
   ASSERT_EQ(fixture.pictures.AddFitted(0, 90, 90), 0U);
   fixture.Make();
@@ -1705,7 +1715,7 @@ TEST(PagePictures, KeepsABoxReadableAfterFillingBitmapsOfItAtManySizes) {
   }
   ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 0U);
   fixture.Make();
-  // More sizes of the picture than a search looks at.
+  // The cache now has more sizes of the picture than it compares in one search.
   ASSERT_EQ(CachedPictures(fixture.storage).size(), bn::draw::PictureCache::kLooks + 1);
   for (std::size_t i = 0; i < 8; ++i) {
     ASSERT_EQ(fixture.pictures.Bitmap(i).state, State::kKept);
@@ -1719,8 +1729,8 @@ TEST(PagePictures, ReadsACachedBoxAfterStoringAnotherBoxOfThePage) {
   const std::vector<PictureFile> files = {{.name = "a.png", .bytes = LevelsPng(80, 80)}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
   fixture.Open("/pages/book.bundle");
-  // The box needed on both pages is the oldest of those a search looks at, so
-  // that storing another puts it out of a search's reach.
+  // The box that both pages show is the oldest picture that a search still
+  // compares. After one more picture, a search no longer finds it.
   ASSERT_EQ(fixture.pictures.Add(0, 80, 80), 0U);
   for (std::uint16_t height = 8; height < 15; ++height) {
     ASSERT_NE(fixture.pictures.Add(0, 63, height), PagePictures::kNone);
@@ -1738,8 +1748,8 @@ TEST(PagePictures, ReadsACachedBoxAfterStoringAnotherBoxOfThePage) {
 }
 
 TEST(PagePictures, KeepsEveryPictureOfABook) {
-  // More pages of pictures than any fixed number of places would hold: the
-  // second reading of the book makes none of them again.
+  // Show many pages, each with its own picture, and then all of them again. The
+  // second round finds every picture in the cache.
   Fixture fixture;
   std::vector<PictureFile> files;
   constexpr std::uint16_t kPictures = 150;
@@ -1783,7 +1793,7 @@ TEST(PagePictures, KeepsEachBooksPicturesInAFileOfItsOwn) {
   EXPECT_NE(PicturesOf("/pages/one.epub"), PicturesOf("/pages/two.epub"));
   EXPECT_EQ(CachedPictures(fixture.storage, "/pages/one.epub").size(), 1U);
   EXPECT_EQ(CachedPictures(fixture.storage, "/pages/two.epub").size(), 1U);
-  // Removing one book's file loses the pictures of that book only.
+  // If someone removes the file of one book, the other book keeps its pictures.
   fixture.pictures.NoBook();
   ASSERT_EQ(fixture.storage.Remove(PicturesOf("/pages/one.epub")), bn::core::StorageStatus::kOk);
   EXPECT_FALSE(show("two"));
@@ -1806,7 +1816,7 @@ TEST(PagePictures, StartsABooksFileOverForAnotherEpubAtItsPath) {
   };
   EXPECT_TRUE(show());
   EXPECT_FALSE(show());
-  // Another EPUB, with a bundle of its own.
+  // Replace the EPUB and its bundle.
   files[1].bytes = LevelsPng(40, 20);
   fixture.file.Close();
   fixture.pictures.NoBook();
@@ -1829,7 +1839,8 @@ TEST(PagePictures, KeepsTheBooksFileOpenFromPageToPageUntilItGivesItsMemoryBack)
     EXPECT_EQ(fixture.Rows(0, 10, 10).size(), 10U);
   };
   show();
-  // Open for writing, so clearing the page closes it: the EPUB stays open.
+  // The cache's file is open for writing, so Clear() closes it. The EPUB stays
+  // open.
   fixture.pictures.Clear();
   EXPECT_EQ(fixture.storage.OpenCount(), 2);
   show();
@@ -1837,7 +1848,8 @@ TEST(PagePictures, KeepsTheBooksFileOpenFromPageToPageUntilItGivesItsMemoryBack)
   EXPECT_EQ(fixture.storage.OpenCount(), 3);
   fixture.storage.reads.clear();
   show();
-  // The entry of the picture's list, the picture's header, and its rows.
+  // One read each for the entry in the cache's list, the picture's header, and
+  // its rows.
   std::size_t reads = 0;
   for (const auto& read : fixture.storage.reads) {
     reads += read.path == PicturesOf() ? 1 : 0;
@@ -1851,12 +1863,13 @@ TEST(PagePictures, KeepsTheBooksFileOpenFromPageToPageUntilItGivesItsMemoryBack)
 }
 
 TEST(PagePictures, ShowsTwoUnlistedCopiesOfAPictureOnAPageAndStoresNoMoreAtTheNextVisit) {
-  // A progressive JPEG twice on the page, made from its first scan because its
-  // copy cannot be written: the cache lists neither, so each visit makes both.
+  // The page shows a progressive JPEG twice, from its first scan because the
+  // copy fails. The cache does not list either picture, so each visit makes
+  // both again.
   Fixture fixture;
   const std::vector<PictureFile> files = {{.name = "a.jpg", .bytes = TwinJpeg(true), .kind = MediaType::kJpeg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
-  // A folder stands where the copy would be written.
+  // A folder at the copy's path makes creating the copy fail.
   ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
   ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
   fixture.Open("/pages/book.bundle");
@@ -1878,7 +1891,8 @@ TEST(PagePictures, RejectsABitmapWiderThanThePageBeforeReservingItsBytes) {
   Bytes bitmaps(16384);
   std::span<std::uint8_t> room(bitmaps);
   std::uint32_t used = 0;
-  // A cached 80-pixel row at four levels needs 20 bytes. This page has ten.
+  // In the cache, a row of 80 pixels at four levels needs 20 bytes. The buffer
+  // for a row on this page has 10.
   EXPECT_EQ(fixture.pictures.AddBitmap(0, 80, 10, room, used), PagePictures::kNone);
   EXPECT_EQ(used, 0U);
   EXPECT_EQ(room.size(), bitmaps.size());
@@ -1886,15 +1900,15 @@ TEST(PagePictures, RejectsABitmapWiderThanThePageBeforeReservingItsBytes) {
   EXPECT_EQ(fixture.pictures.AddBitmap(0, 10, 10, room, used), 0U);
 }
 
-// A drawing whose shapes cover all of its rows, with a gray that dithers.
+// A drawing that covers every row, with a gray that needs dithering.
 constexpr std::string_view kDrawing =
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'><rect width='30' height='40' fill='#777'/>"
     "<path d='M30 0L60 20L30 40z'/><path d='M0 40L60 0' stroke='#fff' stroke-width='2'/></svg>";
 
 Bytes AsBytes(std::string_view text) { return {text.begin(), text.end()}; }
 
-// The ink of each row of the drawing, rendered in one strip and dithered to
-// four levels.
+// Returns the ink of each row of the drawing, drawn in one piece and dithered
+// to four levels.
 std::vector<Bytes> InkOfDrawing(std::uint16_t width, std::uint16_t height) {
   Bytes gray(std::size_t{width} * height, 255);
   std::vector<std::int16_t> cells(bn::draw::Filler::CellsFor(width, height));
@@ -1930,7 +1944,8 @@ TEST(PagePictures, MakesADrawingFromItsBooksEpubAndStoresIt) {
     ASSERT_TRUE(
         bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, deflate));
     fixture.Open("/pages/book.bundle");
-    // One rendered in memory, one from a recording, and a picture between them.
+    // DrawingMaker draws the first in memory, and the last from a recording.
+    // Another picture is between them.
     ASSERT_EQ(fixture.pictures.Add(1, 60, 40), 0U);
     ASSERT_EQ(fixture.pictures.Add(0, 12, 6), 1U);
     ASSERT_EQ(fixture.pictures.Add(1, 480, 320), 2U);
@@ -1948,7 +1963,7 @@ TEST(PagePictures, MakesADrawingFromItsBooksEpubAndStoresIt) {
     EXPECT_EQ(fixture.Rows(2, 480, 320), InkOfDrawing(480, 320));
     EXPECT_FALSE(OnTheCard(fixture.storage, "/.picture-cache/scans.tmp"));
 
-    // The cache has it afterward, without the EPUB.
+    // Later the cache has the drawing, and PagePictures does not need the EPUB.
     fixture.pictures.GiveBackMemory();
     ASSERT_EQ(fixture.storage.Remove("/pages/book.epub"), bn::core::StorageStatus::kOk);
     ASSERT_EQ(fixture.pictures.Add(1, 480, 320), 0U);
@@ -2020,15 +2035,14 @@ TEST(PagePictures, FillsABitmapWithASmallDrawing) {
 }
 
 TEST(PagePictures, MakesADrawingAgainWhereTheCachesCopyOfItIsDamaged) {
-  // Both sizes are too large to render in memory, so PagePictures records the
-  // drawing on the card.
+  // Both sizes are so large that PagePictures records the drawing on the card.
   Fixture fixture(480);
   const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
   fixture.Open("/pages/book.bundle");
 
-  // A box: the visit that finds the damage shows it, and the next one makes
-  // the drawing again.
+  // For a box, the visit that finds the damage shows it, and the next visit
+  // makes the drawing again.
   const std::vector<Bytes> box = InkOfDrawing(480, 320);
   for (int visit = 0; visit < 4; ++visit) {
     if (visit == 1) {
@@ -2042,7 +2056,8 @@ TEST(PagePictures, MakesADrawingAgainWhereTheCachesCopyOfItIsDamaged) {
     EXPECT_EQ(fixture.Rows(0, 480, 320) == box, visit != 1) << visit;
   }
 
-  // A bitmap: the visit that finds the damage makes the drawing again.
+  // For a bitmap, the visit that finds the damage makes the drawing again at
+  // once.
   const std::vector<Bytes> inText = InkOfDrawing(240, 160);
   Bytes bitmaps(16384);
   for (int visit = 0; visit < 3; ++visit) {
@@ -2071,7 +2086,7 @@ TEST(PagePictures, MakesADrawingAgainWhereTheCachesCopyOfItIsDamaged) {
 TEST(PagePictures, StoresNoDrawingWhoseBytesHaveTheWrongChecksum) {
   for (const std::uint16_t width : {std::uint16_t{60}, std::uint16_t{480}}) {
     Fixture fixture(480);
-    // The byte changed is after the drawing's last tag.
+    // The changed byte is after the drawing's last tag.
     const std::string file = std::string(kDrawing) + "<!-- here -->";
     const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(file), .kind = MediaType::kSvg}};
     ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}, false));
@@ -2119,7 +2134,7 @@ TEST(PagePictures, ShowsOnlyASmallDrawingWhenItCannotWriteARecording) {
   Fixture fixture(480);
   const std::vector<PictureFile> files = {{.name = "a.svg", .bytes = AsBytes(kDrawing), .kind = MediaType::kSvg}};
   ASSERT_TRUE(bn::test::PutPictureBook(fixture.storage, "/pages/book.epub", "/pages/book.bundle", files, {}));
-  // A folder stands where the recording would be written.
+  // A folder at the recording's path makes creating it fail.
   ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache"), bn::core::StorageStatus::kOk);
   ASSERT_EQ(fixture.storage.MakeDirectory("/.picture-cache/scans.tmp"), bn::core::StorageStatus::kOk);
   fixture.Open("/pages/book.bundle");

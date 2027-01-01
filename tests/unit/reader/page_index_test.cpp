@@ -49,7 +49,8 @@ class PageIndexTest : public testing::Test {
  protected:
   void SetUp() override { ASSERT_EQ(card_.Start(), StorageStatus::kOk); }
 
-  // Runs an operation to its end, and checks what each step does to the card.
+  // Finishes an operation, and checks the reads, writes, and syncs of each
+  // step.
   Status Complete(Status status) {
     for (int i = 0; i < 1100 && status == Status::kMore; ++i) {
       bool held = false;
@@ -159,8 +160,8 @@ TEST_F(PageIndexTest, RejectsInvalidRequestsAndNeverOverwritesAnActiveCount) {
 TEST_F(PageIndexTest, RestoresAllSpacingsAndForgetsTemporaryStarts) {
   auto entry = kEntry;
   entry.key = {};
-  // Its number depends on whether page two begins at block one, which the index
-  // does not keep in a long chapter.
+  // This page has a number only if the count knows that the second page begins
+  // at block 1. The index does not save that start of a long chapter.
   ChapterPage between = Page(1, 1);
   between.next.into = 1;
   for (const std::uint32_t pages : {1U, 120U, 121U, 1024U, 1025U, 1920U, 1921U, 3840U, 3841U, 7680U, 7681U, 15360U}) {
@@ -279,7 +280,8 @@ TEST_F(PageIndexTest, SummariesValidateAcrossSectorsAndDoNotGuessInsideAGap) {
   EXPECT_FALSE(summary.before);
   auto& bytes = card_.entries.at(path_).data;
   constexpr std::size_t kSecond = 1024 + 512;
-  // Only one character remains after the previous start for two pages.
+  // The start is one character after the previous one, but the two pages between
+  // them need at least two characters.
   core::StoreLe32(bytes, kSecond + 28, (238U << 14U) + 1U);
   Reseal(bytes, kSecond);
   EXPECT_EQ(read({}), Status::kMiss);
@@ -323,14 +325,14 @@ TEST_F(PageIndexTest, SummariesOfOneChapterAfterAnotherOpenTheFileOnce) {
     EXPECT_EQ(summary.pages, status == Status::kOk ? entry.blocks : 0U);
     return status;
   };
-  // The directory's part for the chapter, and the chapter's record.
+  // The first summary reads the directory pair and the record.
   EXPECT_EQ(read(0, 1, 2), Status::kOk);
   EXPECT_EQ(read(1, 0, 1), Status::kOk);
   EXPECT_EQ(read(3, 0, 0), Status::kMiss);
   EXPECT_EQ(read(2, 0, 1), Status::kOk);
   EXPECT_EQ(read(130, 0, 2), Status::kOk);
   EXPECT_EQ(read(2, 0, 2), Status::kOk);
-  // Another layout has another file, which does not exist here.
+  // The file of another layout does not exist.
   entry.key.layout = 8;
   EXPECT_EQ(read(2, 0, 0), Status::kMiss);
   entry.key.layout = 7;
@@ -339,7 +341,7 @@ TEST_F(PageIndexTest, SummariesOfOneChapterAfterAnotherOpenTheFileOnce) {
   entry.blocks = 0;
   EXPECT_EQ(index_.Summarize(kPath, entry, {}, summary), Status::kInvalid);
   EXPECT_EQ(card_.OpenCount(), 0);
-  // The file is closed after a read that fails, and before a save or a load.
+  // A failed read, a save, and a load close the file.
   EXPECT_EQ(read(1, 1, 2), Status::kOk);
   card_.failReads = true;
   EXPECT_EQ(Complete(index_.Summarize(kPath, entry, {}, summary)), Status::kStoreFailed);

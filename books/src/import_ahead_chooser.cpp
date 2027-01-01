@@ -58,7 +58,7 @@ void ImportAheadChooser::Failed(std::size_t chapter, ShelfImporter::NotImported 
   if (HasFailed(chapter)) {
     return;
   }
-  // These reasons hold for every chapter of the book.
+  // Each of these reasons applies to every chapter of the book.
   if (why == ShelfImporter::NotImported::kNoEpub || why == ShelfImporter::NotImported::kNoMemory ||
       why == ShelfImporter::NotImported::kCardFull || why == ShelfImporter::NotImported::kTooLarge ||
       why == ShelfImporter::NotImported::kOtherRules || failedCount_ == kMostFailed) {

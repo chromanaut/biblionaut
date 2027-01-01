@@ -116,10 +116,10 @@ void BookImporter::Fail(Failure failure, const char* status) noexcept {
 #endif
   failure_ = failure;
   failedStatus_ = status;
-  // Every write to the bundle goes through its file, which keeps the status
-  // of the call that failed.
+  // Every write to the bundle goes through bundleFileUsed_, which keeps the
+  // status of the last call that failed.
   cardFull_ = bundleFileUsed_->LastStatus() == StorageStatus::kNoSpace;
-  // The callers that fail for memory say so after this.
+  // Callers that fail because of too little memory set this after the call.
   outOfMemory_ = false;
   state_ = State::kFailed;
 }
@@ -210,8 +210,8 @@ bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& boo
     HaveBook();
     return true;
   }
-  // Computes the checksum in the page where the bundle builder gathers
-  // records: no bundle is being built while a book is being opened.
+  // Use the bundle builder's page for records as a buffer, because the builder
+  // is idle while the importer opens a book.
   directoryChecksum_ = book.epubDirectoryChecksum;
   sum_.Begin(archive_, entriesFile_, records_);
   state_ = State::kSumming;
@@ -250,7 +250,8 @@ bool BookImporter::ReadPackage() noexcept {
 // ---- Building its bundle ----
 
 bool BookImporter::BeginBundle(std::string_view path, std::uint32_t epubModified, std::string_view madeBy) noexcept {
-  if (state_ != State::kBookOpen || package_.Spine().empty()) {  // Never read, or forgotten since.
+  if (state_ != State::kBookOpen ||
+      package_.Spine().empty()) {  // The package was never read, or has forgotten its files.
     Fail(Failure::kOutOfTurn, "");
     return false;
   }
@@ -283,8 +284,7 @@ bool BookImporter::MakeBundle() noexcept {
     FailBook(Failure::kBundleNotMade, epub::BookBundleStatusName(bundler_.Status()));
     return false;
   }
-  // Building the bundle and adding chapters to it open the file separately,
-  // as `bn-bundle make` and `bn-bundle import` do.
+  // BeginAdding() opens the file again for update.
   bundleFile_.Close();
   state_ = State::kBookOpen;
   return false;
@@ -331,11 +331,10 @@ void BookImporter::FailToAdd(BundleStatus status) noexcept {
 }
 
 bool BookImporter::BeginPaths() noexcept {
-  // A package that was read wrote over the table of rules, which the importer
-  // clears again whenever it opens a bundle (DocumentSheets::BeginBook()),
-  // before any chapter uses it. It also wrote over the chapter importer's
-  // memory, of which every chapter begins with nothing
-  // (ChapterImporter::Begin()).
+  // From here on, the table of rules and the chapter importer can overwrite the
+  // package's list of files. Both start empty: the importer clears the table
+  // for each bundle (DocumentSheets::BeginBook()), and the chapter importer
+  // clears its memory for each chapter (ChapterImporter::Begin()).
   package_.ForgetFiles();
   const std::expected<std::string_view, BundleStatus> language =
       bundleUsed_->ReadString(epub::BundleString::kLanguage, languageRoom_);
@@ -344,7 +343,7 @@ bool BookImporter::BeginPaths() noexcept {
     FailToAdd(language.error());
     return false;
   }
-  if (pathWords_) {  // Kept since another bundle of the book was open for adding.
+  if (pathWords_) {  // The importer read the table for another bundle of this book.
     BeginAddingChapters();
     return false;
   }
@@ -361,7 +360,8 @@ bool BookImporter::BeginPaths() noexcept {
 }
 
 bool BookImporter::ReadPaths() noexcept {
-  // Up to the end of a page of the file, so that a step is one read of storage.
+  // Stop at the end of a page of the file, so that each step reads storage
+  // once.
   const epub::Bundle::Place table = bundleUsed_->Table(epub::BundleTable::kPaths);
   const auto at = static_cast<std::uint32_t>(pathsRead_);
   const std::size_t toPageEnd = epub::kBundlePageBytes - ((table.offset + at) % epub::kBundlePageBytes);
@@ -399,7 +399,7 @@ void BookImporter::ForgetPaths() noexcept {
 
 void BookImporter::BeginAddingChapters() noexcept {
   pictures_.emplace(paths_, *bundleUsed_, files_);
-  // DocumentSheets reads the sheets a document names again for each book.
+  // Each book has its own style sheets.
   sheets_.BeginBook();
   state_ = State::kAdding;
 }
@@ -455,7 +455,8 @@ bool BookImporter::BeginChapter(std::size_t chapter, const epub::ChapterStart& s
   replay_ = false;
 #endif
   document_.reset();
-  // Whatever storage failed before this chapter has nothing to do with it.
+  // Open the files again after an earlier failure, which must not count against
+  // this chapter.
   if (!OpenFailedAgain()) {
     return false;
   }
@@ -507,9 +508,10 @@ std::uint32_t BookImporter::FailedReads() const noexcept {
 
 bool BookImporter::Import(const core::Deadline* deadline) noexcept {
   if (pathSpace_ && importer_.NeedsPictureSizer()) {
-    // A large table of paths can occupy the usual place of the sizer.
-    // The parser has finished the document and needs only its saved offset.
-    // Beginning another document reclaims the scratch space in one step.
+    // The table of paths left no room for the sizer in the workspace, so create
+    // the sizer in the parser's memory. The parser has finished the document, and
+    // keeps the offset at which the document ended. The parser reclaims the
+    // memory when it begins the next document.
     static_assert(std::is_trivially_destructible_v<draw::PictureSizes>);
     static_assert(alignof(draw::PictureSizes) <= core::RegionHeap::kAlignment);
     static_assert(sizeof(draw::PictureSizes) + core::RegionHeap::kOverhead <= epub::kBudgetWithoutPsram.xmlBytes);
@@ -533,8 +535,9 @@ bool BookImporter::Import(const core::Deadline* deadline) noexcept {
         waiting_ = true;
         return true;
       case Next::kReplay:
-        // Some tokens need the parser's direct callbacks. Restart the
-        // uncommitted chapter on this task. Preserve the card retry below.
+        // The parser must call the importer directly for some tokens, which the
+        // worker cannot do. Begin the chapter again without the worker, unless
+        // the card failed a read, which the code below handles.
         StopJobs();
         replay_ = true;
         chapterSteps_ = 0;
@@ -557,17 +560,17 @@ bool BookImporter::Import(const core::Deadline* deadline) noexcept {
   const bool more = importer_.Step(deadline);
 #endif
   if (const std::uint32_t failed = FailedReads(); failed != failedReads_) {
-    // The card failed a read, so what the chapter importer has made of the
-    // chapter is not what the book holds, and the importer does not commit it.
+    // The chapter importer may have taken the failed read for the end of a
+    // damaged file, so do not commit its result.
     if (begunAgain_) {
       FailForCard();
       return false;
     }
-    // The importer begins the chapter again, and writes its segment again from
-    // where it began, since what it has written and not synced may be lost. The
-    // sheet finder keeps the book's sheets from one chapter to the next, and it
-    // keeps a sheet that the card failed to read as read or as missing, so it
-    // forgets them all.
+    // Begin the chapter again, and write its segment again from the start,
+    // because bytes that are not synced may be lost. DocumentSheets keeps
+    // sheets from one chapter to the next. If the failed read was of a sheet,
+    // DocumentSheets may have recorded that sheet as read or as missing, so clear
+    // all sheets.
 #ifdef BN_IMPORT_JOBS
     StopJobs();
 #endif
@@ -643,7 +646,7 @@ void BookImporter::CloseBundle() noexcept {
 #ifdef BN_IMPORT_JOBS
   StopJobs();
 #endif
-  // A bundle that the caller opened stays open, as the caller left it.
+  // Does not close a bundle that the caller opened.
   bundle_.Close();
   bundleFile_.Close();
   bundleUsed_ = &bundle_;
@@ -652,7 +655,7 @@ void BookImporter::CloseBundle() noexcept {
   pictures_.reset();
   document_.reset();
   if (state_ == State::kReadingPaths) {
-    ForgetPaths();  // Only part of them was read.
+    ForgetPaths();  // The table is incomplete.
   }
   if (state_ != State::kFailed) {
     state_ = bookOpen_ ? State::kBookOpen : State::kNothing;
@@ -665,8 +668,7 @@ void BookImporter::Close() noexcept {
   directoryFile_.Close();
   entriesFile_.Close();
   epubPath_ = {};
-  // The package reader reads the next book into the shared piece and the
-  // chapter importer's again, and the paths of this one are freed.
+  // Give the package reader its memory back for the next book.
   package_.UseMemory(sharedMemory_, BytesOf(work_));
   ForgetPaths();
   language_ = {};

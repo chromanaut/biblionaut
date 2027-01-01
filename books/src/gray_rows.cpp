@@ -12,8 +12,8 @@ namespace {
 
 constexpr std::uint32_t kFourWhite = 0xFFFFFFFFU;
 
-// Four pixels' grays as one number: kFourWhite if all are white, zero if all
-// are black, whichever end of the number holds the first pixel.
+// Returns four pixels as one number: kFourWhite if all are white, and zero if
+// all are black, in either byte order.
 std::uint32_t Four(std::span<const std::uint8_t> grays) noexcept {
   std::uint32_t four = 0;
   std::memcpy(&four, grays.data(), sizeof four);
@@ -27,7 +27,7 @@ void PackLevels(std::span<const std::uint8_t> grays, unsigned bits, unsigned top
   if (bits == 0 || bits > 8) {
     return;
   }
-  // The pixels a byte holds.
+  // The number of pixels in a byte.
   const std::size_t each = 8 / bits;
   const std::size_t width = std::min(grays.size(), kept.size() * each);
   const std::size_t whole = width / each;
@@ -58,7 +58,8 @@ void PackLevels(std::span<const std::uint8_t> grays, unsigned bits, unsigned top
     kept[at] = static_cast<std::uint8_t>(byte);
   }
   if (whole < kept.size()) {
-    // The pixels left over, fewer than a byte holds, and clear bits after them.
+    // Packs the remaining pixels, which do not fill a byte, and clears the rest
+    // of `kept`.
     unsigned byte = 0;
     for (std::size_t x = whole * each; x < width; ++x) {
       byte |= LevelOf(grays[x], top) << (8U - bits - ((x - (whole * each)) * bits));

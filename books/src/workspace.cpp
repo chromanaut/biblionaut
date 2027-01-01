@@ -95,7 +95,8 @@ std::span<std::uint8_t> ReaderWorkspace::PageCache(std::size_t bytes, std::size_
 }
 
 bool ReaderWorkspace::PrepareDecoder() noexcept {
-  // Before the first picture the glyph source may need all of Primary.
+  // Split the block only now, because before the first picture the glyph source
+  // may use all of it.
   if (use_ != Use::kPages || !Scratch().Empty() || first_.memory_.empty()) {
     return false;
   }

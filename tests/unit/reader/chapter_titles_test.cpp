@@ -28,9 +28,6 @@
 #include "stream_fakes.h"
 #include "trace_fakes.h"
 
-// Which entry of the contents titles each page of a chapter, and what finding
-// that costs the card.
-
 namespace {
 
 using bn::core::StorageStatus;
@@ -48,12 +45,12 @@ using bn::test::BookText;
 
 constexpr std::string_view kPath = "/book.bundle";
 
-// What finding the titles does with the places saved on the card: nothing; as
-// the viewer, uses them; or, as the importer, saves those it finds.
+// How a search uses the saved places: it ignores them, uses them as the viewer
+// does, or saves them as the importer does.
 enum class Places : std::uint8_t { kNone, kUse, kSave };
 
-// A bundle of `chapters` and `contents`, open, and a shelf that names the file
-// of the saved places. The shelf itself opens nothing.
+// An open bundle, and a shelf that is used only for the path of the file with
+// the saved places.
 struct Book {
   Book(const std::vector<BookChapter>& chapters, const std::vector<BookContentsEntry>& entries) : contents(entries) {
     EXPECT_EQ(storage.Start(), StorageStatus::kOk);
@@ -64,10 +61,9 @@ struct Book {
     EXPECT_EQ(bn::core::MakeDirectories(storage, bn::reader::kBundleFolder), StorageStatus::kOk);
   }
 
-  // Finds the titles around the page that begins at `place` in `chapter`.
-  // Returns how many reads of the card that took, and the most that one step
-  // took in `mostInStep`. After `readsBeforeFailure` more reads, one read
-  // fails; -1: none does.
+  // Runs a search around the page that begins at `place` in `chapter`. Returns
+  // the number of reads, and sets mostInStep to the most in one step. One read
+  // fails after `readsBeforeFailure` others, or none if that is -1.
   std::size_t Find(ChapterTitles& titles, std::size_t chapter, ChapterPlace place, int readsBeforeFailure = -1,
                    Places places = Places::kNone) {
     const std::expected<bn::epub::BundleChapter, BundleStatus> record = bundle.ReadChapter(chapter);
@@ -75,8 +71,8 @@ struct Book {
       ADD_FAILURE() << "the chapter's record could not be read";
       return 0;
     }
-    // The count begins with the bundle's first block in the file's buffer, so
-    // it does not depend on the block that the call before this one read last.
+    // Puts the bundle's first block in the file's buffer, so that the number of
+    // reads does not depend on the previous call.
     std::array<std::uint8_t, 1> first{};
     if (!file.Seek(0) || file.Read(first) != 1) {
       ADD_FAILURE() << "the bundle's first byte could not be read";
@@ -98,7 +94,7 @@ struct Book {
     return storage.reads.size() - before;
   }
 
-  // The place saved for an entry of `chapter`, if one is.
+  // Returns the saved place of an entry of `chapter`, or nothing.
   std::optional<ChapterPlace> Saved(std::size_t chapter, std::size_t entry) {
     const std::expected<bn::epub::BundleChapter, BundleStatus> record = bundle.ReadChapter(chapter);
     if (!record) {
@@ -110,8 +106,8 @@ struct Book {
     return places.Place(ContentsPlaces::Key(bundle, chapter, *record), record->blocks);
   }
 
-  // Has every read of the first byte of `text` in the bundle return a wrong
-  // byte.
+  // Makes every read of the first byte of `text` in the bundle return a wrong
+  // value.
   void Spoil(std::string_view text) {
     const auto& bytes = storage.entries.at(std::string(kPath)).data;
     const auto found =
@@ -134,29 +130,28 @@ struct Book {
   std::size_t mostInStep = 0;
 };
 
-// Finds the same titles in the plainest way: it searches for each entry's id
-// by itself, and keeps every entry.
+// A simple second implementation: it searches for each entry's id separately,
+// and keeps every entry.
 class PlainTitles {
  public:
   PlainTitles(Book& book, std::size_t chapter) {
     entries_ = EntriesOf(book, chapter, pages_);
-    // For a page before them all, the entry placed latest in the nearest
-    // earlier document that has entries.
+    // A page before the first entry has the title of the last entry in the
+    // nearest earlier document with entries.
     for (std::size_t before = chapter; before-- > 0 && !previous_;) {
       std::size_t pages = 0;
       previous_ = Latest(EntriesOf(book, before, pages), {.block = UINT32_MAX});
     }
   }
 
-  // The entry that titles the page that begins at `place`: the latest placed
-  // at or before it, or else the entry for a page before them all.
+  // Returns the entry that titles the page that begins at `place`.
   std::optional<std::size_t> EntryAt(ChapterPlace place) const {
     const std::optional<std::size_t> title = Latest(entries_, place);
     return title ? title : previous_;
   }
 
-  // Where the entry of that number is, if the chapter has its id before its
-  // end.
+  // Returns the place of the entry with that number, or nothing if the chapter
+  // does not have its id before the end.
   std::optional<ChapterPlace> PlaceOf(std::size_t index, std::uint32_t blocks) const {
     const auto entry = std::ranges::find(entries_, index, &Placed::index);
     return entry != entries_.end() && entry->placed && entry->place.block < blocks ? std::optional(entry->place)
@@ -217,7 +212,8 @@ class PlainTitles {
   static bool Before(ChapterPlace one, ChapterPlace other) {
     return one.block < other.block || (one.block == other.block && one.into < other.into);
   }
-  // Whether `one` titles a page that both are at or before.
+  // Returns whether `one`, and not `other`, titles a page that begins at or
+  // after both.
   static bool Later(const Placed& one, const Placed& other) {
     if (one.place != other.place) {
       return Before(other.place, one.place);
@@ -233,7 +229,8 @@ class PlainTitles {
   std::size_t pages_ = 0;
 };
 
-// A chapter of `blocks` paragraphs, each with an id at its start: "p0" and on.
+// Makes a chapter of `blocks` paragraphs, which begin with the ids "p0", "p1",
+// and so on.
 BookChapter WithIds(std::size_t blocks) {
   BookChapter chapter;
   for (std::size_t i = 0; i < blocks; ++i) {
@@ -244,8 +241,7 @@ BookChapter WithIds(std::size_t blocks) {
   return chapter;
 }
 
-// An entry for each of the first `count` ids of that chapter, `apart` ids
-// apart.
+// Makes `count` entries for the ids of that chapter: one for every `apart` ids.
 std::vector<BookContentsEntry> EntriesFor(std::size_t count, std::size_t apart = 1) {
   std::vector<BookContentsEntry> entries;
   entries.reserve(count);
@@ -259,14 +255,14 @@ std::vector<BookContentsEntry> EntriesFor(std::size_t count, std::size_t apart =
 class Random {
  public:
   explicit Random(std::uint32_t seed) : generator_(seed) {}
-  // A number below `end`.
+  // Returns a number below `end`.
   std::size_t Below(std::size_t end) { return static_cast<std::size_t>(generator_()) % end; }
 
  private:
   std::mt19937 generator_;
 };
 
-// The name of the id of that number: `bytes` long or longer.
+// Returns the name of an id, which has at least `bytes` bytes.
 std::string IdName(std::size_t number, std::size_t bytes) {
   std::string name = "id" + std::to_string(number) + "-";
   if (name.size() < bytes) {
@@ -275,16 +271,16 @@ std::string IdName(std::size_t number, std::size_t bytes) {
   return name;
 }
 
-// A chapter, and contents whose entries point into it and into the chapters
-// before and after it. The chapter before has ids "p0" to "p9".
+// A chapter, and contents that point into it and into the chapters before and
+// after it. The previous chapter has the ids "p0" to "p9".
 struct Made {
   BookChapter chapter;
   std::vector<BookContentsEntry> contents;
 };
 
-// Makes a chapter whose ids repeat, and fill up to several anchor pages, and
-// contents whose entries have an id of the chapter's, none, one that the
-// chapter lacks, or the id of another entry, in the chapter's order or in any.
+// Makes a chapter in which ids repeat and can fill several anchor pages. Its
+// contents entries have an id of the chapter, no id, a missing id, or the same
+// id as another entry, in the order of the chapter or in random order.
 Made Make(Random& random) {
   Made made;
   const std::size_t idBytes = std::array<std::size_t, 4>{4, 20, 120, 255}[random.Below(4)];
@@ -295,8 +291,7 @@ Made Make(Random& random) {
     BookBlock block;
     const std::size_t ids = random.Below(5);
     for (std::size_t j = 0; j < ids; ++j) {
-      // One id in four is any of the names, which the chapter may have
-      // already or may have again.
+      // One id in four has a random name, which another id may also have.
       const bool any = random.Below(4) == 0;
       const std::size_t name = random.Below(names);
       block.pieces.push_back(BookAnchor(IdName(any ? name : number++ % names, idBytes)));
@@ -353,8 +348,8 @@ TEST(ChapterTitles, TitlesEveryPageAsASearchForEachIdByItselfDoes) {
     outOfOrder += plain.OutOfOrder() ? 1U : 0U;
     manyEntries += made.contents.size() > 80 ? 1U : 0U;
 
-    // The titles found around a page anywhere in the chapter, for every page
-    // that they serve.
+    // Searches around a random page, and compares every page that the result
+    // covers.
     const std::size_t blocks = made.chapter.blocks.size();
     for (int target = 0; target < 3; ++target) {
       const std::size_t block = random.Below(blocks);
@@ -386,8 +381,7 @@ TEST(ChapterTitles, TitlesEveryPageAsASearchForEachIdByItselfDoes) {
 }
 
 TEST(ChapterTitles, ReadsTheCardAsOftenForManyEntriesAsForOne) {
-  // The contents and the anchor page each fit in a block of the file, so the
-  // number of entries makes no difference to the reads.
+  // The contents and the anchor page each fit in one block of the file.
   std::vector<std::size_t> reads;
   for (const std::size_t entries : {1U, 2U, 12U, 36U}) {
     Book book({WithIds(36)}, EntriesFor(entries));
@@ -405,8 +399,7 @@ TEST(ChapterTitles, ReadsTheCardAsOftenForManyEntriesAsForOne) {
 }
 
 TEST(ChapterTitles, ReadsNoAnchorPagePastTheLastIdItLooksFor) {
-  // Two thousand ids fill several anchor pages, and both entries point into
-  // the first.
+  // The ids fill several anchor pages, and both entries point into the first.
   Book book({WithIds(2000)}, EntriesFor(2));
   ASSERT_GT(PlainTitles(book, 0).AnchorPages(), 4U);
   ChapterTitles titles;
@@ -421,7 +414,7 @@ TEST(ChapterTitles, ReadsEachAnchorPageOnceForEntriesSpreadOverAllOfThem) {
   const std::size_t pages = PlainTitles(book, 0).AnchorPages();
   ASSERT_GT(pages, 4U);
   ChapterTitles titles;
-  // An anchor page can lie across two blocks of the file.
+  // An anchor page can cross from one block of the file to the next.
   EXPECT_LE(book.Find(titles, 0, {}), 5U + (2 * pages));
   EXPECT_LE(book.mostInStep, 2U);
   EXPECT_EQ(titles.EntryAt({.block = kIds - 1}), kEntries - 1);
@@ -436,8 +429,8 @@ TEST(ChapterTitles, ServesNoPageWhereTheCardFailsAReadAndFindsTheTitlesOnceTheFi
     ChapterTitles titles;
     reads = book.Find(titles, 0, {});
   }
-  // Whichever read fails: of the contents, of the segment's directory or of an
-  // anchor page.
+  // Repeats the search, and fails a different read each time: of the contents,
+  // of the segment's directory, and of the anchor page.
   ASSERT_GT(reads, 1U);
   for (std::size_t failing = 0; failing < reads; ++failing) {
     Book book({WithIds(kIds)}, EntriesFor(kEntries));
@@ -456,9 +449,8 @@ TEST(ChapterTitles, ServesNoPageWhereTheCardFailsAReadAndFindsTheTitlesOnceTheFi
 }
 
 TEST(ChapterTitles, ServesNoPageWhereTheCardFailsTheReadOfAnId) {
-  // The label of an entry of the second chapter puts the head of the entry
-  // after it at the end of a block of the file, and that entry's id in the
-  // next block.
+  // The first entry's label is so long that the second entry's id begins in a
+  // new block of the file, and needs a separate read.
   std::vector<BookContentsEntry> contents = {{.depth = 0, .document = 1, .id = "", .label = ""},
                                              {.depth = 0, .document = 0, .id = "p1", .label = "part"}};
   const std::vector<BookChapter> chapters(2, WithIds(3));
@@ -482,8 +474,8 @@ TEST(ChapterTitles, ServesNoPageWhereTheCardFailsTheReadOfAnId) {
 }
 
 TEST(ChapterTitles, PlacesTheEntriesBeforeAnAnchorPageThatIsDamaged) {
-  // A byte of the last anchor page reads wrongly every time, so an entry
-  // whose id is there stays at the chapter's start.
+  // The last anchor page is damaged, so an entry whose id is there stays at the
+  // chapter's start.
   constexpr std::size_t kIds = 2000;
   constexpr std::size_t kEntries = 20;
   Book book({WithIds(kIds)}, EntriesFor(kEntries, kIds / kEntries));
@@ -499,9 +491,9 @@ TEST(ChapterTitles, PlacesTheEntriesBeforeAnAnchorPageThatIsDamaged) {
   }
 }
 
-// Contents that need more than one reading of the ids, and saved places in
-// several groups: an entry for every tenth id of 1,200, one whose id the
-// chapter lacks, and one whose id is after the chapter's last block.
+// Contents that need several passes over the ids, and several groups of saved
+// places. The chapter does not have the id of one entry, and the id of another
+// is after the last block.
 struct ManyEntries {
   ManyEntries() : chapter(WithIds(kIds)), contents(EntriesFor(kEntries, kIds / kEntries)) {
     static_assert(kEntries > 2 * ChapterTitles::kMostGathered);
@@ -524,7 +516,7 @@ TEST(ChapterTitles, SavesThePlaceOfEveryIdItFindsForTheImporter) {
   ASSERT_GT(plain.AnchorPages(), 2U);
   ChapterTitles titles;
   const std::size_t reads = book.Find(titles, 0, {}, -1, Places::kSave);
-  // Three readings of the ids, an anchor page across two blocks each time.
+  // Three passes, each with up to two reads for an anchor page.
   EXPECT_LE(reads, 10U + (6 * plain.AnchorPages()));
   EXPECT_LE(book.mostInStep, 2U);
   for (std::size_t entry = 0; entry < many.contents.size(); ++entry) {
@@ -550,8 +542,8 @@ TEST(ChapterTitles, TitlesNoPageOfAChaptersStartByAnEntryWhoseIdTheStartDoesNotH
     book.Find(titles, 0, {});
     const bool started = state == bn::epub::ChapterState::kStarted;
     EXPECT_EQ(titles.OfStart(), started);
-    // Page 1, and a page after the id. In a whole chapter that lacks an id, the
-    // entry is placed at the chapter's beginning, after the others there.
+    // In a whole chapter, the entry with the missing id is at the chapter's
+    // start, but the entry without an id takes precedence over it.
     ASSERT_TRUE(titles.Serves(0, {}));
     EXPECT_EQ(titles.EntryAt({}), std::optional<std::size_t>{0});
     book.Find(titles, 0, {.block = 4, .into = 0});
@@ -559,7 +551,7 @@ TEST(ChapterTitles, TitlesNoPageOfAChaptersStartByAnEntryWhoseIdTheStartDoesNotH
     titles.Forget();
     EXPECT_FALSE(titles.OfStart());
   }
-  // Only entries that the start does not have: none of them titles it.
+  // The start does not have the id of any entry, so no entry titles it.
   chapter.state = bn::epub::ChapterState::kStarted;
   Book book({chapter}, {{.document = 0, .id = "after", .label = "After it"}});
   ChapterTitles titles;
@@ -597,8 +589,7 @@ TEST(ChapterTitles, LooksInTheChapterOnlyForTheIdsWithNoSavedPlace) {
     return reads;
   };
   const std::size_t saved = same(700);
-  // A group of saved places that is damaged: its entries are found in the
-  // chapter again.
+  // Damages a group of saved places, so that the search needs the anchor pages.
   auto& bytes = book.storage.entries.at(book.shelf.BundlePath() + ".toc").data;
   ASSERT_EQ(bytes.size(), 6U * 512);
   bytes[(3 * 512) + 100] ^= 1U;
@@ -606,8 +597,7 @@ TEST(ChapterTitles, LooksInTheChapterOnlyForTheIdsWithNoSavedPlace) {
   EXPECT_LE(same(700), saved + 2 + (2 * plain.AnchorPages()));
   bytes[(3 * 512) + 100] ^= 1U;
 
-  // With every place saved, no anchor page is read: the last one, damaged,
-  // costs nothing.
+  // The damage to the last anchor page has no effect if every place is saved.
   book.Spoil("p1199");
   {
     ChapterTitles titles;
@@ -620,7 +610,7 @@ TEST(ChapterTitles, LooksInTheChapterOnlyForTheIdsWithNoSavedPlace) {
 }
 
 TEST(ChapterTitles, KeepsThePageCountSavedForAnEntryWhereThePlaceIsTheSame) {
-  // The importer has imported the chapter again, with the same result.
+  // The second search does what a second import with the same result would do.
   Book book({WithIds(30)}, EntriesFor(30));
   constexpr bn::reader::PaginationKey kKey{.layout = 11, .chapter = 7};
   constexpr std::size_t kEntry = 25;

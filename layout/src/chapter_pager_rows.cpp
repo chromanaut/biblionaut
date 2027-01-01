@@ -428,6 +428,8 @@ void ChapterPager::RowOver() noexcept {
           lines_[count_ + at].top += top_.Top();
         }
         count_ += rowLines_;
+      } else {
+        lostBelow_ = true;
       }
       block_ = row_.last;
       if (over_ || block_ + 1 >= reader_.Blocks()) {

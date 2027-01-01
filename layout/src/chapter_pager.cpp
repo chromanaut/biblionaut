@@ -91,6 +91,7 @@ PagerStatus ChapterPager::Begin(Job job, std::uint16_t pageHeight) noexcept {
   rowGoesInOrder_ = false;
   rowSeeking_ = false;
   pastAsked_ = false;
+  continues_ = false;
   if (lines_.size() < kMinLines) {
     return Fail(PagerStatus::kNoMemory);
   }
@@ -133,6 +134,7 @@ void ChapterPager::Done() noexcept {
 }
 
 void ChapterPager::Forget() noexcept {
+  continues_ = false;
   known_.Forget();
   cursor_.Lost();
   pictures_ = {};
@@ -146,6 +148,10 @@ void ChapterPager::Forget() noexcept {
 }
 
 PagerStatus ChapterPager::BeginDown(ChapterPlace first, std::uint16_t pageHeight) noexcept {
+  if (CanContinue(first, pageHeight)) {
+    ContinueDown();
+    return status_;
+  }
   if (const PagerStatus status = Begin(Job::kDown, pageHeight); status != PagerStatus::kOk) {
     return status;
   }
@@ -755,6 +761,11 @@ void ChapterPager::FeedStep() noexcept {
   }
   if (stop_) {
     BlockOver(false);
+  } else if (over_) {
+    // The page is full, and the next page can continue in the same block.
+    blockEnded_ = false;
+    nextFeed_ = feed_;
+    FinishDown();
   }
 }
 
@@ -948,6 +959,7 @@ void ChapterPager::BlockOver(bool whole) noexcept {
           Offer(pending_);
         }
       }
+      blockEnded_ = true;
       if (over_ || block_ + 1 >= reader_.Blocks()) {
         FinishDown();
       } else {
@@ -979,15 +991,21 @@ void ChapterPager::BlockOver(bool whole) noexcept {
 
 // ---- Down from a line ----
 
-void ChapterPager::BeginFillingDown(ChapterPlace first) noexcept {
+void ChapterPager::ClearPageDown(ChapterPlace first) noexcept {
   job_ = Job::kDown;
   (void)top_.Begin(pageHeight_);
   fillFirst_ = first;
   count_ = 0;
+  below_ = 0;
+  lostBelow_ = false;
   over_ = false;
   hasRefused_ = false;
   forced_ = false;
   hasPending_ = false;
+}
+
+void ChapterPager::BeginFillingDown(ChapterPlace first) noexcept {
+  ClearPageDown(first);
   if (first.block >= reader_.Blocks()) {
     FinishDown();
     return;
@@ -997,16 +1015,23 @@ void ChapterPager::BeginFillingDown(ChapterPlace first) noexcept {
 }
 
 void ChapterPager::Offer(const ChapterLine& line) noexcept {
-  if (over_) {
+  if (over_ || !OfferDown(line, count_ == lines_.size())) {
+    KeepBelow(line);
     return;
   }
-  if (OfferDown(line, count_ == lines_.size())) {
-    lines_[count_] = line;
-    lines_[count_].top = top_.Top();
-    ++count_;
+  lines_[count_] = line;
+  lines_[count_].top = top_.Top();
+  ++count_;
+}
+
+void ChapterPager::KeepBelow(const ChapterLine& line) noexcept {
+  const std::size_t at = std::size_t{count_} + below_;
+  if (at >= lines_.size()) {
+    lostBelow_ = true;
     return;
   }
-  stop_ = true;
+  lines_[at] = line;
+  ++below_;
 }
 
 bool ChapterPager::OfferDown(const ChapterLine& line, bool forced) noexcept {
@@ -1041,6 +1066,40 @@ void ChapterPager::FinishDown() noexcept {
   page_.height = top_.Height();
   page_.lines = lines;
   Done();
+  // The next page cannot continue with a table row that moved to it, because the
+  // chooser takes a row as one line, and the records hold the lines of its
+  // cells.
+  const auto below = lines_.subspan(lines, count_ + below_ - lines);
+  const auto inRow = [](const ChapterLine& line) { return line.room != 0; };
+  continues_ = over_ && !lostBelow_ && std::ranges::none_of(below, inRow);
+  uses_ = UsesNow();
+}
+
+bool ChapterPager::CanContinue(ChapterPlace first, std::uint16_t pageHeight) const noexcept {
+  return continues_ && job_ == Job::kNone && first == page_.next && pageHeight == pageHeight_ && uses_ == UsesNow();
+}
+
+void ChapterPager::ContinueDown() noexcept {
+  const std::uint32_t from = page_.lines;
+  const std::uint32_t to = count_ + below_;
+  asked_ = page_.next;
+  page_ = ChapterPage{};
+  step_ = StepWork{};
+  continues_ = false;
+  ClearPageDown(asked_);
+  // Each line moves toward the start of the records, so none overwrites a line
+  // that has not moved yet.
+  for (std::uint32_t at = from; at < to; ++at) {
+    const ChapterLine line = lines_[at];
+    Offer(line);
+  }
+  if (over_ || (blockEnded_ && block_ + 1 >= reader_.Blocks())) {
+    FinishDown();
+  } else if (blockEnded_) {
+    StartBlock(block_ + 1);
+  } else {
+    feed_ = nextFeed_;
+  }
 }
 
 std::uint32_t ChapterPager::RecordsOf(std::uint32_t lines) const noexcept {

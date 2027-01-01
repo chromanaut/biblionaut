@@ -85,6 +85,7 @@ SegmentReader::SegmentReader(std::span<std::uint8_t> page) noexcept
     : page_(page.size() >= kPage ? page.first(kPage) : std::span<std::uint8_t>()) {}
 
 void SegmentReader::Close() noexcept {
+  ++uses_;
   file_ = nullptr;
   open_ = false;
   job_ = Job::kNone;
@@ -124,6 +125,7 @@ void SegmentReader::GiveUp() noexcept {
 }
 
 bool SegmentReader::ReadAt(std::uint32_t offset, std::span<std::uint8_t> dst) noexcept {
+  ++uses_;
   // The read may overwrite the index page in page_.
   indexInHand_ = false;
   const std::uint64_t at = std::uint64_t{segmentOffset_} + offset;
@@ -873,6 +875,7 @@ SegmentStatus SegmentReader::Seek(const SegmentPlace& place) noexcept {
   if (!open_ || job_ != Job::kNone || !place.found || place.atEnd || place.offset >= directoryOffset_) {
     return SegmentStatus::kMisused;
   }
+  ++uses_;
   position_ = place.offset;
   blockIndex_ = place.block;
   charactersBefore_ = place.charactersBefore;
@@ -885,6 +888,7 @@ SegmentStatus SegmentReader::SeekStart() noexcept {
   if (!open_ || job_ != Job::kNone) {
     return SegmentStatus::kMisused;
   }
+  ++uses_;
   position_ = 0;
   blockIndex_ = 0;
   charactersBefore_ = 0;

@@ -30,6 +30,7 @@
 #include "input_fakes.h"
 #include "layout/chapter_lines.h"
 #include "layout/face_setting.h"
+#include "layout/paragraph_setter.h"
 #include "reader/page_preparation.h"
 #include "storage_fakes.h"
 #include "ui/glyph_panel.h"
@@ -562,6 +563,43 @@ TEST(PageFinder, ResumesCountingTheSamePageAfterYieldingToInput) {
   ASSERT_TRUE(input.Next(event));
   ASSERT_EQ(fixture.finder.CountStep({}, {fixture.clock, UINT64_MAX, &input}), PageFinder::Counted::kPage);
   EXPECT_EQ(fixture.finder.CountedPage().next, next);
+}
+
+TEST(PageFinder, CountsAChaptersPagesLayingOutEachBlockOnce) {
+  // Each paragraph has seven lines, and a page has five.
+  std::string text;
+  for (int i = 0; i < 48; ++i) {
+    text += "abcde ";
+  }
+  BookChapter chapter;
+  for (int i = 0; i < 10; ++i) {
+    chapter.blocks.push_back(BookParagraph(text));
+  }
+  Fixture fixture;
+  fixture.Open({chapter});
+  // The setter counts the blocks that the pager passes to it.
+  const bn::layout::ParagraphSetter* const setter = fixture.finder.LendSetter();
+  ASSERT_NE(setter, nullptr);
+  fixture.finder.Go({.chapter = 0, .entry = Entry::kStart, .place = {}, .direction = 1});
+  ASSERT_EQ(fixture.Look(), Found::kPage);
+  fixture.finder.AheadStep(0, fixture.finder.Page().next, {fixture.clock, UINT64_MAX});
+  fixture.finder.CopyAhead();
+  ASSERT_TRUE(fixture.finder.CanCount(0));
+
+  const std::uint32_t before = setter->Uses();
+  ChapterPlace from;
+  int pages = 0;
+  while (from != fixture.finder.End()) {
+    PageFinder::Counted counted = PageFinder::Counted::kMore;
+    while (counted == PageFinder::Counted::kMore) {
+      counted = fixture.finder.CountStep(from, {fixture.clock, UINT64_MAX});
+    }
+    ASSERT_EQ(counted, PageFinder::Counted::kPage);
+    from = fixture.finder.CountedPage().next;
+    ++pages;
+  }
+  EXPECT_EQ(pages, 14);
+  EXPECT_EQ(setter->Uses() - before, 10U);
 }
 
 TEST(PagePreparation, PausesCountingAtTheBudgetAndKeepsThePreparedLayout) {

@@ -195,7 +195,12 @@ The pager reads a block from its head to its end, and can continue from there wi
 To reach any other block, it uses the chapter's index.
 `BlockCursor` (`layout/block_cursor.h`) moves the segment reader between blocks, also for the [page drawer](page-drawer.md).
 
-- **A page that begins partway down a block.**
+- **A page that begins where the previous page ended.**
+  The pager continues from the previous page.
+  The line records after that page's own hold the lines that did not fit, and the pager offers those to the page chooser first.
+  Then it passes the rest of the block to the setter.
+  So when the viewer counts a chapter's pages from the first to the last, the pager lays out each block once.
+- **Any other page that begins partway down a block.**
   The pager lays out the block from its start, and skips the lines above the page.
   The maximum length of a block therefore limits this work.
 - **A page filled up.**
@@ -214,7 +219,22 @@ To reach any other block, it uses the chapter's index.
   Reading a size from the chapter's directory displaces the text in the segment reader's buffer.
   The pager remembers the last few sizes, because a book often repeats a small icon.
 
-The caller must call `Forget()` when the segment reader opens another chapter or the setting's measures change, because the pager would otherwise use what it remembers of the old chapter or measures.
+The caller must call `Forget()` when the segment reader opens another chapter, or when the setting's measures or hyphenators change.
+Otherwise, the pager would use what it remembers of the old chapter or the old measures.
+
+### Continuing from the previous page
+
+Between two pages, other code can use the segment reader, the setter, and the setting.
+For example, the page drawer reads the page's text.
+Each of the three counts its uses (`Uses()`), and the pager stores the counts at the end of each page.
+If a count has changed since then, or if the caller requests another page height, the pager lays out the block again from its start.
+The caller gets the same page either way.
+
+The pager also lays out the block again in two cases in which it cannot keep the lines below the page:
+
+- The records have no room for all the lines.
+- A table row laid out side by side did not fit.
+  The chooser takes the row as one line, but the records hold the lines of its cells.
 
 ### A font for a whole paragraph
 
@@ -233,7 +253,7 @@ A paragraph that the pager does not offer keeps the setting's usual font.
   The caller provides all of it: the setter with its memory, the entries for `PageFromBottom`, and the line records.
 - **Lines that the page does not show.**
   The pager may lay out text above the page's first line and below its last line.
-  For a page filled down, this is at most `kMostUnshownDown` characters.
+  For a page filled down, this is at most `kMostUnshownDown` characters, and less if the page continues from the previous one.
   For any other page, it is at most `kMostUnshown` characters, and the pager also lays out the page's own lines twice.
   Lines that move to the next page together, and rows that the pager lays out again in order, add to this.
   Laying out text takes about 15 µs per character on an X4, so a full block takes about an eighth of a second.
@@ -242,6 +262,7 @@ A paragraph that the pager does not offer keeps the setting's usual font.
   If they run out, the page is shorter than it could be and `ChapterPage::cutShort` is true, but no line is lost: the lines that did not fit are on the next or the previous page.
 - **A step** makes at most one call to the segment reader that reads, or one call to the setter that lays out text.
   `LastStep()` reports what it did.
+  A page that continues from the previous one may need no step, if the lines kept for it fill the page.
 - **Damaged chapters.**
   Every failure is a status, and no bytes can make a page of several lines higher than the page height that the caller requested.
   If a damaged index makes the two passes of a page filled up read different lines, the pager drops lines from the top until the rest fit, and sets `cutShort`.

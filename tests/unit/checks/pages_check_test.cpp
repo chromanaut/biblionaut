@@ -227,15 +227,25 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndLogsTheResults) {
     EXPECT_EQ(figures.cutShort, 0U) << name;
     EXPECT_GT(figures.us, figures.cardUs) << name;
     EXPECT_GT(figures.reads, 0U) << name;
-    EXPECT_EQ(figures.steps, figures.readerCalls + figures.setterCalls) << name;
+    // A step makes one call. If the lines kept from the previous page fill a
+    // page, its only step makes none.
+    const std::uint64_t calls = figures.readerCalls + figures.setterCalls;
+    EXPECT_GE(figures.steps, calls) << name;
+    EXPECT_LE(figures.steps, calls + (ways[i] == Way::kDown ? figures.pages : 0U)) << name;
     EXPECT_GE(figures.linesSet, figures.lines) << name;
     EXPECT_GE(figures.blocksSet, blocks) << name;
-    // The pager reaches the first block of a page through the index or a
-    // location that it remembered. For a block that covers several pages, it
-    // uses the location for every page after the first.
     EXPECT_GT(figures.blocksFound, 0U) << name;
-    EXPECT_GT(figures.blocksKnown, 0U) << name;
-    EXPECT_GE(figures.blocksFound + figures.blocksKnown, figures.pages) << name;
+    if (ways[i] == Way::kDown) {
+      // Each page continues from the previous one. So the pager looks for only
+      // the first block of each chapter, and three chapters have blocks.
+      EXPECT_EQ(figures.blocksFound + figures.blocksKnown, 3U);
+    } else {
+      // The pager reaches the first block of a page through the index or a
+      // location that it remembered. For a block that covers several pages, it
+      // uses the location for every page after the first.
+      EXPECT_GT(figures.blocksKnown, 0U) << name;
+      EXPECT_GE(figures.blocksFound + figures.blocksKnown, figures.pages) << name;
+    }
     EXPECT_GE(figures.charactersSet, figures.charactersShown) << name;
     std::uint64_t counted = 0;
     for (const std::uint32_t pages : figures.within) {
@@ -272,7 +282,7 @@ TEST(PagesCheck, GoesThroughEveryChapterOfABundleEachWayAndLogsTheResults) {
   EXPECT_EQ(fixture.Recorded(bn::reader::kSpanPagesCheck), std::vector<std::uint32_t>{1});
 }
 
-TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
+TEST(PagesCheck, SetsABlockOnceOnTheWayDownAndAgainForEveryPageOnTheOtherWays) {
   CheckFixture fixture;
   // Makes a block of nearly the maximum length. Seven words with their spaces
   // have 38 characters. The paragraph's end has four more, and the block also
@@ -283,23 +293,26 @@ TEST(PagesCheck, SetsABlockFromItsStartForEveryPageFurtherDownIt) {
   fixture.check->Begin();
   fixture.RunToTheEnd();
   ASSERT_EQ(fixture.check->CurrentState(), State::kPassed) << fixture.AllLines();
+  // On the way down, each page continues from the previous one.
+  const std::uint64_t characters = fixture.check->LastBundle().characters;
   const PagesCheck::WayFigures& down = fixture.Figures(Way::kDown);
   ASSERT_GT(down.pages, 4U);
-  // The check lays out the block once for each page, up to the end of the page.
-  EXPECT_EQ(down.blocksSet, down.pages);
-  EXPECT_GT(down.charactersShown, fixture.check->LastBundle().characters * 9 / 10);
-  EXPECT_GT(down.charactersSet, (down.pages / 2) * down.charactersShown / 2);
-  // On the way up, the check lays out the block twice for each page: first to
-  // find where the page begins, and then for its lines.
-  const PagesCheck::WayFigures& up = fixture.Figures(Way::kUp);
-  EXPECT_GT(up.blocksSet, down.blocksSet);
-  EXPECT_GT(up.charactersSet, down.charactersSet);
-  // The slowest page begins far into the block, because the check lays out the
-  // block from its start each time.
-  EXPECT_EQ(down.longestChapter, 0U);
-  EXPECT_EQ(down.longestAt.block, 0U);
-  EXPECT_GT(down.longestAt.into, down.charactersShown / 2);
-  EXPECT_EQ(down.longestBlocksSet, 1U);
+  EXPECT_EQ(down.blocksSet, 1U);
+  EXPECT_EQ(down.charactersSet, characters);
+  EXPECT_GT(down.charactersShown, characters * 9 / 10);
+  // On the other ways, the pager lays out the block from its start twice for
+  // most pages: first to find where the page begins, and then for its lines.
+  for (const Way way : {Way::kUp, Way::kEntered}) {
+    const PagesCheck::WayFigures& figures = fixture.Figures(way);
+    const std::string name = PagesCheck::WayName(way);
+    EXPECT_GT(figures.blocksSet, figures.pages) << name;
+    EXPECT_GT(figures.charactersSet, (figures.pages / 2) * characters / 2) << name;
+  }
+  // So the slowest page that the third way enters is far into the block.
+  const PagesCheck::WayFigures& entered = fixture.Figures(Way::kEntered);
+  EXPECT_EQ(entered.longestChapter, 0U);
+  EXPECT_EQ(entered.longestAt.block, 0U);
+  EXPECT_GT(entered.longestAt.into, characters / 2);
 }
 
 TEST(PagesCheck, HyphenatesWithTheBuiltInTableItIsGiven) {

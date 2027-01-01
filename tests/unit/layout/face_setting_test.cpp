@@ -969,6 +969,24 @@ TEST_F(FaceSettingTest, LeavesNoNumberWithAFaceAfterForgetting) {
   EXPECT_EQ(setting_.FacesSet(), 3U);
 }
 
+TEST_F(FaceSettingTest, CountsTheCallsThatEndItsBlock) {
+  ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
+  const SegmentBlock block = BlockOfSize(1000);
+  const std::uint32_t before = setting_.Uses();
+  BlockOf(block);
+  EXPECT_EQ(setting_.Uses(), before + 1);
+  static_cast<void>(setting_.LineIn({FaceRole::kSans}, kRegular, 20));
+  EXPECT_EQ(setting_.Uses(), before + 2);
+  setting_.Forget();
+  EXPECT_EQ(setting_.Uses(), before + 3);
+  // The calls after BlockOf() belong to its block, so the setting does not count
+  // them.
+  BlockOf(block);
+  NumberFor(block, RunOf(CssFamilyClass::kUnset, bn::epub::kTextBold));
+  static_cast<void>(setting_.MeasurePicture(block, {}));
+  EXPECT_EQ(setting_.Uses(), before + 4);
+}
+
 TEST_F(FaceSettingTest, ForgetsThePreviousChoicesFacesWhenChoosingAgain) {
   ASSERT_TRUE(setting_.Choose(Choices(FaceRole::kSerif, 20)));
   EXPECT_EQ(RunWidth(RunOf(CssFamilyClass::kUnset)), WidthIn(kSerif, kRegular, 20));

@@ -342,6 +342,8 @@ class FaceSetting final : public BlockSetting {
   PictureMeasures MeasurePicture(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept override;
   InlinePicture MeasureInline(const epub::SegmentBlock& block, const DeclaredPicture& picture,
                               std::uint16_t style) noexcept override;
+  // Returns the number of calls of MeasureBlock(), LineIn(), and Forget().
+  std::uint32_t Uses() const noexcept override { return uses_; }
 
   // Counts for diagnostics. FacesSet() counts how often the setting assigned a
   // face to a number. The others count the runs that did not get their own
@@ -449,6 +451,7 @@ class FaceSetting final : public BlockSetting {
   std::uint32_t facesSet_ = 0;
   std::uint32_t runsGivenUp_ = 0;
   std::uint32_t runsNotHeld_ = 0;
+  std::uint32_t uses_ = 0;
 };
 
 }  // namespace bn::layout

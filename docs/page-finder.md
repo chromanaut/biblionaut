@@ -117,6 +117,8 @@ If the reader presses Down instead, the finder returns the next page from its co
 
 `CountStep()` lays out the page of the open chapter that begins at a given place, and `CountedPage()` returns it.
 [Page preparation](page-preparation.md) collects these pages in a `PageCount`.
+Each counted page begins where the previous one ended, so the pager [continues from it](chapter-pager.md#continuing-from-the-previous-page) and lays out each block once.
+If the viewer draws a page between two of them, the pager lays out the current block again.
 This work also needs a free pager (`CanCount()`), and discards the previous page if it is laid out ahead.
 So the viewer counts before it lays out the previous page.
 

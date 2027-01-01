@@ -275,6 +275,9 @@ class ParagraphSetter final : private LineSink {
   // Returns the most work that one call has done on this paragraph
   // (MostWorkFor()).
   std::uint32_t MostWork() const noexcept { return mostWork_; }
+  // Returns how many paragraphs the setter has begun since construction. If the
+  // number has not changed, no other code has begun a paragraph.
+  std::uint32_t Uses() const noexcept { return uses_; }
   // Returns the breaker, for its figures about the paragraph.
   const LineBreaker& Breaker() const noexcept { return breaker_; }
 
@@ -399,6 +402,7 @@ class ParagraphSetter final : private LineSink {
   std::uint32_t at_ = 0;    // Bytes of text accepted so far.
   std::uint32_t work_ = 0;  // The work of the call in progress.
   std::uint32_t mostWork_ = 0;
+  std::uint32_t uses_ = 0;
   std::uint32_t linesCutShort_ = 0;
   std::uint32_t lastResortCuts_ = 0;
   std::uint32_t wordsAsked_ = 0;

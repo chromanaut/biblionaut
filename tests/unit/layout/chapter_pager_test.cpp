@@ -286,6 +286,8 @@ class Rules final : public BlockSetting {
             .height = picture.file->height};
   }
 
+  std::uint32_t Uses() const noexcept override { return static_cast<std::uint32_t>(blocksAsked); }
+
   int width = 1200;  // The width of a page's text, in quarters of a pixel.
   std::uint16_t usualLineHeight = 20;
   std::uint16_t unknownPicture = 100;
@@ -3284,8 +3286,10 @@ TEST(ChapterPager, RemembersWhatABlockPassesToTheNextBlock) {
   EXPECT_EQ(f.pager.BlocksFound(), 1U);
   EXPECT_EQ(f.pager.BlocksKnown(), 1U);
   EXPECT_EQ(f.pager.BlocksSet(), 31U);  // The page's 30 blocks, and the next block, which does not fit.
-  // The next page begins where this page ends. The pager remembers what the
-  // previous block passes on, and the location of the first block.
+  // Other code uses the segment reader, so the next page cannot continue from
+  // this page. The pager remembers what the previous block passes on, and the
+  // location of the first block.
+  ASSERT_EQ(f.reader.SeekStart(), SegmentStatus::kOk);
   (void)f.Down(page.page.next);
   EXPECT_EQ(f.pager.HeadsRead(), 1U);
   EXPECT_EQ(f.pager.BlocksFound(), 1U);
@@ -3599,6 +3603,235 @@ TEST(ChapterPager, LetsOtherCodeUseTheSegmentReaderBetweenOnePageAndTheNext) {
   for (std::size_t i = 0; i < six.size(); ++i) {
     ExpectSameLine(six[i], all[at + i], "block 6, line " + std::to_string(i));
   }
+}
+
+// ---- A page that continues from the previous page ----
+
+TEST(ChapterPager, LaysOutEachCharacterOnceIfEachPageBeginsWhereTheLastEnds) {
+  // Some paragraphs are several pages long, and some pages have several
+  // paragraphs.
+  Chapter chapter;
+  std::size_t characters = 0;
+  for (std::uint32_t i = 0; i < 40; ++i) {
+    const std::string text = WordsFrom(i, i % 8 == 0 ? 3000 : 150);
+    characters += text.size();
+    chapter.push_back(Paragraph(text));
+  }
+  PagerFixture f;
+  f.pageHeight = 200;
+  f.Write(chapter);
+  const Lines all = f.ByHand();
+  std::size_t pages = 0;
+  for (std::size_t first = 0; first < all.size(); ++pages) {
+    const std::size_t end = DownByHand(all, first, f.pageHeight);
+    const ChapterPlace place = all[first].Place();
+    ExpectPage(f.Down(place), all, first, end, true, f.Blocks(), Named("the page from", place));
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+    first = end;
+  }
+  ASSERT_GT(pages, 40U);
+  EXPECT_EQ(f.pager.CharactersSet(), characters);
+  EXPECT_EQ(f.pager.BlocksSet(), f.Blocks());
+}
+
+TEST(ChapterPager, LaysOutABlockAgainOnlyIfItCannotContinueFromThePreviousPage) {
+  class Ignored final : public bn::layout::TextLineSink {
+   public:
+    void OnLine(const bn::layout::TextLine& /*line*/) noexcept override {}
+  };
+  struct Case {
+    const char* between = "";  // The event between the first page and the second.
+    bool again = false;        // Whether the pager must then lay out the block again from its start.
+    void (*act)(PagerFixture& f) = nullptr;
+  };
+  const std::array<Case, 8> cases{{
+      {.between = "nothing", .again = false, .act = [](PagerFixture&) {}},
+      {.between = "GiveUp() with no work under way", .again = false, .act = [](PagerFixture& f) { f.pager.GiveUp(); }},
+      {.between = "a search with the segment reader",
+       .again = true,
+       .act = [](PagerFixture& f) { EXPECT_EQ(f.reader.FindBlock(1), SegmentStatus::kOk); }},
+      {.between = "another paragraph in the setter",
+       .again = true,
+       .act =
+           [](PagerFixture& f) {
+             Ignored sink;
+             bn::layout::ParagraphSettings settings;
+             settings.widths.rest = 500;
+             EXPECT_EQ(f.setter.Begin(settings, f.face, sink), ParagraphStatus::kOk);
+           }},
+      {.between = "another block in the setting",
+       .again = true,
+       .act =
+           [](PagerFixture& f) {
+             BlockMeasures measures;
+             f.rules.MeasureBlock({}, measures);
+           }},
+      {.between = "Forget()", .again = true, .act = [](PagerFixture& f) { f.pager.Forget(); }},
+      {.between = "UseParagraphSource()",
+       .again = true,
+       .act = [](PagerFixture& f) { f.pager.UseParagraphSource(nullptr); }},
+      {.between = "another page height", .again = true, .act = [](PagerFixture& f) { f.pageHeight = 300; }},
+  }};
+  for (const Case& given : cases) {
+    SCOPED_TRACE(given.between);
+    PagerFixture f;
+    f.pageHeight = 200;
+    f.Write({Paragraph(WordsFrom(3, 3000)), Paragraph("After.")});
+    const Lines all = f.ByHand();
+    const std::size_t second = DownByHand(all, 0, f.pageHeight);
+    ExpectPage(f.Down({0, 0}), all, 0, second, true, f.Blocks(), "the first page");
+    EXPECT_EQ(f.pager.BlocksSet(), 1U);
+    given.act(f);
+    const std::size_t third = DownByHand(all, second, f.pageHeight);
+    ExpectPage(f.Down(all[second].Place()), all, second, third, true, f.Blocks(), "the second page");
+    EXPECT_EQ(f.pager.BlocksSet(), given.again ? 2U : 1U);
+  }
+}
+
+TEST(ChapterPager, NeedsNoStepForAPageThatTheLinesBelowThePreviousPageFill) {
+  // A page has one line, and the setter often returns several lines at once.
+  PagerFixture f;
+  f.pageHeight = 20;
+  f.Write({Paragraph(WordsFrom(3, 3000))});
+  const Lines all = f.ByHand();
+  std::size_t inHand = 0;
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    const std::size_t steps = f.stepsTaken;
+    const PagerFixture::Got got = f.Down(all[i].Place());
+    ASSERT_EQ(got.lines.size(), 1U);
+    ExpectSameLine(got.lines[0], all[i], "line " + std::to_string(i));
+    // The fixture counts the call that returns false.
+    inHand += f.stepsTaken == steps + 1 ? 1 : 0;
+  }
+  EXPECT_GT(inHand, all.size() / 2);
+}
+
+TEST(ChapterPager, LaysOutARowAgainOnTheNextPageAndThenContinuesFromThatPage) {
+  // Three rows fill a page. Either the fourth row does not fit, or the paragraph
+  // below the third row does not fit and is kept with that row.
+  for (const std::uint16_t rows : {std::uint16_t{4}, std::uint16_t{3}}) {
+    SCOPED_TRACE(rows);
+    PagerFixture f;
+    f.pageHeight = 60;
+    Chapter chapter;
+    for (std::uint16_t row = 0; row < rows; ++row) {
+      chapter.push_back(Cell("left", row, 0));
+      chapter.push_back(Cell("right", row, 1));
+    }
+    chapter.push_back(Paragraph("Below.", StyleThat({.breaking = bn::epub::kBreakKeepWithPrevious})));
+    chapter.push_back(Paragraph(WordsFrom(3, 600)));
+    f.Write(chapter);
+    const PagerFixture::Got first = f.Down({});
+    ASSERT_EQ(first.status, PagerStatus::kOk);
+    const std::uint32_t lastRow = (rows - 1U) * 2;
+    EXPECT_EQ(first.page.next, (ChapterPlace{.block = lastRow, .into = 0}));
+
+    const PagerFixture::Got second = f.Down(first.page.next);
+    ASSERT_EQ(second.status, PagerStatus::kOk);
+    ASSERT_EQ(second.lines.size(), 4U);
+    // The cells are side by side, above the paragraphs.
+    EXPECT_EQ(second.lines[0].top, 0U);
+    EXPECT_EQ(second.lines[1].top, 0U);
+    EXPECT_GT(second.lines[1].left, second.lines[0].left);
+    EXPECT_EQ(second.lines[2].top, 20U);
+    EXPECT_EQ(second.lines[3].top, 40U);
+
+    const auto blocksSet = f.pager.BlocksSet();
+    const PagerFixture::Got third = f.Down(second.page.next);
+    ASSERT_EQ(third.status, PagerStatus::kOk);
+    EXPECT_EQ(third.page.first, second.page.next);
+    EXPECT_EQ(third.page.first.block, lastRow + 3);
+    EXPECT_EQ(f.pager.BlocksSet(), blocksSet);
+  }
+}
+
+TEST(ChapterPager, SharesItsSetterAndItsRecordsWithAnotherPager) {
+  PagerFixture f;
+  f.pageHeight = 200;
+  f.Write({Paragraph(WordsFrom(1, 3000)), Paragraph(WordsFrom(2, 3000)), Paragraph(WordsFrom(3, 3000))});
+  // The other pager has its own segment reader and setting, so only the setter's
+  // count shows that it has used the records.
+  alignas(4) std::array<std::uint8_t, 4096> page{};
+  SegmentReader reader{page};
+  const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(0);
+  ASSERT_TRUE(record.has_value());
+  ASSERT_EQ(reader.Open(f.file, *record), SegmentStatus::kOk);
+  Rules rules;
+  ChapterPager other{reader, f.setter, f.face, rules, f.entries, f.records};
+  const auto downOther = [&other, &f](ChapterPlace first) {
+    PagerFixture::Got got;
+    got.status = other.BeginDown(first, f.pageHeight);
+    while (other.Step()) {
+    }
+    got.page = other.Page();
+    got.lines.assign(other.Lines().begin(), other.Lines().end());
+    return got;
+  };
+  const Lines all = f.ByHand();
+  // One pager starts at the chapter's first line, and the other at block 1.
+  std::array<std::size_t, 2> firsts{0, LinesAbove(all, {.block = 1, .into = 0})};
+  for (int i = 0; i < 16; ++i) {
+    std::size_t& first = firsts[static_cast<std::size_t>(i % 2)];
+    const std::size_t end = DownByHand(all, first, f.pageHeight);
+    const ChapterPlace place = all[first].Place();
+    ExpectPage(i % 2 == 0 ? f.Down(place) : downOther(place), all, first, end, true, f.Blocks(),
+               Named("the page from", place));
+    first = end;
+  }
+}
+
+TEST(ChapterPager, LaysOutTheNextPageAgainAfterGivingItUpPartway) {
+  PagerFixture f;
+  f.pageHeight = 100;
+  f.Write({Paragraph(WordsFrom(3, 200)), Paragraph(WordsFrom(4, 900))});
+  const Lines all = f.ByHand();
+  const std::size_t second = DownByHand(all, 0, f.pageHeight);
+  const std::size_t third = DownByHand(all, second, f.pageHeight);
+  bool more = true;
+  // Most steps pass one word or one space to the setter.
+  for (int steps = 0; more; steps += 5) {
+    ASSERT_LT(steps, 5000);
+    SCOPED_TRACE(steps);
+    ExpectPage(f.Down({0, 0}), all, 0, second, true, f.Blocks(), "the first page");
+    ASSERT_EQ(f.pager.BeginDown(all[second].Place(), f.pageHeight), PagerStatus::kOk);
+    for (int step = 0; step < steps && more; ++step) {
+      more = f.pager.Step();
+    }
+    f.pager.GiveUp();
+    ExpectPage(f.Down(all[second].Place()), all, second, third, true, f.Blocks(), "the second page");
+    if (testing::Test::HasFailure()) {
+      return;
+    }
+  }
+}
+
+TEST(ChapterPager, OffersAParagraphToItsSourceOnceForAllItsPages) {
+  class Source final : public bn::layout::ParagraphSource {
+   public:
+    bn::layout::TextMeasure* Prepare(std::string_view /*text*/, std::uint16_t /*style*/) noexcept override {
+      ++offers;
+      return &measure;
+    }
+    int offers = 0;
+    MadeUpFace measure;
+  };
+  Source source;
+  PagerFixture f;
+  f.pageHeight = 200;
+  f.Write({Paragraph(WordsFrom(3, 3000))});
+  f.pager.UseParagraphSource(&source);
+  const Lines all = f.ByHand();
+  for (std::size_t first = 0; first < all.size();) {
+    const std::size_t end = DownByHand(all, first, f.pageHeight);
+    const ChapterPlace place = all[first].Place();
+    ExpectPage(f.Down(place), all, first, end, true, f.Blocks(), Named("the page from", place));
+    first = end;
+  }
+  EXPECT_EQ(source.offers, 1);
+  // The pager measured all the text with the source's measure.
+  EXPECT_EQ(f.face.BytesMeasured(), 0U);
 }
 
 // ---- Drop caps ----

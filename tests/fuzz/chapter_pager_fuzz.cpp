@@ -83,8 +83,10 @@
 //     lines of the chapter in order, and a page that the pager filled from the
 //     bottom up ends at the requested place.
 //   - From the chapter's first line, each page down begins where the previous
-//     page ended. The target stops after 80 pages, or once they have cost
-//     kMostWorkOfAKind, so it covers all but the longest chapters.
+//     page ended, so the pager continues from that page. Before about one page
+//     in four, the target uses an object that the pager uses too, so the pager
+//     must begin the block again. The target stops after 80 pages, or once they
+//     have cost kMostWorkOfAKind, so it covers all but the longest chapters.
 //   - With one bit of the chapter changed, the pager either reports that it
 //     could not read a block, or returns the same lines. Two things may differ:
 //     the space above the first line, and whether either of the first two lines
@@ -109,7 +111,9 @@
 //     the bottom up, its last line is in the block of the place or in the
 //     previous block. Its `next` is then the place, or the block after a table
 //     row if the page has the whole row that contains the place.
-//   - The page down from a page's `next` begins there.
+//   - The page down from a page's `next` begins there. It is the same page
+//     whether the pager continues from the previous page or begins the block
+//     again.
 
 #include <algorithm>
 #include <array>
@@ -232,6 +236,7 @@ class Rules final : public BlockSetting {
   }
 
   void MeasureBlock(const SegmentBlock& block, BlockMeasures& measures) noexcept override {
+    ++uses;
     const int rest =
         std::clamp<int>(width - Pixels(block.style.marginLeft) - Pixels(block.style.marginRight), 40, width);
     measures.restWidth = static_cast<std::uint16_t>(rest);
@@ -287,6 +292,9 @@ class Rules final : public BlockSetting {
     return {.drawn = true, .style = bn::layout::PictureStyle(across), .width = across, .height = picture.file->height};
   }
 
+  std::uint32_t Uses() const noexcept override { return uses; }
+
+  std::uint32_t uses = 0;
   int width = 1200;
   std::uint16_t usualLineHeight = 20;
   // The measures for the columns of a table. They are zero for a chapter that
@@ -296,6 +304,14 @@ class Rules final : public BlockSetting {
   std::uint16_t narrowestColumn = 0;
   std::uint16_t characterWidth = 0;
 };
+
+// ---- Choices that the seed makes ----
+
+// Returns a number below `limit`, and advances `state` to the next one.
+std::uint32_t Next(std::uint32_t& state, std::uint32_t limit) {
+  state = (state * 1664525U) + 1013904223U;
+  return (state >> 12U) % limit;
+}
 
 // ---- Lines ----
 
@@ -327,6 +343,15 @@ struct Got {
   ChapterPage page;
   Lines lines;
 };
+
+bool SamePage(const Got& got, const Got& want) {
+  const auto sameLine = [](const ChapterLine& line, const ChapterLine& other) {
+    return SameLine(line, other) && line.top == other.top && line.left == other.left && line.room == other.room;
+  };
+  return got.status == want.status && got.page.found == want.page.found && got.page.first == want.page.first &&
+         got.page.next == want.page.next && got.page.height == want.page.height &&
+         got.page.cutShort == want.page.cutShort && std::ranges::equal(got.lines, want.lines, sameLine);
+}
 
 // Gives the pager a second measure with the same widths for some paragraphs,
 // which must not change any line or page.
@@ -404,6 +429,37 @@ struct Desk {
   // whether the series has reached it.
   void Allow(std::uint64_t work) { allowed = Work() + work; }
   bool Spent() const { return Work() >= allowed; }
+
+  // Depending on `pick`, uses the segment reader, the setter, or the setting, as
+  // other code can between two pages, or makes the pager forget the chapter.
+  void UseBetweenPages(std::uint32_t pick) {
+    class Ignored final : public bn::layout::TextLineSink {
+     public:
+      void OnLine(const bn::layout::TextLine& /*line*/) noexcept override {}
+    };
+    switch (pick % 4U) {
+      case 0:
+        static_cast<void>(reader.FindCharacters(pick));
+        break;
+      case 1: {
+        Ignored sink;
+        bn::layout::ParagraphSettings settings;
+        settings.widths.rest = 300;
+        BN_FUZZ_CHECK(setter.Begin(settings, face, sink) == bn::layout::ParagraphStatus::kOk,
+                      "the setter does not begin another paragraph");
+        static_cast<void>(setter.AddText("the text of other code", 0));
+        break;
+      }
+      case 2: {
+        BlockMeasures measures;
+        rules.MeasureBlock({}, measures);
+        break;
+      }
+      default:
+        pager.Forget();
+        break;
+    }
+  }
 
   Got Down(ChapterPlace first) { return Result(pager.BeginDown(first, pageHeight)); }
   Got Up(ChapterPlace before) { return Result(pager.BeginUp(before, pageHeight)); }
@@ -882,7 +938,11 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
   // previous page.
   desk.Allow(kMostWorkOfAKind);
   std::vector<std::size_t> firsts;
+  std::uint32_t between = ~seed;
   for (std::size_t first = 0; first < all.size() && firsts.size() < 80 && (firsts.empty() || !desk.Spent());) {
+    if (Next(between, 4) == 0) {
+      desk.UseBetweenPages(Next(between, 4000));
+    }
     bool cutShort = false;
     const std::size_t end = DownByHand(all, first, pageHeight, most, cutShort);
     const Got got = desk.Down(all[first].Place());
@@ -902,10 +962,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
 
   // Requests pages up to places and around places that the seed chooses.
   std::uint32_t state = seed;
-  const auto next = [&state](std::uint32_t limit) {
-    state = (state * 1664525U) + 1013904223U;
-    return (state >> 12U) % limit;
-  };
+  const auto next = [&state](std::uint32_t limit) { return Next(state, limit); };
   desk.Allow(kMostWorkOfAKind);
   for (int trial = 0; trial < 6 && !desk.Spent(); ++trial) {
     const std::uint32_t pick = next(4);
@@ -1070,10 +1127,7 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
                   "a piece of work ended in a status it should not");
   };
   std::uint32_t state = seed;
-  const auto next = [&state](std::uint32_t limit) {
-    state = (state * 1664525U) + 1013904223U;
-    return (state >> 12U) % limit;
-  };
+  const auto next = [&state](std::uint32_t limit) { return Next(state, limit); };
   desk.Allow(kMostWorkOfAKind);
   for (int trial = 0; trial < 4 && !desk.Spent(); ++trial) {
     // Usually chooses one of the first blocks, because a short segment has only
@@ -1119,6 +1173,12 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
       BN_FUZZ_CHECK(pages == 0 || got.page.first == from ||
                         (got.page.first.block == from.block && got.lines[0].Is(bn::layout::kLineFirst)),
                     "a page does not begin where the one before it ended");
+      desk.UseBetweenPages(next(4000));
+      const Got again = desk.Down(from);
+      if (desk.gaveUp) {
+        return;
+      }
+      BN_FUZZ_CHECK(SamePage(got, again), "a page that continues differs from the page begun again");
     }
     from = got.page.next;
   }

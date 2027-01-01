@@ -74,6 +74,7 @@ For each target, the list below names the code that reads its input, and then wh
   The third reads the title, the author, and the cover alone, in no memory for the book's files.
   Where the first read the whole package file, the third succeeds, and each name that it gives is the first's.
   A cover that it finds is the first's too: the same entry of the ZIP file, with the same type and the same number among as many pictures.
+  Where the target builds the ZIP file, the third finds a cover wherever the first did, unless the package file has a `meta` after its first `item`: the metadata may then name the cover after the third has passed its picture.
 
 - `toc` feeds its input to `epub::TocReader` one step at a time, twice, with a handler that may request no more entries.
 
@@ -318,7 +319,7 @@ For each target, the list below names the code that reads its input, and then wh
   Each step makes at most one read, of at most eight records, and reading writes nothing and leaves no file open.
   A row is known if and only if its book is the open one or a whole record names it, and then it shows what the first such record holds, which the target works out itself, with zlib's CRC-32.
   Where the listing's EPUB has another size, the row shows nothing of the record.
-  The index asks for a title if and only if the book has no record or one of another EPUB, and it replaces such a record.
+  The index asks for a title if and only if the book has no record, or one of another EPUB, or one without a cover that other rules than the firmware's looked for, and it replaces such a record.
   That holds from the moment that the index reports the rows as known.
   A row has a cover if and only if a record written from the same EPUB names a file that a row can show, and reading where it is costs one read and gives what the record holds.
   Each write changes one record or adds one, and afterward nothing is left to save.

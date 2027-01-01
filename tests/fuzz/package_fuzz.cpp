@@ -55,7 +55,10 @@
 //     the book's files and reads no more from storage in a step. Where the
 //     first reading read the whole package file, this one ends well too, and
 //     each name that it gives is the one that the first gave. It leaves out
-//     only what comes after the end of the first metadata.
+//     only what comes after the end of the first metadata. A cover that it finds
+//     is the one that the first found, and it finds one wherever the first did,
+//     but for a book whose metadata may name the cover after a picture of the
+//     manifest (MayNameTheCoverLate()).
 
 #include <algorithm>
 #include <array>
@@ -172,9 +175,21 @@ Said ReadPackage(Reading& reading, std::size_t bookBytes) {
           .title = std::string(package.Title())};
 }
 
+// Whether the package file may name the cover after it has listed a picture, where
+// the reading of the names alone may have no cover. `texts` is the container's text
+// and then the package file's, because a container can name itself as the package
+// file; it is empty where the target does not know them. The target cannot tell in a
+// text of UTF-16, which has zero bytes.
+bool MayNameTheCoverLate(std::string_view texts) {
+  const std::size_t item = texts.find("item");
+  return item == std::string_view::npos || texts.find("meta", item) != std::string_view::npos ||
+         texts.find('\0') != std::string_view::npos;
+}
+
 // Reads the title, the author and the cover alone, through one file, and compares
 // them with what the reading of the whole package gave.
-void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, const Package& whole) {
+void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, const Package& whole,
+                std::string_view texts) {
   Reading reading(file, 0, parserBytes);
   BN_FUZZ_CHECK(reading.archive.Open(reading.book.directory) == ZipStatus::kOk || whole.Status() != PackageStatus::kOk,
                 "a book that was read could not be opened again");
@@ -204,6 +219,8 @@ void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, con
                     (package.Author().empty() || package.Author() == whole.Author()),
                 "the names read alone are not the package's");
   if (package.Cover() == nullptr) {
+    BN_FUZZ_CHECK(whole.Cover() == nullptr || MayNameTheCoverLate(texts),
+                  "the reading of the names alone missed the package's cover");
     return;
   }
   BN_FUZZ_CHECK(whole.Cover() != nullptr && whole.CoverType() == package.CoverType() &&
@@ -436,7 +453,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool made = (choices & 1U) == 0;
   std::vector<std::uint8_t> file;
   std::vector<std::uint8_t> reversed;
+  std::string texts;
   if (made) {
+    bn::fuzz::Input both = input;
+    static_cast<void>(both.Number16());
+    const std::span<const std::uint8_t> bytes = both.Rest();
+    texts.assign(bytes.begin(), bytes.end());
     bn::fuzz::Input again = input;
     reversed = MadeBook(again, choices ^ 0x20U);
     file = MadeBook(input, choices);
@@ -467,7 +489,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a book with no container has documents");
   }
 
-  CheckNames(file, kParserMemoryBytes[(choices >> 3U) & 1U], reading.package);
+  CheckNames(file, kParserMemoryBytes[(choices >> 3U) & 1U], reading.package, texts);
 
   const std::size_t used = reading.package.MemoryUsed();
   const std::vector<Answer> answers = CheckPaths(reading);

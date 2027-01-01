@@ -491,6 +491,101 @@ TEST(LibraryIndex, KnowsNoCoverOfAnEpubThatAnotherReplacedUntilItIsRead) {
   }
 }
 
+// Has the record at `at` in the file say that its cover was looked for under other
+// rules than the firmware's.
+void UseOtherCoverRules(Card& card, std::size_t at, std::uint8_t rules) {
+  constexpr bn::core::SlotKind kKind = {.magic = {'B', 'N', 'L', 'B'}, .version = bn::reader::kLibraryFormat};
+  constexpr std::size_t kAtCoverRules = 15;
+  Bytes bytes = card.storage.Contents(kFile);
+  const auto slot = bn::core::Slot(std::span(bytes).subspan(at * kRecord, kRecord));
+  EXPECT_EQ(slot[kAtCoverRules], bn::epub::kCoverRules);
+  LibraryRecord record;
+  std::uint32_t read = 0;
+  ASSERT_TRUE(LoadLibraryRecord(slot, record, read));
+  slot[kAtCoverRules] = rules;
+  SealSlot(kKind, read, slot);
+  card.storage.Put(kFile, bytes);
+}
+
+TEST(LibraryIndex, HasTheCoverLookedForAgainWhereARecordWithoutOneWasMadeUnderOtherRules) {
+  // A record that does not say which rules, and one of a newer firmware's.
+  for (const int rules : {0, bn::epub::kCoverRules + 1}) {
+    SCOPED_TRACE(rules);
+    Card card;
+    card.epubs = {{"covered.epub", {.bytes = 100, .modified = 1}},
+                  {"new.epub", {.bytes = 200, .modified = 2}},
+                  {"read.epub", {.bytes = 300, .modified = 3}},
+                  {"plain.epub", {.bytes = 400, .modified = 4}}};
+    const std::vector<std::string> names = {"covered.epub", "new.epub", "read.epub", "plain.epub"};
+    ASSERT_EQ(card.Leave("read.epub", "Read", Share{.percent = 60, .exact = true}), StorageStatus::kOk);
+    card.Forget();
+    card.Read(names);
+    for (const std::string& name : {names[0], names[1], names[3]}) {
+      ASSERT_EQ(card.index.Add({.name = name,
+                                .epub = card.epubs[name],
+                                .row = {.title = name},
+                                .cover = name == names[0] ? CoverIn(100, 1) : EpubCover{}}),
+                StorageStatus::kOk);
+    }
+    // Under the firmware's own rules, no EPUB is read again.
+    card.Forget();
+    card.Read(names);
+    EXPECT_TRUE(std::ranges::none_of(card.index.Rows(), &BookRow::NeedsTitle));
+    card.Forget();
+    for (std::size_t at = 0; at < names.size(); ++at) {
+      ASSERT_NO_FATAL_FAILURE(UseOtherCoverRules(card, at, static_cast<std::uint8_t>(rules)));
+    }
+
+    card.Read(names);
+    // A book that has a cover keeps it, and the others keep all that their rows show.
+    EXPECT_FALSE(card.index.Rows()[0].NeedsTitle());
+    EXPECT_TRUE(card.index.Rows()[0].cover);
+    for (std::size_t row = 1; row < names.size(); ++row) {
+      EXPECT_TRUE(card.index.Rows()[row].NeedsTitle()) << names[row];
+      EXPECT_FALSE(card.index.Rows()[row].cover);
+    }
+    EXPECT_EQ(card.index.Rows()[1].title, "new.epub");
+    EXPECT_TRUE(card.index.Rows()[1].isNew);
+    EXPECT_EQ(card.index.Rows()[2].title, "Read");
+    // Two have a cover now, and the third still has none.
+    for (std::size_t row = 1; row < names.size(); ++row) {
+      const EpubStamp epub = card.epubs[names[row]];
+      ASSERT_EQ(card.index.Add({.name = names[row],
+                                .epub = epub,
+                                .row = {.title = card.index.Rows()[row].title},
+                                .cover = row == 3 ? EpubCover{} : CoverIn(epub.bytes, 2)}),
+                StorageStatus::kOk);
+    }
+    // At once, and at the next visit, after which none is looked for again.
+    for (const bool later : {false, true}) {
+      SCOPED_TRACE(later);
+      if (later) {
+        card.Forget();
+        card.Read(names);
+      }
+      EXPECT_TRUE(std::ranges::none_of(card.index.Rows(), &BookRow::NeedsTitle));
+      EXPECT_EQ(NumbersOf(card.index.ReadCover(1)), NumbersOf(CoverIn(200, 2)));
+      EXPECT_EQ(NumbersOf(card.index.ReadCover(2)), NumbersOf(CoverIn(300, 2)));
+      EXPECT_FALSE(card.index.Rows()[3].cover);
+      const BookRow& read = card.index.Rows()[2];
+      EXPECT_FALSE(read.isNew) << "a book that has been read stays one";
+      EXPECT_EQ(read.title, "Read");
+      EXPECT_EQ(read.share, (Share{.percent = 60, .exact = true}));
+    }
+    EXPECT_EQ(Stored(card), (std::vector<std::pair<std::string, std::uint32_t>>{
+                                {"read.epub", 1}, {"covered.epub", 0}, {"new.epub", 0}, {"plain.epub", 0}}));
+  }
+}
+
+TEST(LibraryIndex, NeverReadsTheEpubOfTheOpenBookForItsCover) {
+  // Its bundle records the cover.
+  Card card;
+  ASSERT_EQ(card.Leave("a.epub", "A", Share{.percent = 5, .exact = true}), StorageStatus::kOk);
+  ASSERT_NO_FATAL_FAILURE(UseOtherCoverRules(card, 0, 0));
+  card.index.SetOpen({.name = "a.epub", .row = {.known = true, .title = "A"}});
+  EXPECT_FALSE(card.Row("a.epub").NeedsTitle());
+}
+
 TEST(LibraryIndex, HasNoCoverWhereTheCardFailsOrTheRecordIsNoLongerTheBooks) {
   Card card;
   const std::vector<std::string> names = {"a.epub", "b.epub"};

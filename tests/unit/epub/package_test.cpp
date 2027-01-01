@@ -303,22 +303,31 @@ TEST(Package, FindsEachBooksOwnCoverAloneOneBookAfterAnother) {
   const std::string markedFirst =
       "<item id=\"c\" href=\"c.png\" properties=\"cover-image\"/><item id=\"a\" href=\"a.png\"/>";
   struct Case {
-    bool named;  // The metadata names a.png as the cover.
+    std::string named;  // What the metadata gives for the cover, if anything.
     std::string manifest;
     std::string cover;
+    bool late = false;  // The metadata comes after the manifest.
   };
   for (const Case& one : std::vector<Case>{
-           {true, marked, "c.png"},
-           {false, plain, "-"},
-           {true, plain, "a.png"},
-           {false, plain, "-"},
-           {false, marked, "c.png"},
-           {true, markedFirst, "c.png"},
+           {"a", marked, "c.png"},
+           {"", plain, "-"},
+           {"a", plain, "a.png"},
+           {"", plain, "-"},
+           {"a.png", plain, "a.png"},
+           {"", plain, "-"},
+           {"", marked, "c.png"},
+           {"a", markedFirst, "c.png"},
+           {"a", plain, "-", true},
+           {"a", plain, "a.png"},
        }) {
     SCOPED_TRACE(one.manifest);
-    std::string opf = "<package><metadata><title>T</title>";
-    opf.append(one.named ? "<meta name=\"cover\" content=\"a\"/>" : "").append("</metadata><manifest>");
-    opf.append(one.manifest).append("</manifest></package>");
+    std::string metadata = "<metadata><title>T</title>";
+    if (!one.named.empty()) {
+      metadata.append("<meta name=\"cover\" content=\"").append(one.named).append("\"/>");
+    }
+    metadata.append("</metadata>");
+    const std::string manifest = "<manifest>" + one.manifest + "</manifest>";
+    const std::string opf = "<package>" + (one.late ? manifest + metadata : metadata + manifest) + "</package>";
     static_cast<void>(f.Read(
         {{"META-INF/container.xml", Container("content.opf")}, {"content.opf", opf}, {"a.png", "a"}, {"c.png", "c"}}));
     ASSERT_EQ(package.Begin(f.archive, f.directory, f.reader, f.xml, bn::epub::PackageExtent::kNamesAndCover),
@@ -422,13 +431,27 @@ TEST(Package, ReadsTheNamesWhereverTheMetadataIsAndWhateverIsWrongAfterIt) {
   const std::vector<Case> cases = {
       {head + marked + "</manifest><spine/><metadata><title>T</title><creator>C</creator></metadata></package>",
        PackageStatus::kOk, "T", "C", "c.png"},
-      // The manifest is over when the metadata names the file.
+      // A picture of the manifest has gone by when the metadata names the file.
       {head + "</manifest><spine/><metadata><title>T</title>" + named + "</metadata></package>", PackageStatus::kOk,
        "T", ""},
-      // The first file of that name is the cover, and it has gone by.
+      // So it has here, and nothing says whether that was the cover.
       {head + "</manifest><metadata><title>T</title>" + named + "</metadata><manifest><item id=\"a\" href=\"c.png\"/>" +
            "</manifest></package>",
        PackageStatus::kOk, "T", ""},
+      // No picture is the cover for its name alone then either, on either side of the
+      // metadata, but one that the manifest marks is.
+      {"<package><manifest><item id=\"cover\" href=\"c.png\"/></manifest><metadata><title>T</title>" + named +
+           "</metadata><manifest><item id=\"cover2\" href=\"a.png\"/></manifest></package>",
+       PackageStatus::kOk, "T", ""},
+      {head + "</manifest><metadata><title>T</title>" + named + "</metadata><manifest>" + marked +
+           "</manifest></package>",
+       PackageStatus::kOk, "T", "", "c.png"},
+      {head + marked + "</manifest><metadata><title>T</title>" + named + "</metadata></package>", PackageStatus::kOk,
+       "T", "", "c.png"},
+      // Metadata that names no cover makes no difference, wherever it is.
+      {"<package><manifest><item id=\"cover\" "
+       "href=\"c.png\"/></manifest><metadata><title>T</title></metadata></package>",
+       PackageStatus::kOk, "T", "", "c.png"},
       {"<package><metadata><creator>C</creator><title> </title><title>T</title><x", PackageStatus::kOk, "T", "C"},
       {"<package><metadata><title>T</title></metadata></wrong>", PackageStatus::kOk, "T", ""},
       {"<package><metadata><title>T</title></metadata><manifest>" + marked + "</wrong>", PackageStatus::kOk, "T", "",
@@ -1258,13 +1281,13 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
     PackageFixture f;
     const std::string manifest =
         "<item id=\"page\" href=\"cover.xhtml\" media-type=\"application/xhtml+xml\"/>\n"
-        "<item id=\"pic\" href=\"cover.jpg\" media-type=\"image/jpg\"/>\n"
+        "<item id=\"pic\" href=\"front.jpg\" media-type=\"image/jpg\"/>\n"
         "<item id=\"other\" href=\"other.png\" media-type=\"image/png\"/>\n" +
         extraItems;
     EXPECT_EQ(f.Read({{"META-INF/container.xml", Container("content.opf")},
                       {"content.opf", Opf(kMetadata + metadata, manifest, "<itemref idref=\"page\"/>")},
                       {"cover.xhtml", "page"},
-                      {"cover.jpg", "jpeg"},
+                      {"front.jpg", "jpeg"},
                       {"other.png", "png"}}),
               PackageStatus::kOk);
     const auto named = [&f] {
@@ -1285,12 +1308,12 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
     return cover + (picture == Package::kNotPicture ? "" : " " + std::to_string(picture));
   };
   // EPUB 2's way: a meta element that holds the picture's id.
-  EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"pic\"/>", ""), "cover.jpg jpeg 0");
+  EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"pic\"/>", ""), "front.jpg jpeg 0");
   EXPECT_EQ(coverOf("<meta content=\"other\" name=\"cover\"/>", ""), "other.png png 1");
   EXPECT_EQ(coverOf("<meta name=\"calibre:series\" content=\"other\"/><meta name=\"cover\" content=\"pic\"/>"
                     "<meta name=\"cover\" content=\"other\"/><meta name=\"last\" content=\"other\"/>",
                     ""),
-            "cover.jpg jpeg 0");
+            "front.jpg jpeg 0");
   // Some books put the id of the cover's page there, which is not a picture.
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"page\"/>", ""), "- other");
   // Or an id that no item has, or no cover at all.
@@ -1299,7 +1322,7 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
   // A meta element whose content is empty does not name the cover, and
   // does not name a file that has no id.
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"\"/><meta name=\"cover\" content=\"pic\"/>", ""),
-            "cover.jpg jpeg 0");
+            "front.jpg jpeg 0");
   EXPECT_EQ(coverOf("<meta name=\"cover\" content=\"\"/>", "<item href=\"other.png\" media-type=\"image/png\"/>"),
             "- other");
   EXPECT_EQ(coverOf("", ""), "- other");
@@ -1310,11 +1333,114 @@ TEST(Package, FindsTheCoverTheWayTheBookNamesIt) {
   // Of two items marked as the cover, Package uses the first.
   EXPECT_EQ(coverOf("",
                     "<item id=\"x\" href=\"other.png\" media-type=\"image/png\" properties=\"cover-image\"/>"
-                    "<item id=\"y\" href=\"cover.jpg\" media-type=\"image/jpeg\" properties=\"cover-image\"/>"),
+                    "<item id=\"y\" href=\"front.jpg\" media-type=\"image/jpeg\" properties=\"cover-image\"/>"),
             "other.png png 2");
   // A picture the book names but does not have.
   EXPECT_EQ(coverOf("", "<item id=\"x\" href=\"lost.png\" media-type=\"image/png\" properties=\"cover-image\"/>"),
             "- png");
+}
+
+// The cover that Package finds in a book whose package file is OEBPS/content.opf
+// and whose manifest is `items`, with its number among the pictures. A reading of
+// the names and the cover alone must find the same one.
+std::string CoverIn(const std::string& metadata, const std::string& items) {
+  const std::string page = "<item id=\"text\" href=\"text.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
+  PackageFixture f;
+  Files files = {{"META-INF/container.xml", Container("OEBPS/content.opf")},
+                 {"OEBPS/content.opf", Opf(kMetadata + metadata, page + items, "<itemref idref=\"text\"/>")},
+                 {"OEBPS/text.xhtml", "text"},
+                 {"top.jpg", "a picture outside the package's folder"}};
+  // Every file that a manifest below names.
+  for (const char* name : {"a.jpg", "b.jpg", "images/a b.jpg", "images/Cover.JPG", "cover.jpg", "cover.svg",
+                           "cover.xhtml", "covers/a.jpg", "back-cover.jpg", "cover-thumbnail.jpg", "discover.jpg"}) {
+    files.emplace_back(std::string("OEBPS/") + name, name);
+  }
+  EXPECT_EQ(f.Read(files), PackageStatus::kOk);
+  const auto found = [&f] {
+    const std::size_t number = f.package->CoverPicture();
+    return f.PathOf(f.package->Cover()) + (number == Package::kNotPicture ? "" : " " + std::to_string(number));
+  };
+  const std::string cover = found();
+  const std::uint32_t pictures = f.package->Pictures();
+  EXPECT_EQ(ReadNames(f), PackageStatus::kOk);
+  EXPECT_EQ(found(), cover) << "the names and the cover alone";
+  EXPECT_EQ(f.package->Pictures(), pictures);
+  return cover;
+}
+
+std::string PictureItem(const std::string& id, const std::string& href, const std::string& type = "image/jpeg") {
+  return "<item id=\"" + id + "\" href=\"" + href + "\" media-type=\"" + type + "\"/>\n";
+}
+
+TEST(Package, TakesThePictureWhosePathTheMetadataGivesForTheCover) {
+  const auto named = [](const std::string& content) { return "<meta name=\"cover\" content=\"" + content + "\"/>"; };
+  const std::string items = PictureItem("x1", "b.jpg") + PictureItem("x2", "images/a%20b.jpg") +
+                            PictureItem("x3", "../top.jpg") + PictureItem("x4", "a.jpg");
+  EXPECT_EQ(CoverIn(named("a.jpg"), items), "OEBPS/a.jpg 3");
+  // However the path is written, from the folder of the package file.
+  EXPECT_EQ(CoverIn(named("./a.jpg"), items), "OEBPS/a.jpg 3");
+  EXPECT_EQ(CoverIn(named("images/a%20b.jpg"), items), "OEBPS/images/a b.jpg 1");
+  EXPECT_EQ(CoverIn(named("images/a b.jpg"), items), "OEBPS/images/a b.jpg 1");
+  EXPECT_EQ(CoverIn(named("images/../A.JPG#top"), items), "OEBPS/a.jpg 3");
+  EXPECT_EQ(CoverIn(named("/OEBPS/a.jpg"), items), "OEBPS/a.jpg 3");
+  EXPECT_EQ(CoverIn(named("../top.jpg"), items), "top.jpg 2");
+  // Not from the top of the book, nor a file that is no picture or not in the manifest.
+  EXPECT_EQ(CoverIn(named("OEBPS/a.jpg"), items), "-");
+  EXPECT_EQ(CoverIn(named("text.xhtml"), items), "-");
+  EXPECT_EQ(CoverIn(named("cover.jpg"), items), "-");
+  EXPECT_EQ(CoverIn(named("https://example.com/a.jpg"), items), "-");
+  // An id comes before a path, wherever the two pictures are in the manifest, and
+  // both before a picture that only its name says is the cover.
+  const std::string both = PictureItem("x1", "a.jpg") + PictureItem("a.jpg", "b.jpg");
+  EXPECT_EQ(CoverIn(named("a.jpg"), both), "OEBPS/b.jpg 1");
+  EXPECT_EQ(CoverIn(named("a.jpg"), PictureItem("cover", "cover.jpg") + both), "OEBPS/b.jpg 2");
+  EXPECT_EQ(CoverIn(named("a.jpg"), PictureItem("cover", "cover.jpg") + PictureItem("x1", "a.jpg")), "OEBPS/a.jpg 1");
+  // The mark of EPUB 3 comes before them all.
+  EXPECT_EQ(CoverIn(named("a.jpg"), both + "<item id=\"m\" href=\"cover-thumbnail.jpg\" media-type=\"image/jpeg\" "
+                                           "properties=\"cover-image\"/>"),
+            "OEBPS/cover-thumbnail.jpg 2");
+}
+
+TEST(Package, TakesTheFirstPictureThatItsNameSaysIsTheCoverWhereNothingElseNamesOne) {
+  const std::string other = PictureItem("x1", "a.jpg");
+  // By its id or by its file's name, in any case of ASCII letters.
+  EXPECT_EQ(CoverIn("", other + PictureItem("cover", "b.jpg")), "OEBPS/b.jpg 1");
+  EXPECT_EQ(CoverIn("", other + PictureItem("x2", "images/Cover.JPG")), "OEBPS/images/Cover.JPG 1");
+  EXPECT_EQ(CoverIn("", other + PictureItem("my-COVER_2", "b.jpg")), "OEBPS/b.jpg 1");
+  EXPECT_EQ(CoverIn("", other + PictureItem("coverimagestandard", "b.jpg")), "OEBPS/b.jpg 1");
+  // Also where the metadata names a page, or an id that no item has.
+  EXPECT_EQ(CoverIn("<meta name=\"cover\" content=\"text\"/>", other + PictureItem("x2", "cover.jpg")),
+            "OEBPS/cover.jpg 1");
+  EXPECT_EQ(CoverIn("<meta name=\"cover\" content=\"nothing\"/>", other + PictureItem("x2", "cover.jpg")),
+            "OEBPS/cover.jpg 1");
+  // The first of two.
+  EXPECT_EQ(CoverIn("", PictureItem("x1", "cover-thumbnail.jpg") + PictureItem("x2", "cover.jpg")),
+            "OEBPS/cover-thumbnail.jpg 0");
+  // A page is no picture, and no screen shows a drawing as a cover.
+  EXPECT_EQ(CoverIn("", "<item id=\"cover\" href=\"cover.xhtml\" media-type=\"application/xhtml+xml\"/>" + other), "-");
+  EXPECT_EQ(CoverIn("", PictureItem("cover", "cover.svg", "image/svg+xml")), "-");
+  EXPECT_EQ(CoverIn("", PictureItem("cover", "cover.svg", "image/svg+xml") + PictureItem("x2", "cover.jpg")),
+            "OEBPS/cover.jpg 1");
+  // The name of a folder says nothing of one picture in it.
+  EXPECT_EQ(CoverIn("", PictureItem("x1", "covers/a.jpg")), "-");
+}
+
+TEST(Package, TakesNoPictureForTheCoverWhoseNameHasTheWordInsideAnotherOrIsOfTheBack) {
+  EXPECT_EQ(CoverIn("", PictureItem("x1", "discover.jpg")), "-");
+  for (const char* id : {"recover", "Discovery", "hardcover", "backcover", "back-cover", "Back_Cover", "cover-back",
+                         "cover back", "cove", "over"}) {
+    EXPECT_EQ(CoverIn("", PictureItem(id, "a.jpg")), "-") << id;
+  }
+  for (const char* id : {"discover-cover", "1cover", "background-cover", "paperback_cover", "cover-feedback"}) {
+    EXPECT_EQ(CoverIn("", PictureItem(id, "a.jpg")), "OEBPS/a.jpg 0") << id;
+  }
+  // The front cover is found past the back one, whichever of its two names says so.
+  EXPECT_EQ(CoverIn("", PictureItem("x1", "back-cover.jpg") + PictureItem("x2", "cover.jpg")), "OEBPS/cover.jpg 1");
+  EXPECT_EQ(CoverIn("", PictureItem("cover1", "back-cover.jpg") + PictureItem("cover2", "b.jpg")), "OEBPS/b.jpg 1");
+  // A cover that the book names stays the cover, whatever its name.
+  EXPECT_EQ(CoverIn("<meta name=\"cover\" content=\"x1\"/>",
+                    PictureItem("x0", "cover.jpg") + PictureItem("x1", "back-cover.jpg")),
+            "OEBPS/back-cover.jpg 1");
 }
 
 TEST(Package, FindsTheTablesOfContents) {

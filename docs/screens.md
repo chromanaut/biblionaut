@@ -116,6 +116,7 @@ A new book has no record in the index until the library has read its title and i
 The library reads each book once, and the index keeps the result, also for a book that it could not read.
 If the card fails, the index keeps nothing, and the library tries again when it next reads the page.
 Where another EPUB has taken the place of a book on the page, the library reads the title again, in the same way ([An EPUB replaced by another](library-index.md#an-epub-replaced-by-another)).
+It does so once more for a book without a cover after an update that can [find more covers](library-index.md#a-cover-that-other-rules-looked-for).
 
 - **The page about to be drawn comes first.**
   The library waits up to 150 ms for its titles (`LibraryScreen::kTitleWaitUs`), about as long as three books take on an X4 (calculated from what reading a whole package and saving the settings take there).

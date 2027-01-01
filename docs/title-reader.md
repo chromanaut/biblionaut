@@ -1,7 +1,7 @@
 # The title of a book that has not been opened
 
 `reader::TitleReader` (`books/title_reader.h`) reads the title and the author of a book from its EPUB, and finds the book's cover there.
-The [library](screens.md#the-library) uses it for the row of a book that has never been opened, or whose EPUB has been replaced by another, and its [index](library-index.md) keeps what it finds.
+The [library](screens.md#the-library) uses it for the row of a book that has never been opened, or whose EPUB has been replaced by another, or whose cover is [to be looked for again](library-index.md#a-cover-that-other-rules-looked-for), and its [index](library-index.md) keeps what it finds.
 
 It makes no bundle and writes nothing.
 A bundle needs a record of every file and several writes to the card; a row needs two lines of text, and to know which file is the cover.
@@ -36,10 +36,10 @@ Because they are what the bundle records, the reader of the book finds the same 
 
 `Shown()` is false where the book has no cover that a row can show:
 
-- its package names none, or a file that the EPUB lacks;
+- its package names none in any of the [ways that the package reader knows](package.md#which-file-is-the-cover), or names a file that the EPUB lacks;
 - the cover is an SVG file, or has no media type that the firmware can show;
 - the package file or the ZIP directory is damaged past the title and the author;
-- only the metadata names the cover, and comes after the manifest, which the EPUB format does not allow.
+- the metadata names the cover and comes after the manifest, which the EPUB format does not allow, and the manifest marks none.
 
 ## Its memory
 

@@ -87,13 +87,42 @@ How it works:
   - an id in the spine that the manifest lacks (left out, and counted);
   - a file that the package lists and the ZIP file lacks (kept, and marked as missing);
   - a path that names a file in another case of ASCII letters than the ZIP file does, as a book made where file names ignore case can have; if the ZIP file has a name in two cases, which the EPUB standard forbids, the first entry counts, as it does for a name that the ZIP file has twice;
-  - a cover named by EPUB 2's `<meta name="cover">` or by EPUB 3's `properties="cover-image"`, with the second taking precedence;
+  - a cover that the package names in any of [four ways](#which-file-is-the-cover);
   - a container that names its package with `%20` in the path;
   - a package that stops being valid XML after its spine (`CutShort()`).
 - **Bad input**: `Package` trusts neither file.
   Whatever bytes they hold, reading ends with a status: `kNoContainer`, `kNoPackage`, `kNotPackage` for a package with no documents in its spine, `kUnreadable` for a ZIP file that is damaged where it had to be read, or `kNoMemory`.
   After any of those, the spine is empty.
   The tests read every book in steps and check that each step makes at most five reads from storage, both for the books built to be awkward (five thousand entries, a megabyte of package file, a directory whose records lie 40 KB apart) and for the damaged ones.
+
+## Which file is the cover
+
+The two versions of EPUB name the cover in different ways, and some books use neither way correctly.
+`Package` looks for four clues (`CoverClue`), of which the first that the book has decides:
+
+1. **The mark of EPUB 3**: the manifest marks a file with `properties="cover-image"`.
+2. **The id of EPUB 2**: `<meta name="cover">` gives the id of a picture in its `content`.
+3. **A path in place of the id**: that `content` is the path of a picture in the manifest.
+   `Package` resolves it from the folder of the package file, as it does the manifest's own paths, so the path can start with `./` or contain percent escapes.
+4. **A name**: the id or the file name of a picture has a word that begins with `cover`, in any case of ASCII letters, such as `cover.jpg`, `My_Cover-2`, or `coverimage`.
+
+Of several files with the same clue, the first in the manifest is the cover.
+All but the mark count only for a picture, because some books give the id of the cover's page.
+Only the first `<meta name="cover">` whose `content` is not empty counts.
+
+The fourth clue is a guess, so `Package` limits it:
+
+- No ASCII letter may come directly before `cover`, which leaves out `discover`, `recover`, and `backcover`.
+  The word may go on after `cover`, as `coverimage` does, so a picture called `coverage.png` counts.
+- A picture whose id or file name has the word `back`, such as `back-cover` or `cover-back`, is not the cover.
+- An SVG file does not count, because no screen shows a drawing as the cover, and the manifest may list a picture of the cover after it.
+- The names of folders do not count.
+
+`kCoverRules` is the version of these rules.
+A change by which `Package` finds a cover in a book where it found none raises it, and also `kImportVersion` ([Importing a chapter](chapter-import.md)), because the bundle records the cover.
+The library then looks again for the cover of each book that has none ([The library's index](library-index.md#a-cover-that-other-rules-looked-for)).
+
+`Package` does not read the cover's page or the package's `guide`, so a book that names only such a page has no cover.
 
 ## The title, the author, and the cover alone
 
@@ -105,7 +134,7 @@ Each name is the one that a reading of the whole package gives, and so are the c
 Such a reading needs no memory for the book's files, and the caller can pass the ZIP archive's own file for the entries, because the reading opens only two of them.
 It ends well for some files that a whole reading rejects: a package without a spine, and one that stops being valid XML after the metadata.
 Such a book has its title and its author, but may have no cover.
-It also has no cover where only the metadata names it and comes after the manifest, because the reading has then passed the file.
+It also has no cover where the metadata names one after the manifest has listed a picture, unless the manifest marks the cover: the reading has kept nothing of that picture, which may be the one that the metadata names.
 The reading returns `kNotPackage` where the XML goes wrong before the end of the metadata, and `kUnreadable` where the storage fails.
 The language, the identifier, and everything else that `Package` reports are not complete after it.
 

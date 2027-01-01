@@ -311,6 +311,66 @@ TEST(LibraryCovers, WaitsForTheCoverOfAnEpubThatWasCopiedAgain) {
   EXPECT_EQ(fixture.InkOf(0), 3U);
 }
 
+TEST(LibraryCovers, MakesTheCoverThatTheIndexHasOfAnOpenedBookWhoseBundleHasNone) {
+  // The index learns of the cover before the page's covers have begun, or after the
+  // bundle has shown that it has none. The bundle has no cover, cannot be used, or
+  // is not on the card.
+  for (const bool late : {false, true}) {
+    for (const std::string bundle : {"without a cover", "unusable", "missing"}) {
+      SCOPED_TRACE(late);
+      SCOPED_TRACE(bundle);
+      Fixture fixture;
+      // The name of the picture alone says that it is the cover.
+      auto files = CoverOf(PlainPng(0));
+      files[0].cover = false;
+      ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("A.epub", files));
+      ASSERT_TRUE(bn::test::PutBundleFor(fixture.device.storage, Fixture::PathOf("A.epub"), Fixture::BundleOf("A.epub"),
+                                         files, {{.imported = true, .blocks = {bn::test::BookParagraph("text")}}}));
+      if (bundle == "unusable") {
+        fixture.device.storage.entries.at(Fixture::BundleOf("A.epub")).data.assign(5000, 7);
+      } else if (bundle == "missing") {
+        fixture.device.storage.entries.erase(Fixture::BundleOf("A.epub"));
+      }
+      fixture.index.SetOpen({.name = "A.epub", .epub = fixture.books[0].epub, .row = {.known = true, .title = "A"}});
+      fixture.ReadIndex();
+      ASSERT_EQ(fixture.index.Save(), bn::core::StorageStatus::kOk);
+      fixture.index.ForgetOpen();
+      // The library is to read its title again.
+      ++fixture.books[0].epub.modified;
+      fixture.ReadIndex();
+      fixture.rows[0] = fixture.index.Rows()[0];
+      ASSERT_TRUE(fixture.rows[0].NeedsTitle() && !fixture.rows[0].isNew);
+      fixture.Begin();
+      if (late) {
+        ASSERT_NO_FATAL_FAILURE(fixture.Finish());
+        EXPECT_EQ(fixture.covers.Picture(0), kBlank);
+      }
+      ASSERT_NO_FATAL_FAILURE(fixture.ReadTitle(0));
+      ASSERT_TRUE(fixture.rows[0].cover && !fixture.rows[0].isNew);
+      fixture.covers.AddRow(0, fixture.rows[0]);
+      EXPECT_EQ(fixture.covers.Picture(0), kFrame);
+      ASSERT_NO_FATAL_FAILURE(fixture.Finish());
+      ASSERT_NE(fixture.covers.Picture(0), kBlank);
+      EXPECT_EQ(fixture.InkOf(0), 3U);
+      EXPECT_TRUE(fixture.device.Said("library: made 1 cover and found 0 in "));
+      // The next visit finds it in the cache.
+      ASSERT_NO_FATAL_FAILURE(fixture.Run());
+      EXPECT_EQ(fixture.InkOf(0), 3U);
+      EXPECT_FALSE(fixture.ReadAnEpub());
+      // It has the open book's size where the page shows this book as the open one.
+      fixture.last = true;
+      ASSERT_NO_FATAL_FAILURE(fixture.Run());
+      EXPECT_EQ(fixture.SizeAt(0), (RowPictureSize{.width = 67, .height = 100}));
+      EXPECT_EQ(fixture.InkOf(0), 3U);
+      fixture.last = false;
+      // A page without room for a picture ends all the same.
+      fixture.covers.Begin({.books = fixture.books, .rows = fixture.rows, .index = &fixture.index});
+      ASSERT_NO_FATAL_FAILURE(fixture.Finish());
+      EXPECT_EQ(fixture.covers.Picture(0), kBlank);
+    }
+  }
+}
+
 TEST(LibraryCovers, MakesTheCoversThatTheIndexLearnsOfAfterThePageHasBegun) {
   // Titles are read before the page's covers have begun, while it waits with some
   // to make, or after it has ended.
@@ -325,6 +385,7 @@ TEST(LibraryCovers, MakesTheCoversThatTheIndexLearnsOfAfterThePageHasBegun) {
       ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("B.epub", CoverOf(PlainPng(85))));
     }
     auto none = cover;
+    none[0].name = "OEBPS/plate.png";
     none[0].cover = false;
     ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("C.epub", none));
     ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("D.epub", CoverOf(PlainPng(170))));

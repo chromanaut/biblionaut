@@ -135,6 +135,7 @@ TEST(TitleReader, HasNoCoverThatARowCannotShow) {
   EXPECT_LT(readsOf(bn::epub::MediaType::kSvg), readsOf(bn::epub::MediaType::kPng));
   card.storage.Put("/books/svg.epub", bn::test::PackagedEpub("Drawn", "", Pictures(bn::epub::MediaType::kSvg)));
   auto none = Pictures();
+  none[1].name = "plate";
   none[1].cover = false;
   card.storage.Put("/books/none.epub", bn::test::PackagedEpub("None", "", none));
   card.storage.Put("/books/lost.epub",

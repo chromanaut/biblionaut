@@ -6,15 +6,18 @@ The [library](screens.md#the-library) shows a book's cover at the start of its r
 
 ## Which books have one
 
-A book has a cover if its package names one that is a JPEG, a PNG, or a GIF file.
+A book has a cover if its [package names one](package.md#which-file-is-the-cover) that is a JPEG, a PNG, or a GIF file.
 
 - **A book that has been opened** has a bundle, which records which of the book's pictures is the cover.
 - **A book that has never been opened** has no bundle, and the library makes none for it.
   The library finds the cover in the EPUB as it reads the book's title ([The title of a book that has not been opened](title-reader.md#the-cover)), and the [library's index](library-index.md) records where it is.
   So the library examines each EPUB once, and has no cover for a book that the index has no room for.
 
-A book that has been opened shows no cover where the firmware cannot use its bundle: one that an earlier firmware made in another format, or one made from an EPUB of another size than the file that now has its name.
-Opening such a book makes its bundle again, and its row then has the cover.
+The bundle of a book that has been opened can lack the cover, where an earlier firmware made it and did not find the cover.
+The firmware may also be unable to use the bundle: one that an earlier firmware made in another format, or one made from an EPUB of another size than the file that now has its name.
+In both cases, `LibraryCovers` makes the cover from the book's record in the index, if that has one.
+It has one where the library has read the EPUB again since the reader last left the book, as it does once after an update that can find [more covers](library-index.md#a-cover-that-other-rules-looked-for).
+Otherwise the row shows no cover until the reader opens the book, which makes its bundle again.
 
 ## Its size
 
@@ -28,7 +31,7 @@ The cover is as large as fits there with its own proportions, in the middle of t
   The [sleep screen](sleep-drawer.md) finds its cover in the same way.
 - **The bundle**: the open book's is open already, unless the device has just [started in the library](screens.md#waking-in-the-library).
   `LibraryCovers` opens each other bundle for as long as it makes that book's cover, and reads its header page and the chapter records, as for any book that is opened.
-- **The index**, for a book that has never been opened: `LibraryCovers` reads where the cover is from the book's record, in one read.
+- **The index**, for a book that has never been opened, or whose bundle gives no cover: `LibraryCovers` reads where the cover is from the book's record, in one read.
 - **At the first visit**, `LibraryCover` has the viewer's [`PagePictures`](page-pictures.md) fit the cover to the room.
   That makes the picture from the EPUB, and stores it in the book's file in the [picture cache](picture-cache.md).
   It makes no difference to the picture or to its key in the cache whether a bundle or the index says where the cover is, so the cover of a new book is still there once the book has been opened.
@@ -104,7 +107,7 @@ It logs each cover that it could not make, and why.
 | It is the open book, and has no cover to show | The text, with no room for a cover |
 | No other book of the page has been opened or has a cover | The text, with no room for a cover |
 
-A book has no cover to show where its bundle cannot be used, its package names no cover, or its cover is an SVG file ([Page pictures](page-pictures.md)).
+A book has no cover to show where its package names no cover, its cover is an SVG file ([Page pictures](page-pictures.md)), or neither its bundle nor its record in the index can say which picture is the cover.
 Its row keeps the room, so that the titles of a page begin in one line.
 The open book's row is under a heading of its own, so it needs no room to line up with the others.
 
@@ -135,6 +138,7 @@ It also checks that each book gets its own cover, one book after another, and ho
 
 `tests/unit/reader/library_covers_test.cpp` makes the covers of whole pages.
 It checks that each row has its own book's cover, at its first visit and from the cache, and what the rows of books without one show, for each reason that a book has none.
+It checks that an opened book whose bundle has no cover, or cannot be used, shows the one that the index has.
 It checks that a cover that fails, or that the bytes have no room for, leaves the others as they are.
 It stops the making after every number of steps and fails each read of the card in turn, and checks that no file stays open, that no memory is kept, and that the page can begin again.
 It checks that the open book's row has the same cover where `LibraryCovers` has to open that bundle too.

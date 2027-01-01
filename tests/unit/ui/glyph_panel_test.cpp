@@ -17,12 +17,14 @@
 #include "font_image.h"
 #include "hw/plane_controller.h"
 #include "hw/plane_panel.h"
+#include "panel_pixels.h"
 
 namespace {
 
 using bn::core::RefreshMode;
 using bn::hw::DisplayPlane;
 using bn::test::FakeDisplay;
+using bn::test::OnPanel;
 using bn::test::SteppingClock;
 using bn::ui::GlyphPanel;
 using Change = GlyphPanel::Change;
@@ -1150,23 +1152,6 @@ class Pictures final : public bn::draw::PictureRows {
   std::uint32_t refused = 0xFFFFFFFF;
 };
 
-// Returns the pixel of the panel that shows a pixel of the page, computed
-// without the code of the glyph panel.
-std::pair<std::size_t, std::size_t> OnPanel(bn::core::PanelTurn turn, std::size_t pageWidth, std::size_t pageHeight,
-                                            std::size_t x, std::size_t y) {
-  switch (turn) {
-    case bn::core::PanelTurn::kNone:
-      return {x, y};
-    case bn::core::PanelTurn::kHalf:
-      return {pageWidth - 1 - x, pageHeight - 1 - y};
-    case bn::core::PanelTurn::kClockwise:
-      return {y, pageWidth - 1 - x};
-    case bn::core::PanelTurn::kAnticlockwise:
-      return {pageHeight - 1 - y, x};
-  }
-  return {x, y};
-}
-
 // Returns the level that a panel of four levels shows for `ink`.
 std::uint8_t LevelFor(std::uint8_t ink) { return static_cast<std::uint8_t>(3 - ink); }
 
@@ -1448,6 +1433,152 @@ TEST(GlyphPanel, WritesATurnedPageWithAPictureOnlyIntoTheNewImagePlaneAndShowsIt
       }
       const auto [px, py] = OnPanel(turn, pageWidth, pageHeight, x, y);
       ASSERT_EQ(fixture.display.LevelAt(px, py), LevelFor(ink)) << "at " << x << "," << y;
+    }
+  }
+}
+
+// A panel of 64 by 48 pixels that only stores a pointer to the page to show. A
+// test requests the page's strips itself.
+class KeepingDisplay final : public bn::core::Display {
+ public:
+  bn::core::DisplaySize Size() const noexcept override { return {.width = 64, .height = 48}; }
+  bn::core::PanelTurn ReadingTurn() const noexcept override { return turn; }
+  std::uint32_t Levels() const noexcept override { return 4; }
+  std::size_t MostPlaneStripBytes() const noexcept override { return mostPlaneStripBytes; }
+  [[nodiscard]] bool Start() noexcept override { return true; }
+  [[nodiscard]] bool Show(bn::core::PanelPicture& picture, RefreshMode /*mode*/,
+                          std::uint64_t /*restAfterUs*/) noexcept override {
+    page = &picture;
+    return true;
+  }
+  void Tick(std::uint64_t /*untilUs*/) noexcept override {}
+  bool Busy() const noexcept override { return false; }
+  bool WorkWaiting() const noexcept override { return false; }
+  bool Holding() const noexcept override { return true; }
+  bool Abandon() noexcept override { return true; }
+  void Hurry() noexcept override {}
+  bool Failed() const noexcept override { return false; }
+  const bn::core::ShowReport& LastShow() const noexcept override { return report; }
+  [[nodiscard]] bool Sleep() noexcept override { return true; }
+
+  bn::core::PanelTurn turn = bn::core::PanelTurn::kNone;
+  std::size_t mostPlaneStripBytes = 0;
+  bn::core::PanelPicture* page = nullptr;
+  bn::core::ShowReport report;
+};
+
+// The bits of a strip for a plane with each rule.
+struct EveryPlane {
+  explicit EveryPlane(const bn::core::PanelRect& rect) : rowBytes((std::size_t{rect.columns} + 7) / 8) {
+    for (std::size_t i = 0; i < kRules.size(); ++i) {
+      bits[i].resize(rowBytes * rect.rows);
+      strips[i] = {.rule = kRules[i], .bits = bits[i]};
+    }
+  }
+  bool Bit(std::size_t plane, std::size_t column, std::size_t row) const {
+    return (bits[plane][(row * rowBytes) + (column / 8)] & (0x80U >> (column % 8))) != 0;
+  }
+
+  static constexpr std::array kRules{bn::core::PlaneRule::kWhite, bn::core::PlaneRule::kLight,
+                                     bn::core::PlaneRule::kDarkGray, bn::core::PlaneRule::kEitherGray};
+  std::size_t rowBytes;
+  std::array<std::vector<std::uint8_t>, kRules.size()> bits;
+  std::array<bn::core::PlaneStrip, kRules.size()> strips;
+};
+
+TEST(GlyphPanel, WritesTheBitsOfEachStripThatMatchItsLevels) {
+  const Fixture fixture;
+  Pictures pictures;
+  for (const bn::core::PanelTurn turn : bn::test::kPanelTurns) {
+    for (const bool withPicture : {false, true}) {
+      KeepingDisplay display;
+      display.turn = turn;
+      SteppingClock clock;
+      GlyphPanel panel(display, clock, fixture.fonts);
+      ASSERT_TRUE(panel.Start());
+      panel.UsePictureRows(&pictures);
+      panel.Place(fixture.mixed, 6, 20);
+      panel.PlaceInk({.left = 30, .top = 25, .width = 9, .height = 20});
+      if (withPicture) {
+        ASSERT_TRUE(panel.PlacePicture(1, 20, 5, 11, 22));
+      }
+      panel.Show(Change::kAnew);
+      ASSERT_NE(display.page, nullptr);
+      bn::core::PanelPicture& page = *display.page;
+      std::size_t graysSeen = 0;
+      for (std::size_t index = 0; index < page.StripCount(); ++index) {
+        SCOPED_TRACE(testing::Message() << "turn " << int{std::to_underlying(turn)} << ", strip " << index);
+        const bn::core::PanelRect rect = page.StripRect(index);
+        const std::span<const std::uint8_t> levels = page.Strip(index);
+        const std::size_t levelRowBytes = bn::core::PixelRowBytes(rect.columns, 4);
+        ASSERT_EQ(levels.size(), levelRowBytes * rect.rows);
+        EveryPlane planes(rect);
+        const bn::core::StripBits written = page.WriteBits(index, planes.strips);
+        bool gray = false;
+        for (std::size_t row = 0; row < rect.rows; ++row) {
+          for (std::size_t column = 0; column < rect.columns; ++column) {
+            const std::uint32_t four = levels[(row * levelRowBytes) + (column / 4)];
+            const std::uint32_t level = (four >> (6 - (column % 4 * 2))) & 3U;
+            gray = gray || level == 1 || level == 2;
+            for (std::size_t plane = 0; plane < EveryPlane::kRules.size(); ++plane) {
+              ASSERT_EQ(planes.Bit(plane, column, row), bn::test::InPlane(EveryPlane::kRules.at(plane), level))
+                  << "plane " << plane << " at " << column << "," << row;
+            }
+          }
+        }
+        EXPECT_EQ(written, gray ? bn::core::StripBits::kGrays : bn::core::StripBits::kNoGrays);
+        graysSeen += gray ? 1 : 0;
+      }
+      EXPECT_GT(graysSeen, 0U);
+      EXPECT_LT(graysSeen, page.StripCount());
+    }
+  }
+}
+
+TEST(GlyphPanel, HoldsTheLevelsOfABandOnlyIfThePanelMayRequestThem) {
+  const Fixture fixture;
+  // Each of the three bands has 16 rows of 64 pixels, which are 128 bytes of a
+  // plane.
+  for (const std::size_t most : {0U, 127U, 128U}) {
+    KeepingDisplay display;
+    display.mostPlaneStripBytes = most;
+    SteppingClock clock;
+    GlyphPanel panel(display, clock, fixture.fonts);
+    ASSERT_TRUE(panel.Start());
+    panel.Place(fixture.letter, 6, 20);
+    panel.Show(Change::kAnew);
+    ASSERT_NE(display.page, nullptr);
+    EXPECT_EQ(display.page->Strip(0).empty(), most == 128) << most;
+    EveryPlane planes(display.page->StripRect(0));
+    EXPECT_EQ(display.page->WriteBits(0, planes.strips), bn::core::StripBits::kNoGrays);
+    EXPECT_FALSE(planes.Bit(0, 6, 12));
+    EXPECT_TRUE(planes.Bit(0, 5, 12));
+    // Without its memory, the glyph panel can supply neither levels nor bits.
+    panel.GiveBackMemory();
+    EXPECT_TRUE(display.page->Strip(0).empty());
+    EXPECT_EQ(display.page->WriteBits(0, planes.strips), bn::core::StripBits::kNotWritten);
+  }
+}
+
+TEST(GlyphPanel, ShowsAPageWhoseBandsAreLargerThanThePlanePanelRequestsAsBits) {
+  Fixture fixture;
+  // A band has 16 rows of 1,100 pixels.
+  constexpr std::size_t kWide = 1100;
+  static_assert(16 * ((kWide + 7) / 8) > bn::hw::PlanePanel::kChunkBytes);
+  fixture.display.Resize({.width = kWide, .height = 40});
+  GlyphPanel panel(fixture.planes, fixture.clock, fixture.fonts);
+  ASSERT_TRUE(panel.Start());
+  panel.Place(fixture.gray, 1080, 20);
+  panel.Show(Change::kAnew);
+  for (int turn = 0; turn < 1000 && !panel.Idle(); ++turn) {
+    fixture.display.busy = false;
+    static_cast<void>(panel.Tick(fixture.clock.NowUs() + 1000, false));
+  }
+  ASSERT_TRUE(panel.Idle());
+  for (std::size_t y = 0; y < 40; ++y) {
+    for (std::size_t x = 0; x < kWide; ++x) {
+      const bool inGlyph = x >= 1080 && x < 1088 && y >= 10 && y < 20;
+      ASSERT_EQ(fixture.display.LevelAt(x, y), LevelFor(inGlyph ? 1 : 0)) << x << "," << y;
     }
   }
 }

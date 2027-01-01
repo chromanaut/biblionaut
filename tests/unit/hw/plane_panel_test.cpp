@@ -529,6 +529,85 @@ TEST_F(PlanePanelTest, AcceptsStripsThatAreColumnsOfThePanel) {
   EXPECT_TRUE(windows);
 }
 
+TEST_F(PlanePanelTest, WritesTheSamePlanesFromAPicturesBitsAsFromItsLevels) {
+  const auto pixels = test::EveryPackedByte(kSize.width, 4);
+  for (const std::uint32_t panelLevels : {2U, 4U}) {
+    for (const bool columns : {false, true}) {
+      SCOPED_TRACE(testing::Message() << panelLevels << " levels, strips of " << (columns ? "columns" : "rows"));
+      UseLevels(panelLevels);
+      const auto show = [&](bool writesBits) {
+        fake.oldAtRefresh.clear();
+        fake.newAtGray.clear();
+        fake.oldAtGray.clear();
+        EXPECT_TRUE(panel.Start());
+        Picture picture(4, pixels, 16, columns);
+        picture.writesBits = writesBits;
+        EXPECT_TRUE(panel.Show(picture, core::RefreshMode::kHalf, 0));
+        RunOut();
+        EXPECT_TRUE(Shows(pixels, 4));
+        EXPECT_EQ(panel.LastShow().grays, panelLevels == 4);
+        EXPECT_EQ(picture.asked == 0, writesBits);
+        EXPECT_EQ(picture.bitsAsked != 0, writesBits);
+      };
+      show(false);
+      const auto memory = fake.memory;
+      const auto oldAtRefresh = fake.oldAtRefresh;
+      const auto newAtGray = fake.newAtGray;
+      const auto oldAtGray = fake.oldAtGray;
+      show(true);
+      EXPECT_EQ(fake.memory, memory);
+      EXPECT_EQ(fake.oldAtRefresh, oldAtRefresh);
+      EXPECT_EQ(fake.newAtGray, newAtGray);
+      EXPECT_EQ(fake.oldAtGray, oldAtGray);
+    }
+  }
+}
+
+TEST_F(PlanePanelTest, MakesNoGrayPassForAPictureWhoseBitsHoldNoGrays) {
+  UseLevels(4);
+  ASSERT_TRUE(panel.Start());
+  const auto squares = [](std::size_t x, std::size_t y) { return Squares(x, y) * 3; };
+  Picture picture(4, squares);
+  picture.writesBits = true;
+  ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kFull, 0));
+  RunOut();
+
+  EXPECT_FALSE(panel.LastShow().grays);
+  EXPECT_TRUE(Shows(squares, 4));
+}
+
+TEST_F(PlanePanelTest, RequestsTheBitsOfFourLevelsAndOnlyOfStripsThatFitItsMemory) {
+  // A strip of 16 rows fills the panel's memory for the bits of a plane.
+  constexpr core::DisplaySize kWide{.width = 1024, .height = 40};
+  static_assert(16 * kWide.RowBytes() == PlanePanel::kChunkBytes);
+  ASSERT_EQ(panel.MostPlaneStripBytes(), PlanePanel::kChunkBytes);
+  struct Case {
+    std::uint32_t levels;
+    std::uint16_t rows;
+    int bits;    // Strips requested as bits.
+    int pixels;  // Strips requested as levels.
+  };
+  for (const Case& one :
+       {Case{.levels = 4, .rows = 16, .bits = 3, .pixels = 0},
+        // The last strip has six rows.
+        Case{.levels = 4, .rows = 17, .bits = 1, .pixels = 2}, Case{.levels = 2, .rows = 16, .bits = 0, .pixels = 3},
+        Case{.levels = 16, .rows = 16, .bits = 0, .pixels = 3}}) {
+    fake.Resize(kWide);
+    ASSERT_TRUE(panel.Start());
+    const auto level = [&one](std::size_t x, std::size_t y) { return Squares(x, y) * (one.levels - 1); };
+    Picture picture(one.levels, level, one.rows, false, kWide);
+    picture.writesBits = true;
+    ASSERT_TRUE(panel.Show(picture, core::RefreshMode::kHalf, 0));
+    StepWhile([&picture] { return picture.refreshes == 0; });
+    EXPECT_EQ(picture.bitsAsked, one.bits) << one.levels << " levels, " << one.rows << " rows";
+    EXPECT_EQ(picture.asked, one.pixels) << one.levels << " levels, " << one.rows << " rows";
+    RunOut();
+    for (std::size_t x = 0; x < kWide.width; ++x) {
+      ASSERT_EQ(fake.LevelAt(x, 33), Squares(x, 33)) << x;
+    }
+  }
+}
+
 TEST_F(PlanePanelTest, RequestsTheStripsInOrderOnceEachPass) {
   UseLevels(4);
   ASSERT_TRUE(panel.Start());

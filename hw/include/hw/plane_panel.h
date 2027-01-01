@@ -45,6 +45,7 @@ class PlanePanel final : public core::Display {
   core::DisplaySize Size() const noexcept override { return controller_.Size(); }
   core::PanelTurn ReadingTurn() const noexcept override { return controller_.ReadingTurn(); }
   std::uint32_t Levels() const noexcept override { return controller_.Levels(); }
+  std::size_t MostPlaneStripBytes() const noexcept override { return kChunkBytes; }
 
   [[nodiscard]] bool Start() noexcept override;
   [[nodiscard]] bool Show(core::PanelPicture& picture, core::RefreshMode mode,
@@ -144,6 +145,14 @@ class PlanePanel final : public core::Display {
   // false. If a write fails, the panel fails, and this may also return true, so
   // the caller must check phase_.
   bool WriteNextStrip() noexcept;
+  // Writes strip `index` with the bits that the picture supplies
+  // (core::PanelPicture::WriteBits()). Returns false, and writes nothing, if the
+  // picture supplies only levels or the strip is larger than kChunkBytes.
+  bool WriteStripBits(core::PanelPicture& picture, std::size_t index, const core::PanelRect& rect) noexcept;
+  // Writes rows of a strip into the planes of the pass. If a write fails, the
+  // panel fails, and this returns false.
+  bool WritePlanes(const core::PanelRect& rect, std::uint16_t firstRow, std::uint16_t rows,
+                   std::span<const std::uint8_t> newBits, std::span<const std::uint8_t> oldBits) noexcept;
   // Writes rows of a strip into one plane, as whole rows or as a window.
   bool WritePlane(DisplayPlane plane, const core::PanelRect& rect, std::uint16_t firstRow, std::uint16_t rows,
                   std::span<const std::uint8_t> bits) noexcept;

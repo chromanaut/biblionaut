@@ -13,6 +13,7 @@
 #include "draw/font.h"
 #include "draw/page_ink.h"
 #include "draw/picture_rows.h"
+#include "ui/ink_band.h"
 
 namespace bn::ui {
 
@@ -346,6 +347,7 @@ class GlyphPanel {
     std::size_t StripCount() const noexcept override { return owner_.BandCount(); }
     core::PanelRect StripRect(std::size_t index) const noexcept override { return owner_.BandAt(index).rect; }
     std::span<const std::uint8_t> Strip(std::size_t index) noexcept override;
+    core::StripBits WriteBits(std::size_t index, std::span<const core::PlaneStrip> planes) noexcept override;
     void RefreshStarted() noexcept override;
     void OnThePanel() noexcept override;
 
@@ -362,14 +364,10 @@ class GlyphPanel {
     std::uint16_t height = 0;
   };
 
-  // A band: its rectangle on the panel, and the part of the page in it. x1 and
-  // y1 are past the end.
+  // A band: its rectangle on the panel, and the part of the page in it.
   struct Band {
     core::PanelRect rect;
-    std::int32_t x0 = 0;
-    std::int32_t x1 = 0;
-    std::int32_t y0 = 0;
-    std::int32_t y1 = 0;
+    PageRect page;
   };
 
   // Adds `placed` to the list, if any of it is on the page.
@@ -385,14 +383,18 @@ class GlyphPanel {
   // The number of bands in the page, and band `index` of them.
   std::size_t BandCount() const noexcept;
   Band BandAt(std::size_t index) const noexcept;
-  // Draws the part of the page in `band` into band_, as levels: a pixel's level
-  // is 3 minus its ink.
-  void MakeBand(const Band& band) noexcept;
-  // Draws the pixels of row `y` of the page from `x0` up to but not including
-  // `x1`, all of which must be in `band`. The level of each pixel becomes
-  // over(level, inkAt(x)). If inkAt(x) is 0, the pixel does not change.
-  template <typename InkAt, typename Over>
-  void PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt, Over over) noexcept;
+  // Draws the part of the page in `band`. The result uses the memory of ink_, so
+  // it is valid only until the next call.
+  InkBand DrawBand(const Band& band) noexcept;
+  // Draws the rows of the pictures that are in `band`.
+  void DrawPictures(const Band& band, InkBand& ink) noexcept;
+  // Returns the bitmap of a placed glyph or bitmap. Returns an empty span if its
+  // memory is no longer available, and nullopt if the glyph source cannot supply
+  // it.
+  std::optional<std::span<const std::uint8_t>> BitmapOf(const Placed& placed) const noexcept;
+  // Allocates each part of the memory that is missing. Returns false if that
+  // fails.
+  bool Allocate() noexcept;
   // Passes the page to the panel if the panel is free, or if `ahead` is true:
   // the panel is then writing this page ahead, and accepts it while busy.
   void Hand(bool ahead = false) noexcept;
@@ -444,9 +446,12 @@ class GlyphPanel {
   core::PanelTurn turn_ = core::PanelTurn::kNone;
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;
-  std::size_t bandRowBytes_ = 0;  // Of the band being made.
-  std::size_t bandBytes_ = 0;
-  std::unique_ptr<std::uint8_t[]> band_;  // The levels of a band's pixels, two bits each.
+  // The ink of a band (InkBand), and its levels. A panel that requests only bits
+  // needs no levels, and levelBytes_ is then 0.
+  std::size_t inkWords_ = 0;
+  std::size_t levelBytes_ = 0;
+  std::unique_ptr<std::uint32_t[]> ink_;
+  std::unique_ptr<std::uint8_t[]> levels_;
 
   std::uint64_t pressToRefreshUs_ = 0;
   std::uint64_t pressToShownUs_ = 0;

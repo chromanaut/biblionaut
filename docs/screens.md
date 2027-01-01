@@ -141,7 +141,7 @@ Back does nothing on this note, because the open book is not on the card either.
 ### Waking in the library
 
 The device restarts when it wakes from [sleep](power.md#sleep-when-nobody-uses-the-device), so only the card can tell the switcher which screen to show.
-If the device goes to sleep in the library, Settings, or Stats, the switcher [saves that fact](settings.md), and the next start shows the library.
+If the device goes to sleep in the library, Settings, or Stats, the switcher [saves that fact](settings.md#the-contents-of-the-settings), and the next start shows the library.
 
 To show the list sooner, the switcher does not open the last book.
 It passes the book's name to the library (`LibraryScreen::Enter()`), which shows the book like an open one.

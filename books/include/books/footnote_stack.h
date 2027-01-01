@@ -45,7 +45,7 @@ class FootnoteStack final {
     std::string_view id;
   };
 
-  // What the viewer must do with the page that the finder found.
+  // The viewer's next step for the page that the finder found.
   enum class Next : std::uint8_t {
     kMissing,    // The book does not have the note. Show Missing() instead.
     kFindStart,  // The page begins before the note. Find the page at Start().

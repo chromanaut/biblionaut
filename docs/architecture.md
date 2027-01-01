@@ -274,7 +274,7 @@ The driver can stop waiting at the same moment, for example because the operatio
 `hw::BusyWatch` (`hw/busy_watch.h`) makes sure that only one of the two handles the end.
 All of these drivers share one handler, in their SPI link (`hw/parts/spi_panel_link.h`).
 
-Where device code needs a mutex, use `hw::Mutex`, and hold it for a scope with `hw::MutexLock` (`hw/esp32/mutex.h`).
+If device code needs a mutex, use `hw::Mutex`, and hold it for a scope with `hw::MutexLock` (`hw/esp32/mutex.h`).
 The tasks also share the following state:
 
 | Shared | Between | Protected by |

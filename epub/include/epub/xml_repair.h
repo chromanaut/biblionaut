@@ -83,8 +83,8 @@ class XmlRepairer {
     kEpilog,   // After the root element.
     kJunk,     // After something that may not follow the root element. The repairer drops the rest.
   };
-  // What the repairer is reading. "Held" bytes are in hold_, and not yet
-  // written.
+  // The part of the document that the repairer is reading. "Held" bytes are in
+  // hold_, and not yet written.
   enum class State : std::uint8_t {
     kWhole,               // A UTF-16 document, which passes unchanged.
     kText,                // Between tokens.

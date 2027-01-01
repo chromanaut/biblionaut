@@ -16,7 +16,7 @@
 
 namespace bn::epub {
 
-// What an `img` or an `image` declares about its picture. `number` is the
+// The picture that an `img` or an `image` element declares. `number` is the
 // picture's number in the book, or kSegmentNoPicture. `alt` is the alternative
 // text, cut at a character boundary to at most kSegmentMostName bytes, and
 // points into the element's attributes.

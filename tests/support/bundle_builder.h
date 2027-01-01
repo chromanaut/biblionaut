@@ -124,7 +124,7 @@ struct BookContentsEntry {
   std::string label;
 };
 
-// What a bundle's tables hold besides the chapters, the pictures, and the
+// The contents of a bundle's tables besides the chapters, the pictures, and the
 // language: the book's title and its table of contents.
 struct BookTables {
   std::string title;

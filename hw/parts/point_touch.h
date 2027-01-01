@@ -20,7 +20,7 @@
 //
 // An event of 1 means that the finger has lifted.
 //
-// Not for use from two tasks at once.
+// Used by one task at a time.
 
 namespace bn::hw {
 

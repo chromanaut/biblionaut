@@ -36,7 +36,7 @@ class ImportAheadChooser final {
   // chooses nothing more in the book.
   static constexpr std::size_t kMostFailed = 8;
 
-  // What to do after Add().
+  // The caller's next step after Add().
   enum class Finding : std::uint8_t {
     kGoOn,     // Read the record of the chapter that Next() returns.
     kImport,   // Import this chapter.

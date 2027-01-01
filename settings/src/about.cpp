@@ -38,9 +38,9 @@ constexpr std::string_view kPicolibcRest =
     "firmware, in biblionaut-notices.txt, list the terms of every file.";
 
 // The included projects come first: linked software, then data, then panel
-// tables. The projects that we learned from follow, without a license. The menu
-// truncates long lines, so each line has at most 38 characters, which fit on
-// every device.
+// tables. The projects from which Biblionaut uses only a method or a value
+// follow, without a license. The menu truncates long lines, so each line has at
+// most 38 characters, which fit on every device.
 constexpr std::array kAcknowledgements = {
     Acknowledgement{.name = "ESP-IDF",
                     .use = "System software",

@@ -283,9 +283,9 @@ class ChapterImporter final : private XmlHandler {
     kFinish,     // Writing the directory.
     kDone,
   };
-  // What the importer waits for before it writes the characters or the picture
-  // that it holds. It waits for one thing at a time. docs/chapter-import.md
-  // (What the importer holds back) explains the states.
+  // The part of the document that the importer waits for before it writes the
+  // characters or the picture that it holds. docs/chapter-import.md (What the
+  // importer holds back) explains the states.
   enum class Waiting : std::uint8_t {
     // The importer holds neither characters nor a picture.
     kNothing,
@@ -308,8 +308,8 @@ class ChapterImporter final : private XmlHandler {
   // the characters that a waiting block holds.
   static constexpr std::size_t kNotHeld = static_cast<std::size_t>(-1);
 
-  // What the text of the current block ends with. It decides where the importer
-  // may continue the paragraph in another block.
+  // The end of the current block's text, which decides whether the importer may
+  // continue the paragraph in another block there.
   enum class Ending : std::uint8_t {
     kWord,      // Anything else.
     kSpace,     // A space or a tab, as written.
@@ -379,8 +379,8 @@ class ChapterImporter final : private XmlHandler {
     // The record of the current block, or of the last one if none is open.
     BlockRecord record;
 
-    // What the importer waits for, and what it holds meanwhile: a block's first
-    // characters, or a picture.
+    // The part that the importer waits for, and the block's first characters or
+    // the picture that it holds until then.
     Waiting waiting = Waiting::kNothing;
     std::array<char, kMostFirst> first{};  // The characters.
     std::size_t firstFill = 0;             // Their length in bytes.
@@ -425,7 +425,7 @@ class ChapterImporter final : private XmlHandler {
     // without letter spacing.
     bool hasWords = false;
 
-    Ending ending = Ending::kWord;  // What the current block's text ends with.
+    Ending ending = Ending::kWord;  // The end of the current block's text.
     bool anchored = false;          // Whether an id is at that end.
     std::uint32_t carried = 0;      // How many blocks continue another.
 
@@ -580,7 +580,7 @@ class ChapterImporter final : private XmlHandler {
   BookPictures* pictures_ = nullptr;
   core::PictureSizer* sizer_ = nullptr;
   const BookChapters* chapters_ = nullptr;
-  std::size_t sizing_ = 0;   // Which of the writer's pictures the importer is sizing.
+  std::size_t sizing_ = 0;   // The index of the writer's picture that the importer is sizing.
   bool sizerBegun_ = false;  // Whether the file of that picture is open.
   std::uint32_t picturesSized_ = 0;
   CssCascade cascade_;

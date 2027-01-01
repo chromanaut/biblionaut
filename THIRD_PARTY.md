@@ -430,8 +430,8 @@ CrossPoint is other reader firmware for the X4 and the X3.
 
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader), reader firmware for the same devices.
 
-- **Used for**: What its source shows about the X4's power: which pin reads high while USB power is present, and which pin keeps the battery connected while it is high.
-  It also shows how to switch the device off: pull that pin low, hold it low, and enter deep sleep with the Power button set to wake the device.
+- **Used for**: The X4's power pins: one reads high while USB power is present, and another keeps the battery connected while it is high.
+  The source also shows how to switch the device off: pull the second pin low, hold it low, and enter deep sleep with the Power button set to wake the device.
 - **License**: MIT.
   Copyright (c) 2025 Dave Allie; since September 2026, Copyright (c) 2025 CrossPoint Reader organization.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -598,7 +598,7 @@ Only the packed controller program ships in the Eegoread application.
 
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the E-Ink 4 (`docs/metalio-eink4-support.md`), as of commit `dae6a49a` (20 December 2026).
 
-- **Used for**: What the notes add to the maker's firmware.
+- **Used for**: These facts, which the maker's firmware does not show.
   The expander is a TCA9555.
   The touch controller answers only while it is awake.
   A single pulse on P13 does not switch the board off.

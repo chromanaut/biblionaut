@@ -527,8 +527,8 @@ TEST(Package, ReadsABookLaidOutAsEpub3HasIt) {
 }
 
 TEST(Package, FindsTheBooksFilesInOnePassInAnyOrderInTheZip) {
-  // The same book with its files in three orders: as the package lists them,
-  // backwards, and shuffled.
+  // The same book with its files in three orders: as the package lists them, in
+  // reverse, and shuffled.
   const Files book = Epub2Book();
   const Files backwards(book.rbegin(), book.rend());
   Files shuffled = book;

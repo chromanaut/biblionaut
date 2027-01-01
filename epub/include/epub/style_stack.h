@@ -25,9 +25,9 @@ enum class StyleDisplay : std::uint8_t {
 // The side to which an element floats.
 enum class StyleFloat : std::uint8_t { kNone, kLeft, kRight };
 
-// What an element generates before or after its content (CSS `content`).
-// kNoOpen and kNoClose show no mark, but still count toward how deeply
-// quotations are nested.
+// The quotation mark that an element generates before or after its content (CSS
+// `content`). kNoOpen and kNoClose show no mark, but still count toward how
+// deeply quotations are nested.
 enum class StyleQuote : std::uint8_t {
   kNone,
   kOpen,     // `open-quote`
@@ -155,8 +155,9 @@ struct ElementStyle {
   TextStyle firstLetter;
   bool firstLetterFloated = false;
 
-  // What the element generates before and after its content. The caller counts
-  // how deeply quotations are nested, and chooses the marks.
+  // The quotation marks that the element generates before and after its content.
+  // The caller counts how deeply quotations are nested, and chooses the
+  // characters.
   StyleQuote before = StyleQuote::kNone;
   StyleQuote after = StyleQuote::kNone;
   // `quotes: none`, which is inherited. The quotes show no marks, but still

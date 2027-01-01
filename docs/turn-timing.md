@@ -39,7 +39,7 @@ These intervals can cross several turns, so the slow-turn report does not count 
 
 ## Slices and jobs
 
-The [scheduling policy](architecture.md#the-job-executor) limits the work that the application does before it checks the input queue again.
+The [scheduling policy](architecture.md#time-budgets) limits the work that the application does before it checks the input queue again.
 A *slice* is a series of steps of one operation.
 `core::RunSlice` runs the steps until the slice ends, and records one span with their number.
 The span's name gives the reason for the end:

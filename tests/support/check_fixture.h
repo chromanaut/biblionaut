@@ -43,8 +43,7 @@ struct CheckFixture {
   CheckFixture() { EXPECT_EQ(storage.Start(), core::StorageStatus::kOk); }
 
   // Runs turns until the run ends. Returns how many it ran.
-  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the
-  // check, which is only pointed to.
+  // NOLINTNEXTLINE(readability-make-member-function-const): it changes the object that `check` points to.
   int RunToTheEnd() {
     int turns = 0;
     while (check->CurrentState() == Check::State::kRunning && turns < kMostTurns) {

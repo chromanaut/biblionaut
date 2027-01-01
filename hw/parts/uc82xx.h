@@ -42,7 +42,7 @@
 
 namespace bn::hw {
 
-// What a board states about its panel.
+// A board's description of its panel.
 struct Uc82xxPanel {
   // StartBus() sets up the bus.
   SpiPanelWiring wiring;
@@ -75,8 +75,7 @@ struct Uc82xxBank {
 };
 
 // One panel on a UC82xx. A board derives its driver from this class, and
-// returns it as the firmware's plane controller. Not for use from two tasks at
-// once.
+// returns it as the firmware's plane controller. Used by one task at a time.
 class Uc82xx : public PlaneController {
  public:
   // The size of the buffer in which the driver generates the data that it

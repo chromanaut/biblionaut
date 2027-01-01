@@ -2,11 +2,11 @@
 
 #include "core/trace.h"
 
-// The trace ids of ui, as a list of X(index, constant, name, argument).
+// The trace IDs of ui, each as X(index, constant, name, argument).
 // books/trace_ids.h explains the columns.
 //
-// The ids belong to core::TracePart::kReader, and use indexes that the list in
-// books/trace_ids.h leaves out. An id's index is part of the trace format, so
+// The IDs belong to core::TracePart::kReader, and use indexes that the list in
+// books/trace_ids.h leaves out. An ID's index is part of the trace format, so
 // never renumber one.
 #define BN_UI_TRACE_IDS(X)                                            \
   /* From a button press to the start of the refresh that shows */    \

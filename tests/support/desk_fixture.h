@@ -70,9 +70,8 @@ inline std::vector<ImageFace> TestFaces() {
   return faces;
 }
 
-// What a desk (ui/desk.h) needs of a device: a simulated panel of 240 by 400, a
-// clock, a stream whose bytes the test can read, and a fonts image of
-// TestFaces().
+// A simulated device for a desk (ui/desk.h): a panel of 240 by 400, a clock, a
+// stream whose bytes the test can read, and a fonts image of TestFaces().
 struct DeskFixture {
   DeskFixture() {
     display.present = true;

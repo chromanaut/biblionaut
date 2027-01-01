@@ -60,7 +60,7 @@ enum class GlyphStoreStatus : std::uint8_t {
 // Returns a status's name for diagnostics, such as "not open".
 const char* GlyphStoreStatusName(GlyphStoreStatus status) noexcept;
 
-// What a group holds, for diagnostics and tests.
+// The state and the contents of a group, for diagnostics and tests.
 struct GlyphStoreGroup {
   enum class State : std::uint8_t {
     kErased,    // Every byte is erased. The first value also writes the header.

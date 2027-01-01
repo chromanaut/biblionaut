@@ -109,7 +109,7 @@ class Part:
     # any other project cover all of its files.
     holders: tuple[str, ...] = ()
     note: str = ""
-    # What a device shows of the texts that are too long to show whole.
+    # The parts that a device shows of texts that are too long to show whole.
     excerpts: tuple[Excerpt, ...] = ()
 
 

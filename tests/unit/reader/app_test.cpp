@@ -63,8 +63,8 @@ struct Calls {
   // leaves out. clang-tidy reports this one as redundant.
   std::vector<std::uint16_t> lightSwitches = {};  // NOLINT(readability-redundant-member-init)
   bool destroyed = false;
-  // What the check answers: whether it is working, and whether it has work that
-  // it can do at once.
+  // The check's answers: whether it is working, and whether it has work that it
+  // can do at once.
   bool working = false;
   bool workWaiting = false;
   // How long after the last press the device should go to sleep, whether the

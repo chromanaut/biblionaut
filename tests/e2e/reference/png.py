@@ -145,8 +145,8 @@ def samples(row: bytes, depth: int, count: int) -> list[int]:
 
 
 class Picture:
-    """What the decoder knows about a PNG after its header, and the palette and
-    the transparent color from later chunks."""
+    """The values from a PNG's header, and the palette and the transparent color
+    from later chunks."""
 
     def __init__(self, width: int, height: int, depth: int, colour: int):
         self.width, self.height, self.depth, self.colour = width, height, depth, colour

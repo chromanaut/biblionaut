@@ -45,7 +45,7 @@ set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 # With MSVC, GoogleTest links the C library that the tests and the code they
 # test link (CMake's choice), not the one it would choose for itself.
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-# clang-tidy checks our code, not GoogleTest's.
+# clang-tidy checks the project's code, not GoogleTest's.
 set(_bn_clang_tidy "${CMAKE_CXX_CLANG_TIDY}")
 set(CMAKE_CXX_CLANG_TIDY "")
 FetchContent_MakeAvailable(googletest)

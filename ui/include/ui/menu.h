@@ -19,11 +19,11 @@
 
 namespace bn::ui {
 
-// What the menu does after the reader chooses an option or an action.
+// The list that the menu shows after the reader chooses an option or an action.
 enum class MenuAfter : std::uint8_t {
-  kStay,   // Stay on the list.
-  kUp,     // Return to the list that opened this list.
-  kClose,  // Close.
+  kStay,   // The same list.
+  kUp,     // The list that opened this list.
+  kClose,  // None: the menu closes.
 };
 
 // The properties of an item of a list.

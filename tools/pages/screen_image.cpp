@@ -51,8 +51,7 @@ namespace {
 using ui::Action;
 using ui::MenuDrawer;
 
-// The books on the card: more than a page has room for, one of them with a
-// name too long for a line.
+// The titles of the books on the card. One is too long for a line.
 constexpr std::array<std::string_view, 8> kTitles = {
     "Alice's Adventures in Wonderland",
     "Frankenstein",
@@ -62,6 +61,7 @@ constexpr std::array<std::string_view, 8> kTitles = {
     "The Life and Strange Surprizing Adventures of Robinson Crusoe, of York, Mariner",
     "The Time Machine",
     "Walden"};
+// The card has each title this many times, so the library has several pages.
 constexpr std::size_t kVolumes = 6;
 
 // An entry of the open book's table of contents, and how many levels it is
@@ -70,8 +70,8 @@ struct Entry {
   std::string_view label;
   std::size_t depth = 0;
 };
-// The contents: entries nested as deep as the drawer indents and one level
-// deeper, one of them with a title too long for a line.
+// The table of contents. Two entries are at the deepest level that the drawer
+// indents and one level below it, and one title is too long for a line.
 constexpr std::array<Entry, 9> kEntries = {
     Entry{.label = "Etymology"},
     Entry{.label = "Extracts (Supplied by a Sub-Sub-Librarian)"},
@@ -82,10 +82,10 @@ constexpr std::array<Entry, 9> kEntries = {
     Entry{.label = "A Note", .depth = 5},
     Entry{.label = "A Note on the Note", .depth = 6},
     Entry{.label = "Epilogue"}};
-// The entry that the page shown is in.
+// The entry that contains the page shown.
 constexpr std::size_t kOpenEntry = 4;
 
-// A front light of one color at the position 40 of 100.
+// A front light without adjustable warmth, at position 40 of 100.
 class SteadyLight final : public core::Light {
  public:
   std::uint16_t Level() noexcept override { return core::LightAt(40); }
@@ -104,15 +104,15 @@ class SteadyHaptics final : public core::Haptics {
   void SetOn(bool on) noexcept override { static_cast<void>(on); }
 };
 
-// The screen that the menu belongs to: the reader reads in the typeface and
-// the size that the screens are drawn in, with its lines aligned as they ask,
-// and has chosen nothing else.
+// Supplies the book viewer's menu with sample statistics, a sample table of
+// contents, and the reader's choices: the typeface, the size, the margin, and
+// the alignment in `source`. It ignores every change that the menu requests.
 class MenuOwner final : public reader::BookMenu::Owner {
  public:
   MenuOwner(const ScreenSource& source, const ui::GlyphPanel& panel)
       : source_(source), mostMargin_(reader::TextChoices::MostMargin(panel.PageWidth(), panel.PageHeight())) {}
 
-  bool daily = false;
+  bool daily = false;  // Whether the sample statistics have days of reading.
   bool MenuResetStats(reader::ReadingStats::Scope /*scope*/) noexcept override { return false; }
   reader::ReadingStats::Day MenuDay(std::size_t daysAgo) const noexcept override {
     constexpr std::array<std::uint8_t, 30> kMinutes = {37, 18, 0,  26, 13, 58, 30, 9, 0, 32, 18, 23, 61, 15, 20,
@@ -169,25 +169,25 @@ class MenuOwner final : public reader::BookMenu::Owner {
   std::uint16_t mostMargin_;
 };
 
-// What the code that draws a screen works with.
+// What each function that draws a screen receives.
 struct Drawing {
   const ScreenSource& source;
   ImageDesk& desk;
   MenuDrawer& drawer;
   std::vector<TapArea>& taps;
-  // The screen's bitmaps, which the panel reads after the screen is drawn.
+  // The screen's bitmaps. The glyph panel reads them in ImageDesk::Show(), so
+  // they must outlast the function that draws the screen.
   std::vector<std::uint8_t>& bitmaps;
 };
 
-// Lists in `taps` what `does`, a function of a place on the page, returns for
-// each place where it returns something, as rectangles in which the answer is
-// the same. So the areas are what a finger finds, however the drawer keeps
-// them.
+// Calls `does` for every pixel of the page. Adds an area to `taps` for each
+// rectangle of pixels with the same result, unless the result is empty. The
+// areas therefore show what a tap does, and not what the drawer recorded.
 template <typename Does>
 void FindTaps(const Drawing& drawing, Does does) {
   const std::int32_t width = drawing.desk.Glyphs().PageWidth();
   const std::int32_t height = drawing.desk.Glyphs().PageHeight();
-  std::vector<TapArea> open;  // The areas that reach the row above.
+  std::vector<TapArea> open;  // The areas that include the previous row.
   for (std::int32_t y = 0; y < height; ++y) {
     std::vector<TapArea> row;
     for (std::int32_t x = 0; x < width; ++x) {
@@ -212,7 +212,8 @@ void FindTaps(const Drawing& drawing, Does does) {
   drawing.taps.insert(drawing.taps.end(), open.begin(), open.end());
 }
 
-// Lists what a tap does on the page drawn, on which `on` says what a pixel is on.
+// Adds the tap areas of a list to `taps`, for a device without a row of
+// buttons. `on` returns the ui::MenuTap for a pixel.
 template <typename On>
 void FindMenuTaps(const Drawing& drawing, const On& on) {
   if (drawing.source.buttonRow) {
@@ -240,13 +241,14 @@ void FindMenuTaps(const Drawing& drawing, const On& on) {
   });
 }
 
-// The page of `menu`'s list that holds the mark, drawn as `frame` states.
+// Draws the page of `menu`'s list that holds the mark, and adds its tap areas.
 void DrawList(const Drawing& drawing, const ui::Menu& menu, const MenuDrawer::Frame& frame) {
   const MenuDrawer::Spots spots = drawing.drawer.Draw(menu, drawing.desk.Glyphs(), drawing.source.margin, frame);
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
 }
 
-// How a screen beside the library is drawn, with a book open that Back returns to.
+// Returns the frame of a screen under the library's tabs. A book is open, so
+// the screen has Back.
 MenuDrawer::Frame TabFrame(const Drawing& drawing, reader::LibraryTab shown) {
   return {.hints = drawing.source.buttonRow,
           .mark = drawing.source.buttonRow,
@@ -255,7 +257,7 @@ MenuDrawer::Frame TabFrame(const Drawing& drawing, reader::LibraryTab shown) {
           .title = false};
 }
 
-// What lays out a sample of a book's text as a page has it.
+// Holds the paragraph setter that lays out a sample of a book's text.
 class SampleSetter {
  public:
   explicit SampleSetter(layout::Hyphenator* hyphenator) : hyphenator_(hyphenator) {}
@@ -270,6 +272,7 @@ class SampleSetter {
   layout::ParagraphSetter setter_{nodes_, records_};
 };
 
+// A clock that always shows the same minute of a leap day.
 class SampleClock final : public core::WallClock {
  public:
   std::expected<core::DateTime, core::WallClockStatus> Read() noexcept override {
@@ -281,11 +284,12 @@ class SampleClock final : public core::WallClock {
   }
 };
 
-// A serial number to show, from the addresses that RFC 7042 reserves for examples.
+// A sample serial number, from the MAC addresses that RFC 7042 reserves for
+// documentation.
 constexpr std::string_view kSerialNumber = "00:00:5E:00:53:01";
 
-// The settings that a device of `source` has, with its light, its vibration motor and
-// its clock.
+// Holds the settings of the device in `source`. If the device has a light, a
+// vibration motor, or a clock, the settings use a sample one.
 class SampleDevice final {
  public:
   explicit SampleDevice(const Drawing& drawing) : settings(drawing.desk.Stream()) {
@@ -309,14 +313,14 @@ class SampleDevice final {
   reader::DeviceSettings settings;
 };
 
-// What the About list says of the device.
+// Returns what the About list shows about the device.
 reader::AboutDevice AboutDeviceOf(const Drawing& drawing) {
   return {.name = drawing.source.deviceName, .serialNumber = kSerialNumber, .fonts = &drawing.source.fonts};
 }
 
-// Opens the book viewer's menu with `open`, and draws it. If `drawn` is not
-// empty, passes its actions to the menu, and draws the menu again: a license
-// text has no pages to turn until the menu has drawn it once.
+// Opens the book viewer's menu with `open`, and draws it. If `drawn` has
+// actions, passes them to the menu and draws the menu again. A license text
+// needs this: the menu cannot turn its pages until it has drawn the text once.
 template <typename Open>
 void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const Action> drawn = {}) {
   MenuOwner owner(drawing.source, drawing.desk.Glyphs());
@@ -327,7 +331,7 @@ void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const A
   menu.UseButtonRow(drawing.source.buttonRow);
   open(menu);
   if (!drawing.source.buttonRow) {
-    menu.NoteTouch();  // After the presses, which show the mark.
+    menu.NoteTouch();  // Hides the mark, which the actions above show.
   }
   SampleSetter setter(drawing.source.hyphenator);
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
@@ -341,8 +345,8 @@ void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const A
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
 }
 
-// Opens the book viewer's menu, passes it `actions` in order, and draws it.
-// DrawOpened() describes `drawn`.
+// Opens the book viewer's menu, passes it `actions` in order, and draws it. See
+// DrawOpened() for `drawn`.
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false,
               std::span<const Action> drawn = {}) {
   DrawOpened(
@@ -356,30 +360,30 @@ void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool dail
       drawn);
 }
 
-// Draws the end of a book whose title needs several lines.
+// The end of a book with a title that needs several lines.
 void DrawEnd(const Drawing& drawing) {
   DrawOpened(drawing, false, [](reader::BookMenu& menu) {
     menu.OpenEnd("The Life and Strange Surprizing Adventures of Robinson Crusoe, of York, Mariner", true);
   });
 }
 
-// The menu's top list.
 void DrawTop(const Drawing& drawing) { DrawMenu(drawing, {}); }
 
-// The contents: the first item of the top list.
+// The table of contents is the first item of the top list.
 void DrawContents(const Drawing& drawing) {
   constexpr std::array<Action, 1> kActions = {Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
-// Date and time, the last item on a device with a clock.
+// Date and time is the last item of the top list.
 void DrawClock(const Drawing& drawing) {
   constexpr std::array<Action, 2> kActions = {Action::kPrevious, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
-// Opens the item `before` items before Books, going back from the first item
-// around the list, and then does `then`. Only Date and time comes after Books here.
+// Returns the actions that open the item `before` items above Books, followed
+// by `then`. They go back from the first item, which wraps to the last. Only
+// Date and time is below Books here.
 std::vector<Action> OpenBeforeBooks(const Drawing& drawing, std::size_t before,
                                     std::initializer_list<Action> then = {}) {
   std::vector<Action> actions(before + (drawing.source.wallClock ? 2U : 1U), Action::kPrevious);
@@ -388,10 +392,12 @@ std::vector<Action> OpenBeforeBooks(const Drawing& drawing, std::size_t before,
   return actions;
 }
 
-// Reading statistics, two items before Books.
+// Reading statistics is two items above Books when the menu has no Daily
+// reading.
 void DrawStatistics(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2)); }
 
-// Wrap to the last item to show the second page of each list.
+// In the next three screens, going back from a list's first item marks its last
+// item, which is on the list's last page.
 void DrawLifetime(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious})); }
 
 void DrawStreaks(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious}), true); }
@@ -400,37 +406,39 @@ void DrawReset(const Drawing& drawing) {
   DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kPrevious, Action::kSelect, Action::kNext, Action::kSelect}));
 }
 
-// About, the item before Books.
+// About is the item above Books.
 void DrawAbout(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 1)); }
 
-// The license text of ESP-IDF, the first project in the About list, which
-// fills several pages: its first page, or its last if `last`. The rows about the
-// firmware and the device come before the projects.
+// Draws the first page of ESP-IDF's license text, or its last page if `last`.
+// ESP-IDF is the first project in the About list. The rows about the firmware
+// and the device come before the projects.
 void DrawLicense(const Drawing& drawing, bool last) {
   std::vector<Action> actions = OpenBeforeBooks(drawing, 1);
   const std::size_t credits = reader::Acknowledgements().size();
   actions.insert(actions.end(), reader::AboutCount(AboutDeviceOf(drawing)) - credits, Action::kNext);
   actions.push_back(Action::kSelect);
-  // The page before the first is the last.
+  // Going back from the first page wraps to the last.
   constexpr std::array<Action, 1> kBefore = {Action::kPrevious};
   DrawMenu(drawing, actions, false, last ? std::span<const Action>(kBefore) : std::span<const Action>());
 }
 
-// Daily reading comes just before About when the clock has a date.
+// Daily reading is between Reading statistics and About, so it is two items
+// above Books.
 void DrawDaily(const Drawing& drawing) { DrawMenu(drawing, OpenBeforeBooks(drawing, 2), true); }
 
 void DrawHistory(const Drawing& drawing) {
   DrawMenu(drawing, OpenBeforeBooks(drawing, 2, {Action::kNext, Action::kSelect}), true);
 }
 
-// The Text page, with Size marked: Text, the second item of the top list.
+// Text is the second item of the top list. The third action marks Size.
 void DrawText(const Drawing& drawing) {
   constexpr std::array<Action, 3> kActions = {Action::kNext, Action::kSelect, Action::kNext};
   DrawMenu(drawing, kActions);
 }
 
-// A cover `size` large, as a glyph's picture holds one: a dark title and a gray
-// square on white, so that only the outline around it shows where it ends.
+// Returns the bitmap of a sample cover, in the format of a glyph's bitmap: a
+// black title and a gray square on white. The cover's edges are white, so only
+// the outline that the drawer adds shows where the cover ends.
 std::vector<std::uint8_t> PlainCover(ui::RowPictureSize size) {
   std::vector<std::uint8_t> bytes(draw::PictureBytes(size.width, size.height));
   for (std::size_t y = 0; y < size.height; ++y) {
@@ -445,8 +453,8 @@ std::vector<std::uint8_t> PlainCover(ui::RowPictureSize size) {
   return bytes;
 }
 
-// The first page of the library, with a book open, and the mark on that book, or on
-// the tabs if `onTabs`.
+// Draws the first page of the library with a book open. The mark is on that
+// book, or on the tabs if `onTabs`.
 void DrawLibrary(const Drawing& drawing, bool onTabs) {
   std::vector<reader::ListedBook> books;
   for (std::size_t volume = 1; volume <= kVolumes; ++volume) {
@@ -456,9 +464,9 @@ void DrawLibrary(const Drawing& drawing, bool onTabs) {
   }
   reader::LibraryList list;
   list.Set(books.size(), 0, books, true);
-  // One of each kind of row, in the library's order: a share that is exact, one
-  // that is an estimate, a book that has been read to its end, one whose share is
-  // not known, and new ones, which have only their file's name.
+  // The open book has an exact share read. The next three have an estimated
+  // share, a share of 100 percent, and no known share. The others are new, and
+  // have only the names of their files.
   std::vector<reader::BookRow> rows(books.size());
   for (std::size_t at = 0; at < rows.size(); ++at) {
     using Share = reader::BookProgress::Share;
@@ -474,9 +482,10 @@ void DrawLibrary(const Drawing& drawing, bool onTabs) {
   }
   list.UseRows(0, rows);
   list.UsePart("Chapter VII. A Mad Tea-Party");
-  // The first two books have their covers, the open one's not as high as its room, as
-  // where a book is wider than most. The third has the frame of a cover that is still
-  // to come, and the others, which have none, only the room for one.
+  // The first two books have covers. The open book's cover is not as high as
+  // the space for it, as for a book with wide pages. The third book has the
+  // empty frame of a cover that the library is still making. The other rows
+  // have only an empty space for a cover.
   std::vector<std::optional<ui::RowPicture>> pictures(books.size(), ui::RowPicture{.blank = true});
   for (std::size_t at = 0; at < 2; ++at) {
     ui::RowPictureSize size =
@@ -498,10 +507,8 @@ void DrawLibrary(const Drawing& drawing, bool onTabs) {
 
 void DrawBooks(const Drawing& drawing) { DrawLibrary(drawing, false); }
 
-// The library with the mark on its tabs.
 void DrawBooksTabs(const Drawing& drawing) { DrawLibrary(drawing, true); }
 
-// The library on a card without books.
 void DrawNoBooks(const Drawing& drawing) {
   MenuDrawer::Spots spots;
   spots.parts = drawing.drawer.DrawNote(
@@ -510,7 +517,7 @@ void DrawNoBooks(const Drawing& drawing) {
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
 }
 
-// The tabs beside the library.
+// Draws Stats or Settings, the tabs beside the library.
 void DrawTab(const Drawing& drawing, reader::LibraryTab tab, reader::LibraryStats stats) {
   SampleDevice device(drawing);
   reader::SettingsMenu menu(device.settings, AboutDeviceOf(drawing), drawing.desk.Stream());
@@ -536,7 +543,7 @@ void DrawLibraryStats(const Drawing& drawing) {
   DrawTab(drawing, reader::LibraryTab::kStats, {stats, 0, nullptr});
 }
 
-// A row of the list below.
+// A row of kEveryRow.
 struct ListRow {
   ui::MenuItem item;
   std::string_view label;
@@ -550,12 +557,15 @@ constexpr ui::MenuItem kOneLine{};
 constexpr ui::MenuItem kTwoLines{.second = true};
 constexpr ui::MenuItem kFigure{.figure = true};
 constexpr ui::MenuItem kInForce{.kind = ui::MenuItem::Kind::kOption, .current = true};
-// Everything that a row can have: a value, and the mark of a row that opens
-// something; a second line, upright and italic; room for a second line without
-// one; texts too long for their room, with and without a value beside them, and
-// such a value; the option in force, in bold; nesting, one level and deeper than
-// the drawer indents; and a figure, whose row is lower for a finger. Together they fit on a page of each
-// device that the desktop simulates.
+// Rows for most of what a row can show: a value, a mark at the end of a row
+// that opens something, and a second line, which can be upright, italic, or
+// empty. Some labels and values are too long for the space that they have. One
+// row is the option in force. Two rows are nested, one of them deeper than the
+// drawer indents. The last row is a figure, which is not as high as the other
+// rows on a touch screen. No row has a third line, a bar, or a picture:
+// DrawLibrary() draws those.
+//
+// The rows must fit on one page of each device that the desktop simulates.
 constexpr std::array<ListRow, 7> kEveryRow = {
     ListRow{.item = kTwoLines, .label = "Two lines", .second = "The second", .value = "Value", .opens = true},
     ListRow{.item = kTwoLines,
@@ -573,11 +583,12 @@ constexpr std::array<ListRow, 7> kEveryRow = {
             .indent = 1},
     ListRow{.item = kFigure, .label = "Nested deeper", .value = "12", .indent = MenuDrawer::kMostIndent + 1}};
 
-// A list with a title too long for its bar and the rows of kEveryRow, with
-// rows that have only a label before and after them.
+// A list with a title that is too long for its bar. It has the rows of
+// kEveryRow between rows that have only a label.
 class EveryRow final : public ui::MenuSource {
  public:
-  // `before` plain rows come first, and `after` last.
+  // `before` and `after` are how many plain rows precede and follow
+  // kEveryRow's.
   EveryRow(std::size_t before, std::size_t after) : before_(before), after_(after) {}
 
   std::string MenuTitle(std::uint16_t /*list*/) const override {
@@ -606,7 +617,7 @@ class EveryRow final : public ui::MenuSource {
   std::size_t after_;
 };
 
-// A list of `count` rows of two lines with a value, as the library's are.
+// A list of `count` rows, each with two lines and a value.
 class TwoLineRows final : public ui::MenuSource {
  public:
   explicit TwoLineRows(std::size_t count) : count_(count) {}
@@ -623,11 +634,11 @@ class TwoLineRows final : public ui::MenuSource {
   std::size_t count_;
 };
 
-// Returns the frame of a made-up list. Every device shows the mark, as after a
-// button press.
+// Returns the frame of a made-up list. It shows the mark on every device, as
+// after a button press.
 MenuDrawer::Frame MarkedFrame(const Drawing& drawing) { return {.hints = drawing.source.buttonRow}; }
 
-// The room for a list's rows.
+// Returns the room for the rows of a made-up list.
 ui::MenuRoom RoomFor(const Drawing& drawing) {
   return drawing.drawer.ListRoom(drawing.desk.Glyphs(), drawing.source.margin, MarkedFrame(drawing));
 }
@@ -640,14 +651,14 @@ void DrawPageWith(const Drawing& drawing, ui::MenuSource& list, std::size_t mark
   DrawList(drawing, menu, frame);
 }
 
-// How many plain rows fill the first page of the list EveryRow, however tall
-// the panel is, so that the other rows begin its second page.
+// Returns how many plain rows fill a page that has a foot. With that many
+// before them, the rows of kEveryRow begin the second page on a panel of any
+// height.
 std::size_t PlainRowsOnAPage(const ui::MenuRoom& room) {
   return static_cast<std::size_t>(room.footed / room.RowHeight(kOneLine));
 }
 
-// The first page of two, with its first row marked, in a list with no screen to
-// go back to.
+// The first of two pages, with its first row marked and without Back.
 void DrawListFirst(const Drawing& drawing) {
   EveryRow list(PlainRowsOnAPage(RoomFor(drawing)), 0);
   MenuDrawer::Frame frame = MarkedFrame(drawing);
@@ -655,8 +666,8 @@ void DrawListFirst(const Drawing& drawing) {
   DrawPageWith(drawing, list, 0, frame);
 }
 
-// The page after it, with every kind of row, and one of two lines marked, in a
-// list with as many more rows as a page can have, so that a third page follows.
+// The second page, with the rows of kEveryRow. The mark is on the second of
+// them, which has two lines. Enough rows follow for a third page.
 void DrawListMiddle(const Drawing& drawing) {
   const ui::MenuRoom room = RoomFor(drawing);
   const std::size_t before = PlainRowsOnAPage(room);
@@ -664,12 +675,12 @@ void DrawListMiddle(const Drawing& drawing) {
   DrawPageWith(drawing, list, before + 1, MarkedFrame(drawing));
 }
 
-// How many rows of two lines fill a page that has no foot.
+// Returns how many rows of two lines fill a page that has no foot.
 std::size_t RowsOnAFullPage(const ui::MenuRoom& room) {
   return static_cast<std::size_t>(room.whole / room.RowHeight(kTwoLines));
 }
 
-// A list that fills its one page, down to the panel's lower corners, with no
+// A list that fills its only page down to the panel's lower corners, without a
 // mark.
 void DrawListFull(const Drawing& drawing) {
   TwoLineRows list(RowsOnAFullPage(RoomFor(drawing)));
@@ -678,26 +689,25 @@ void DrawListFull(const Drawing& drawing) {
   DrawPageWith(drawing, list, 0, frame);
 }
 
-// The second and last page of a list with one row more than that, which so has
-// a foot, with the last row marked.
+// The last of two pages, with its last row marked. The list has one row more
+// than a page without a foot can hold.
 void DrawListLast(const Drawing& drawing) {
   const std::size_t last = RowsOnAFullPage(RoomFor(drawing));
   TwoLineRows list(last + 1);
   DrawPageWith(drawing, list, last, MarkedFrame(drawing));
 }
 
-// The screens of a page with tabs, the last of them with a name too long for
-// its tab.
+// The names of the tabs over a made-up list. The last is too long for its tab.
 constexpr std::array<std::string_view, 3> kTabs = {"Library", "Stats", "Settings and all the others"};
 
-// A list in groups of rows, each group with a heading over its first row: a
-// heading whose detail a finger acts on, and one too long to fit before a
-// detail that nothing acts on. Every row but the last few has two lines.
+// A list with two headings. The first heading's detail responds to a tap. The
+// second heading is too long to fit before its detail, which does not respond.
+// The rows above the second heading have two lines, and the others one.
 class GroupedRows final : public ui::MenuSource {
  public:
-  // The first heading is over the row `first`. With `asAbout`, the headings are
-  // as About has them: white on black, and repeated on a page in the middle of a
-  // group.
+  // The first heading is over the row `first`, and the second heading is two
+  // rows below it. With `asAbout`, the headings are like those of About: white
+  // on black, and repeated on a page that begins in the middle of a group.
   GroupedRows(std::size_t first, std::size_t count, bool asAbout = false)
       : first_(first), count_(count), asAbout_(asAbout) {}
 
@@ -726,8 +736,8 @@ class GroupedRows final : public ui::MenuSource {
   bool asAbout_;
 };
 
-// The second page of a list in groups, which begins in the middle of a group
-// and repeats its heading, white on black, over the marked first row.
+// The second page of a list in groups. It begins in the middle of a group, so
+// it repeats the group's heading, white on black, over the marked first row.
 void DrawListGroup(const Drawing& drawing) {
   GroupedRows list(1, 2 * ui::PartSpots::kMostRows, true);
   ui::Menu menu(list);
@@ -737,8 +747,8 @@ void DrawListGroup(const Drawing& drawing) {
   DrawPageWith(drawing, list, menu.PageIn(room).after, frame);
 }
 
-// The first page of a list under tabs, the first of them shown, with a title
-// bar that has a detail, one row before the first heading, and a foot.
+// The first page of a list under tabs, with the first tab open. The page has a
+// title bar with a detail, one row above the first heading, and a foot.
 void DrawTabsList(const Drawing& drawing) {
   GroupedRows list(1, 2 * ui::PartSpots::kMostRows);
   MenuDrawer::Frame frame = MarkedFrame(drawing);
@@ -747,8 +757,8 @@ void DrawTabsList(const Drawing& drawing) {
   DrawPageWith(drawing, list, 0, frame);
 }
 
-// A short list under tabs, the last of them shown, with no title bar and a
-// heading over the marked first row.
+// A short list under tabs, with the last tab open. The page has no title bar,
+// and a heading over the marked first row.
 void DrawTabsOnly(const Drawing& drawing) {
   GroupedRows list(0, 5);
   MenuDrawer::Frame frame = MarkedFrame(drawing);
@@ -757,16 +767,17 @@ void DrawTabsOnly(const Drawing& drawing) {
   DrawPageWith(drawing, list, 0, frame);
 }
 
-// Light follows Contents, Text and Sleep screen.
+// Light is the fourth item of the top list, after Contents, Text, and Sleep
+// screen.
 void DrawLight(const Drawing& drawing) {
   constexpr std::array<Action, 4> kActions = {Action::kNext, Action::kNext, Action::kNext, Action::kSelect};
   DrawMenu(drawing, kActions);
 }
 
-// What a finger that lands at `x` across and `y` down does on a page of
-// `controls` that the drawer drew at `spots`: goes back, takes hold of a
-// slider, or changes a control, with "nothing" for a step button of a slider
-// that is already at that end.
+// Returns what a touch at `x` and `y` does on a page of `controls` that the
+// drawer drew at `spots`: goes back, starts to drag a slider, or changes a
+// control. Returns "nothing" after the row's name for a button that would move
+// a slider past its end, and an empty string where a touch has no effect.
 std::string LandingOn(std::span<const ui::Control> controls, const ui::PartSpots& spots, std::int32_t x,
                       std::int32_t y) {
   std::array<ui::Control, ui::ControlPage::kMostControls> held{};
@@ -791,9 +802,9 @@ std::string LandingOn(std::span<const ui::Control> controls, const ui::PartSpots
   return name + (after.value < before.value ? " less" : after.value > before.value ? " more" : " nothing");
 }
 
-// A page of three sliders, at their least, between and at their most, the
-// second of them marked and with a second line; an option; and a sample of
-// text in the room below them.
+// A page with three sliders, an option, and a sample of text below them. The
+// sliders are at their least value, between, and at their most. The second
+// slider has the mark and a second line.
 void DrawControls(const Drawing& drawing) {
   constexpr std::array<ui::Control, 4> kControls = {
       ui::Control{.value = 0, .most = 100, .step = 5}, ui::Control{.value = 3, .most = 10, .step = 1},
@@ -820,7 +831,7 @@ void DrawControls(const Drawing& drawing) {
   }
 }
 
-// A note whose title and whose text both take more than a line.
+// A note with a title and a text that each need more than one line.
 void DrawNote(const Drawing& drawing) {
   drawing.drawer.DrawNote("The Life and Strange Surprizing Adventures of Robinson Crusoe cannot be opened",
                           "This file is not a book the device can read. Copy the book to the card's books folder "
@@ -828,8 +839,8 @@ void DrawNote(const Drawing& drawing) {
                           drawing.desk.Glyphs(), drawing.source.margin);
 }
 
-// The lines above and below a page, with a chapter's title too long for its
-// room, on a page that has no text.
+// The lines above and below a page that has no text. The chapter's title is too
+// long for its room.
 void DrawPageChrome(const Drawing& drawing) {
   drawing.desk.Glyphs().Clear();
   drawing.drawer.DrawPageChrome({.head = "Alice's Adventures in Wonderland",
@@ -840,19 +851,20 @@ void DrawPageChrome(const Drawing& drawing) {
                                 drawing.desk.Glyphs(), drawing.source.margin);
 }
 
-// The line at the foot of the sleep screen that shows a cover.
+// The line below a cover while the device sleeps.
 void DrawCaption(const Drawing& drawing) {
   static_cast<void>(drawing.drawer.DrawCaption(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin));
 }
 
-// The band over a page, which leaves out the line below the page and the
-// battery's charge above it, and keeps the book's title.
+// The band over a page while the device sleeps. The band replaces the line
+// below the page. The drawer also removes the battery's charge above the page,
+// and keeps the book's title.
 void DrawBand(const Drawing& drawing) {
   DrawPageChrome(drawing);
   drawing.drawer.DrawBand(reader::kAsleepLine, drawing.desk.Glyphs(), drawing.source.margin);
 }
 
-// Draws the band for an empty battery over a page. Its text is longer than the
+// The band over a page when the battery is empty. Its text is longer than the
 // text for sleep.
 void DrawBatteryBand(const Drawing& drawing) {
   DrawPageChrome(drawing);
@@ -869,7 +881,6 @@ struct Screen {
   bool needsClock = false;
 };
 
-// The compiler counts the screens.
 constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                  Screen{.name = "menu-contents", .draw = DrawContents},
                                  Screen{.name = "menu-text", .draw = DrawText},

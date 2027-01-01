@@ -15,20 +15,20 @@ using epub::BlockStyle;
 using epub::SegmentBlock;
 using epub::StyleLength;
 
-// The reader's text size, in pixels; the height of a line where a block does
-// not specify one, in thousandths of its text size; and the height of a picture
-// whose size nothing specifies.
+// The reader's text size, in pixels.
 constexpr std::int64_t kTextSize = 16;
+// The line height of a block that does not specify one, in thousandths of its
+// text size.
 constexpr std::int64_t kUsualLineHeight = 1250;
+// The height in pixels of a picture that has no known or declared size.
 constexpr std::int64_t kUnknownPicture = 100;
 // The gap between a drop cap and the lines beside it, in quarters of a pixel.
 constexpr std::uint32_t kDroppedSpace = 16;
 
-// A length in quarters of a pixel, on a page whose text is `pageWidth` wide.
-// Its first amount is a proportion of the reader's text size, whatever the size
-// of the block's own text: a length that a book wrote in em was converted to
-// that when the block's record was written. Each of its three amounts is
-// truncated to a whole number of quarters.
+// Converts a length to quarters of a pixel, on a page whose text is `pageWidth`
+// wide. `em` is relative to the reader's text size and not to the block's,
+// because the importer converts a book's em lengths when it writes the record.
+// Truncates each of the three amounts to a whole number of quarters.
 std::int64_t Quarters(const StyleLength& length, std::int64_t pageWidth) noexcept {
   return ((length.em * kTextSize * 4) / 64) + (length.px / 2) + ((length.percent * pageWidth) / 6400);
 }
@@ -57,13 +57,11 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
   measures.restWidth = Held(pageWidth - sides.left - sides.right, 0, pageWidth);
   measures.firstWidth = Held(pageWidth - sides.firstLeft - sides.firstRight, 0, pageWidth);
   measures.left = Held(sides.left, 0, pageWidth);
-  // Half the reader's text size between a table's columns, and no column
-  // narrower than a tenth of the page.
   measures.columnGap = static_cast<std::uint16_t>(kTextSize * 2);
   measures.narrowestColumn = static_cast<std::uint16_t>(narrowest);
   measures.pageWidth = static_cast<std::uint16_t>(pageWidth);
-  // A character of a block in a cell counts as wide as the average width of the
-  // letters most used in English, in the made-up face.
+  // A character in a table is as wide as the average of the letters that are
+  // most common in English.
   if ((said.has & epub::kBlockTable) != 0) {
     constexpr std::string_view kLetters = "etaoinshrdlu";
     std::uint32_t widths = 0;
@@ -72,7 +70,7 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
     }
     measures.characterWidth = static_cast<std::uint16_t>((widths + (kLetters.size() / 2)) / kLetters.size());
   }
-  // A number of thousandths of the block's text size, truncated.
+  // Returns `thousandths` of the block's text size in pixels, truncated.
   const auto ofSize = [size](std::int64_t thousandths) { return (kTextSize * size * thousandths) / 1000000; };
   std::int64_t lineHeight = ofSize(kUsualLineHeight);
   if (SaysLineHeight(said)) {
@@ -90,8 +88,7 @@ void MadeUpSetting::MeasureBlock(const SegmentBlock& block, BlockMeasures& measu
 void MadeUpSetting::MeasureRun(const SegmentBlock& block, const epub::RunStyle& run, RunMeasures& measures) noexcept {
   measures.style = static_cast<std::uint16_t>(((run.bits & epub::kTextBold) != 0 ? 1U : 0U) |
                                               ((run.bits & epub::kTextItalic) != 0 ? 2U : 0U));
-  // A heading's words are not broken, and a run's are broken by its
-  // language's hyphenator.
+  // The setter must not break the words of a heading.
   const bool heading = block.kind == std::to_underlying(epub::SegmentBlockKind::kHeading);
   measures.hyphenator = heading ? nullptr : hyphenators_.For(run.language);
 }
@@ -107,8 +104,8 @@ void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const Capital& cap
   MeasureBlock(block, of);
   std::uint64_t across = 0;
   if (capital.picture) {
-    // As high as the lines it stands beside, and as wide as that makes it, in
-    // quarters of a pixel, truncated.
+    // The picture is as high as the lines beside it. `across` is its width at
+    // that height, in quarters of a pixel, truncated.
     const PictureShape shape = PictureShape::Of(capital.picture->file);
     if (!shape.Known()) {
       return;
@@ -132,9 +129,8 @@ void MadeUpSetting::MeasureDropped(const SegmentBlock& block, const Capital& cap
 }
 
 PictureMeasures MadeUpSetting::MeasurePicture(const SegmentBlock& /*block*/, const DeclaredPicture& picture) noexcept {
-  // As high as the picture, scaled to fit the page's width;
-  // or its declared height; or the height of a picture whose size nothing
-  // specifies.
+  // This setting uses the declared height only if the chapter does not record
+  // the picture's own size.
   const std::int64_t pageWidth = geometry_.width;
   const std::int64_t widthInPixels = pageWidth / 4;
   std::int64_t lineHeight = Pixels(picture.height, pageWidth);
@@ -145,7 +141,8 @@ PictureMeasures MadeUpSetting::MeasurePicture(const SegmentBlock& /*block*/, con
                                               : std::int64_t{shape.down};
   }
   const std::uint16_t height = Held(std::min<std::int64_t>(lineHeight, geometry_.height), 1, 65535);
-  // Compare the width drawn at the final height, including rounding to whole pixels.
+  // Compares the cell with the picture's width at its final height, in whole
+  // pixels.
   const bool wide = picture.cellRoom != 0 && shape.Known() &&
                     std::min(shape.WidthAt(height), widthInPixels) > std::max<int>(picture.cellRoom / 4, 1);
   return {.height = height, .widerThanCell = wide};
@@ -166,7 +163,8 @@ InlinePicture MadeUpSetting::MeasureInline(const SegmentBlock& block, const Decl
     const std::int64_t indent = std::max<std::int64_t>(std::int64_t{of.restWidth} - of.firstWidth, 0);
     room = std::int64_t{picture.cellRoom} - indent;
   }
-  // The setting draws nothing, so the picture stands on its line's foot.
+  // The made-up face has no baseline, so the line's bottom edge is the baseline
+  // here.
   return FitInline(PictureShape::Of(picture.file), shown.height, of.lineHeight, of.lineHeight, room / 4, 4);
 }
 

@@ -1,50 +1,66 @@
 # The page chooser
 
-`layout/page_chooser.h` decides which lines go on a page.
-Breaking a paragraph into lines does not depend on where a page ends.
-So a chapter is one run of lines whatever pages they fall on, a page is identified by its first line, and choosing pages is a matter of how many lines fit.
-Like the line breaker, the page chooser does not work with text.
-To it, a line is a height, the gap that belongs between the line and the line before, and whether a page may end between the two.
+The page chooser (`layout/page_chooser.h`) decides which lines go on a page.
+The lines of a paragraph do not depend on where a page ends, so a chapter has the same lines wherever its pages begin.
+So the first line of a page identifies it, and the chooser only has to find how many lines fit.
 
-A page can be reached in three ways, and the page chooser has a class for each:
+Like the [line breaker](line-breaker.md), the page chooser does not see any text.
+Its caller, the [chapter pager](chapter-pager.md), describes each line with its height, the gap above it, and whether a page may, may not, or must begin with it (`PageLine`).
 
-- **Forward**: `PageFromTop` fills a page down from its first line.
-  The caller offers lines in order until `PageFromTop` rejects one, and the next page begins with the line after the last one on this page.
-- **Backward**, to a page that has not been laid out before: `PageFromBottom` fills the page up from its last line, which is the line above the first line of the page being left.
-  The caller can find the lines above a page only by breaking their paragraphs from the start, so it offers them a block at a time: the nearest block first, and the lines of each block in their own order.
-  `PageFromBottom` does not hold a long paragraph.
-  It remembers only the lines that could still be the page's first, in entries the caller provides, 12 bytes each.
-  128 entries (1.5 KB) are enough for a page of 128 lines.
-- **Into the middle** of a chapter, at some line: `PageHolding` begins the page with that line if a page may begin there, and otherwise with the nearest line above it that a page may begin with.
-  If that line is so far up that the requested line would not be on the page, `PageHolding` begins the page with the requested line.
+## Three ways to reach a page
 
-The two classes that accept blocks, `PageFromBottom` and `PageHolding`, report which of those blocks holds the page's first line (`FirstBlock()`), as well as the tag the caller passed with that line.
-A tag is 32 bits, which holds a place in a block and nothing more.
+- **Forward:** `PageFromTop` fills a page down from its first line.
+  The caller offers lines in order until `PageFromTop` rejects one.
+  The next page begins with the line after the last line of this page.
+- **Backward:** `PageFromBottom` fills a page up from its last line.
+  The pager uses `PageFromBottom` when its caller knows where a page ends but not where it begins.
+  For example, when the reader turns back, the previous page ends just above the first line of the page shown.
+- **Into the middle of a chapter:** `PageHolding` finds the page for a requested line.
+  The page begins with that line if a page may begin there, and otherwise with the nearest line above it that may begin a page.
+  If the requested line would then not fit on the page, the page begins with the requested line instead.
 
-The rules are the same whichever way a page is reached:
+To find the lines above a page, the pager has to lay out their paragraph from its start.
+So `PageFromBottom` and `PageHolding` accept lines a block at a time, where a block is usually a paragraph.
+The first block is the one that holds the page's last line or the requested line, and the others follow from there upward.
+The lines of each block come in reading order.
+Both classes identify the page's first line by the tag that the caller gave it (`FirstTag()`), and by its block, counted from the first block passed (`FirstBlock()`).
+
+A paragraph can have many more lines than a page, so `PageFromBottom` does not store all the lines of a block.
+It stores only the lines with which the page could still begin, in an array that the caller provides.
+`PageFromBottom::kUsualEntries` entries are enough for any ordinary page.
+
+## The rules
+
+All three classes follow the same rules:
 
 - **Gaps.**
-  The gap before a line counts only while the line before it is on the same page, and the chooser drops it above the first line of a page.
-  The exception is a line that starts a page whatever comes before it, such as the first line of a chapter: there, the gap is the space the book wants above that line.
+  The gap above a line counts only if the previous line is on the same page.
+  The exception is a line that must begin a page, such as the first line of a chapter.
+  Its gap is the space that the book specifies above it, and the page includes that gap.
 - **Lines kept together.**
-  A line can be kept with the one before it.
-  The chapter pager marks which lines to keep together: a heading with the first two lines under it, a large picture with its caption, and the lines beside a drop cap.
-  No page ends or begins between lines kept together.
-  When `PageFromTop` fills a page down, it moves the page's end back to the latest place where the page may end.
-  When `PageFromBottom` fills a page up, it begins the page with the first line below that may begin a page.
-  If the lines kept together are more than a page holds, the page ends, or begins, where it is full.
-- **A line that starts a page** always begins one.
-  A page filled up stops at such a line, with room to spare below if that is how the lines fall, and reports that it stopped there.
-  A caller that wants such a page full fills it down from that line instead.
-- **A line taller than the page** occupies a page by itself.
-- **The two directions agree.**
-  A page filled up to where a page filled down ended holds that page's lines, and perhaps more lines above them.
-  A page filled down from where a page filled up begins reaches at least as far as that page's end.
-  The one exception is a page that must begin or end between lines kept together, because there is nowhere better.
-- **One call's work**: a call to `PageFromTop` or `PageHolding` does a fixed amount of work, and a call to `PageFromBottom` visits no more entries than the caller provided.
-- **Flash**: 1.8 KB, as compiled for the device.
+  The caller can mark a line as kept with the previous line, as the pager does for the text under a heading ([Lines kept together](chapter-pager.md#lines-kept-together)).
+  No page then ends or begins between the two.
+  `PageFromTop` ends the page above such lines if they do not all fit, and `PageFromBottom` begins the page below them.
+  If the lines kept together need more than a page, the page ends, or begins, where it is full.
+- **A line that must begin a page** is never on a page with the lines above it.
+  A page that `PageFromBottom` fills can therefore begin with such a line and have room left at its end.
+  `AtPageStart()` reports this, and the pager then fills the page down from that line instead.
+- **A line taller than the page** has a page to itself.
 
-The tests fill pages written by hand for each rule.
-They also compare all three classes with a computation that sums the heights over the whole run of lines: 300 made-up runs of up to 600 lines, with lines of no height, lines taller than the page, gaps, lines kept together, and lines that start a page, cut into blocks of 1 to 300 lines, with 40 places tried in each run.
-One test fills a page up from the end of a block of 20,000 lines, with as many entries as an ordinary page has.
-Two more, one for `PageFromBottom` and one for `PageHolding`, check that each class counts correctly when the heights of its blocks add up to more than 32 bits can hold.
+The two directions do not always choose the same page.
+If a page filled up and a page filled down end at the same line, the page filled up can begin higher.
+But the two directions never skip a line, and these two pages are related as follows:
+
+- The page filled up holds every line of the page filled down.
+  This can fail only if the page filled down begins between lines kept together.
+- If the pager fills a page down from the first line of the page filled up, the new page ends at the same line or lower.
+  This can fail only if the original page filled down ends between lines kept together.
+
+## Tests
+
+```
+./build/host/tests/layout_tests --gtest_filter='PageFromTop.*:PageFromBottom.*:PageHolding.*:Pages.*'
+```
+
+The tests in `tests/unit/layout/page_chooser_test.cpp` apply each rule to short lists of lines.
+They also compare the three classes, over generated chapters, with functions that add up the heights of all the lines.

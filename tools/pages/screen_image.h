@@ -11,60 +11,54 @@
 #include "layout/hyphenator.h"
 #include "layout/reading_choices.h"
 
-// The reader's screens drawn as a device draws them, for bn-pages screen:
-// the book viewer's menu and its light's page, a page of controls, a note,
-// the lines above and below a page, and what the device shows while it
-// sleeps.
-//
-// The drawing uses the reader's own code, from the menu's lists
-// (reader::BookMenu) to the glyph panel. This file makes up only what the
-// lists hold: the books on the card, what the reader has chosen, and the
-// words of the notes. The screens list-first to list-group are of made-up lists,
-// which together have every kind of row and every state of a list's page.
+// Draws the firmware's screens as a device shows them, for bn-pages screen
+// (docs/pages.md, Drawing a screen). The firmware's own code draws them, from
+// the menus to the glyph panel. This file supplies only sample contents, such
+// as the books on the card, the reader's settings, and the text of a note.
 
 namespace bn::tools {
 
-// What a screen is drawn with. `fonts` holds the faces that `setting` and
-// `measure` use to lay out its text. The reader has chosen
-// `justification` for a book's lines, `hyphenator` breaks the words of a sample of
-// text, if it is not null, and the screen's edges are `margin` in from the
-// panel's. About shows `deviceName` as the device's name. With `light`, the menu has
-// the light; with `haptics`, the vibration motor's setting; and with `wallClock`,
-// Date and time. With `buttonRow`, the screen labels the buttons below the page, and
-// without it, the screen is drawn for a finger.
+// The fonts, the reader's settings, and the device that DrawScreen() draws a
+// screen for.
 struct ScreenSource {
+  // The faces that `setting` and `measure` use.
   const draw::FontImage& fonts;
   layout::FaceSetting& setting;
   layout::FaceMeasure& measure;
+  // The alignment that the reader chose for a book's lines.
   layout::Justification justification = layout::Justification::kAsTheBook;
+  // Breaks the words of sample text. May be null.
   layout::Hyphenator* hyphenator = nullptr;
+  // The space between the panel's edges and the screen's contents, in pixels.
   std::uint16_t margin = 0;
+  // The device's name, as About shows it.
   const char* deviceName = "";
-  bool light = false;
-  bool haptics = false;
-  bool wallClock = false;
+  bool light = false;      // The menu has the front light's settings.
+  bool haptics = false;    // The menu has the vibration motor's setting.
+  bool wallClock = false;  // The menu has Date and time.
+  // The screen labels a row of buttons below the page. Otherwise, the screen
+  // looks as on a device with a touch panel.
   bool buttonRow = false;
 };
 
-// A rectangle of a screen, in the page's pixels, from `left` and `top` up to
-// but not including `right` and `bottom`, and what a finger that lands
-// anywhere in it does.
+// An area of a screen where every tap does the same thing. The edges are in the
+// page's pixels, and the area excludes `right` and `bottom`.
 struct TapArea {
   std::int32_t left = 0;
   std::int32_t top = 0;
   std::int32_t right = 0;
   std::int32_t bottom = 0;
-  std::string does;
+  std::string does;  // The tap's effect, as --parts prints it.
 };
 
-// Draws the screen `name` on `panel`. With `source.touch`, `taps` gets what a
-// tap does on every part of a list or a page of controls where it does
-// something, from the top of the page down. It gets nothing for the screens
-// of the book viewer's menu, which does not report where its parts are, nor
-// for a screen that no tap acts on. Returns false, with the reason in `error`,
-// if there is no such screen, in which case the reason lists the screens; if
-// the screen needs a light or a clock that `source` lacks; or if there was not
-// enough memory or the panel failed.
+// Draws the screen `name` on `panel`. Without `source.buttonRow`, adds the
+// screen's tap areas to `taps`, from the top of the page down. The screens of
+// the book viewer's menu add none, because reader::BookMenu does not report
+// where its parts are.
+//
+// Returns false, with the reason in `error`, if `source` lacks the light or the
+// clock that the screen needs, if memory runs out, or if the panel fails. It
+// also returns false for an unknown name, and `error` then lists the screens.
 bool DrawScreen(const std::string& name, const ScreenSource& source, const ImagePanel& panel, PanelImage& image,
                 std::vector<TapArea>& taps, std::string& error);
 

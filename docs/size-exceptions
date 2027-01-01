@@ -23,12 +23,7 @@ tools/bundle/chapter.h
 docs/face-setting.md
 
 # Pages:
-docs/chapter-pager.md
 docs/pages.md
-layout/include/layout/chapter_pager.h
-layout/include/layout/made_up_setting.h
-layout/include/layout/page_chooser.h
-layout/include/layout/table_columns.h
 
 # Pictures:
 

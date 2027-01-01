@@ -117,8 +117,8 @@ TEST(PageDigest, DistinguishesPagesThatDifferInAnyWay) {
   changed = lines;
   changed[1].beside = 0;
   EXPECT_NE(checksumOf(1, APage(), changed), plain);
-  // A line in a row of a table laid out side by side, which has a room, also
-  // differs by where its cell begins and how wide it is.
+  // `left` and `room` count only for a line in a table row laid out side by
+  // side, where `room` is not 0.
   changed = lines;
   changed[1].room = 300;
   const std::uint32_t inRow = checksumOf(1, APage(), changed);
@@ -128,7 +128,6 @@ TEST(PageDigest, DistinguishesPagesThatDifferInAnyWay) {
   changed[1].left = 0;
   changed[1].room = 301;
   EXPECT_NE(checksumOf(1, APage(), changed), inRow);
-  // So does an indented line, by how far in it is.
   changed = lines;
   changed[1].indent = 40;
   const std::uint32_t indented = checksumOf(1, APage(), changed);
@@ -139,7 +138,7 @@ TEST(PageDigest, DistinguishesPagesThatDifferInAnyWay) {
   changed.pop_back();
   EXPECT_NE(checksumOf(1, APage(), changed), plain);
 
-  // And by their order.
+  // The order of the pages also changes the checksum.
   PageDigest forwards;
   forwards.Add(1, APage(), lines);
   forwards.Add(1, page, changed);

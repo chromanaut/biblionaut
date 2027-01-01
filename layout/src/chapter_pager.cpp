@@ -17,14 +17,13 @@ using epub::SegmentBlock;
 using epub::SegmentItem;
 using epub::SegmentStatus;
 
-// The pager passes all of a block to the chooser.
+// The value of `limit_` if all lines of a block are above the page's end.
 constexpr std::uint32_t kNoLimit = 0xFFFFFFFFU;
-// A height that no page has room for below a line already on it. The pager
-// offers a line with this height when there is no record to store it in.
+// The height with which the pager offers a line when no record is free. It does
+// not fit on any page that already has a line.
 constexpr std::uint16_t kTallerThanAnyPage = 65535;
 
-// A heading, or a title that the book marks only by keeping it with the text
-// under it.
+// Many books mark a title only by keeping it with the next block.
 constexpr bool IsHeading(const epub::SegmentBlock& head) noexcept {
   return head.kind == std::to_underlying(epub::SegmentBlockKind::kHeading) ||
          Has(head.style.breaking, epub::kBreakKeepWithNext);
@@ -120,7 +119,8 @@ void ChapterPager::FailRead(SegmentStatus status) noexcept {
 
 void ChapterPager::GiveUp() noexcept {
   if (job_ != Job::kNone) {
-    // The reader may be looking a block up, and rejects other work until then.
+    // The segment reader may be looking up a block, and would reject the next
+    // request.
     reader_.GiveUp();
     Fail(PagerStatus::kGivenUp);
   }
@@ -163,7 +163,6 @@ PagerStatus ChapterPager::BeginUp(ChapterPlace before, std::uint16_t pageHeight)
   }
   asked_ = before;
   if (before.block >= reader_.Blocks()) {
-    // The chapter's end: no part of a block there, and everything above it.
     block_ = reader_.Blocks();
     limit_ = 0;
   } else {
@@ -290,8 +289,8 @@ void ChapterPager::StepBeforeHead() noexcept {
   known_.Remember(block_ - 1, keptWithBefore_, spaceAbove_);
   ++headsRead_;
   if (block_ >= reader_.IndexedBlocks()) {
-    // The index has no location for the block: the pager reaches it by
-    // reading through the block before it.
+    // The index does not list this block, so the pager reads the rest of the
+    // previous block.
     cursor_.PassRestOf(block_ - 1);
     then_ = Feed::kHead;
     feed_ = Feed::kGoing;
@@ -322,8 +321,8 @@ void ChapterPager::TakeHead() noexcept {
   setting_.MeasureBlock(head_, measures_);
   if (inRow_ && block_ == row_.first && measures_.characterWidth != 0 && reader_.Tables() != 0 &&
       ColumnsOf(rowTable_) == nullptr) {
-    // The pager first reads the measures of the table's columns, a step at a
-    // time, and then resumes with the held head.
+    // The widths of the columns need the table's columns page. StepColumns()
+    // continues with this head.
     if (const SegmentStatus status = reader_.BeginReadColumns(rowTable_); status != SegmentStatus::kOk) {
       FailRead(status);
       return;
@@ -333,9 +332,9 @@ void ChapterPager::TakeHead() noexcept {
   }
   known_.Remember(block_, Has(head_.style.breaking, epub::kBreakKeepWithNext), measures_.spaceAfter);
   lineHeight_ = AtLeastOne(measures_.lineHeight);
-  // With a capital that may be dropped, the pager does not know how wide the
-  // block's first lines are until it knows the capital, so it begins the
-  // setter then. In a row laid out side by side, the pager drops no capital.
+  // A drop cap changes the widths of the block's first lines, so the pager
+  // begins the setter only once it has the whole drop cap. A row laid out side
+  // by side has no drop caps.
   if (inRow_) {
     if (!MeasureCell()) {
       RowInOrder();  // Its columns would be too narrow.
@@ -357,10 +356,8 @@ void ChapterPager::TakeHead() noexcept {
 }
 
 bool ChapterPager::BeginSetter(TextMeasure* paragraph) noexcept {
-  // The lines beside a drop cap are as wide as the block's later lines less
-  // the capital. The first of them, the block's first line, has no indent,
-  // since the capital stands where the line would begin. Without a drop
-  // cap, the first line has its own width where the record sets one.
+  // The first line beside a drop cap has no indent, because the drop cap is
+  // where the line would begin.
   std::size_t first = 0;
   if (beside_ != 0) {
     for (std::size_t i = 0; i < beside_; ++i) {
@@ -407,7 +404,8 @@ bool ChapterPager::ReadPictureSize(epub::SegmentPicture& sized, bool& found) noe
     sized = *picture;
     found = true;
   }
-  // Only the file's size is common to all uses of the same picture.
+  // The document can declare another size at each use of a picture, so only the
+  // chapter's record of the file is stored.
   PictureEntry& entry = pictures_[pictureNext_];
   entry.file = sized;
   entry.file.number = pictureNumber_;
@@ -418,7 +416,7 @@ bool ChapterPager::ReadPictureSize(epub::SegmentPicture& sized, bool& found) noe
 
 bool ChapterPager::SettleCapital(const Capital& capital) noexcept {
   capital_.End();
-  // How many of the block's characters it is, in bytes: a picture is one.
+  // A picture counts as one byte.
   const std::size_t bytes = capital.picture ? 1 : capital.letters.size();
   if (bytes != 0) {
     DroppedMeasures dropped;
@@ -429,7 +427,7 @@ bool ChapterPager::SettleCapital(const Capital& capital) noexcept {
       droppedBytes_ = static_cast<std::uint32_t>(bytes);
       ++capitalsDropped_;
     } else {
-      capitalText_ = capital.letters;  // In the line, with the rest.
+      capitalText_ = capital.letters;  // Laid out as text.
     }
   }
   return BeginSetter();
@@ -455,7 +453,7 @@ void ChapterPager::StepItems() noexcept {
         somethingSeen_ = true;
         capital_.Take(text_);
         if (capital_.Gathering()) {
-          break;  // More of it may come in the next item.
+          break;  // The next item may have more of the drop cap.
         }
         if (!SettleCapital(capital_.Letters())) {
           return;
@@ -473,9 +471,8 @@ void ChapterPager::StepItems() noexcept {
           feed_ = candidate ? Feed::kParagraph : Feed::kText;
         }
         if (endAfterLone_) {
-          // The line of the picture before ends before the text's first byte
-          // that is not a space, unless that byte is a line feed, which ends
-          // it anyway.
+          // The picture's line ends before the first byte that is not a space.
+          // If that byte is a line feed, it ends the line itself.
           const std::size_t word = text_.find_first_not_of(" \t\r");
           if (word != std::string_view::npos) {
             endAfterLone_ = false;
@@ -488,7 +485,7 @@ void ChapterPager::StepItems() noexcept {
       }
       break;
     case ItemKind::kStyle: {
-      // A change of style after the capital's first character ends it.
+      // A change of style ends a drop cap that has begun.
       if (capital_.Gathering() && capital_.Started() && !SettleCapital(capital_.Letters())) {
         return;
       }
@@ -505,8 +502,8 @@ void ChapterPager::StepItems() noexcept {
     case ItemKind::kPicture:
       if (capital_.TakesPicture() ||
           (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture) && !somethingSeen_)) {
-        // The picture is the capital, or the block's lines are as high as it
-        // is. Either way the pager reads its size next.
+        // The picture may be the drop cap, or may set the height of the block's
+        // lines.
         pictureNumber_ = item.picture;
         pictureWidth_ = item.width;
         pictureHeight_ = item.height;
@@ -517,8 +514,7 @@ void ChapterPager::StepItems() noexcept {
         return;
       }
       somethingSeen_ = true;
-      // It stands on a line of its own or in a line of text, by its size,
-      // which the pager reads next.
+      // The size decides whether the picture gets a separate line.
       pictureNumber_ = item.picture;
       pictureWidth_ = item.width;
       pictureHeight_ = item.height;
@@ -535,11 +531,11 @@ void ChapterPager::StepItems() noexcept {
       break;
     case ItemKind::kLinkStart:
     case ItemKind::kLinkEnd:
-      break;  // Where a link begins and ends does not matter to a page.
+      break;  // Links do not affect the lines.
   }
   if (!capitalText_.empty() && feed_ != Feed::kCapital) {
-    // The pager passes a capital that is not dropped to the setter before
-    // whatever this item brought.
+    // The characters of a drop cap laid out as text come before the text of
+    // this item.
     afterCapital_ = feed_;
     feed_ = Feed::kCapital;
   }
@@ -557,8 +553,6 @@ void ChapterPager::GivePicture(std::uint16_t loneHeight, std::uint16_t style) no
   picture_ = std::string_view(&kPictureByte, 1);
   pictureStyle_ = style;
   if (loneHeight != 0) {
-    // On a line of its own: the pager ends the line before it, unless nothing
-    // is on that line yet.
     lone_[lones_] = {.at = blockGiven_, .height = loneHeight};
     ++lones_;
     givingLone_ = true;
@@ -642,15 +636,13 @@ void ChapterPager::FeedStep() noexcept {
             return;
           }
         }
-        // Not a drop cap. In a block that is a picture, the lines are as high
-        // as the picture. In any other block, it is an inline picture.
+        // The picture is not a drop cap. It sets the height of the lines in a
+        // picture block, and is an inline picture in any other block.
         if (head_.kind == std::to_underlying(epub::SegmentBlockKind::kPicture)) {
           GiveSizedPicture(picture, true);
           return;
         }
       }
-      // An inline picture: on a line of its own, as high as the setting sizes
-      // the picture, where the book shows it large enough.
       const bool alone = beside_ == 0 && lones_ < kMostLonePictures && PictureStandsAlone(BookPictureSize(picture));
       if (alone) {
         picture.firstLine = setter_.AtParagraphStart();
@@ -668,7 +660,8 @@ void ChapterPager::FeedStep() noexcept {
       break;
     case Feed::kFace:
     case Feed::kParagraph: {
-      // No text has reached the setter. Its hyphenator survives Begin.
+      // The setter has received no text yet, so it can begin again with another
+      // face. Begin() keeps the hyphenator.
       ++step_.readerCalls;
       bool ends = false;
       const auto status = reader_.GatherText(text_, ends);
@@ -732,27 +725,24 @@ void ChapterPager::FeedStep() noexcept {
       return;
     case Feed::kFinish:
       ++step_.setterCalls;
-      // A block that the next block continues ends no paragraph: the setter
-      // lays out its last line as any other line.
       if (setter_.Finish(carriedOn_)) {
         if (blockLines_ == 0 && !stop_) {
-          // A rule, or a block of nothing but spaces: one empty line.
+          // A rule, or a block of only spaces, becomes one empty line.
           OnLine(TextLine{.last = !carriedOn_});
         }
         if (hasHeld_ && !stop_) {
           // The held line is the block's last. In a heading, and in a block
-          // with a picture on a line of its own, the pager keeps it with the
-          // line before it, if there is one, unless the paragraph continues
-          // in the next block; for a block that continues another, the line
-          // before can be that block's last. If the block has fewer lines
-          // than its capital stands beside, the pager also makes the line
-          // higher by the lines it lacks.
+          // with a large picture, the paragraph's last line is kept with the
+          // previous line. If this block continues the previous block, the
+          // previous line can be in that block. If the next block continues
+          // this block, the held line does not end the paragraph.
           hasHeld_ = false;
           if ((IsHeading(head_) || lones_ != 0) &&
               (blockLines_ > 1 || Has(head_.style.breaking, epub::kBreakCarriesOn)) && !carriedOn_) {
             held_.flags = static_cast<std::uint8_t>(std::uint32_t{held_.flags} | std::uint32_t{kLineKept});
           }
           if (blockLines_ < beside_) {
+            // The next block must begin below the drop cap.
             held_.height = static_cast<std::uint16_t>(std::min<std::uint32_t>(
                 std::uint32_t{held_.height} + ((std::uint32_t{beside_} - blockLines_) * lineHeight_), 65535U));
           }
@@ -774,9 +764,8 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
     return;
   }
   if (line.cut && inRow_ && cellNarrows_ && job_ != Job::kNone) {
-    // The cell is too narrow for a word or a number, and shows it in two
-    // pieces. The pager stops the block here, and BlockOver() lays out the row
-    // in order, where the block's lines are wider.
+    // The cell is too narrow for a word or a number. BlockOver() lays out the
+    // row in order, where the block's lines are wider.
     rowGoesInOrder_ = true;
     stop_ = true;
     return;
@@ -789,8 +778,8 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   made.width = line.width;
   made.height = lineHeight_;
   made.spaces = line.spaces;
-  // A picture that stands on a line of its own: the line holds nothing else,
-  // and is as high as the picture.
+  // A line that holds only the byte of a large picture is as high as the
+  // picture.
   while (lonesLined_ < lones_ && lone_[lonesLined_].at < line.begin) {
     ++lonesLined_;
   }
@@ -804,13 +793,9 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   const std::uint16_t breaking = head_.style.breaking;
   const bool carriesOn = Has(breaking, epub::kBreakCarriesOn);
   if (blockLines_ == 0) {
-    // The block's first line: the space above the block is above it, it is kept
-    // with the line before if this block or the block before requests that, and
-    // it starts a page if the block requests that or the chapter begins with
-    // it. For a block that continues the one before, the line before belongs to
-    // the same paragraph: there is no space between the two lines, and the
-    // first line is kept with the line before as the paragraph's lines are kept
-    // with each other.
+    // If this block continues the previous block, the previous line is in the
+    // same paragraph. There is then no space between the two lines, and they
+    // are kept together only if the paragraph keeps all its lines together.
     made.gap = carriesOn ? std::uint16_t{0}
                          : static_cast<std::uint16_t>(std::min<std::uint32_t>(
                                std::uint32_t{measures_.spaceBefore} + std::uint32_t{spaceAbove_}, 65535U));
@@ -818,9 +803,9 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
     const bool kept = carriesOn ? Has(breaking, epub::kBreakKeepTogether)
                                 : keptWithBefore_ || Has(breaking, epub::kBreakKeepWithPrevious);
     flags |= kept ? std::uint32_t{kLineKept} : 0U;
-    // A picture that begins a block of a row after the row's first is kept
-    // with the end of the cell before it, such as its caption. Side by side,
-    // RowLine() clears the flag, as it does on every line but the row's first.
+    // In a row laid out in order, a picture that begins a later block is kept
+    // with the previous line, which may be its caption in the previous cell. In
+    // a row laid out side by side, RowLine() clears the flag.
     std::uint32_t row = 0;
     std::uint32_t table = 0;
     if ((lone || pictureBlock_) && StartsOf(head_, block_, row, table) && row != block_) {
@@ -828,15 +813,13 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
     }
     flags |= block_ == 0 || Has(breaking, epub::kBreakPageBefore) ? std::uint32_t{kLineStarts} : 0U;
     if (beside_ != 0) {
-      made.begin = 0;  // The capital's characters are the line's first.
+      made.begin = 0;  // The line includes the drop cap's characters.
     }
   } else {
-    // The second line is kept with the first in a heading, and in a block that
-    // is kept with the one before, such as the one under a heading, unless the
-    // block continues another, which holds the paragraph's second line. So is
-    // a picture under a caption of one line. A line beside a drop
-    // cap is kept with the one above it. Keep the first line of a caption with
-    // its picture even after several lines of text.
+    // docs/chapter-pager.md (Lines kept together) explains these rules. The
+    // second line of a block that continues another block is not the second
+    // line of its paragraph. A picture that is the second line may have its
+    // caption above it.
     const bool caption = !lone && hasHeld_ && held_.Is(kLinePicture);
     const bool second = blockLines_ == 1 && !carriesOn &&
                         (lone || keptWithBefore_ || Has(breaking, epub::kBreakKeepWithPrevious) || IsHeading(head_));
@@ -850,17 +833,13 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   made.flags = static_cast<std::uint8_t>(flags);
   ++blockLines_;
   if (hasHeld_) {
-    // Once a line has shown that no more of the block is wanted, the lines
-    // after it are of no use to any piece of work, and each piece of work
-    // skips them.
     hasHeld_ = false;
     TakeLine(held_);
   }
   if (line.last || blockLines_ < beside_) {
-    // This may be the block's last line, which is kept with the one before
-    // it and, if it is beside the capital, made higher than the others, so
-    // the pager holds it back until it knows. A line that is not marked last
-    // is not the block's last, because the setter always marks that line.
+    // This may be the block's last line, whose flags and height can still
+    // change. The setter marks the last line of every paragraph, and also each
+    // line that ends at a forced break.
     held_ = made;
     hasHeld_ = true;
     return;
@@ -893,7 +872,7 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
       if (!seeking_) {
         Offer(line);
       } else if (hasPending_ && line.begin > fillFirst_.into) {
-        // The line before this one holds the place: the page begins there.
+        // The previous line holds the place, so the page begins with it.
         seeking_ = false;
         Offer(pending_);
         Offer(line);
@@ -922,8 +901,8 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
         return;
       }
       if (count_ == lines_.size()) {
-        // Rows above this line had more records than the chooser counted
-        // lines, so the pager drops lines from the top of the page.
+        // The chooser counted each row above this line as one line, but a row
+        // has several records.
         MakeRoom(1);
       }
       lines_[count_] = line;
@@ -934,7 +913,7 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
       if (!seeking_) {
         holding_.Add(PageLineOf(line, line.begin));
       } else if (hasPending_ && line.begin > asked_.into) {
-        stop_ = true;  // The line before this one holds the place.
+        stop_ = true;  // The previous line holds the place.
       } else {
         if (hasPending_) {
           holding_.Add(PageLineOf(pending_, pending_.begin));
@@ -949,8 +928,6 @@ void ChapterPager::TakeLine(const ChapterLine& line) noexcept {
 void ChapterPager::BlockOver(bool whole) noexcept {
   if (inRow_ && job_ != Job::kNone) {
     if (rowGoesInOrder_) {
-      // The row grew too high, or one of its cells cuts a word. Lay it out in
-      // order from the block that led to it.
       RowInOrder();
       return;
     }
@@ -981,7 +958,6 @@ void ChapterPager::BlockOver(bool whole) noexcept {
       EndUpFindBlock();
       return;
     case Job::kUpFill:
-      // The page ends in the current block, or with it.
       if (!whole || UpFillEndsAt(block_)) {
         FinishUpFill();
       } else {
@@ -1034,11 +1010,10 @@ void ChapterPager::Offer(const ChapterLine& line) noexcept {
 }
 
 bool ChapterPager::OfferDown(const ChapterLine& line, bool forced) noexcept {
-  // With no record to store it in, the pager offers the line as one that
-  // cannot fit. The page then ends as it would have if it had been full,
-  // and lines that are kept together move to the next page together. The
-  // chooser rejects a line of that height whatever the page's height,
-  // because there is a line of a pixel or more above it.
+  // If no record is free, the pager offers the line with a height that cannot
+  // fit. The chooser then ends the page as if it were full, so lines that are
+  // kept together move to the next page together. The chooser always rejects
+  // that height, because the page already has a line at least a pixel high.
   PageLine offered = PageLineOf(line, 0);
   // Whether the page would have accepted the line if a record had been free.
   const bool fits =
@@ -1094,8 +1069,8 @@ void ChapterPager::EndUpFindBlock() noexcept {
 
 void ChapterPager::NextUpBlock() noexcept {
   if (limit_ == 0) {
-    // No part of the current block is above the page's end: go to the block
-    // above it, whole.
+    // The page ends above the current block, so the pager passes all of the
+    // previous block.
     if (block_ == 0) {
       FinishUpFind();
       return;
@@ -1122,8 +1097,8 @@ void ChapterPager::FinishUpFind() noexcept {
   }
   const ChapterPlace first{.block = firstGiven_ - bottom_.FirstBlock(), .into = bottom_.FirstTag()};
   if (bottom_.AtPageStart()) {
-    // Filling up reached a line that starts a page: the result is that
-    // line's page, filled down.
+    // The page would begin with a line that starts a page, and might not be
+    // full, so the pager fills it down from that line.
     BeginFillingDown(first);
     return;
   }
@@ -1147,10 +1122,8 @@ void ChapterPager::PlaceUp(std::uint32_t records, const ChapterLine& line) noexc
 }
 
 bool ChapterPager::UpFillEndsAt(std::uint32_t block) const noexcept {
-  // The page ends with the block that holds the requested place, or any later
-  // block. It also ends with the block just before the requested place where
-  // the place is the first character of its block, and with the chapter's
-  // last block.
+  // If the requested place is the start of a block, the page ends with the
+  // previous block.
   return block >= asked_.block || block + 1 >= reader_.Blocks() || (block + 1 == asked_.block && asked_.into == 0);
 }
 
@@ -1166,7 +1139,7 @@ void ChapterPager::FinishUpFill() noexcept {
 }
 
 void ChapterPager::MakeRoom(std::uint32_t wanted) noexcept {
-  // Dropping a line drops every record of its row.
+  // Drops all the records of a row together.
   std::uint32_t first = 0;
   while (first < count_ && std::uint64_t{count_ - first} + wanted > lines_.size()) {
     ++first;
@@ -1178,12 +1151,11 @@ void ChapterPager::MakeRoom(std::uint32_t wanted) noexcept {
 }
 
 void ChapterPager::FitUp() noexcept {
-  // The chooser counted lines that fit the page, from blocks that the first
-  // pass reached through the index. This pass reads the blocks in sequence.
-  // In a damaged chapter whose index holds a wrong offset for a block, this
-  // pass reads different bytes, and its lines can exceed the page's height.
+  // The first pass reached the blocks through the index, and this pass reads
+  // them in sequence. If a damaged index holds a wrong offset, this pass reads
+  // different lines, which can be higher than the page.
   if (count_ == 0) {
-    return;  // The page has no record yet: a row added none.
+    return;  // A row added no record.
   }
   std::uint32_t first = 0;
   while (y_ - lines_[first].top > pageHeight_) {
@@ -1192,7 +1164,7 @@ void ChapterPager::FitUp() noexcept {
       ++next;
     }
     if (next == count_) {
-      break;  // One line remains. A line taller than the page gets a page to itself.
+      break;  // A line taller than the page has a page to itself.
     }
     first = next;
   }
@@ -1209,7 +1181,6 @@ void ChapterPager::DropTop(std::uint32_t records) noexcept {
     count_ -= records;
     forced_ = true;
   }
-  // The page begins with what is now the first line.
   const std::uint32_t base = count_ != 0 ? lines_[0].top : y_;
   for (std::uint32_t at = 0; at < count_; ++at) {
     lines_[at].top -= base;

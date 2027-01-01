@@ -8,8 +8,7 @@ namespace bn::layout {
 
 namespace {
 
-// Text built from its end toward its start, with room enough for any
-// marker's text.
+// Builds a marker's text from its end to its start.
 class Backwards {
  public:
   void Put(char ch) noexcept {
@@ -42,8 +41,8 @@ void Figures(std::uint32_t number, std::size_t least, Backwards& text) noexcept 
   }
 }
 
-// CSS's alphabetic system: each place a letter counted from a as one, so
-// that z is followed by aa.
+// CSS's alphabetic system, which has no zero: the letters count from 1, so aa
+// follows z.
 void Letters(std::uint32_t number, char a, Backwards& text) noexcept {
   while (number != 0) {
     --number;
@@ -73,8 +72,8 @@ void Roman(std::uint32_t number, bool capital, Backwards& text) noexcept {
                                                        {5, "v", "V"},
                                                        {4, "iv", "IV"},
                                                        {1, "i", "I"}}};
-  // Built from the smallest symbol up, the reverse of the order it is
-  // written in.
+  // The division goes from the largest symbol to the smallest, and Backwards
+  // needs the smallest first.
   std::array<std::uint8_t, kSymbols.size()> times{};
   for (std::size_t i = 0; i < kSymbols.size(); ++i) {
     times[i] = static_cast<std::uint8_t>(number / kSymbols[i].value);

@@ -6,28 +6,29 @@
 
 namespace bn::layout {
 
-// What the chapter pager (layout/chapter_pager.h) keeps of the blocks that it
-// has met: the locations of the latest 64, so that it can return to one without
-// the chapter's index, and what the last few pass to the block after them
-// (docs/chapter-pager.md, How a chapter is read). A new entry replaces the
-// oldest.
+// Remembers recent blocks of a chapter for the chapter pager
+// (docs/chapter-pager.md, How a chapter is read): their locations, so that a
+// BlockCursor can return to a block without the chapter's index, and how the last
+// few affect the block after each. A new entry replaces the oldest.
+//
+// Call Forget() when the segment reader opens another chapter, or when the
+// setting's measures change (Remembered::spaceAfter).
 class KnownBlocks {
  public:
-  // How many blocks' locations it keeps.
+  // The number of blocks whose locations this keeps.
   static constexpr std::size_t kPlacesKept = 64;
-  // For how many blocks it remembers what the next block needs.
+  // The number of blocks for which this keeps a Remembered.
   static constexpr std::size_t kBlocksRemembered = 4;
 
-  // Where a block is in the chapter's segment, as its head or the index
-  // records it: 12 bytes. No chapter has a block numbered kNoBlock, which
-  // marks a slot that holds no block.
+  // The location of a block in the chapter's segment.
   struct Kept {
+    // Marks an empty slot. No chapter has a block of this number.
     static constexpr std::uint32_t kNoBlock = 0xFFFFFFFFU;
     std::uint32_t block = kNoBlock;
     std::uint32_t offset = 0;
     std::uint32_t charactersBefore = 0;
   };
-  // What a block passes to the next block.
+  // The values of a block that affect the first line of the next block.
   struct Remembered {
     bool known = false;
     bool keepWithNext = false;
@@ -35,12 +36,15 @@ class KnownBlocks {
     std::uint32_t block = 0;
   };
 
-  // Keeps where a block is, and looks a block up among those kept.
+  // Keeps the location of a block.
   void Keep(std::uint32_t block, std::uint32_t offset, std::uint32_t charactersBefore) noexcept;
+  // Returns the location kept for a block, or null if there is none.
   const Kept* PlaceOf(std::uint32_t block) const noexcept;
-  // Remembers what a block passes to the next, and looks it up.
+  // Remembers how a block affects the first line of the next block.
   void Remember(std::uint32_t block, bool keepWithNext, std::uint16_t spaceAfter) noexcept;
+  // Returns what this remembers about a block, or null if it remembers nothing.
   const Remembered* Recall(std::uint32_t block) const noexcept;
+  // Discards every entry.
   void Forget() noexcept;
 
  private:

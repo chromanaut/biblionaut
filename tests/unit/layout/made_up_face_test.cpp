@@ -19,9 +19,9 @@ TEST(MadeUpFace, ReturnsTheWidthOfEachKindOfCharacter) {
   EXPECT_EQ(MadeUpFace::CharacterWidth('Q', 0), 44);
   EXPECT_EQ(MadeUpFace::CharacterWidth('-', 0), 22);
   EXPECT_EQ(MadeUpFace::CharacterWidth('\xC3', 0), 40);  // The first byte of é.
-  EXPECT_EQ(MadeUpFace::CharacterWidth('\xE4', 0), 40);  // Of 中.
+  EXPECT_EQ(MadeUpFace::CharacterWidth('\xE4', 0), 40);  // The first byte of 中.
   EXPECT_EQ(MadeUpFace::CharacterWidth('\xA9', 0), 0);   // A continuation byte.
-  EXPECT_EQ(MadeUpFace::CharacterWidth('\xCC', 0), 0);   // A mark set over a letter.
+  EXPECT_EQ(MadeUpFace::CharacterWidth('\xCC', 0), 0);   // The first byte of a combining mark.
   EXPECT_EQ(MadeUpFace::CharacterWidth('\xCD', 0), 0);
 }
 
@@ -60,11 +60,10 @@ TEST(MadeUpFace, MeasuresEachPieceOfAWordAndCountsTheBytes) {
   std::array<std::uint16_t, 3> hyphens{};
   face.Measure("hyphenation", 0, ends, widths, hyphens);
   EXPECT_EQ(widths, (std::array<std::uint16_t, 3>{36 + 36 + 36 + 36, 36 + 36, 36 + 18 + 18 + 36 + 36}));
-  // A hyphen has the same width after every piece.
   EXPECT_EQ(hyphens, (std::array<std::uint16_t, 3>{22, 22, 22}));
   EXPECT_EQ(face.BytesMeasured(), 11U);
 
-  // A two-byte character has one width, counted in the piece where it begins.
+  // The width of a two-byte character counts in the piece where it begins.
   const std::array<std::uint8_t, 2> accented = {3, 4};
   std::array<std::uint16_t, 2> two{};
   std::array<std::uint16_t, 2> twoHyphens{};

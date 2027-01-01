@@ -37,7 +37,8 @@ TEST(PictureShape, KeepsThePicturesShapeToTheNearestPixelAndNeverMakesASideNothi
   EXPECT_EQ(shape.HeightAt(1), 1);     // 0.67
   EXPECT_EQ(shape.WidthAt(0), 1);
   EXPECT_EQ(shape.HeightAt(0), 1);
-  // The largest picture a chapter records, at the largest size a line has.
+  // The results must not overflow for the largest side that a chapter records
+  // and the largest height of a line.
   const PictureShape large{.across = 65535, .down = 1};
   EXPECT_EQ(large.WidthAt(65535), 4294836225);
   EXPECT_EQ(large.HeightAt(65535), 1);
@@ -49,11 +50,11 @@ TEST(PictureShape, IsAsHighAsItsDocumentDeclaresWithinBothSidesWhereItDeclaresBo
   EXPECT_EQ(shape.HeightAsDeclared(-5, -5), 200);
   EXPECT_EQ(shape.HeightAsDeclared(50, 0), 100);
   EXPECT_EQ(shape.HeightAsDeclared(0, 48), 48);
-  // Both: the lower of its declared height and the height its width makes it.
+  // The document declares both, and the smaller of the two heights applies.
   EXPECT_EQ(shape.HeightAsDeclared(50, 60), 60);
   EXPECT_EQ(shape.HeightAsDeclared(20, 60), 40);
   EXPECT_EQ(shape.HeightAsDeclared(50, 100), 100);
-  // A width that would make it no pixel high makes it one.
+  // The height is at least a pixel.
   const PictureShape wide{.across = 1000, .down = 2};
   EXPECT_EQ(wide.HeightAsDeclared(10, 0), 1);
   EXPECT_EQ(wide.HeightAsDeclared(10, 30), 1);

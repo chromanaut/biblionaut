@@ -29,7 +29,7 @@ class Gathered final : public layout::ChapterLineSink {
   std::vector<layout::ChapterLine> lines;
 };
 
-// Whether a line on a page matches the same line of its block.
+// Returns whether a line of a page matches the same line of its block.
 bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
   return on.begin == line.begin && on.end == line.end && on.width == line.width && on.indent == line.indent &&
          on.height == line.height && on.gap == line.gap && on.spaces == line.spaces &&
@@ -41,8 +41,6 @@ bool Same(const layout::ChapterLine& on, const ChapterLine& line) {
 }
 
 }  // namespace
-
-// ---- The pager, and what the tool adds to it ----
 
 Pager::Pager(epub::SegmentReader& reader, const PageGeometry& geometry, std::size_t mostLines,
              layout::BlockSetting& setting, layout::TextMeasure& measure)
@@ -82,8 +80,8 @@ bool Pager::Read(std::uint32_t block, SetBlock& set, std::string& characters) {
     error_ = "the chapter has no block " + std::to_string(block);
     return false;
   }
-  // Finds the block by the index, or, for a block past the last indexed
-  // block, reads on from that indexed block.
+  // The index may end before the chapter's last block. The loop then reads on
+  // from the last indexed block.
   const std::uint32_t indexed = std::min(block, reader_.IndexedBlocks() - 1);
   if (const SegmentStatus status = reader_.FindBlock(indexed); status != SegmentStatus::kOk) {
     return Fail("reading the index", status);
@@ -196,7 +194,6 @@ bool Pager::LineHolding(std::uint32_t block, std::uint32_t into, LineRef& line) 
   if (!Block(block, set)) {
     return false;
   }
-  // The last of its lines that begins at or before the place.
   std::uint32_t holding = 0;
   for (std::uint32_t i = 0; i < set->lines.size(); ++i) {
     if (set->lines[i].begin <= into) {
@@ -208,7 +205,7 @@ bool Pager::LineHolding(std::uint32_t block, std::uint32_t into, LineRef& line) 
 }
 
 bool Pager::PlaceOf(LineRef line, ChapterPlace& place) {
-  // One past a block's last line is the first of the block after it.
+  // A line number past the block's last line means the next block's first line.
   for (;;) {
     if (line.block >= reader_.Blocks()) {
       place = pager_.End();
@@ -247,8 +244,8 @@ bool Pager::RefOf(ChapterPlace place, LineRef& line) {
 }
 
 bool Pager::Take(Page& page) {
-  // The pager's page and lines are lost once anything requests a block's
-  // lines from it, so Take() copies them first.
+  // Copy the page and its lines first, because RefOf() and Block() use the
+  // pager, which overwrites both.
   const layout::ChapterPage made = pager_.Page();
   const std::vector<layout::ChapterLine> lines(pager_.Lines().begin(), pager_.Lines().end());
   page.found = made.found;

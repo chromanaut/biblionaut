@@ -16,11 +16,10 @@ namespace bn::tools {
 
 namespace {
 
-// The memory for the page's bitmaps, as large as the book viewer's
-// (reader::BookViewer::kBitmapBytes).
+// The memory for the page's bitmaps, which must be as large as the book
+// viewer's (reader::BookViewer::kBitmapBytes).
 constexpr std::size_t kBitmapBytes = 16384;
-// Where the tool caches the pictures that it makes from the EPUB, under the
-// bundle's folder: where the book viewer caches them on the card.
+// The folder of the picture cache, in the bundle's folder.
 constexpr std::string_view kPictures = reader::kPicturesFolder;
 
 }  // namespace
@@ -36,9 +35,7 @@ bool DrawPage(const PageSource& source, const ImagePanel& panel, DrawnPage& draw
   }
   glyphs.UseBitmaps(bitmaps);
 
-  // PagePictures makes the book's pictures from its EPUB, which is beside
-  // the bundle with .epub in place of .bundle, and caches them under the
-  // bundle's folder, where the viewer caches them on the card.
+  // The bundle's folder takes the place of the card.
   const std::filesystem::path bundlePath(source.bundlePath);
   const std::filesystem::path folder =
       bundlePath.has_parent_path() ? bundlePath.parent_path() : std::filesystem::path(".");

@@ -7,8 +7,8 @@
 #include "layout/chapter_pager.h"
 #include "layout/table_columns.h"
 
-// The chapter pager's rows of tables, laid out side by side, or in order where
-// they cannot be (layout/chapter_pager.h, docs/chapter-pager.md).
+// The part of the chapter pager that lays out table rows
+// (docs/chapter-pager.md, Tables).
 
 namespace bn::layout {
 
@@ -29,9 +29,8 @@ ChapterPager::InTable ChapterPager::PlaceInTable(const SegmentBlock& head) noexc
 
 bool ChapterPager::StartsOf(const SegmentBlock& head, std::uint32_t block, std::uint32_t& row,
                             std::uint32_t& table) noexcept {
-  // A cell's row and table begin no further back than the chapter does, and
-  // the table begins no later than the row. Neither begins so far back that
-  // the record cannot record how far.
+  // A count of 65535 can also mean more, because the importer's count stops
+  // there. The last two conditions reject values that no valid chapter has.
   const epub::BlockStyle& style = head.style;
   if (PlaceInTable(head) == InTable::kNo || !Has(style.has, epub::kBlockTableStart) || style.rowStart == 65535 ||
       style.tableStart == 65535 || style.rowStart > style.tableStart || style.tableStart > block) {
@@ -70,7 +69,7 @@ void ChapterPager::RememberRow(const Row& row) noexcept {
 
 namespace {
 
-// How many columns a cell reaches to: its column and those it spans.
+// Returns the number of columns from the row's first column to the cell's last.
 std::uint16_t Reach(const epub::BlockStyle& style) noexcept {
   const std::uint32_t span = style.columnSpan == 0 ? 1U : style.columnSpan;
   return static_cast<std::uint16_t>(std::min<std::uint32_t>(std::uint32_t{style.column} + span, 65535U));
@@ -85,22 +84,21 @@ bool ChapterPager::EnterRow() noexcept {
   std::uint32_t row = 0;
   std::uint32_t table = 0;
   if (!StartsOf(head_, block_, row, table)) {
-    return false;  // In no cell, or in one whose row is not known: laid out as any other block.
+    return false;  // The pager lays out the block like a block outside a table.
   }
   const Row* kept = RowAt(row);
   if (kept != nullptr && !kept->sideBySide) {
-    // A caption can follow its plate. Use the row's decision even when
-    // entering at the caption, without reading the picture a second time.
+    // This block may be the caption of the wide picture that begins the row.
+    // The pager may have reached the block without reading the picture.
     if (kept->startsWithWidePicture && block_ == row + 1) {
       keptWithBefore_ = true;
     }
     return false;
   }
-  // How many columns: as many as when the pager last laid out the row; or as
-  // many as the block records for its table's first row; or, in the first
-  // row, as many as the pager found its cells to reach before; or one, where
-  // the chapter has no page of the table's columns, until a cell that spans
-  // several shows otherwise (RowHead()); or as many as the pager finds now.
+  // The blocks of a table's first row do not record the number of columns. If
+  // the pager does not remember the number either, StartRow() counts the
+  // columns. But if the chapter shows that the table may have only one column,
+  // the pager assumes one (docs/chapter-pager.md, Finding a row).
   std::uint16_t columns = kept != nullptr ? kept->columns : head_.style.tableColumns;
   if (columns == 0 && row == table) {
     columns = FirstRowColumns(table);
@@ -110,10 +108,8 @@ bool ChapterPager::EnterRow() noexcept {
     columns = 1;
   }
   if (columns == 0 && row != table) {
-    return false;  // A table whose first row has no cell of its own.
+    return false;  // The table's first row has no columns.
   }
-  // Where the pager reached the row by its first block and knows the row's
-  // columns, it lays out the row from the held head.
   const bool inHand = row == block_ && columns != 0;
   rowTable_ = table;
   StartRow(row, columns, inHand);
@@ -125,10 +121,9 @@ void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inH
   rowFrom_ = block_;
   rowSeeking_ = seeking_;
   rowGivenFirst_ = (job_ == Job::kUpFind || job_ == Job::kAboutFind) && block_ == firstGiven_;
-  // The pager copies the kept location of the block that led to the row,
-  // and what the block before passes to it, in case it must lay out the row
-  // in order: laying out the row may push them out of what the pager
-  // remembers.
+  // If the row must be laid out in order, the pager returns to this block. By
+  // then, `known_` may have replaced what it keeps about the block, so the pager
+  // copies it.
   const Kept* place = known_.PlaceOf(block_);
   hasFromPlace_ = place != nullptr;
   fromPlace_ = place != nullptr ? *place : Kept{};
@@ -149,8 +144,6 @@ void ChapterPager::LayOutRow(std::uint32_t first, std::uint16_t columns, bool in
   rowGoesInOrder_ = false;
   cellHeight_ = 0;
   if (columns == 0) {
-    // The table's first row: the pager reads its heads to find how far its
-    // cells reach.
     rowScanning_ = true;
     rowAt_ = first;
     GoTo(first, Feed::kRowHead);
@@ -164,8 +157,8 @@ void ChapterPager::LayOutRow(std::uint32_t first, std::uint16_t columns, bool in
 
 bool ChapterPager::RowHead() noexcept {
   if (block_ != row_.first && !InRowInHand(head_, block_)) {
-    // The row ended with the block before. A row that ended before the block
-    // that led to it is impossible, and the pager lays it out in order.
+    // The row ended with the previous block. In a valid chapter, the row
+    // includes the block that led to it.
     row_.last = block_ - 1;
     if (row_.last < rowFrom_) {
       RowInOrder();
@@ -199,10 +192,10 @@ void ChapterPager::PassRowBlock() noexcept {
     return;
   }
   if (rowAt_ - row_.first >= lines_.size()) {
-    // A block has a line at least, so the row has more lines than there are
-    // records for. The pager still begins it side by side, and lays it out in
-    // order once the records run out: a picture that is wider than its cell
-    // keeps the next block with it (EnterRow()).
+    // Every block has at least one line, so the row has more lines than there
+    // are records, and the pager will lay it out in order. It still begins the
+    // row side by side, to find out whether the row begins with a picture wider
+    // than its cell (Row::startsWithWidePicture).
     RowScanned(false);
     return;
   }
@@ -267,8 +260,8 @@ void ChapterPager::RowInOrder() noexcept {
   RememberRow(row);
   ++rowsInOrder_;
   seeking_ = rowSeeking_;
-  // Lay out the block as any other block, now that the row is known,
-  // starting from where the pager was before.
+  // EnterRow() then finds the remembered row, and the pager lays out its blocks
+  // in order.
   if (hasFromPlace_) {
     known_.Keep(fromPlace_.block, fromPlace_.offset, fromPlace_.charactersBefore);
   }
@@ -296,8 +289,8 @@ void ChapterPager::StepColumns() noexcept {
     FailRead(reader_.Status());
     return;
   }
-  // The pager keeps the entry even where the table has none, so that it does
-  // not read the columns page again.
+  // The pager also remembers that a table has no columns page, so that it does
+  // not look for the page again.
   TableColumns kept{.first = rowTable_};
   const std::span<const epub::SegmentColumn> said = reader_.Columns();
   std::ranges::copy(said, kept.columns.begin());
@@ -335,12 +328,11 @@ bool ChapterPager::MeasureCell() noexcept {
 
 void ChapterPager::RowLine(ChapterLine line) noexcept {
   if (rowGoesInOrder_) {
-    return;  // The row will be laid out in order, which lays out this line again.
+    return;  // The pager will lay out the row again in order.
   }
   line.left = cellLeft_;
   line.room = cellRoom_;
-  // Down its cell: the space between a block of the cell and the block
-  // before it, and no space above the cell's first block.
+  // There is no space above the first block of a cell.
   const std::uint32_t above = line.Is(kLineFirst) && !cellFirst_ ? line.gap : 0U;
   line.top = cellHeight_ + above;
   if (rowLines_ == 0) {
@@ -354,16 +346,15 @@ void ChapterPager::RowLine(ChapterLine line) noexcept {
   }
   cellHeight_ = line.top + line.height;
   rowHeight_ = std::max(rowHeight_, cellHeight_);
-  // The row's first record is no further than the end of the records.
+  // `rowRecord_` is at most the number of records, so the difference does not
+  // wrap around.
   if (rowLines_ < lines_.size() - rowRecord_) {
     lines_[rowRecord_ + rowLines_] = line;
   }
   ++rowLines_;
   if (RowTooHigh()) {
-    // The row's height and its lines only grow as the pager lays out more of
-    // it, so the row is laid out in order whatever the rest of it holds. The
-    // pager stops the block here rather than laying out the rest of the row
-    // side by side, and BlockOver() lays out the row in order.
+    // The rest of the row can only add height and lines, so the pager stops
+    // here, and BlockOver() lays out the row in order.
     rowGoesInOrder_ = true;
     stop_ = true;
   }
@@ -373,7 +364,7 @@ bool ChapterPager::RowTooHigh() const noexcept { return rowHeight_ > pageHeight_
 
 void ChapterPager::RowBlockOver() noexcept {
   if (block_ + 1 < reader_.Blocks()) {
-    StartBlock(block_ + 1);  // A block of the row, or the block after the row, as its head will show.
+    StartBlock(block_ + 1);  // The head of the next block shows whether that block is in the row.
     return;
   }
   row_.last = block_;
@@ -390,9 +381,9 @@ ChapterLine ChapterPager::RowAsLine() const noexcept {
 }
 
 void ChapterPager::GoOnAfterRow() noexcept {
-  // The pager read the head of the block after the row to find where the
-  // row ends. Where it remembers what the row's last block passes to that
-  // block, it begins the block from the held head without reading it again.
+  // The pager found the row's end by reading the head of the next block. It need
+  // not read that head again if it also remembers how the row's last block
+  // affects the next block (KnownBlocks::Remembered).
   const std::uint32_t next = row_.last + 1;
   const Remembered* before = known_.Recall(row_.last);
   if (!headAfterRow_ || head_.index != next || before == nullptr) {
@@ -410,9 +401,7 @@ void ChapterPager::GoOnAfterRow() noexcept {
 
 void ChapterPager::RowOver() noexcept {
   if (RowTooHigh()) {
-    // Higher than the page, or more lines than a page has records for: the
-    // pager lays out the row in order, from the block that led to it.
-    // RowLine() finds this first, at the line that makes the row too high.
+    // RowLine() normally detects such a row first.
     RowInOrder();
     return;
   }
@@ -434,9 +423,6 @@ void ChapterPager::RowOver() noexcept {
       return;
     case Job::kDown: {
       seeking_ = false;
-      // The pager offers the whole row at once, as it offers a line. It offers
-      // a row that cannot be stored because the records ran out as one that
-      // cannot fit.
       if (!over_ && OfferDown(line, !stored)) {
         for (std::uint32_t at = 0; at < rowLines_; ++at) {
           lines_[count_ + at].top += top_.Top();
@@ -455,11 +441,11 @@ void ChapterPager::RowOver() noexcept {
       if (toPass_ != 0) {
         --toPass_;
       } else if (!stored) {
-        // The chooser counted the row as one line, but the row has a record
-        // for each line of each cell. The pager drops lines from the top of
-        // the page, one line (as pages are chosen) at a time, until there is
-        // room for the row, and lays out the row again. The row has no more
-        // lines than there are records, or the pager would lay it out in order.
+        // The chooser counted the row as one line, but the row has a record for
+        // each line of each cell. MakeRoom() frees enough records, because a
+        // row with more lines than there are records is laid out in order. The
+        // pager then lays out the row again, because it did not store all its
+        // lines.
         MakeRoom(rowLines_);
         block_ = row_.first;
         StartRow(row_.first, row_.columns, false);
@@ -468,7 +454,8 @@ void ChapterPager::RowOver() noexcept {
         PlaceUp(rowLines_, line);
       }
       if (asked_.block >= row_.first && asked_.block <= row_.last && (asked_.block != row_.first || asked_.into != 0)) {
-        // The row holds the requested place, and is all on this page.
+        // The requested place is inside the row, and the page holds the whole
+        // row.
         pastAsked_ = true;
         afterRow_ = {.block = row_.last + 1, .into = 0};
       }
@@ -482,10 +469,11 @@ void ChapterPager::RowOver() noexcept {
     }
     case Job::kUpFind:
     case Job::kAboutFind:
-      // The chooser counts the blocks passed to it. The pager passes the
-      // row's blocks after its first, from the block that led to the row,
-      // with no line, and then the row's first block with the row's line. If
-      // the row is the first block passed, the pager passes it as the first.
+      // The chooser identifies a block by the number of blocks passed before
+      // it. So the pager passes every block from the one that led to the row
+      // (`rowFrom_`) up to the row's first block. Only the first block has a
+      // line, which represents the whole row. If the block that led to the row
+      // was the first block passed, the row's first block replaces it.
       if (rowGivenFirst_) {
         firstGiven_ = row_.first;
         toGive_ = 0;
@@ -531,7 +519,7 @@ void ChapterPager::GiveRow() noexcept {
     return;
   }
   if (rowSeeking_) {
-    seeking_ = false;  // The row holds the place the chapter is entered at.
+    seeking_ = false;  // The row holds the requested place.
   }
   holding_.Add(PageLineOf(line, 0));
   EndAboutFindBlock();

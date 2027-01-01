@@ -38,7 +38,7 @@ std::uint32_t U32(const Bytes& bytes, std::size_t at) { return U16(bytes, at) | 
 std::uint32_t Crc(const Bytes& bytes, std::size_t from, std::size_t to) {
   return static_cast<std::uint32_t>(crc32(0, bytes.data() + from, static_cast<uInt>(to - from)));
 }
-// Writes a slot's checksum, after a test has changed its bytes.
+// Corrects a slot's checksum after a test has changed its bytes.
 void Reseal(Bytes& bytes, std::size_t at) {
   const std::uint32_t checksum = Crc(bytes, at, at + 508);
   for (std::size_t i = 0; i < 4; ++i) {
@@ -86,7 +86,7 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[12], 0);
   EXPECT_EQ(U16(bytes, 326), 31U);
   EXPECT_EQ(U16(bytes, 328), 217U);
-  EXPECT_EQ(bytes[13], 1);  // The sans.
+  EXPECT_EQ(bytes[13], 1);  // Sans.
   EXPECT_EQ(bytes[14], 2);  // Justified.
   EXPECT_EQ(bytes[15], 1);  // A band over the page.
   EXPECT_EQ(U16(bytes, 16), 16U);
@@ -95,8 +95,8 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[274], 1);   // The vibration off.
   EXPECT_EQ(bytes[275], 71);  // The light's warmth, plus one.
   EXPECT_EQ(U16(bytes, 276), 301U);
-  EXPECT_EQ(bytes[278], 1);  // The light switched off.
-  EXPECT_EQ(bytes[330], 1);  // Asleep in the library.
+  EXPECT_EQ(bytes[278], 1);  // The light is off.
+  EXPECT_EQ(bytes[330], 1);  // The device slept in the library.
   EXPECT_EQ(bytes[331], 8);
   EXPECT_EQ(std::string(bytes.begin() + 332, bytes.begin() + 340), "Loomings");
   for (std::size_t i = 34; i < 508; ++i) {
@@ -174,20 +174,20 @@ TEST(SettingsFile, KeepsTheLightsPositionFromNoneToItsMostAndReadsAnyOtherByteAs
   for (const std::optional<std::uint8_t> light :
        {std::optional<std::uint8_t>(), std::optional<std::uint8_t>(0), std::optional<std::uint8_t>(1),
         std::optional<std::uint8_t>(bn::core::kLightMost)}) {
-    // A new file each time, whose first slot holds the settings.
+    // A new file, so that the settings are in the first slot.
     SettingsFixture fixture;
     settings.light = light;
     ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
     EXPECT_EQ(fixture.file.Read(kPath), settings);
     EXPECT_EQ(fixture.OnCard()[273], light ? *light + 1 : 0);
   }
-  // A position past the most is kept as the most.
+  // Write() limits the position to the highest.
   SettingsFixture fixture;
   settings.light = 250;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   settings.light = bn::core::kLightMost;
   EXPECT_EQ(fixture.file.Read(kPath), settings);
-  // A byte past the most read from the card is no light.
+  // An invalid byte on the card reads as no position.
   Bytes bytes = fixture.OnCard();
   bytes[273] = bn::core::kLightMost + 2;
   Reseal(bytes, 0);
@@ -203,15 +203,14 @@ TEST(SettingsFile, KeepsTheVibrationOnOffOrNoneAndReadsAnyOtherByteAsNone) {
   ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
   for (const std::optional<bool> vibration :
        {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
-    // A new file each time, whose first slot holds the settings.
+    // A new file, so that the settings are in the first slot.
     SettingsFixture fixture;
     settings.vibration = vibration;
     ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
     EXPECT_EQ(fixture.file.Read(kPath), settings);
     EXPECT_EQ(fixture.OnCard()[274], !vibration ? 0 : *vibration ? 2 : 1);
   }
-  // A byte past on read from the card is none, as is the zero of a file that
-  // a firmware without the byte wrote.
+  // An invalid byte reads as no value, like the zero that older firmware wrote.
   SettingsFixture fixture;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   Bytes bytes = fixture.OnCard();
@@ -232,16 +231,15 @@ TEST(SettingsFile, KeepsTheLightSwitchedOnOffOrNoneAndReadsAnyOtherByteAsNone) {
   settings.light = 40;
   for (const std::optional<bool> lightOn :
        {std::optional<bool>(), std::optional<bool>(false), std::optional<bool>(true)}) {
-    // A new file each time, whose first slot holds the settings.
+    // A new file, so that the settings are in the first slot.
     SettingsFixture fixture;
     settings.lightOn = lightOn;
     ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
     EXPECT_EQ(fixture.file.Read(kPath), settings);
     EXPECT_EQ(fixture.OnCard()[278], !lightOn ? 0 : *lightOn ? 2 : 1);
-    EXPECT_EQ(fixture.OnCard()[273], 41);  // Switched off, the light keeps its position.
+    EXPECT_EQ(fixture.OnCard()[273], 41);  // The position stays.
   }
-  // A byte past on read from the card is none, as is the zero of a file that
-  // a firmware without the byte wrote.
+  // An invalid byte reads as no value, like the zero that older firmware wrote.
   SettingsFixture fixture;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   Bytes bytes = fixture.OnCard();
@@ -260,7 +258,7 @@ TEST(SettingsFile, KeepsTheLightSwitchedOnOffOrNoneAndReadsAnyOtherByteAsNone) {
 TEST(SettingsFile, KeepsWhetherTheDeviceSleptInTheLibraryAndReadsAnyOtherByteAsNot) {
   ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
   for (const bool inLibrary : {false, true}) {
-    // A new file each time, whose first slot holds the settings.
+    // A new file, so that the settings are in the first slot.
     SettingsFixture fixture;
     settings.inLibrary = inLibrary;
     ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
@@ -281,7 +279,7 @@ TEST(SettingsFile, KeepsTheTitleOfThePartAndReadsOneSaidToBeTooLongAsNone) {
   ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
   settings.inLibrary = true;
   const std::string most(ReaderSettings::kMostPartBytes, 'n');
-  // A longer title is cut, and never within a character.
+  // SetPart() cuts a longer title, but never within a character.
   const std::string within = most.substr(1) + "\xC3\xA9";
   for (const auto& [title, kept] :
        {std::pair<std::string, std::string>{"", ""}, {most, most}, {most + "n", most}, {within, most.substr(1)}}) {
@@ -292,7 +290,7 @@ TEST(SettingsFile, KeepsTheTitleOfThePartAndReadsOneSaidToBeTooLongAsNone) {
     EXPECT_EQ(fixture.OnCard()[331], kept.size());
     EXPECT_EQ(fixture.file.Read(kPath), settings);
   }
-  // A shorter title after a longer one leaves nothing of it in the file.
+  // A shorter title leaves nothing of an earlier, longer title in the file.
   SettingsFixture fixture;
   settings.SetPart(most);
   settings.SetPart("One");
@@ -328,21 +326,21 @@ TEST(SettingsFile, KeepsTheLightsWarmthFromNoneToItsMostAndReadsAnyOtherByteAsNo
   for (const std::optional<std::uint8_t> warmth :
        {std::optional<std::uint8_t>(), std::optional<std::uint8_t>(0), std::optional<std::uint8_t>(1),
         std::optional<std::uint8_t>(bn::core::kWarmthMost)}) {
-    // A new file each time, whose first slot holds the settings.
+    // A new file, so that the settings are in the first slot.
     SettingsFixture fixture;
     settings.warmth = warmth;
     ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
     EXPECT_EQ(fixture.file.Read(kPath), settings);
     EXPECT_EQ(fixture.OnCard()[275], warmth ? *warmth + 1 : 0);
   }
-  // A warmth past the most is kept as the most.
+  // Write() limits the warmth to the highest.
   SettingsFixture fixture;
   settings.warmth = 250;
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   settings.warmth = bn::core::kWarmthMost;
   EXPECT_EQ(fixture.file.Read(kPath), settings);
-  // A byte past the most read from the card is no warmth, as is the zero of a
-  // file that a firmware without the byte wrote.
+  // An invalid byte reads as no warmth, like the zero that older firmware
+  // wrote.
   Bytes bytes = fixture.OnCard();
   bytes[275] = bn::core::kWarmthMost + 2;
   Reseal(bytes, 0);
@@ -371,7 +369,7 @@ TEST(SettingsFile, ReadsAnUnknownTypefaceAlignmentOrSleepScreenAsTheDefaultAndAL
   bytes[13] = 7;
   bytes[14] = 9;
   bytes[15] = 5;
-  bytes[16] = 0;  // 256 bytes of path.
+  bytes[16] = 0;  // A path of 256 bytes, which is too long.
   bytes[17] = 1;
   Reseal(bytes, 0);
   fixture.storage.Put(kPath, bytes);
@@ -398,14 +396,14 @@ TEST(SettingsFile, ReadsTheOlderSettingsWhenTheNewerSlotIsDamagedAndNoneFromAPla
   fixture.storage.Put(kPath, bytes);
   EXPECT_EQ(fixture.file.Read(kPath), older);
 
-  // A file that is not the settings, and no file.
+  // A file with other contents, and no file.
   bytes[0] = 'X';
   bytes[512] = 'X';
   fixture.storage.Put(kPath, bytes);
   EXPECT_EQ(fixture.file.Read(kPath), std::unexpected(SlotStatus::kNone));
   EXPECT_EQ(fixture.file.Read("/no-such-file"), std::unexpected(SlotStatus::kNone));
 
-  // A place file, whose slots are whole but of another kind.
+  // A place file, which has whole slots with another mark.
   bn::epub::PlaceFile places(fixture.storage);
   ASSERT_EQ(places.Write("/place", bn::epub::SavedPlace{.chapter = 3}), bn::epub::PlaceStatus::kOk);
   ASSERT_EQ(places.Write("/place", bn::epub::SavedPlace{.chapter = 4}), bn::epub::PlaceStatus::kOk);

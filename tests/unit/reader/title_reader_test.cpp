@@ -24,7 +24,7 @@ using bn::test::EpubNamed;
 using bn::test::FakeStorage;
 using Result = TitleReader::Result;
 
-// Reads one book, and holds each step to its bound.
+// Reads one book, and checks the limit on each step's reads.
 Result ReadBook(TitleReader& reader, FakeStorage& storage, const std::string& name) {
   reader.Begin(name);
   EXPECT_TRUE(reader.Reading());
@@ -69,7 +69,7 @@ TEST(TitleReader, ReadsOneBookAfterAnother) {
   EXPECT_EQ(reader.Author(), "") << "nothing is left of the book before";
 }
 
-// The files of a book whose cover, `kind`, is the second of three pictures.
+// Returns three pictures. The second is the cover, and its type is `kind`.
 std::vector<bn::test::PictureFile> Pictures(bn::epub::MediaType kind = bn::epub::MediaType::kPng) {
   return {{.name = "a.gif", .bytes = {1}, .kind = bn::epub::MediaType::kGif},
           {.name = "cover", .bytes = {2, 2, 2}, .kind = kind, .cover = true},
@@ -104,14 +104,14 @@ TEST(TitleReader, FindsTheCoverAsTheBooksBundleWouldRecordIt) {
     EXPECT_EQ(cover.file.entry.flags, records[1].entry.flags);
     EXPECT_EQ(cover.file.entry.nameLength, records[1].entry.nameLength);
   }
-  // Nothing is left of the book before.
+  // TitleReader has discarded the previous book's cover.
   EXPECT_EQ(ReadBook(reader, card.storage, "one.epub"), Result::kRead);
   EXPECT_FALSE(reader.Cover().Shown());
   EXPECT_EQ(reader.Cover().epubBytes, 0U);
 }
 
-// The same with so many more files that the directory does not lie in one block of
-// the file, and the checksum needs reads of its own.
+// Returns Pictures() and 200 more files. The ZIP directory is then larger than
+// one block of the file, so the checksum needs more reads.
 std::vector<bn::test::PictureFile> ManyPictures(bn::epub::MediaType kind = bn::epub::MediaType::kPng) {
   std::vector<bn::test::PictureFile> files = Pictures(kind);
   for (int at = 0; at < 200; ++at) {
@@ -124,7 +124,8 @@ TEST(TitleReader, HasNoCoverThatARowCannotShow) {
   Card card;
   TitleReader reader(card.storage);
   ASSERT_TRUE(reader.Take());
-  // Only a cover that a row can show has its directory read again for the checksum.
+  // TitleReader computes the directory's checksum only for a cover that the
+  // library can show.
   const auto readsOf = [&card, &reader](bn::epub::MediaType kind) {
     card.storage.Put("/books/many.epub", bn::test::PackagedEpub("Many", "", ManyPictures(kind)));
     const std::size_t before = card.storage.reads.size();
@@ -159,7 +160,7 @@ TEST(TitleReader, TellsABookItCannotReadFromACardThatFails) {
   EXPECT_EQ(reader.Title(), "");
   EXPECT_EQ(ReadBook(reader, card.storage, "gone.epub"), Result::kCardFailed);
 
-  // The card fails at each read in turn, and then at none.
+  // Fail each read in turn, until the book needs no more reads.
   int reads = 0;
   for (; reads < 100; ++reads) {
     card.storage.failReadAfter = reads;
@@ -184,7 +185,8 @@ TEST(TitleReader, BorrowsFromTheWorkspaceAndReturnsAllOfIt) {
   ASSERT_TRUE(workspace.Reserve(bn::reader::WorkspaceSizesFor(480)));
   const std::size_t primary = workspace.Primary().Available();
   TitleReader reader(card.storage, &workspace);
-  // Before the first picture, one region serves both borrowers; after it, two.
+  // PrepareDecoder() splits the first block into two regions, one for each of
+  // TitleReader's allocations. Before that, one region serves both.
   for (const bool split : {false, true}) {
     if (split) {
       ASSERT_TRUE(workspace.PrepareDecoder());
@@ -194,7 +196,7 @@ TEST(TitleReader, BorrowsFromTheWorkspaceAndReturnsAllOfIt) {
     EXPECT_FALSE(workspace.SwitchTo(ReaderWorkspace::Use::kImport));
     EXPECT_EQ(ReadBook(reader, card.storage, "one.epub"), Result::kRead);
     EXPECT_EQ(reader.Title(), "One");
-    // It gives up a book that it has not finished.
+    // Release() abandons an unfinished book.
     reader.Begin("two.epub");
     EXPECT_TRUE(reader.Step());
     reader.Release();

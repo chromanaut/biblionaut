@@ -19,8 +19,8 @@ std::string ToMinute(const core::DateTime& time) { return {core::TextOfTime(time
 }  // namespace
 
 void ClockMenu::Open(core::WallClock& clock) noexcept {
-  // A build's lower bound can fall partway through a minute. Start at the
-  // first whole minute the clock accepts, even when that is the next day.
+  // The earliest time that the clock accepts can be within a minute, and the
+  // list has only whole minutes. The next whole minute can be on the next day.
   earliest_ = clock.Earliest();
   if (earliest_.second != 0) {
     earliest_ = core::TimeAfter2000(core::SecondsSince2000(earliest_) + 60 - earliest_.second);
@@ -115,7 +115,7 @@ ui::MenuText ClockMenu::TextAt(std::uint16_t list, std::size_t index) const {
   if (draft_ < earliest_) {
     return {.label = "Time too early", .value = "Earliest " + ToMinute(earliest_)};
   }
-  // What went wrong takes the place of the time, which the rows above show too.
+  // An error replaces the time, which the rows above show anyway.
   ui::MenuText row{.label = "Set clock", .value = ToMinute(draft_)};
   if (status_ == core::WallClockStatus::kBadTime) {
     row.value = "Invalid time";

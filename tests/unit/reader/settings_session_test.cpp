@@ -33,7 +33,8 @@ using bn::reader::SettingsFile;
 using bn::reader::SettingsSession;
 using bn::reader::SleepScreen;
 
-// What a viewer has in force: the sans in a book, with no size preference.
+// Returns the settings in use in a viewer that shows a book in the sans. The
+// reader has not chosen a size.
 ReaderSettings InForce(Justification justification = Justification::kRagged) {
   ReaderSettings settings;
   settings.kind = bn::draw::FaceRole::kSans;
@@ -42,7 +43,7 @@ ReaderSettings InForce(Justification justification = Justification::kRagged) {
   return settings;
 }
 
-// The session gets the effective layout, just as it would from a book.
+// Calls SaveBook() with the choices in `now`, as the book viewer does.
 void Save(SettingsSession& session, const ReaderSettings& now) {
   bn::layout::ReadingChoices choices;
   choices.kind = now.kind;
@@ -53,19 +54,19 @@ void Save(SettingsSession& session, const ReaderSettings& now) {
 struct Fixture {
   Fixture() { EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk); }
 
-  // The settings on the card, read without the session.
+  // Reads the settings on the card without the session.
   std::optional<ReaderSettings> OnCard() {
     SettingsFile file(storage);
     const std::expected<ReaderSettings, bn::core::SlotStatus> read = file.Read(kSettingsPath);
     return read ? std::optional(*read) : std::nullopt;
   }
-  // Puts settings on the card, as an earlier run would have left them.
+  // Writes settings to the card, as an earlier run would have.
   void Leave(const ReaderSettings& settings) {
     ASSERT_EQ(bn::core::MakeDirectories(storage, bn::reader::kReaderFolder), bn::core::StorageStatus::kOk);
     SettingsFile file(storage);
     ASSERT_EQ(file.Write(kSettingsPath, settings), bn::core::SlotStatus::kOk);
   }
-  // How many of the lines logged so far begin with `text`.
+  // Returns how many lines in the log begin with `text`.
   int Logged(std::string_view text) const {
     int lines = 0;
     for (const bn::test::StreamItem& item : bn::test::ParseStream(sink.received)) {
@@ -84,7 +85,7 @@ struct Fixture {
 TEST(SettingsSession, SavesWhatIsInForceWithTheSleepScreenLightWarmthAndVibrationThatTheReaderChose) {
   Fixture f;
   EXPECT_FALSE(f.session.Read());
-  EXPECT_TRUE(f.session.Known());  // The card has none, so a save replaces nothing.
+  EXPECT_TRUE(f.session.Known());  // The card has no settings that a save could replace.
   f.session.Device().ChooseSleepScreen(SleepScreen::kBand);
   f.session.Device().ChooseLight(40);
   f.session.Device().ChooseWarmth(70);
@@ -134,7 +135,7 @@ TEST(SettingsSession, SavesWhateverTheReaderChoosesOverSettingsItCouldNotRead) {
   struct Choice {
     const char* what = nullptr;
     void (*choose)(SettingsSession& session) = nullptr;
-    // What the settings then keep.
+    // The expected settings after the choice.
     SleepScreen sleepScreen = SleepScreen::kCover;
     std::optional<std::uint8_t> light = std::nullopt;
     std::optional<bool> vibration = std::nullopt;
@@ -201,7 +202,7 @@ TEST(SettingsSession, KeepsLeftForAnAlignmentGivenForTheRunWhereTheCardHasNoSett
 
 // ---- The front light ----
 
-// Settings with the light at `position`, its warmth and its switch.
+// Returns settings with these values for the light.
 ReaderSettings WithLight(std::optional<std::uint8_t> position, std::optional<bool> on = std::nullopt,
                          std::optional<std::uint8_t> warmth = std::nullopt) {
   ReaderSettings settings = InForce();
@@ -220,15 +221,15 @@ TEST(SettingsSession, SetsTheLightToTheWarmthAndThePositionKeptAsItReadsTheSetti
   ASSERT_TRUE(f.session.Read());
   EXPECT_EQ(light.warmths, std::vector<std::uint8_t>{30});
   EXPECT_EQ(light.sets, std::vector<std::uint16_t>{bn::core::LightAt(50)});
-  // A switch kept on does the same.
+  // A light that was on also comes on at its position.
   Fixture on;
   on.Leave(WithLight(50, true));
   bn::test::FakeLight lit;
   on.session.Device().UseLight(&lit);
   ASSERT_TRUE(on.session.Read());
   EXPECT_EQ(lit.sets, std::vector<std::uint16_t>{bn::core::LightAt(50)});
-  // A light of one color gets no warmth, and settings that keep no light
-  // leave the light as the device started it.
+  // The settings have no position, so the light stays as the device started it.
+  // The session sets no warmth on a light of one color.
   Fixture none;
   none.Leave(WithLight(std::nullopt, std::nullopt, 30));
   bn::test::FakeLight plain;
@@ -252,7 +253,7 @@ TEST(SettingsSession, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtTheP
   EXPECT_EQ(light.level, 0);
   EXPECT_EQ(light.Toggle(), bn::core::LightAt(45));
 
-  // A device that starts its light by itself has it turned off.
+  // This device starts with its light on, so the session turns it off.
   Fixture started;
   started.Leave(WithLight(45, false));
   bn::test::FakeLight lit;
@@ -262,7 +263,7 @@ TEST(SettingsSession, LeavesTheLightOffWhereItWasSwitchedOffAndHasItComeOnAtTheP
   EXPECT_EQ(lit.level, 0);
   EXPECT_EQ(lit.Toggle(), bn::core::LightAt(45));
 
-  // With no position kept, the light comes on as a light first does.
+  // The settings have no position, so the light comes on at its first level.
   Fixture bare;
   bare.Leave(WithLight(std::nullopt, false));
   bn::test::FakeLight unset;
@@ -280,24 +281,24 @@ TEST(SettingsSession, KeepsTheSwitchThatTheKeyOrMenuReports) {
   bn::test::FakeLight light;
   f.session.Device().UseLight(&light);
   ASSERT_TRUE(f.session.Read());
-  // Nothing switched: nothing to save.
+  // The reader has not switched the light, so there is nothing to save.
   Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(45));
-  // The key or the menu turns the light off, and the next save keeps that
-  // with the position.
+  // The next save after a switch records that the light is off, and its
+  // position.
   f.session.Device().LightSwitched(light.Toggle());
   Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(45, false));
   Save(f.session, InForce());
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
-  // And on again.
+  // The reader turns the light on again.
   f.session.Device().LightSwitched(light.Toggle());
   Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(45, true));
 }
 
 TEST(SettingsSession, KeepsTheLevelThatALightCameOnAtWhereThePositionKeptDoesNotGiveIt) {
-  // A reader who has never used the slider turns the light on with the key.
+  // The reader turns the light on with the key, and has never used the slider.
   Fixture f;
   bn::test::FakeLight light;
   f.session.Device().UseLight(&light);
@@ -310,8 +311,8 @@ TEST(SettingsSession, KeepsTheLevelThatALightCameOnAtWhereThePositionKeptDoesNot
   const std::uint8_t position = bn::core::LightPosition(bn::core::kFirstLightLevel);
   EXPECT_EQ(f.OnCard(), WithLight(position, true));
 
-  // The next start turns the light on there, and off with the key keeps it
-  // off at the start after.
+  // The next start turns the light on at that level. After the key turns it
+  // off, it stays off at the following start.
   SettingsSession next(f.storage, f.trace.clock, f.stream);
   bn::test::FakeLight second;
   next.Device().UseLight(&second);
@@ -331,7 +332,7 @@ TEST(SettingsSession, ASliderMovesAKeptSwitchAndKeepsNoneWhereTheSettingsKeepNon
   bn::test::FakeLight light;
   f.session.Device().UseLight(&light);
   EXPECT_FALSE(f.session.Read());
-  // The menu sets the light and then tells the session the position.
+  // The menu sets the light first, and then calls ChooseLight().
   light.Set(bn::core::LightAt(40));
   f.session.Device().ChooseLight(40);
   Save(f.session, InForce());
@@ -340,7 +341,7 @@ TEST(SettingsSession, ASliderMovesAKeptSwitchAndKeepsNoneWhereTheSettingsKeepNon
   f.session.Device().ChooseLight(0);
   Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(0));
-  // Once the settings keep a switch, a slider at 0 is off and above 0 is on.
+  // After the first switch, a position of 0 means off, and any other means on.
   f.session.Device().LightSwitched(light.Toggle());
   Save(f.session, InForce());
   EXPECT_EQ(f.OnCard(), WithLight(40, true));
@@ -367,8 +368,7 @@ TEST(SettingsSession, SavesASwitchOfTheLightOverWhatTheCardHasWhenAskedTo) {
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
   EXPECT_EQ(f.OnCard(), WithLight(45, false));
 
-  // Without a light it does nothing, and with no settings on the card it
-  // keeps the switch for the next save.
+  // A device without a light, and then a card without settings.
   Fixture dark;
   dark.Leave(InForce());
   ASSERT_TRUE(dark.session.Read());
@@ -388,7 +388,7 @@ TEST(SettingsSession, SavesASwitchOfTheLightOverWhatTheCardHasWhenAskedTo) {
 TEST(SettingsSession, SavesAChoiceBeforeAnyBookIsOpenWithoutChoosingASize) {
   Fixture f;
   EXPECT_FALSE(f.session.Read());
-  // The light's key alone is no choice: the card keeps its settings, or none.
+  // A press of the light's key is not a choice, so nothing is saved.
   f.session.Device().LightSwitched(0);
   f.session.SavePending();
   EXPECT_FALSE(f.OnCard());
@@ -400,8 +400,8 @@ TEST(SettingsSession, SavesAChoiceBeforeAnyBookIsOpenWithoutChoosingASize) {
   EXPECT_EQ(f.OnCard(), want);
   f.session.SavePending();
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1);
-  // A book opened after that keeps the choice. The typeface stays the serif, which the
-  // first record has, until the reader chooses another.
+  // The choice remains after a book opens. The typeface stays the serif of the
+  // first record, because the reader has not chosen one.
   Save(f.session, InForce());
   want = InForce();
   want.kind = bn::draw::FaceRole::kSerif;
@@ -409,7 +409,7 @@ TEST(SettingsSession, SavesAChoiceBeforeAnyBookIsOpenWithoutChoosingASize) {
   want.lightOn = false;
   EXPECT_EQ(f.OnCard(), want);
 
-  // A card put in later has choices of its own.
+  // The choices of another card.
   Fixture other;
   EXPECT_FALSE(other.session.Read());
   other.session.Device().ChooseSleepScreen(SleepScreen::kPlain);
@@ -430,8 +430,8 @@ TEST(SettingsSession, SavesThatTheDeviceSleptInTheLibraryUntilTheNextSaveOfABook
   want.SetPart("Loomings");
   EXPECT_EQ(f.OnCard(), want);
 
-  // The next start reads it. Neither a choice made in the library nor another sleep
-  // there changes it.
+  // The next start reads that the device slept in the library. A choice in the
+  // library and another sleep there do not change that.
   SettingsSession next(f.storage, f.trace.clock, f.stream);
   ASSERT_TRUE(next.Read());
   EXPECT_TRUE(next.SleptInLibrary());
@@ -552,7 +552,7 @@ TEST(SettingsSession, KeepsTemporaryTextOptionsAcrossCardsWithoutSavingThem) {
   EXPECT_EQ(f.OnCard(), saved);
 
   f.session.ForgetCard();
-  // Swap the fake card's contents without replacing the storage service.
+  // The reader inserts another card.
   bn::test::FakeStorage second;
   f.storage.entries.swap(second.entries);
   saved.bodySize = {20, 217};
@@ -583,7 +583,8 @@ TEST(SettingsSession, SavesAFamilyNameOnlyOnceTheReaderHasChosenATypeface) {
   save("First");
   EXPECT_EQ(kept(), "First");
 
-  // Another image lacks the family, and shows its own sans in its place.
+  // The fonts image of another device lacks the family, so it shows its own
+  // sans.
   active.kind = bn::draw::FaceRole::kSans;
   active.justification = Justification::kJustified;
   save("Second");

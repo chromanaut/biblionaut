@@ -30,8 +30,9 @@ constexpr std::array kOwnRows = {OwnRow::kVersion, OwnRow::kCommit, OwnRow::kDev
 constexpr std::string_view kMit = "MIT License";
 constexpr std::string_view kApache = "Apache License 2.0";
 
-// picolibc's own list of its files' terms would fill hundreds of pages, so its
-// page shows the terms of picolibc and of newlib, which most of its files have.
+// picolibc's own list of terms, file by file, would fill hundreds of pages. Its
+// page shows only the terms of picolibc and newlib, which apply to most of the
+// files.
 constexpr std::string_view kPicolibcRest =
     "picolibc has files by many other authors, most of them under terms like these. The notices that come with a "
     "firmware, in biblionaut-notices.txt, list the terms of every file.";
@@ -173,7 +174,7 @@ std::size_t OwnRows(const AboutDevice& device) noexcept {
   return static_cast<std::size_t>(std::ranges::count_if(kOwnRows, [&device](OwnRow row) { return Has(device, row); }));
 }
 
-// The row at `index`, or none if a credit is there.
+// Returns the row at `index`, or none if that row is a credit.
 std::optional<OwnRow> OwnRowAt(const AboutDevice& device, std::size_t index) noexcept {
   for (const OwnRow row : kOwnRows) {
     if (!Has(device, row)) {
@@ -187,7 +188,8 @@ std::optional<OwnRow> OwnRowAt(const AboutDevice& device, std::size_t index) noe
   return std::nullopt;
 }
 
-// When the reader supplies a range, the installed sizes describe the UI.
+// Uses the sizes in the fonts image only if `range` is not valid, because the
+// image can have sizes that only the interface uses.
 std::string FontSizes(const draw::FontImage& fonts, layout::BodyRange range) {
   if (!range.Valid()) {
     range = {fonts.FaceAt(0).Size(), fonts.FaceAt(0).Size()};
@@ -206,9 +208,9 @@ std::string FontSizes(const draw::FontImage& fonts, layout::BodyRange range) {
   return text.data();
 }
 
-// The image's layout checksum, which covers everything about the fonts that can
-// move text on a page, but not the glyphs' pixels. Empty for an older image, which
-// has none.
+// Returns the image's layout checksum, which covers everything in the fonts
+// that affects the layout of a page, but not the pixels of the glyphs. Returns
+// nothing for an older image, which has no checksum.
 std::string FontsId(const draw::FontImage& fonts) {
   std::array<char, 12> text{};
   if (const std::optional<std::uint32_t> checksum = fonts.LayoutChecksum()) {
@@ -231,7 +233,7 @@ AboutLicense::AboutLicense(const Acknowledgement& work) noexcept : title_(work.n
 }
 
 std::size_t AboutLicense::Paragraphs() const noexcept {
-  // An empty paragraph goes between two parts.
+  // Counts an empty paragraph between two parts.
   std::size_t paragraphs = 0;
   for (std::size_t text = 0; text < count_; ++text) {
     paragraphs += texts_[text].Paragraphs() + (text > 0 ? 1 : 0);

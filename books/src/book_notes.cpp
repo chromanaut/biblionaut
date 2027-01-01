@@ -15,23 +15,19 @@ namespace {
 
 using NotImported = ShelfImporter::NotImported;
 
-// The title of a note about chapter `chapter` of `chapters`: `before`, its
-// number among them, and `after`.
+// Returns "`before`2 of 3`after`" for the second of three chapters.
 std::string ChapterTitle(std::string_view before, std::size_t chapter, std::size_t chapters, std::string_view after) {
   std::string title(before);
   title.append(std::to_string(chapter + 1)).append(" of ").append(std::to_string(chapters)).append(after);
   return title;
 }
 
-// The title of a note that the viewer cannot open the book whose file is
-// named `file`: the book's name, so that the reader knows which book it is.
 std::string CannotOpenTitle(std::string_view file) {
   const std::string_view label = BookLabel(file);
   return label.empty() ? std::string("This book cannot be opened") : std::string(label) + " cannot be opened";
 }
 
-// The words of the note of a chapter that the importer refused or cut short:
-// which chapter, and why.
+// For a chapter that the importer refused or cut short.
 void ChapterWords(BookNote note, epub::ImportReason reason, std::size_t chapter, std::size_t chapters,
                   std::string& title, std::string_view& text) {
   const bool refused = note == BookNote::kRefused;
@@ -60,7 +56,7 @@ void ChapterWords(BookNote note, epub::ImportReason reason, std::size_t chapter,
                  : "The rest of this chapter could not be read from the book.";
 }
 
-// The words of the note that the viewer could not import a chapter now.
+// For a chapter that the viewer could not import.
 void NotImportedWords(NotImported why, std::size_t chapter, std::size_t chapters, std::string& title,
                       std::string_view& text) {
   title = ChapterTitle("Chapter ", chapter, chapters, " cannot be opened");
@@ -93,8 +89,7 @@ void NotImportedWords(NotImported why, std::size_t chapter, std::size_t chapters
   text = "Something went wrong while preparing it from the book's EPUB file.";
 }
 
-// The words of the note that the viewer could not make the bundle of the
-// book whose file is named `file` now.
+// For a book whose bundle the viewer could not make.
 void BookNotImportedWords(NotImported why, std::string_view file, std::string& title, std::string_view& text) {
   title = CannotOpenTitle(file);
   switch (why) {
@@ -118,14 +113,13 @@ void BookNotImportedWords(NotImported why, std::string_view file, std::string& t
           "again.";
       return;
     case NotImported::kFailed:
-    case NotImported::kOtherRules:  // Only a chapter's import ends this way.
+    case NotImported::kOtherRules:  // Only the import of a chapter fails this way.
       break;
   }
   text = "Something went wrong while preparing it from its EPUB file.";
 }
 
-// The words of the note that the viewer cannot open the book whose file is
-// named `file`, or show its page.
+// For a book that the viewer cannot open, or whose page it cannot show.
 void NotOpenedWords(NotOpened why, std::string_view file, std::string& title, std::string_view& text) {
   title = CannotOpenTitle(file);
   switch (why) {

@@ -11,56 +11,58 @@
 #include "settings/license_texts.h"
 #include "ui/menu.h"
 
-// The menu's About list: the version and the commit (settings/version.h), the
-// device, its serial number and its fonts, then credits for other projects,
-// under two headings: those that Biblionaut includes, and those that we learned
-// from. A screen with this list in its menu forwards each question about it
-// (ui::MenuSource). Its rows are plain text. A screen that also shows the
-// license text of an included project (AboutLicense) makes that project's row
-// open it (settings/license_page.h).
+// The menu's About list (docs/book-menu.md): the version and the commit
+// (settings/version.h), the device, its serial number, and its fonts, and then
+// credits for other projects. One heading is for the projects that Biblionaut
+// includes, and another for those that we learned from.
+//
+// A screen with this list in its menu forwards each ui::MenuSource call about
+// it to the functions below. All rows are plain text. LicensePage
+// (settings/license_page.h) adds the license texts that a row can open.
 
 namespace bn::reader {
 
-// A project whose code or tables ship in a firmware, or that taught us a method or
-// a value.
+// A project whose code or tables ship in a firmware, or that taught us a method
+// or a value.
 struct Acknowledgement {
-  // Part of the heading of its entry in THIRD_PARTY.md. A test compares the two.
+  // Part of the heading of its entry in THIRD_PARTY.md. A test compares the
+  // two.
   std::string_view name;
   std::string_view use;  // Its purpose here, or what we learned from it.
   // Empty for a project that we only learned from: naming a license would imply
   // that the firmware contains its code.
   std::string_view license;
   std::string_view holder;  // The copyright holder or the authors.
-  // The two members below have an initializer that they do not need: without
-  // one, GCC warns about each credit that leaves the member out.
+  // The next two members have a redundant initializer. Without it, GCC warns
+  // about each credit that omits the member.
   // NOLINTBEGIN(readability-redundant-member-init)
-  // The names of its license texts (settings/license_texts.h), separated by spaces,
-  // in the order that its page shows them. Empty for a project that we only
-  // learned from. A test compares them with the table of
+  // The names of its license texts (settings/license_texts.h), separated by
+  // spaces, in the order that its page shows them. Empty for a project that
+  // we only learned from. A test compares them with the table of
   // tools/firmware-notices.py.
   std::string_view texts = {};
-  // What its page says after the texts, where they are only part of the
+  // A paragraph for its page after the texts, if they are only a part of the
   // project's terms.
   std::string_view after = {};
   // NOLINTEND(readability-redundant-member-init)
 };
 
-// The license text of a credit, as the paragraphs of its page: each of its texts,
-// with an empty paragraph between two of them, and then what the credit says
-// after them. Reading it allocates nothing.
+// The license text of a credit, as the paragraphs of its page: its texts and
+// then its `after`, with an empty paragraph between two parts. Nothing here
+// allocates memory.
 class AboutLicense final {
  public:
-  // The most texts of one credit.
+  // The most texts that a credit can have.
   static constexpr std::size_t kMostTexts = 3;
 
-  // A text with no paragraphs.
+  // Creates a text with no paragraphs.
   AboutLicense() noexcept = default;
-  // The text of `work`, which is one of Acknowledgements().
+  // Creates the text of `work`, which must be one of Acknowledgements().
   explicit AboutLicense(const Acknowledgement& work) noexcept;
 
   std::string_view Title() const noexcept { return title_; }
   std::size_t Paragraphs() const noexcept;
-  // The paragraph at `index`, or an empty one past the last.
+  // Returns an empty paragraph if `index` is past the last.
   std::string_view ParagraphAt(std::size_t index) const noexcept;
 
  private:
@@ -70,13 +72,14 @@ class AboutLicense final {
   std::string_view after_;
 };
 
-// The licensed projects in THIRD_PARTY.md that ship in a firmware, included ones
-// first. The list leaves out the fonts, because the firmware cannot identify the
-// fonts in its image.
+// Returns the licensed projects in THIRD_PARTY.md that ship in a firmware, and
+// then the projects that we learned from. The list omits the fonts, because the
+// firmware cannot identify those in its image.
 std::span<const Acknowledgement> Acknowledgements() noexcept;
 
-// What the list shows about the device. An empty value, or a fonts image that is
-// null or not open, has no row. The strings and the image must outlive the menu.
+// The facts about the device in the list. An empty value, or a fonts image that
+// is null or not open, has no row. The strings and the image must outlive the
+// menu.
 struct AboutDevice {
   std::string_view name;          // Services::deviceName
   std::string_view serialNumber;  // Services::serialNumber
@@ -85,8 +88,8 @@ struct AboutDevice {
 };
 
 std::size_t AboutCount(const AboutDevice& device) noexcept;
-// The credit that the row at `index` shows and that has a license text, as its
-// place in Acknowledgements(); or none, for any other row.
+// Returns the position in Acknowledgements() of the credit in row `index`, or
+// none if the row has no credit, or a credit without a license text.
 std::optional<std::size_t> AboutLicenseAt(const AboutDevice& device, std::size_t index) noexcept;
 ui::MenuItem AboutItemAt(const AboutDevice& device, std::size_t index) noexcept;
 ui::MenuText AboutTextAt(const AboutDevice& device, std::size_t index);

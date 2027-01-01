@@ -12,13 +12,13 @@ namespace {
 
 // third_party/licenses/texts.cmake writes the four tables during the build.
 
-// The bytes of every different paragraph, one after another.
+// The bytes of each different paragraph.
 constexpr char kBytes[] = {
 #include "license_bytes.inc"
 };
 
-// Where a paragraph begins in the bytes, and how many it has. The first is the
-// empty paragraph.
+// The position of a paragraph in kBytes, and its length. The first paragraph is
+// the empty one.
 struct Paragraph {
   std::uint16_t begin;
   std::uint16_t size;
@@ -27,12 +27,12 @@ constexpr Paragraph kParagraphs[] = {
 #include "license_paragraphs.inc"
 };
 
-// Each text's paragraphs by their numbers, one text after another.
+// The paragraphs of each text, as indexes into kParagraphs.
 constexpr std::uint16_t kNumbers[] = {
 #include "license_numbers.inc"
 };
 
-// A text's name, where its numbers begin, and how many it has.
+// The name of a text, and its part of kNumbers.
 struct Entry {
   std::string_view name;
   std::uint16_t first;
@@ -42,8 +42,8 @@ constexpr Entry kTexts[] = {
 #include "license_names.inc"
 };
 
-// A table that does not fit its 16-bit fields would be read wrongly, so the
-// build stops instead.
+// Checks that every index and position is within its table. ParagraphAt()
+// relies on this.
 constexpr bool Fits() noexcept {
   for (const Paragraph& paragraph : kParagraphs) {
     if (std::size_t{paragraph.begin} + paragraph.size > std::size(kBytes)) {

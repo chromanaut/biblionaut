@@ -18,6 +18,7 @@ namespace bn::reader {
 
 namespace {
 
+// docs/settings.md, The file, has the layout.
 constexpr std::size_t kAtKind = 13;
 constexpr std::size_t kAtJustification = 14;
 constexpr std::size_t kAtSleepScreen = 15;
@@ -116,7 +117,7 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   const std::string_view book = settings.Book();
   core::StoreLe16(out.subspan<kAtBookLength, 2>(), static_cast<std::uint16_t>(book.size()));
   std::ranges::transform(book, out.begin() + kAtBook, [](char c) { return static_cast<std::uint8_t>(c); });
-  // The position plus one, so that 0 keeps none.
+  // Zero means no value, so the position is stored plus one.
   out[kAtLight] =
       settings.light ? static_cast<std::uint8_t>(std::min(*settings.light, core::kLightMost) + 1) : kNoLight;
   out[kAtVibration] = !settings.vibration ? kNoVibration : *settings.vibration ? kVibrationOn : kVibrationOff;
@@ -192,8 +193,7 @@ std::expected<ReaderSettings, core::SlotStatus> SettingsFile::Read(std::string_v
   }
   ReaderSettings settings;
   std::uint32_t sequence = 0;
-  // SlotFile returns only a whole slot, and a whole slot of the settings
-  // file loads.
+  // This cannot fail, because SlotFile returns only a whole slot.
   if (!LoadSettingsSlot(slot_, settings, sequence)) {
     return std::unexpected(core::SlotStatus::kNone);
   }
@@ -201,7 +201,7 @@ std::expected<ReaderSettings, core::SlotStatus> SettingsFile::Read(std::string_v
 }
 
 core::SlotStatus SettingsFile::Write(std::string_view path, const ReaderSettings& settings) noexcept {
-  // SlotFile fills in the sequence number when it seals the slot.
+  // SlotFile replaces the sequence number.
   StoreSettingsSlot(settings, 0, slot_);
   return file_.Write(path, slot_);
 }

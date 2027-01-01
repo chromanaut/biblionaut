@@ -7,32 +7,32 @@
 
 namespace bn::reader {
 
-// Which note a page is, if it is a note, and so what the note states.
+// The kind of note that the viewer shows in place of a page of the book
+// (docs/book-notes.md).
 enum class BookNote : std::uint8_t {
   kNone,             // A page of the chapter's text.
   kRefused,          // The importer could import none of the chapter.
-  kCutShort,         // The importer could not import the rest of the chapter, after the page before.
+  kCutShort,         // The importer could not import the rest of the chapter. The note follows its last page.
   kNotImported,      // The chapter is not imported, and the viewer could not import it now.
-  kBookNotImported,  // The book has no bundle that the viewer can use, and it could not make one now.
+  kBookNotImported,  // The book has no usable bundle, and the viewer could not make one now.
   kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened).
 };
 
-// Why the viewer cannot open a book, or show the page where the book was,
-// other than for lack of a bundle (ShelfImporter::NotImported).
+// Why the viewer cannot open a book or show its page. If the viewer could not
+// make the book's bundle, the reason is a ShelfImporter::NotImported instead.
 enum class NotOpened : std::uint8_t {
-  kNotABook,       // Its file, named as an EPUB, is not a ZIP file.
-  kNameTooLong,    // Its file's name makes a path longer than the card's file system accepts.
-  kUnreadable,     // The viewer could not read its file, or open its bundle.
-  kNotPrepared,    // The importer made its bundle, and the viewer still cannot open it.
-  kNothingToShow,  // No chapter of it has anything to show.
-  kPageNotSet,     // The finder could not lay out again the page where the book was.
-  kPageNotRead,    // The card failed to read the page where the book was, which the finder was laying out again.
+  kNotABook,       // The file has the name of an EPUB, but is not a ZIP file.
+  kNameTooLong,    // The file's path is longer than the card's file system accepts.
+  kUnreadable,     // The viewer could not read the card, or open the bundle.
+  kNotPrepared,    // The importer made the bundle, but the viewer cannot open it.
+  kNothingToShow,  // No chapter has anything to show.
+  kPageNotSet,     // The page finder could not lay out the page shown again.
+  kPageNotRead,    // The card failed to read the page that the viewer has to draw.
 };
 
-// Why the viewer shows a note. A note states the one of these that is of its
-// kind, and leaves the others as they are here.
+// Why the viewer shows a note. The comments state which notes use each member.
 struct NoteReason {
-  epub::ImportReason chapter = epub::ImportReason::kNone;  // kRefused and kCutShort: as the chapter's record has it.
+  epub::ImportReason chapter = epub::ImportReason::kNone;  // kRefused and kCutShort, from the chapter's record.
   ShelfImporter::NotImported notImported = ShelfImporter::NotImported::kFailed;  // kNotImported and kBookNotImported.
   NotOpened notOpened = NotOpened::kUnreadable;                                  // kBookNotOpened.
 };

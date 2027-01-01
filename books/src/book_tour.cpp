@@ -8,7 +8,7 @@ void BookTour::MoveOn() noexcept {
   if (!Running()) {
     return;
   }
-  // The first page of a book counts as one of the pages turned forward.
+  // The first call in a book is for its first page.
   ++steps_;
   if (steps_ < kForward) {
     asks_ = Asked::kNextPage;

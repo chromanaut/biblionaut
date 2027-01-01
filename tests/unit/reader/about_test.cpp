@@ -31,7 +31,8 @@ using bn::test::EmptyFace;
 using bn::test::FontImageBytes;
 using bn::test::WithLines;
 
-// An entry of THIRD_PARTY.md: its heading, license and "Shipped in firmware" line.
+// An entry of THIRD_PARTY.md: its heading, license, and "Shipped in firmware"
+// line.
 struct Entry {
   std::string heading;
   std::string license;
@@ -56,8 +57,8 @@ std::vector<Entry> ThirdParty() {
   return entries;
 }
 
-// Whether the entry is a licensed project that ships. Published methods and
-// standards do not count, and neither do documents without a license.
+// Returns whether the entry is a licensed project that ships. Published
+// methods, standards, and documents without a license do not count.
 bool Licensed(const Entry& entry) {
   return entry.shipped.starts_with("Yes") && !entry.license.starts_with("A published") &&
          !entry.license.ends_with("states no license.");
@@ -91,8 +92,9 @@ TEST(About, CreditsOnlyProjectsInThirdPartyAndWithTheSameLicense) {
     if (work.license.empty()) {
       continue;
     }
-    // Compare the first word, such as MIT: the row shortens the license's name.
-    // The license of TeX's patterns has no name.
+    // Compare only the first word, such as MIT, because the row shortens the
+    // name of the license. "Free" is for TeX's patterns, whose license has no
+    // name.
     const std::string_view license = work.license.substr(0, work.license.find(' '));
     if (license != "Free") {
       EXPECT_TRUE(entry->license.contains(license)) << work.name << ": " << entry->license;
@@ -100,7 +102,8 @@ TEST(About, CreditsOnlyProjectsInThirdPartyAndWithTheSameLicense) {
   }
 }
 
-// A project is included if any of its entries ships as "linked" or as a "table".
+// A project is included if any of its entries ships as "linked" or as a
+// "table".
 TEST(About, IncludesExactlyTheProjectsWhoseCodeOrTablesShip) {
   const std::vector<Entry> entries = ThirdParty();
   std::size_t learnedFrom = 0;
@@ -120,7 +123,7 @@ TEST(About, IncludesExactlyTheProjectsWhoseCodeOrTablesShip) {
 }
 
 TEST(About, PutsEachGroupUnderItsOwnHeading) {
-  // Without and with rows for the device.
+  // A list without the rows for the device, and a list with them.
   for (const AboutDevice& device :
        {AboutDevice{}, AboutDevice{.name = "Xteink X4", .serialNumber = "00:00:5E:00:53:01"}}) {
     const std::size_t credits = bn::reader::AboutCount(device) - Acknowledgements().size();
@@ -143,7 +146,7 @@ TEST(About, PutsEachGroupUnderItsOwnHeading) {
   }
 }
 
-// The names of the license texts of a credit.
+// Returns the names of the license texts of a credit.
 std::vector<std::string> TextsOf(const Acknowledgement& work) {
   std::vector<std::string> names;
   std::string_view rest = work.texts;
@@ -187,7 +190,7 @@ TEST(About, NamesForEachIncludedProjectTextsThatTheBuildHasAndUsesThemAll) {
       EXPECT_GT(bn::reader::LicenseText::Named(name).Paragraphs(), 0U) << work.name << ": " << name;
       used.insert(name);
     }
-    // Only a project with texts says something after them.
+    // Only a project with texts can have `after`.
     EXPECT_TRUE(work.after.empty() || !names.empty()) << work.name;
   }
   for (std::size_t index = 0; index < bn::reader::LicenseText::Count(); ++index) {
@@ -220,7 +223,7 @@ TEST(About, ShowsACreditsTextsInOrderWithAnEmptyLineBetweenTwoAndItsNoteLast) {
     }
     EXPECT_EQ(license.ParagraphAt(expected.size()), "") << work.name;
   }
-  // Some credit has two texts, and picolibc says where the rest of its terms are.
+  // At least one credit has two texts, and picolibc's has `after`.
   const auto has = [](std::string_view name) {
     return std::ranges::find_if(Acknowledgements(), [name](const Acknowledgement& work) { return work.name == name; });
   };
@@ -232,7 +235,7 @@ TEST(About, ShowsACreditsTextsInOrderWithAnEmptyLineBetweenTwoAndItsNoteLast) {
   EXPECT_EQ(AboutLicense().ParagraphAt(0), "");
 }
 
-// The rows above the credits, each with the text of all its lines.
+// Returns the rows above the credits, each with the text of all its lines.
 std::vector<std::string> OwnRows(const AboutDevice& device) {
   std::vector<std::string> rows;
   for (std::size_t index = 0; index < bn::reader::AboutCount(device) - Acknowledgements().size(); ++index) {
@@ -247,7 +250,7 @@ std::vector<std::string> OwnRows(const AboutDevice& device) {
 }
 
 TEST(About, ShowsTheDeviceItsSerialNumberAndItsFontsAfterTheBuild) {
-  // Faces of three sizes, neither the least nor the most first.
+  // The smallest and the largest size are not the first.
   const std::vector<std::uint8_t> plain =
       FontImageBytes({EmptyFace(0, 0, 26), EmptyFace(0, 0, 38), EmptyFace(1, 0, 22)});
   FontImage fonts;
@@ -273,7 +276,8 @@ TEST(About, LeavesOutWhatTheDeviceDoesNotReport) {
 }
 
 TEST(About, FitsEveryLineOnEveryDevice) {
-  // The A4 fits the fewest characters: this many, in Noto.
+  // The number of characters that fit in a line on the A4, in Noto. No other
+  // device has room for fewer.
   constexpr std::size_t kMostCharacters = 38;
   for (std::size_t index = 0; index < bn::reader::AboutCount({}); ++index) {
     const bn::ui::MenuText text = AboutTextAt({}, index);

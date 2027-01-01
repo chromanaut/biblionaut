@@ -14,8 +14,13 @@
 
 namespace bn::reader {
 
-// One session follows the card across books and the library. It distinguishes
-// a saved choice from what the current fonts, panel and startup options allow.
+// Combines the open book, the text choices, and the device's settings into the
+// record on the card (docs/settings.md). The book viewer and the library use
+// the same session.
+//
+// The session keeps the reader's choices separate from the values that the
+// viewer uses. A missing font, a smaller panel, or an option of the application
+// can change the values in use, but must not change the record.
 class SettingsSession {
  public:
   SettingsSession(core::Storage& storage, core::Clock& clock, core::TraceStream& stream) noexcept
@@ -23,21 +28,24 @@ class SettingsSession {
 
   DeviceSettings& Device() noexcept { return device_; }
   const DeviceSettings& Device() const noexcept { return device_; }
-  // Reads this card and restores its device choices. Returns whether a record was found.
+  // Reads the settings, and applies those of the device. Returns false if the
+  // card has none or failed.
   bool Read() noexcept;
   void ForgetCard() noexcept;
+  // Returns whether a save may replace the settings on the card.
   bool Known() const noexcept { return keeper_.Known() || device_.Chosen(); }
+  // Returns the path of the book that the settings name, or nothing.
   std::string_view SavedBook() const noexcept {
     const auto& latest = keeper_.Latest();
     return latest ? latest->Book() : std::string_view{};
   }
-  // Whether the device went to sleep in the library, and not in that book.
+  // Returns whether the device went to sleep in the library.
   bool SleptInLibrary() const noexcept {
     const auto& latest = keeper_.Latest();
     return latest && latest->inLibrary;
   }
-  // The title of the part of that book that the reader was in then, or nothing.
-  // It stays the same until SaveBook() or a card change.
+  // Returns the title of the part of the book that SaveAsleepInLibrary() saved,
+  // or nothing. It stays valid until the next save or ForgetCard().
   std::string_view SavedPart() const noexcept {
     const auto& latest = keeper_.Latest();
     return latest ? latest->Part() : std::string_view{};
@@ -48,14 +56,18 @@ class SettingsSession {
     return latest ? latest->Family() : std::string_view{};
   }
 
-  // Set before reading the card. The selected size persists independently
-  // of the size a particular family or panel can display.
+  // Sets the density of the panel. Call this before Read().
   void UseSizeDensity(std::uint16_t pixelsPerInch) noexcept { density_ = pixelsPerInch; }
+  // Sets `choices` as the settings and the application require, except for the
+  // family. Limits the margin to `mostMargin`.
   void ApplyText(layout::ReadingChoices& choices, std::uint16_t mostMargin) const noexcept;
+  // Call these when the application sets the alignment or the margin. The value
+  // applies until the reader chooses another, and the session does not save it.
   void GiveJustification(layout::Justification alignment) noexcept { alignment_ = alignment; }
   void UseGivenMargin() noexcept { marginGiven_ = true; }
 
-  // An explicit choice may replace settings the reader could not load.
+  // Call one of these when the reader makes a choice. The next save may then
+  // replace settings that the session could not read.
   void Chosen() noexcept { keeper_.Chosen(); }
   void ChooseJustification() noexcept {
     alignment_.reset();
@@ -75,18 +87,17 @@ class SettingsSession {
     Chosen();
   }
 
-  // Saves the role of `choices` and `family` as the reader's typeface only
-  // after ChooseFamily(); until then the saved ones stay.
+  // Saves the open book at `path` with `choices`, and clears SleptInLibrary()
+  // and SavedPart(). Saves the typeface, which is the role in `choices` and
+  // `family`, only after ChooseFamily(). Otherwise the saved typeface stays.
   void SaveBook(std::string_view path, const layout::ReadingChoices& choices, std::string_view family = {}) noexcept;
-  // Saves the device's settings as they are, and everything else as the card has
-  // it. The library and its settings call it, where no book is on the panel. On a
-  // card without settings it saves nothing until the reader makes a choice, and
-  // then a record without a book.
+  // Saves the device's settings, and keeps the rest of the record. Call this
+  // while no book is on the panel. If the card has no settings, saves nothing
+  // until the reader has made a choice, and then a record without a book.
   void SavePending() noexcept;
-  // The same, as the device goes to sleep there. Where the record names a book, it
-  // also saves that the next start is to show the library (SleptInLibrary()), and
-  // `part`, the title of the part of that book that the reader is in
-  // (SavedPart()). The next SaveBook() clears both.
+  // Does the same as SavePending(), before the device sleeps in the library. If
+  // the record names a book, also sets SleptInLibrary(), and saves `part`, the
+  // title of the part of the book that the reader is in.
   void SaveAsleepInLibrary(std::string_view part) noexcept;
 
  private:
@@ -94,11 +105,17 @@ class SettingsSession {
 
   SettingsKeeper keeper_;
   DeviceSettings device_;
+  // The size that the reader chose.
   BodySize preferred_;
-  std::uint16_t density_ = 217;  // Default simulated panel until the application supplies its density.
+  // The density of the panel. It is the X4's until UseSizeDensity().
+  std::uint16_t density_ = 217;
+  // The margin that the reader chose.
   std::optional<std::uint16_t> margin_;
+  // The alignment that the application set.
   std::optional<layout::Justification> alignment_;
+  // Whether the reader chose a typeface since the last save.
   bool familyChosen_ = false;
+  // Whether the application set the margin.
   bool marginGiven_ = false;
 };
 

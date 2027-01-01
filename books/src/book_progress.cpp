@@ -12,8 +12,8 @@ namespace bn::reader {
 
 namespace {
 
-// Whether the importer imported a chapter with text, whose characters and
-// bytes set the rate at which the bytes of a chapter not imported count.
+// Returns whether a chapter counts for the average number of characters per
+// byte. A refused chapter has a document but no characters, so it does not.
 bool HasText(epub::ChapterState state) noexcept {
   return state == epub::ChapterState::kWhole || state == epub::ChapterState::kCutShort;
 }
@@ -25,10 +25,10 @@ std::optional<std::uint8_t> BookProgress::PercentOf(std::uint64_t part, std::uin
     return std::nullopt;
   }
   const std::uint64_t capped = std::min(part, whole);
-  // A book's characters fit in 48 bits, 65,535 chapters of at most 32 bits
-  // each, so a hundred times them fits in 64. For any larger count, a
-  // divisor a little larger than a hundredth keeps the result from rising
-  // above the share, and only the whole is 100.
+  // The characters of a book fit in 48 bits (at most 65,535 chapters, of 32
+  // bits each), so 100 times as many fit in 64 bits. For larger values, the
+  // divisor is slightly more than a hundredth of the whole, so that the result
+  // never exceeds the true percentage.
   if (whole > UINT64_MAX / 100) {
     return static_cast<std::uint8_t>(capped == whole ? 100U : capped / ((whole / 100) + 1));
   }
@@ -45,8 +45,8 @@ void BookProgress::Begin(epub::Bundle& bundle, std::size_t chapter) noexcept {
   }
   if (state_ == State::kDone && bundle_ == &bundle && sequence_ == bundle.Sequence() &&
       package_ == bundle.Book().packageChecksum) {
-    // The bundle is as it was: only the chapters between the two count
-    // differently.
+    // The bundle has not changed, so only the chapters between the previous
+    // chapter and `chapter` change the sums.
     wholeBook_ = false;
     back_ = chapter < chapter_;
     from_ = std::min(chapter, chapter_);
@@ -68,8 +68,8 @@ void BookProgress::Begin(epub::Bundle& bundle, std::size_t chapter) noexcept {
   restBytes_ = 0;
   beforeCharacters_ = 0;
   beforeBytes_ = 0;
-  // An exact share needs only the chapters before; an estimate needs the
-  // rate and the bytes of the whole book.
+  // An exact share needs only the earlier chapters, because the bundle has the
+  // total. An estimate needs every chapter.
   const std::size_t documents = bundle.Book().documents;
   from_ = 0;
   to_ = exact_ ? chapter : documents;
@@ -96,7 +96,7 @@ void BookProgress::Imported(const epub::Bundle& bundle, std::size_t chapter, con
                             std::uint32_t bytes) noexcept {
   if (state_ == State::kDone && bundle_ == &bundle && bundle.Sequence() == sequence_ + 1U &&
       !epub::IsImported(record.state)) {
-    // Only the start of the chapter: it still counts by its document's bytes.
+    // With only its start imported, the chapter still counts by its bytes.
     sequence_ = bundle.Sequence();
     return;
   }
@@ -149,13 +149,10 @@ std::optional<BookProgress::Share> BookProgress::ShareAt(std::uint32_t through, 
   if (exact_) {
     return share(beforeCharacters_ + through, characters_, 0);
   }
-  // Each byte of a document not imported counts for as many characters as a
-  // byte of the documents imported with text has, in whole numbers, which
-  // the device works out without the code for floating point. Each count is
-  // shifted right by as many bits as keep the largest within 32, so that a
-  // product of two fits in 64 bits and so do the sums: a book's counts need
-  // no shift, and only counts far larger than any book's lose their lowest
-  // bits.
+  // Converts the bytes of the missing chapters to characters, in integers,
+  // because the ESP32-C3 has no floating-point unit. The shift keeps each count
+  // within 32 bits, so that the products fit in 64 bits. Ordinary books need no
+  // shift.
   const std::uint64_t largest = std::max(
       {characters_, textCharacters_, textBytes_, restBytes_, beforeCharacters_, beforeBytes_, std::uint64_t{through}});
   unsigned shift = 0;
@@ -163,7 +160,7 @@ std::optional<BookProgress::Share> BookProgress::ShareAt(std::uint32_t through, 
     ++shift;
   }
   const auto down = [shift](std::uint64_t count) { return count >> shift; };
-  // Where no chapter imported with text has any bytes, a byte counts as a
+  // If the imported chapters have no recorded bytes, each byte counts as one
   // character.
   const bool rated = down(textBytes_) != 0;
   const std::uint64_t perBytes = rated ? down(textBytes_) : 1;
@@ -203,8 +200,8 @@ void BookProgress::ChaptersStep() noexcept {
     }
     ++recordsRead_;
     states_[i] = record->state;
-    // Moving from one chapter to another, every chapter read is before the
-    // later of the two. A chapter that is only started counts by its bytes.
+    // After a move, all the chapters read are between the two, so each counts.
+    // A chapter of which only the start is imported counts by its bytes.
     if ((!wholeBook_ || index < chapter_) && epub::IsImported(record->state)) {
       Count(beforeCharacters_, record->characters);
     }

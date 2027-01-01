@@ -127,8 +127,8 @@ TEST(ReadingStats, StreaksOutlastTheWeekAndAllowTodayToBeUnfinished) {
   restored.EndPage(13 * kDayUs + 5'000'000);
   EXPECT_EQ(restored.LastWeek(14 * kDayUs).longest, 12);
   EXPECT_EQ(restored.LastWeek(14 * kDayUs).current, 1);
-  // Moving back before the latest run can recover all twelve earlier
-  // dates, while the weekly total stays limited to seven days.
+  // The clock goes back to before the latest run. The earlier run is then the
+  // current streak again.
   restored.StartCalendar({.year = 2028, .month = 1, .day = 12}, 14 * kDayUs);
   const auto earlier = restored.LastWeek(14 * kDayUs);
   EXPECT_EQ(earlier.current, 12);
@@ -232,7 +232,7 @@ TEST(ReadingStats, KeepsThirtyDatesAcrossWrapAndRestartWithoutChangingTheWeek) {
     const auto day = restored.DayAt(kNow, ago);
     EXPECT_EQ(day.timeUs, (36 - ago) * 1'000'000U) << ago;
     if (ago < 7) {
-      // A seven-day reader can still use the original fields.
+      // Older firmware reads these seven days.
       const std::size_t at = 12U + (day.number % 7U) * 10U;
       EXPECT_EQ(bn::core::LoadLe16(slot, at), day.number);
       EXPECT_EQ(bn::core::LoadLe64(slot, at + 2), day.timeUs);
@@ -774,7 +774,7 @@ void SetClockFromLibrary(Fixture& fixture) {
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.Go(Button::kRight);
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
-  // Up from the first row wraps to Date and time, the last.
+  // On the first row, Up moves the mark to the last row, Date and time.
   fixture.Go(Button::kUp);
   fixture.Go(Button::kConfirm);
   ASSERT_EQ(fixture.switcher->Settings()->Menu().Title(), "Date and time");
@@ -882,7 +882,7 @@ TEST(ReadingStats, WeightsByCharactersAndIgnoresIneligibleVisits) {
   stats.EndPage(10'000'000, true);
   stats.BeginPage(0, 300);
   stats.EndPage(10'000'000, true);
-  // 18.75 seconds for 387.5 weighted characters.
+  // The sums are 18.75 seconds and 387.5 characters.
   EXPECT_EQ(stats.Read(0).PaceUsPerCharacter(), 48'387U);
   stats.BeginPage(0, 1);
   stats.EndPage(10'000'000, false);
@@ -979,7 +979,7 @@ TEST(ReadingStats, CountsOneVisitAcrossPausesAndRepeatedReads) {
   ReadingStats stats;
   stats.OpenBook("book", {});
   stats.BeginPage(100, 10);
-  stats.Pause(90);  // A queued press from before the refresh finished.
+  stats.Pause(90);  // A press that came during the refresh.
   EXPECT_EQ(stats.Read(500).session.timeUs, 0U);
   stats.Resume(1'000'000);
   stats.Pause(2'000'000);
@@ -1040,7 +1040,7 @@ TEST(BookViewer, ReadingStatsUseThePageShownAndStopAtThePress) {
   fixture.Settle();
   fixture.clock.now += 3'000'000;
   fixture.Press(Button::kDown);
-  fixture.clock.now += 60'000'000;  // Waiting for the turn is not reading.
+  fixture.clock.now += 60'000'000;  // The time of the page turn does not count.
   fixture.Settle();
   const auto first = fixture.viewer->Statistics().book;
   EXPECT_EQ(first.pages, 1U);
@@ -1119,7 +1119,7 @@ TEST(BookViewer, ReadingStatisticsUseTheDisplayedPageAndPauseInTheMenu) {
   EXPECT_EQ(fixture.viewer->ShownMenuText(3).value, "2");
   EXPECT_EQ(fixture.viewer->ShownMenuText(4).value, "3%");
   EXPECT_EQ(fixture.viewer->ShownMenuText(6).value, "Done");
-  // 58 paragraphs remain at five seconds each, or 4 minutes 50 seconds.
+  // 58 paragraphs of five seconds each are left, which is 4 minutes 50 seconds.
   EXPECT_EQ(fixture.viewer->ShownMenuText(7).value, "~5 min");
   const auto before = fixture.viewer->Statistics().book.timeUs;
   fixture.Wait(300'000'000);
@@ -1313,8 +1313,8 @@ TEST(BookViewer, ReadingStatsCountFinishedBooksOnceWithoutAClockOrFooter) {
 }
 
 TEST(BookViewer, ReadingStatsCountABookOnceWhereTheReaderGoesPastItsLastPage) {
-  // The visit to the last page, before the press forward: long enough to count the
-  // book by itself, and too short.
+  // The time on the last page before the reader turns forward. The first time
+  // is long enough to finish the book without the turn, and the second is not.
   for (const std::uint64_t visit : {std::uint64_t{4'000'000}, std::uint64_t{500'000}}) {
     Fixture fixture;
     fixture.Book("book", {Short(12)});
@@ -1326,18 +1326,18 @@ TEST(BookViewer, ReadingStatsCountABookOnceWhereTheReaderGoesPastItsLastPage) {
     fixture.Go(Button::kDown);
     ASSERT_TRUE(fixture.viewer->MenuOpen());
     EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U) << visit;
-    // The end of the book is no page read, and adds no reading time.
+    // The end of the book does not count as a page or as reading time.
     fixture.Wait(20'000'000);
     EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, onLastPage.lifetime.pages);
     EXPECT_LT(fixture.viewer->Statistics().lifetime.timeUs, onLastPage.lifetime.timeUs + 100'000);
-    // Back on the last page, the same visit goes on.
+    // Returns to the last page, where the same visit continues.
     fixture.Go(Button::kUp);
     fixture.Wait(4'000'000);
     fixture.Go(Button::kDown);
     fixture.Go(Button::kUp);
     EXPECT_EQ(fixture.viewer->Statistics().lifetime.finished, 1U) << visit;
     EXPECT_EQ(fixture.viewer->Statistics().lifetime.pages, 2U) << visit;
-    // Nor does a later visit count the book again.
+    // A visit after a restart does not count the book again either.
     fixture.viewer->Sleep();
     fixture.Settle();
     fixture.StartAgain();
@@ -1823,8 +1823,8 @@ TEST(ReadingStats, InterruptedClearKeepsThePreviousGenerationAndRetryInvalidates
   ASSERT_TRUE(store.Load(recovered, "a.epub"));
   EXPECT_EQ(recovered.Read(0).lifetime.pages, 2U);
   EXPECT_EQ(recovered.Read(0).book.pages, 2U);
-  // Clear on a device without a clock. Later, a device with a clock
-  // must still find the goal, with no reading from the previous generation.
+  // A device without a clock clears the history. A device with a clock must
+  // then find the goal, but no reading from the previous generation.
   const int writes = storage.writes;
   ASSERT_TRUE(store.Reset(recovered, "a.epub", ReadingStats::Scope::kAll, 0));
   EXPECT_EQ(storage.writes, writes + 2);
@@ -1852,7 +1852,7 @@ TEST(ReadingStats, RecoversTheLastWholeSlotAfterPowerFailsDuringAWrite) {
   stats.BeginPage(0, 10);
   stats.EndPage(10'000'000, true);
   storage.unsynced = bn::test::FakeStorage::Unsynced::kInPlace;
-  storage.changesUntilPowerOff = 4;  // Sync lifetime, then tear the book slot.
+  storage.changesUntilPowerOff = 4;  // Syncs the lifetime file, and then tears the book's slot.
   storage.tornBytes = 100;
   storage.tornSpoilsSectors = true;
   EXPECT_FALSE(store.Save(stats, "a.epub", true, 0));

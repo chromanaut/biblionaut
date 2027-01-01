@@ -13,14 +13,14 @@ namespace {
 
 constexpr std::int32_t kTenths = 10;
 
-// A move of the gauge's count between two readings of more than this share
-// of the capacity, a quarter, is the gauge clearing its count, not current:
-// on the T5 it would take 22 A for a minute, the time between the
-// application's readings (calculated).
+// If the gauge's count moves by more than this part of the capacity between two
+// readings, the gauge has cleared its count. A current cannot move it that far:
+// on the T5, that would take 22 A for the minute between two readings
+// (calculated).
 constexpr std::int32_t kClearedShare = 4;
 
-// How far a 16-bit count moved from `before` to `now`, the shorter way
-// around.
+// Returns the change of a 16-bit count that can wrap, in the direction that is
+// shorter.
 std::int32_t CountMoved(std::int16_t before, std::int16_t now) noexcept {
   const auto moved = static_cast<std::uint16_t>(static_cast<std::uint16_t>(now) - static_cast<std::uint16_t>(before));
   return static_cast<std::int16_t>(moved);
@@ -44,9 +44,9 @@ std::uint8_t BatteryLevel::PercentAtVoltage(const core::BatteryModel& model, std
     }
     const auto base = static_cast<std::int32_t>(i) * kTenths;
     if (high <= low) {
-      return static_cast<std::uint8_t>(base);  // A table that does not rise: the lower point.
+      return static_cast<std::uint8_t>(base);  // The table does not rise here, so use the lower point.
     }
-    // The share of the step, rounded to the nearest percent.
+    // Interpolates, and rounds to the nearest percent.
     const std::int32_t span = high - low;
     const std::int32_t into = std::int32_t{millivolts} - low;
     return static_cast<std::uint8_t>(base + (((into * kTenths) + (span / 2)) / span));
@@ -91,8 +91,7 @@ void BatteryLevel::Update(const Reading& reading) noexcept {
 void BatteryLevel::Count(std::int16_t countedOutMah, const Reading& reading) noexcept {
   const std::int32_t capacity = model_->capacityMah;
   if (!counting_) {
-    // A level that came from the voltage alone, before the gauge answered,
-    // ends here.
+    // Discard a level that came from the voltage before the gauge answered.
     basis_ = Basis::kNone;
   }
   const std::int32_t moved = counting_ ? CountMoved(lastCountMah_, countedOutMah) : 0;
@@ -100,15 +99,16 @@ void BatteryLevel::Count(std::int16_t countedOutMah, const Reading& reading) noe
   counting_ = true;
   lastCountMah_ = countedOutMah;
   const std::int32_t counted = countedMah_;
-  // A move this large is the gauge counting the battery full and clearing its
-  // count, which moves a count below zero up, not down.
+  // The gauge clears its count when it considers the battery full. A count
+  // below zero then moves up, so the test for usedMah_ < 0 below cannot detect
+  // it.
   const bool cleared = std::abs(moved) > capacity / kClearedShare;
   if (reading.chargeDone || cleared) {
     basis_ = Basis::kFull;
     fullAtMah_ = counted;
   } else if (basis_ == Basis::kNone) {
     if (reading.charging) {
-      return;  // A battery that is charging reads higher than its charge gives.
+      return;  // Charging raises the voltage, so the level would be too high.
     }
     const std::int32_t percent = PercentAtVoltage(*model_, reading.millivolts);
     const std::int32_t used = (((100 - percent) * capacity) + 50) / 100;
@@ -117,7 +117,7 @@ void BatteryLevel::Count(std::int16_t countedOutMah, const Reading& reading) noe
   }
   usedMah_ = counted - fullAtMah_;
   if (usedMah_ < 0) {
-    // Less is counted out than when the battery was full: it is full again.
+    // The battery has more charge than at fullAtMah_, so it is full now.
     fullAtMah_ = counted;
     usedMah_ = 0;
   }
@@ -135,9 +135,9 @@ void BatteryLevel::FollowVoltage(const Reading& reading) noexcept {
   voltages_[nextVoltage_] = reading.millivolts;
   nextVoltage_ = (nextVoltage_ + 1) % voltages_.size();
   voltageCount_ = std::min<std::size_t>(voltageCount_ + 1, voltages_.size());
-  // The median, or the higher of the two in the middle: a load lowers the
-  // voltage, so the higher one is the closer to the battery at rest. The
-  // places not filled yet hold 0, and so come before every voltage.
+  // Use the median, or the higher of the two middle values, because a load
+  // lowers the voltage. The unused places are 0, so they sort before every
+  // voltage.
   std::array<std::uint16_t, kVoltages> sorted = voltages_;
   std::ranges::sort(sorted);
   const std::size_t unfilled = sorted.size() - voltageCount_;

@@ -45,11 +45,11 @@ FootnoteStack::Next FootnoteStack::PageFound(PageFinder& finder) noexcept {
     }
     level.start = page.first;
   }
-  // A page filled upward can reach into the note before this one.
+  // A page that the finder filled upward can begin before the note.
   if (page.first < *level.start) {
     return Next::kFindStart;
   }
-  // Importing the rest of a chapter can add paragraphs to the note.
+  // An import of the rest of the chapter can add paragraphs to the note.
   if (level.blocks != finder.Reader().Blocks()) {
     range_.Begin(level.start->block, level.note.id, finder.Reader());
     return Next::kFindEnd;
@@ -58,8 +58,8 @@ FootnoteStack::Next FootnoteStack::PageFound(PageFinder& finder) noexcept {
     return Next::kMissing;
   }
   level.more = page.next.block < level.end && page.next > page.first;
-  // Keep the direction too: a page filled down from the first line of a page
-  // that was filled upward need not end at the same line.
+  // Stores the direction too. If the finder filled this page upward, a page
+  // filled down from the same first line may end at another line.
   level.shown = {.chapter = level.note.chapter,
                  .entry = page.filledDown ? Entry::kDown : Entry::kUp,
                  .place = page.filledDown ? page.first : page.next};

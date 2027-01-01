@@ -1,202 +1,180 @@
 # Reading statistics
 
-`BookViewer::Statistics()` reports estimated reading time in microseconds, pages, and characters for the open book and the session.
-It includes the time so far on the current page.
-Asking twice leaves the counters unchanged.
-The viewer saves book and lifetime totals on the card and keeps the session in memory.
-The [book menu](book-menu.md#reading-statistics) shows reading time and pages for each, along with the open book's progress, speed, and estimated time left.
+The firmware measures reading time, pages, and characters for the current session, for each book, and for all books together (the *lifetime* totals).
+It saves the totals of each book and the lifetime totals on the card, and keeps those of the session in memory.
+A session begins when the device starts, when the reader retries the card, or when the reader clears all history.
+The [book menu](book-menu.md#reading-statistics) shows all of these totals, the reading speed, and the time left in the book.
+The [Stats tab](screens.md#library-statistics) beside the library shows the session and lifetime totals without an open book.
 
-The [Stats tab](screens.md#library-statistics) beside the library shows the lifetime and session totals without requiring an open book.
-The reader can clear all history there, even without a clock.
-With a valid local date, the tab also shows daily history and streaks and lets the reader set a goal.
-Opening the tab loads any missing shared records through the shelf, including the usual recovery of an interrupted finish.
-It never scans the book files to add their totals.
-Browsing the rows uses the same paused counters as the book menu.
+On a device with a clock, both menus also show the time read on each of the last 30 days, and the reader can set a daily goal.
 
-## Where the work happens
+| Part | Work |
+|---|---|
+| `ReadingStats` in `books/reading_stats.h` | times each page, and keeps the totals |
+| `ReadingCalendar` in `books/reading_calendar.h` | assigns the time to dates, and keeps the goal and the streaks |
+| `StatsStore` in `books/stats_store.h` | reads and writes the files on the card, for the [shelf](book-shelf.md) |
+| `settings/stats_rows.h` | the rows that both menus show |
+| `reader/src/book_menu_stats.cpp` | the lists of the book menu, with the goal and the resets |
+| `LibraryStats` in `library/library_stats.h` | the lists of the Stats tab, with the goal and the option to clear all history |
 
-- `ReadingStats` tracks page visits, book totals, and the session.
-  It gives `ReadingCalendar` the same capped interval when displaying a running visit and when crediting it.
-- `ReadingCalendar` assigns intervals to local dates and tracks the daily goal and streaks.
-- `StatsStore` reads the generation, coordinates recovery, and writes all three record types using one shared buffer.
-  The shelf supplies the card and the current book name.
-- `settings/stats_rows.h` holds the rows that both menus show.
-- `reader/src/book_menu_stats.cpp` arranges the rows of the book menu and handles its goal and reset choices.
-- `LibraryStats` arranges the rows of the Stats tab and handles the same choices there.
-  `ScreenSwitcher` makes it from the viewer's `ReadingStats`, so the viewer and the tab do not depend on each other.
+The [book viewer](book-viewer.md) has the only `ReadingStats`, and the [screen switcher](screens.md#the-screen-switcher) passes it to the Stats tab.
 
 ## Timing a page
 
-A visit begins when the panel finishes showing a book page.
-A page drawn ahead or skipped on the way to another page earns no time.
-The viewer pauses the visit at the press that requests a turn or opens the menu.
-This excludes time spent preparing the next page, waiting for a refresh, using menus, or browsing the library.
-A canceled turn or a redraw of the same chapter and page boundaries resumes the visit with the time already spent.
-A return after reading another page starts a new visit.
-Sleep ends the visit.
-Notes and automatic tours earn no time.
+A *visit* to a page begins when the panel has finished showing the page.
+The viewer pauses the visit at the press that turns the page or opens the menu.
+The time therefore excludes layout, refreshes, menus, and the library.
+If the viewer cancels the turn or shows the same page again, the visit continues with the time that it already has.
+The visit ends when the viewer shows another page, or when the device goes to sleep.
 
-`reader::ReadingStats` applies these limits to the sum of the visible intervals in one visit.
+Notes, pages that the viewer skips, and [tours](book-tour.md) do not count.
 
-| Time on the page | Time credited | Eligible for pace |
+`ReadingStats` credits the visible time of each visit as follows:
+
+| Time on the page | Credited | Counts for the speed |
 |---|---|---|
-| Under two seconds | None | No |
-| Two seconds through two minutes | Time on the page | Yes |
-| Over two minutes | Two minutes | No |
+| less than `kMinimumUs` (2 seconds) | nothing | no |
+| up to `kMaximumUs` (2 minutes) | all of it | yes |
+| more than that | `kMaximumUs` | no |
 
-The lower limit excludes rapid turns.
-The upper limit bounds the time a page can earn when someone sets the device down.
-Neither limit needs a timer to wake the device.
-The viewer uses the monotonic clock and writes nothing just because time passes.
+The minimum excludes pages that the reader only turns past.
+The maximum limits the error if the reader puts the device down with a page open.
+Neither needs a timer that wakes the device, because `ReadingStats` calculates the time only when the visit pauses, or when a menu reads it.
 
-## Pages, characters, and pace
-
-Each visit that earns time counts as one page, including a reread.
-The [page drawer](page-drawer.md) supplies the characters in the page's lines even when the viewer hides the footer.
-The totals describe the text shown and can count the same passage more than once.
-
-The pace counters pair characters with time for completed visits that meet both limits and end with a [single turn forward](page-route.md) to another book page.
-A turn from the last page of one chapter to the first page of the next qualifies.
-A backward turn, a chapter or contents jump, skipped pages, and a page without characters supply no sample.
-Until a qualifying turn, both pace counters are zero.
+Each visit with credited time counts as one page, with the characters of the lines on it, which the [page drawer](page-drawer.md) supplies.
+A page that the reader visits twice counts twice.
 
 ## Speed and time left
 
-The menu uses the book's recent pace for characters per minute and for time left in the chapter and book.
-Each qualifying turn keeps seven eighths of the previous weighted time and character count, then adds the time and characters from the page just read.
-Dividing the weighted time by the weighted characters gives microseconds per character.
-This lets the estimate follow a change in speed while giving short pages less influence.
-The cumulative counters stay separate.
+The speed is the recent pace of the open book, in microseconds per character.
+The menu shows it in characters per minute.
+A visit counts for the speed only if it is within both limits, its page has characters, and it ends with a [single turn forward](page-route.md).
+The turn must lead to another page of text, which can be in the next chapter.
 
-The viewer saves the weighted values with the book's usual checkpoints so the estimate carries across sessions.
-Older records supply the book's cumulative pace with at most two minutes of weight.
-The current visit can count toward time and pages before it supplies a pace sample.
-**Learning** means the book needs a qualifying turn.
-**Unavailable** means the viewer lacks a usable count of the remaining text.
+After each such visit, `ReadingStats` reduces the earlier time and the earlier number of characters by an eighth, and then adds the time and the characters of the visit.
+The pace is the quotient of the two sums.
+It therefore follows a change of speed, and a short page has less influence than a long one.
+The book's file contains the sums, so the pace continues in the next session.
+A record from older firmware has only the total time and characters.
+`ReadingStats` then begins with their average, and gives it at most the weight of one page.
 
-The viewer records characters remaining in the chapter and book with the [displayed page](displayed-page.md#the-percentage).
-The book count uses the same [estimate for missing chapters](book-progress.md#calculation) as the percentage, before rounding.
-Opening the statistics needs no additional reads from the card.
-A tilde marks an estimated percentage or time.
-The menu rounds time left to the nearest minute, shows **<1 min** for a shorter passage and **Done** at the end.
+The time left is the pace multiplied by the number of characters after the [page shown](displayed-page.md#the-percentage), in the chapter or in the book.
+[`BookProgress`](book-progress.md#calculation) supplies the number for the book, and estimates the chapters that are not imported.
+The menu does not read the card to show the time left.
+
+The menu shows a time left with a tilde, rounded to the nearest minute, and **<1 min** for less than a minute.
+The menu can show one of these texts instead of the speed or the time left:
+
+- **Learning**: the book has no pace yet.
+- **Unavailable**: the viewer does not know how many characters are left.
+- **Done**: no characters are left.
 
 ## Daily reading
 
-With a [wall clock](wall-clock.md) that knows the local date, the [book menu](book-menu.md#daily-reading) offers a daily time goal and a weekly view of reading across books.
-Choose **Last 30 days** there or in the library’s **Stats** tab to see total time, days read, and a row for each date.
-The rolling period includes today and the previous 29 local dates, stopping at 1 January 2000.
-Dates without a recorded time show zero, including dates missing from an older card.
-The reader can change the goal or turn it off without changing the recorded times.
-The bars compare each day with the current goal.
-The viewer does not assign past book totals to dates.
+If the device has a [clock](wall-clock.md) with a valid date, the [book menu](book-menu.md#daily-reading) and the Stats tab show the time read on each day, and compare it with the goal.
+Without a valid date, `ReadingCalendar` does nothing, and the other statistics work as usual.
 
-At startup and on a card retry the viewer reads the local date and time once.
-It advances that time with the monotonic clock, so a page turn makes no additional request to the clock chip.
-Setting the clock from library settings or the book menu updates the date immediately.
-The viewer loads daily history when the reader opens a book or the library’s Stats tab.
-Previously credited time stays on its original date.
-Without a clock or a valid reading, the viewer leaves daily history alone and keeps measuring sessions and books.
-A tour skips the clock and daily file entirely.
+The viewer reads the clock at startup and when the reader retries the card.
+After that, `ReadingCalendar` calculates the local time from the monotonic clock, so a page turn needs no request to the clock chip.
+When the reader sets the clock in a menu, `ReadingCalendar` uses the new time at once.
+Time that it has already credited stays on its date.
 
-The same two-second minimum and two-minute cap apply to each visit, even across midnight.
-Only visible intervals contribute.
-For example, a page left up from 23:59:30 for ten minutes earns 30 seconds that evening and 90 seconds the next morning.
-A pause before the minimum keeps that time pending until the whole visit qualifies or ends.
-The viewer splits time at local midnight without scheduling a wakeup.
-It keeps 30 records indexed by day number modulo 30 and checks the full day number before counting a record.
-A long gap therefore needs no work to fill in missed dates.
+The limits for a visit apply to the whole visit, even across midnight.
+`ReadingCalendar` splits only the credited time.
+For example, a page that stays on the panel for ten minutes from 23:59:30 earns 30 seconds on the first day and 90 seconds on the next.
+If the reader opens the menu before the visit has reached `kMinimumUs`, `ReadingCalendar` keeps the time as pending until the visit qualifies or ends.
 
-### Weekly totals and streaks
+`ReadingCalendar` has a record for each of `kDays` days, at the index that is the day's number modulo `kDays`.
+A record also contains the full day number, so a record from an earlier month does not count, and days without reading need no work.
+The list of the last 30 days includes today, and shows no day before 1 January 2000.
 
-The last seven days include today and the six dates before it.
-Any credited time on a date counts as a day read, independently of the goal.
-The current streak ends on today or yesterday.
-A full missed day breaks it.
-The viewer keeps the last date read, the run ending on that date, and the longest run.
-On older cards the seven saved dates seed these figures.
-Moving the clock back within a run keeps the part through today, even when it spans more than a week.
-Moving it back before that run starts a new count from the available dates through today.
-Future dates do not extend the count until they arrive, and the longest run stays on record.
+### Streaks
 
-## Lifetime
+Each day with credited time counts as a day read, whether or not the reader met the goal.
+The current streak is the run of such days that ends today or yesterday, so it ends only after a whole day without reading.
 
-Both devices count time and pages across books and sessions, starting with the first use of lifetime tracking.
-The viewer does not scan older book files or add their past totals.
-A qualifying visit to the final page of the last complete chapter in the book counts one finish.
-So does a shorter visit that ends with a press forward to [the end of the book](book-viewer.md#the-end-of-the-book): a last page can hold a few words, and the visit pauses while that page is shown (`PassEnd()`).
-A flag in the book record prevents counting the same book again on a reread.
-The same book identity rules apply to finishes and book totals.
+A streak can be longer than the records, so `ReadingCalendar` also keeps the last day read, the length of the run that ends there, and the longest run.
+If the daily file does not have these values, `ReadingCalendar` calculates them from the days in the file.
 
-The lifetime slot commits the increment and the identity of the book together, before the book file records the flag.
-After a restart or an unsuccessful book write, the viewer checks that flag before accepting another lifetime save.
-If it is missing, the viewer sets it, keeping any previous totals for the same edition and generation.
-Repeating this recovery cannot increment the count.
-A failed lifetime write leaves a new finish pending with its cached book.
-Saving another book excludes that pending finish.
+The reader can set the clock back, which puts some of the days read in the future:
 
-## Memory
+- If today is still within the run, the current streak is the part of the run up to today.
+- If today is before the run, the current streak starts again from the recorded days up to today.
+- A day in the future does not count until it arrives.
+  The longest run does not change.
 
-On the X3 and X4, `ReadingStats` takes 1,000 bytes in the viewer, including the lifetime totals, 30 dates, and four books.
-The [shelf](book-shelf.md) uses the same space for the daily file, the lifetime file, a book's statistics, and its reading position.
-The session covers all books since startup, the last card retry, or the last reset of all history.
-Past sessions can contribute to book totals and daily history.
-The viewer keeps totals for the four most recently opened books in memory and reads the others from the card when they open.
-It matches a book in memory by the hash of its filename, its EPUB size, and the checksum of its ZIP directory.
-Renaming the EPUB can start a separate count.
-Replacing an EPUB with another of a different size or directory checksum starts a new count.
+## Lifetime totals
+
+The lifetime totals begin with the first use of a firmware that records them.
+The firmware does not add up the files of the books.
+
+A book counts as finished once the reader has visited the last page of its last chapter for `kMinimumUs`, if the importer could import that chapter completely.
+A last page may have only a few words.
+The book therefore also counts after a shorter visit if the reader turns forward from that page to [the end of the book](book-viewer.md#the-end-of-the-book) (`PassEnd()`).
+A flag in the book's file prevents a second count for the same book.
+
+The count and the flag are in two files, and the power can fail between the two writes.
+So the lifetime file records which book it has just counted, in the same write as the new count.
+If the device restarts, or if the write to the book's file fails, `StatsStore::RepairFinish()` reads the book's file, and sets the flag if it is missing.
+The firmware calls it before it writes the lifetime file again.
+The firmware can repeat this step without counting the book twice.
 
 ## Saving totals
 
-After three minutes of credited time on completed pages since the last save attempt, the viewer saves the book totals with the next [reading position save](reading-progress.md).
-The viewer writes the place and settings first.
-Statistics have no deadline of their own and never keep an idle reader awake.
-If power fails, any reading since the last successful save can be lost.
+Statistics do not set a deadline for a save, so they do not keep an idle device awake.
+The viewer saves them after the [reading position and the settings](reading-progress.md), in two cases:
 
-Leaving for the library, changing books, and going to sleep also save changed totals.
-These saves include the current visit even if the reading position stayed the same.
-Returning from the library resumes the visit.
-The next save replaces the earlier snapshot, so the visit counts once.
-A tour neither reads nor writes statistics.
+- at the next save of the reading position, if the book has gained `kCheckpointUs` of credited time since the last attempt, or if the reader changed the goal;
+- before it opens another book, shows the library, or sleeps, if the totals changed.
 
-After a read error, the viewer keeps new activity in memory and tries to read the file again before saving.
-Only once it knows the previous totals can it add the new activity and write the result.
-A failed write leaves the totals in memory for the next save attempt.
-A restart, a card retry, or opening enough other books to evict the book discards any unsaved activity.
-The shelf logs errors and lets reading and sleep continue.
+A power failure can therefore lose the reading since the last save.
+
+A save in the second case includes the visit that is still open.
+If the reader returns from the library to the same page, the visit continues.
+The next save replaces the earlier figures, so the visit counts once.
+
+If the card fails to read a file, the viewer keeps the new reading in memory, and reads the file again before the next save.
+It writes only after it knows the earlier totals.
+If a write fails, it tries again at the next save.
+In both cases the shelf logs the error, and the reader can continue to read.
+
+`ReadingStats` keeps the last `kRecentBooks` books in memory.
+The firmware loses unsaved reading if the device restarts, or if the reader retries the card.
+It also loses the unsaved reading of a book if the reader opens so many other books that `ReadingStats` drops that book from memory.
 
 ## Resetting statistics
 
-The [menu](book-menu.md#manage-statistics) asks for confirmation with Cancel selected.
-Resetting one book writes an empty book record that keeps its lifetime finish flag.
-Only the part of the current visit after the reset can count for the book, within the original page limit.
-This partial page supplies no pace sample.
-The session and lifetime totals keep the whole visit.
+The [book menu](book-menu.md#manage-statistics) can reset one book or clear all history, and the Stats tab can clear all history.
 
-Clearing all history writes a new lifetime slot with zero totals and the next generation number.
-The first successful write commits the reset and clears the cached books, session, current visit time, dates, and streaks.
-The viewer then writes the same generation to the other slot so either sector can recover the reset.
-If the second write fails, the reset has already taken effect and the menu offers a retry before reporting success.
-It reads the generation before using any book or daily figures and ignores figures from older generations.
-The goal is independent of the generation.
-This takes the same number of writes for any library size.
-It does not erase old sectors.
-Older firmware that ignores the generation can still read old records.
+**To reset one book**, the firmware writes an empty record for it, which keeps the finished flag.
+The session and the lifetime totals do not change.
+If a visit is open, only its time after the reset counts for the book, and the visit does not count for the speed.
+
+**To clear all history**, the firmware does not rewrite the file of each book.
+Instead, each record contains a *generation*, and the lifetime file has the current generation.
+The firmware writes a lifetime record with totals of zero and the next generation.
+It clears the totals in memory, including those of the session.
+From then on, it ignores the figures in all records of older generations, but still uses the goal in the daily file.
+It then writes the same record to the second slot, so that the reset survives damage to either slot.
+If only the second write fails, the history is already cleared, but the menu shows that the save failed and lets the reader try again.
+
+The reset does not erase the old sectors, and firmware that does not know generations still reads the old records.
 
 ## Files on the card
 
-Each book file in `/.biblionaut/stats` has the [bundle's name](book-shelf.md).
-A responsiveness test build uses `/.biblionaut/test-stats`.
-Each file uses two 512-byte [slots](storage.md), written in turn.
-The first save writes one slot.
-A save writes one sector and syncs the file.
-After an interrupted write the viewer reads the newest whole slot.
-The table gives the byte offsets of the little-endian fields in each slot.
+The files are in `/.biblionaut/stats`, or in `/.biblionaut/test-stats` for the firmware that tests responsiveness.
+Each is a [slot file](storage.md): two slots of 512 bytes, which the firmware writes alternately, so that an interrupted write leaves the previous record.
+Numbers are little-endian.
+The files are independent, so a power failure can leave one newer than another.
+
+A book's file has the name of its [bundle](book-shelf.md).
+It applies to an EPUB with the same file name, size, and ZIP directory checksum, so a renamed or changed EPUB starts new totals.
 
 | Offset | Bytes | Field |
 |---|---|---|
 | 0 | 4 | `BNRS` |
 | 4 | 2 | Format version 1 |
-| 6 | 1 | Finished flag, one when finished |
+| 6 | 1 | 1 if the book is finished, otherwise 0 |
 | 7 | 1 | Zero |
 | 8 | 4 | Sequence number |
 | 12 | 4 | EPUB size in bytes |
@@ -204,10 +182,10 @@ The table gives the byte offsets of the little-endian fields in each slot.
 | 20 | 8 | Credited microseconds |
 | 28 | 8 | Pages |
 | 36 | 8 | Characters |
-| 44 | 8 | Microseconds used for pace |
-| 52 | 8 | Characters used for pace |
-| 60 | 4 | Weighted microseconds |
-| 64 | 8 | Weighted characters in units of 1/65,536 of a character |
+| 44 | 8 | Microseconds of the visits that count for the speed |
+| 52 | 8 | Characters of those visits |
+| 60 | 4 | Weighted microseconds of the recent pace |
+| 64 | 8 | Weighted characters of the recent pace, in units of 1/65,536 of a character |
 | 72 | 16 | Zeros |
 | 88 | 4 | Generation |
 | 92 | 416 | Zeros |
@@ -215,57 +193,57 @@ The table gives the byte offsets of the little-endian fields in each slot.
 
 ### The lifetime file
 
-The file `lifetime` uses the same two slots with magic `BNRL` and version 1.
-Offsets 12, 20, and 28 hold eight bytes each for credited microseconds, pages, and books finished.
-A slot that adds a finish stores the EPUB size and directory checksum as four bytes each at 36 and 40.
-Byte 44 gives the length of the EPUB filename at 92, up to 255 bytes.
-A zero length, including on older cards, means no finish to check.
-A later lifetime save can omit the filename once the book flag is durable.
-Offset 88 holds the four-byte generation, initially zero in all three formats.
-Other unused bytes are zero.
-The viewer adds this session to the time and pages it read at startup, so a repeated save includes each visit once.
-The files save independently, so a power loss can leave the totals out of step.
+The file `lifetime` has the same first and last fields, with `BNRL` and version 1.
+All other bytes that the table omits are zero.
+
+| Offset | Bytes | Field |
+|---|---|---|
+| 12 | 8 | Credited microseconds |
+| 20 | 8 | Pages |
+| 28 | 8 | Books finished |
+| 36 | 4 | Size of the EPUB that this record counted as finished |
+| 40 | 4 | ZIP directory checksum of that EPUB |
+| 44 | 1 | Length of its file name, or 0 if this record counted no book |
+| 88 | 4 | Generation |
+| 92 | 255 | Its file name |
 
 ### The daily file
 
-The file `daily` in the same folder uses two slots of its own with the same protection against interrupted writes.
-The viewer loads it on demand and retries a failed read before saving.
-It combines any new reading with the saved days only once.
-It writes changes at the same checkpoints as book totals, or at the next reading position save after a change of goal in the book menu.
-The library may have no open book, so it writes a new goal directly to the daily file before applying it.
-A failed write leaves the previous goal in effect and the menu open for another attempt.
-The two files save independently, so an interrupted save can leave one more recent than the other.
+The file `daily` contains the goal, the days, and the streaks.
+The viewer reads it when the reader opens a book or the Stats tab.
+The book menu changes the goal in memory, and the viewer writes it at the next save.
+The Stats tab may have no open book, and therefore no later save, so it writes the goal before it shows the change.
 
 | Offset | Bytes | Field |
 |---|---|---|
 | 0 | 4 | `BNRD` |
 | 4 | 2 | Format version 1 |
-| 6 | 1 | Goal in minutes, zero for Off |
-| 7 | 1 | History length, 30 for the extended record or zero on older cards |
+| 6 | 1 | Goal in minutes, or 0 for Off |
+| 7 | 1 | 30 if the record has the days at 92, or 0 if older firmware wrote it |
 | 8 | 4 | Sequence number |
-| 12 | 70 | Seven records indexed by day number modulo seven for older firmware |
+| 12 | 70 | 7 days, each at its number modulo 7 |
 | 82 | 2 | Last day read |
-| 84 | 2 | Consecutive days ending on that day |
-| 86 | 2 | Longest streak in days |
+| 84 | 2 | Length of the run that ends on that day |
+| 86 | 2 | Longest run |
 | 88 | 4 | Generation |
-| 92 | 300 | Thirty records indexed by day number modulo 30 |
+| 92 | 300 | 30 days, each at its number modulo 30 |
 | 392 | 116 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
 
-Each record holds a two-byte day number followed by eight bytes of credited microseconds.
-The reader uses only the 30 records when the history length is 30.
-Otherwise it imports the seven records, putting each date in its new position.
-Each save also writes the newest date for each of the seven old positions in the same sector.
-If older firmware saves the daily file, its new slot retains only the shorter history.
+Each day has a 2-byte number, and then 8 bytes for the credited microseconds.
+Day 1 is 1 January 2000, and number 0 marks an empty place.
 
-Day 1 is 1 January 2000 and day 0 marks an empty record.
-The reader skips records with an invalid day, a day in the wrong position, or more than 24 hours of reading.
-A goal outside the choices defaults to Off.
+The seven days at 12 are for older firmware, which does not know the 30 days.
+This firmware writes both, and reads the seven only if byte 7 is not 30.
+If older firmware saves the file, only the seven days are left.
+
+The firmware ignores a day that has an invalid number, is in the wrong place, or has more than 24 hours.
+It reads an unknown goal as Off.
 
 ## Tests
 
-After a host build, run `build/host/tests/reader_tests --gtest_filter='ReadingStats.*:ScreenSwitcher.LibraryStats*:ScreenSwitcher.StatsTab*:BookViewer.ReadingStat*:BookMenu.*:BookProgress.*'`.
-The tests advance a simulated clock and check both time limits, repeated reads, navigation, redraws, menus, sleep, tours, and book changes.
-They check the figures on screen after a restart and while the next page is being prepared.
-They split a capped visit at midnight, pause before a visit qualifies, change a goal without turning a page, and simulate a missing or unset clock.
-They also check restarts, a replaced EPUB, eviction, read and sync failures, and a simulated loss of power during a sector write.
+```
+./build/host/tests/reader_tests --gtest_filter='ReadingStats.*:ScreenSwitcher.LibraryStats*:ScreenSwitcher.StatsTab*:BookViewer.ReadingStat*:BookMenu.*'
+```
+
+The tests use a simulated clock and a simulated card, which can fail a read or a write, or lose power during one.

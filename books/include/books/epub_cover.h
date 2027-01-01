@@ -8,24 +8,25 @@
 
 namespace bn::reader {
 
-// Whether PagePictures (books/page_pictures.h) fits a picture of this type to a
-// box: one made of pixels, not a drawing.
+// Returns whether PagePictures (books/page_pictures.h) can fit a picture of
+// this type to a box. It cannot fit a drawing (an SVG file).
 constexpr bool CanBeFitted(epub::MediaType type) noexcept {
   return type == epub::MediaType::kJpeg || type == epub::MediaType::kPng || type == epub::MediaType::kGif;
 }
 
-// Where the cover of a book is in its EPUB: what the book's bundle would record of
-// it, for a book that has none. The library's index keeps it
-// (books/library_index.h), and PagePictures makes the cover from it. So the
-// pictures that it makes are those that it finds once the book has a bundle.
+// The location of a book's cover in its EPUB, for a book without a bundle.
+// TitleReader finds it, the library's index stores it (books/library_index.h),
+// and PagePictures makes the cover from it. It holds the same facts that a
+// bundle records, so PagePictures finds the same cover in the picture cache
+// once the book has a bundle.
 struct EpubCover {
-  epub::BundleFile file = {};           // Its entry and its type.
-  std::uint16_t number = 0;             // Its number among the book's pictures,
-  std::uint16_t pictures = 0;           // and how many the book has.
-  std::uint32_t epubBytes = 0;          // The size of the EPUB,
-  std::uint32_t directoryChecksum = 0;  // and the checksum of its directory (epub::ZipDirectorySum).
+  epub::BundleFile file = {};           // The cover's ZIP entry and its type.
+  std::uint16_t number = 0;             // The cover's number among the book's pictures.
+  std::uint16_t pictures = 0;           // The number of pictures in the book.
+  std::uint32_t epubBytes = 0;          // The size of the EPUB.
+  std::uint32_t directoryChecksum = 0;  // The checksum of the EPUB's ZIP directory (epub::ZipDirectorySum).
 
-  // Whether the book has a cover that a row can show.
+  // Returns whether the book has a cover that the library can show.
   bool Shown() const noexcept {
     return (file.flags & epub::kBundleFilePresent) != 0 && number < pictures &&
            CanBeFitted(static_cast<epub::MediaType>(file.kind));

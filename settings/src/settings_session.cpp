@@ -16,7 +16,7 @@ void SettingsSession::ForgetCard() noexcept {
   device_.ForgetCard();
   preferred_ = {};
   margin_.reset();
-  // The application supplied the margin and alignment for the whole run.
+  // The alignment and the margin that the application set still apply.
 }
 
 bool SettingsSession::Read() noexcept {
@@ -47,10 +47,9 @@ void SettingsSession::ApplyText(layout::ReadingChoices& choices, std::uint16_t m
 void SettingsSession::SaveBook(std::string_view path, const layout::ReadingChoices& choices,
                                std::string_view family) noexcept {
   ReaderSettings now;
-  // Until the reader chooses a typeface, the settings keep the saved role and
-  // name, or no name. Opening a book or changing another setting must neither
-  // replace a missing family with this image's fallback nor save the image's
-  // default as the reader's choice.
+  // The typeface in use can be a default, because the settings name none or
+  // because the fonts image lacks the saved family. Save it only if the reader
+  // chose it, and otherwise keep the saved typeface.
   now.kind = choices.kind;
   if (familyChosen_) {
     (void)now.SetFamily(family);

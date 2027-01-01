@@ -36,7 +36,7 @@ ReadingCalendar::Day ReadingCalendar::DayAt(std::uint64_t now, std::size_t daysA
   const auto number = static_cast<std::uint16_t>(today - daysAgo);
   const Record& record = days_[number % kDays];
   std::uint64_t timeUs = record.number == number ? record.timeUs : 0;
-  // Reading the figures between presses includes the active interval too.
+  // Adds the visit that is still open, with its pending time.
   if (active.qualifies) {
     if (record.number == number) {
       timeUs += record.pendingUs;
@@ -56,7 +56,8 @@ ReadingCalendar::Streak ReadingCalendar::Streak::Through(std::uint16_t today) co
   if (last <= today) {
     return *this;
   }
-  // A correction within the known run leaves a prefix that can exceed a week.
+  // The clock went back. The part of the run up to today stays, even if it is
+  // longer than the days on record.
   const auto future = last - today;
   if (future >= length) {
     return {.longest = longest};
@@ -77,16 +78,16 @@ void ReadingCalendar::RestoreStreak(std::uint16_t last, std::uint16_t length, st
   if (last <= kLastDay && length != 0 && length <= last && length <= longest && longest <= kLastDay) {
     streak_ = {.last = last, .length = length, .longest = std::max(longest, recent.longest)};
     if (recent.last == 0) {
-      // Keep the complete run until the next credit. A clock change may
-      // temporarily hide its tail, and other slots may still be in the future.
+      // Keep the whole run until the next credit, even if it ends after today,
+      // because the reader may still correct the clock.
       return;
     }
   } else {
-    // On a retry the new run can start after dates on an older card.
-    // Replay those dates before the new reading so they can join the run.
+    // The file has no valid streak. Start again from the recorded days, so that
+    // days from the card can join the reading since startup.
     streak_ = {.longest = recent.longest};
   }
-  // Also seeds the streak from existing cards with only the seven days.
+  // This also creates the streak for a file from older firmware.
   UpdateStreak(recent.last != 0 ? recent.last : static_cast<std::uint16_t>(localUs_ / kDayUs));
   if (recent.last == streak_.last) {
     streak_.length = std::max(streak_.length, recent.length);
@@ -95,8 +96,7 @@ void ReadingCalendar::RestoreStreak(std::uint16_t last, std::uint16_t length, st
 
 void ReadingCalendar::UpdateStreak(std::uint16_t through) noexcept {
   streak_ = streak_.Through(through);
-  // A visit can qualify on both sides of midnight, including at the
-  // wrap of the history slots. Credit the dates in calendar order.
+  // The order of days_ is not the order of the dates, because the index wraps.
   std::array<std::uint16_t, kDays> dates{};
   for (std::size_t i = 0; i < days_.size(); ++i) {
     if (days_[i].timeUs != 0 && days_[i].number <= through) {
@@ -116,8 +116,8 @@ ReadingCalendar::Week ReadingCalendar::LastWeek(std::uint64_t now, const Interva
   }
   auto streak = streak_.Through(today);
   Week week;
-  // After a clock correction an earlier run may still be in the history.
-  // Only the latest seven dates contribute to the weekly figures.
+  // If the clock went back, an earlier run may be on record, so this looks at
+  // all the days. Only the last seven count for the week.
   const auto span = today < streak_.last ? kDays : kWeekDays;
   for (std::size_t i = span; i > 0; --i) {
     const auto day = DayAt(now, i - 1, active);
@@ -134,8 +134,6 @@ ReadingCalendar::Week ReadingCalendar::LastWeek(std::uint64_t now, const Interva
   return week;
 }
 
-// Split only the credited part of this visible interval at local midnight.
-// Time spent in a menu, even across midnight, belongs to neither day.
 void ReadingCalendar::AddInterval(const Interval& interval) noexcept {
   if (interval.timeUs == 0) {
     return;
@@ -164,7 +162,7 @@ void ReadingCalendar::FinishIntervals(std::uint16_t through) noexcept {
   for (auto& day : days_) {
     if (through != 0 && day.pendingUs != 0) {
       newDate = newDate || day.number != streak_.last;
-      // A clock correction can repeat part of a date across restarts.
+      // After a clock correction, the same hours of a day can count twice.
       day.timeUs = std::min(kDayUs, day.timeUs + day.pendingUs);
       daysChanged_ = true;
     }

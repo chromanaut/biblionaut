@@ -32,15 +32,16 @@ void SettingsScreen::OnInput(const core::InputEvent& event) noexcept {
   if (!input) {
     return;
   }
-  // The light's page takes each event as it comes, so that a slider follows a
-  // finger while the panel refreshes. A tap that is known only as the finger lifts
-  // waits its turn instead: no other lift would end the drag that it began.
+  // The light's page handles each event immediately, so that a slider follows a
+  // finger while the panel refreshes. If FollowMenu() has turned the lift of a
+  // finger into a tap, the tap goes into the queue instead: as an event, it
+  // would begin a drag that no lift ends.
   if (menu.TakesEvents() && input_.Empty() && !cycle_.Down() && input->event.kind == event.kind) {
     menu_.TakeEvent(event);
     return;
   }
   if (const auto press = input_.Read(input->event, false, input->swipe)) {
-    // A full queue keeps its oldest presses.
+    // If the queue is full, drop this press.
     static_cast<void>(input_.Push(*press));
   }
 }
@@ -52,7 +53,8 @@ void SettingsScreen::Sleep() noexcept {
 }
 
 bool SettingsScreen::Idle() const noexcept {
-  // A panel that has failed is busy until it starts again, so it keeps the device awake.
+  // A panel that has failed is busy until it starts again, so the screen is not
+  // idle then.
   return !cycle_.Showing() && !drawDue_ && !SaveDue() && !menu_.Shown().Changed() && cycle_.Awake() && !done_ &&
          input_.Empty() && !desk_.display.Busy();
 }
@@ -124,8 +126,8 @@ void SettingsScreen::Tick() noexcept {
 void SettingsScreen::TakePresses() noexcept {
   bool changed = false;
   while (!input_.Empty()) {
-    // A touch is on what the panel shows, so it waits while a press before it has
-    // changed that.
+    // A touch refers to what the panel shows. If a press before it has changed
+    // the menu, the touch must wait for the next drawing.
     if (changed && input_.TouchNext()) {
       break;
     }

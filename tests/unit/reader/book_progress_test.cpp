@@ -25,8 +25,8 @@ using Share = BookProgress::Share;
 
 constexpr std::string_view kPath = "/book.bundle";
 
-// A chapter as the test describes it: how long its document is in the EPUB,
-// and what its record states.
+// A chapter of the test's bundle: the size of its document in the EPUB, and
+// what its record states.
 struct Chapter {
   std::uint32_t bytes = 0;
   ChapterState state = ChapterState::kNotImported;
@@ -38,8 +38,8 @@ Chapter Whole(std::uint32_t bytes, std::uint32_t characters) {
   return {.bytes = bytes, .state = ChapterState::kWhole, .characters = characters};
 }
 
-// A bundle of chapters whose records hold only their state and characters:
-// the bundle accepts a record with no segment, and nothing here reads one.
+// A bundle whose chapter records contain only a state and a number of
+// characters. The bundle accepts a record without a segment.
 struct ProgressFixture {
   explicit ProgressFixture(const std::vector<Chapter>& chapters) {
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -90,8 +90,8 @@ struct ProgressFixture {
     EXPECT_EQ(bundle.Commit(index, record), BundleStatus::kOk);
   }
 
-  // Works out what comes before `chapter`, checking that no step reads more
-  // than it may; returns how many records it read.
+  // Runs the work for `chapter`, and checks the limit of each step. Returns how
+  // many records it read.
   std::uint64_t Run(std::size_t chapter) {
     const std::uint64_t before = progress.RecordsRead();
     progress.Begin(bundle, chapter);
@@ -128,8 +128,6 @@ TEST(BookProgress, RoundsAPercentageDownSoThatOnlyTheWholeIsAHundred) {
 }
 
 TEST(BookProgress, CountsTheCharactersBeforeAPlaceOnceEveryChapterIsImported) {
-  // A chapter that is not a document, and one that the importer refused, have
-  // no characters.
   ProgressFixture fixture({Whole(900, 100),
                            Whole(900, 300),
                            {.bytes = 50, .state = ChapterState::kNotDocument},
@@ -149,11 +147,12 @@ TEST(BookProgress, CountsTheCharactersBeforeAPlaceOnceEveryChapterIsImported) {
 }
 
 TEST(BookProgress, EstimatesTheChaptersNotImportedFromTheirDocumentsAtTheRateOfThoseImported) {
-  // Imported: 2,000 characters in 4,000 bytes, half a character a byte. Not
-  // imported: 6,000 bytes, which count as 3,000 characters.
+  // The imported chapters have 2,000 characters in 4,000 bytes. The other 6,000
+  // bytes therefore count as 3,000 characters.
   ProgressFixture fixture({Whole(1000, 500), NotImported(2000), Whole(3000, 1500), NotImported(4000)});
   fixture.Run(2);
-  // Before chapter 3: 500 characters, and 2,000 bytes that count as 1,000.
+  // The chapters before the third have 500 characters, and 2,000 bytes that
+  // count as 1,000 characters.
   std::uint64_t left = 0;
   EXPECT_EQ(fixture.progress.ShareAt(750, &left), (Share{.percent = 45, .exact = false}));
   EXPECT_EQ(left, 2750U);
@@ -163,13 +162,13 @@ TEST(BookProgress, EstimatesTheChaptersNotImportedFromTheirDocumentsAtTheRateOfT
 }
 
 TEST(BookProgress, SetsTheRateFromAChapterCutShortAndNotFromOneRefused) {
-  // The chapter cut short kept 500 characters of 1,000 bytes, half a character
-  // a byte. The refused one has bytes and no characters, and sets no rate.
+  // The first chapter has half a character per byte. The refused chapter has
+  // bytes but no characters, and must not lower that rate.
   ProgressFixture fixture({{.bytes = 1000, .state = ChapterState::kCutShort, .characters = 500},
                            {.bytes = 5000, .state = ChapterState::kRefused},
                            NotImported(1000)});
   fixture.Run(0);
-  // The chapter not imported counts as 500 characters.
+  // The last chapter counts as 500 characters.
   EXPECT_EQ(fixture.progress.ShareAt(500), (Share{.percent = 50, .exact = false}));
 }
 
@@ -180,8 +179,8 @@ TEST(BookProgress, CountsAByteAsACharacterWhereNoChapterImportedWithTextHasBytes
 }
 
 TEST(BookProgress, EstimatesFromCountsFarLargerThanABooksWithoutOverflowing) {
-  // Documents of 4 GB each, whose sums need more than 32 bits. The counts
-  // lose their lowest bits, which can take a percent off the share.
+  // The sums of these sizes need more than 32 bits. ShareAt() drops their
+  // lowest bits, which can lower the share by one percent.
   ProgressFixture fixture(
       {Whole(UINT32_MAX, UINT32_MAX), NotImported(UINT32_MAX), NotImported(UINT32_MAX), NotImported(UINT32_MAX)});
   const auto near = [](std::optional<Share> share, std::uint8_t percent) {
@@ -197,8 +196,7 @@ TEST(BookProgress, EstimatesFromCountsFarLargerThanABooksWithoutOverflowing) {
 
 TEST(BookProgress, ReadsOnlyTheChaptersBetweenTwoChaptersOfTheBundleAsItWas) {
   for (const bool exact : {true, false}) {
-    // A hundred chapters of 10 characters, in 20 bytes each; every tenth not
-    // imported unless the book is wholly imported.
+    // For the estimate, every tenth chapter is not imported.
     std::vector<Chapter> chapters;
     chapters.reserve(100);
     for (std::size_t i = 0; i < 100; ++i) {
@@ -206,20 +204,18 @@ TEST(BookProgress, ReadsOnlyTheChaptersBetweenTwoChaptersOfTheBundleAsItWas) {
     }
     ProgressFixture fixture(chapters);
     const std::uint64_t first = fixture.Run(50);
-    // Exact: the fifty chapters before. An estimate: every chapter, and the
-    // spine's record of each.
+    // An exact share reads the 50 earlier chapters. An estimate reads the
+    // chapter record and the spine record of all 100.
     EXPECT_EQ(first, exact ? 50U : 200U) << exact;
     const std::optional<Share> at50 = fixture.progress.ShareAt(0);
-    // Into the next chapter, and back two.
     EXPECT_EQ(fixture.Run(51), 1U) << exact;
     EXPECT_EQ(fixture.progress.ShareAt(0), (Share{.percent = 51, .exact = exact})) << exact;
-    // Back over chapter 45, which is not imported in the estimate: its record
-    // and its document's.
+    // In the estimate, chapter 45 is not imported, so it also needs its spine
+    // record.
     EXPECT_EQ(fixture.Run(45), exact ? 6U : 7U) << exact;
     EXPECT_EQ(fixture.progress.ShareAt(0), (Share{.percent = 45, .exact = exact})) << exact;
     EXPECT_EQ(fixture.Run(50), exact ? 5U : 6U) << exact;
     EXPECT_EQ(fixture.progress.ShareAt(0), at50) << exact;
-    // The same chapter again reads nothing.
     EXPECT_EQ(fixture.Run(50), 0U) << exact;
   }
 }
@@ -241,12 +237,13 @@ TEST(BookProgress, UpdatesBothSidesOfTheCurrentChapterWithoutRereadingTheSpine) 
 TEST(BookProgress, CountsAChapterOfWhichOnlyTheStartIsImportedByItsDocument) {
   const Chapter started{.bytes = 1000, .state = ChapterState::kStarted, .characters = 40};
   ProgressFixture fixture({started, Whole(1000, 500), started});
-  // As where nothing of it is imported: half a character a byte.
+  // Each of the other two chapters counts as 500 characters, as if none of it
+  // were imported.
   fixture.Run(1);
   EXPECT_EQ(fixture.progress.ShareAt(250), (Share{.percent = 50, .exact = false}));
   fixture.Run(0);
   EXPECT_EQ(fixture.progress.ShareAt(250), (Share{.percent = 16, .exact = false}));
-  // From one chapter to the next, over the one that is started.
+  // Moves past a chapter of which only the start is imported.
   fixture.Run(1);
   EXPECT_EQ(fixture.progress.ShareAt(0), (Share{.percent = 33, .exact = false}));
 }
@@ -272,16 +269,15 @@ TEST(BookProgress, BeginsAgainOnceTheImporterCommitsAChapter) {
   fixture.Commit(1, Whole(1000, 1500));
   EXPECT_FALSE(fixture.progress.Serves(fixture.bundle, 0));
   EXPECT_EQ(fixture.progress.ShareAt(500), std::nullopt);
-  EXPECT_EQ(fixture.Run(0), 0U);  // An exact share for chapter 1 needs no chapter before it.
+  EXPECT_EQ(fixture.Run(0), 0U);  // Chapter 0 has no earlier chapter to read.
   EXPECT_EQ(fixture.progress.ShareAt(500), (Share{.percent = 25, .exact = true}));
-  // Another bundle, or the same opened again, is forgotten.
   fixture.progress.Forget();
   EXPECT_FALSE(fixture.progress.Serves(fixture.bundle, 0));
   EXPECT_EQ(fixture.progress.ShareAt(500), std::nullopt);
 }
 
 TEST(BookProgress, ReadsAtMostThirtyTwoRecordsInAStepAndHasNoShareMeanwhile) {
-  // More chapters than a run has, so that the work reads two runs.
+  // Enough chapters for two runs.
   static_assert(BookProgress::kRunChapters < 200);
   std::vector<Chapter> chapters(200, NotImported(10));
   chapters[0] = Whole(10, 10);
@@ -297,7 +293,7 @@ TEST(BookProgress, HasNoShareWhereTheCardFailsARead) {
   fixture.storage.failReads = true;
   fixture.Run(1);
   EXPECT_EQ(fixture.progress.ShareAt(0), std::nullopt);
-  // It is not done, so the next page begins again, with the file opened again.
+  // The next Run() begins again, once the file is open again.
   EXPECT_FALSE(fixture.progress.Serves(fixture.bundle, 1));
   fixture.storage.failReads = false;
   ASSERT_EQ(fixture.file.Reopen(fixture.storage, kPath), bn::core::StorageStatus::kOk);

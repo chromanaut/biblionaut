@@ -8,9 +8,9 @@ namespace bn::reader {
 
 namespace {
 
+// The unit of Book::recentCharacters.
 constexpr std::uint64_t kCharacterUnit = 1U << 16U;
-// Each eligible turn leaves seven eighths of the previous sample weight.
-// Discount both parts together so short pages have proportionally less say.
+// Each visit reduces the weight of the earlier visits by one part in kWeight.
 constexpr std::uint32_t kWeight = 8;
 constexpr std::uint64_t kMostCharacters = std::uint64_t{UINT32_MAX} * kCharacterUnit * kWeight;
 static_assert(ReadingStats::kMaximumUs * kWeight <= UINT32_MAX);
@@ -37,7 +37,8 @@ void ReadingStats::Book::RestorePace(const Totals& saved, std::uint32_t timeUs, 
   if (timeUs < kMinimumUs || timeUs > kWeight * kMaximumUs || timeUs > saved.paceTimeUs ||
       characters < kCharacterUnit || characters > kMostCharacters ||
       characters / kCharacterUnit > saved.paceCharacters) {
-    // Give an older card's cumulative pace at most one capped page of weight.
+    // A record from older firmware has no recent pace. Use the average, with at
+    // most the weight of one page.
     const auto pace = saved.paceTimeUs / saved.paceCharacters;
     if (pace == 0 || pace > kMaximumUs) {
       return;
@@ -45,8 +46,9 @@ void ReadingStats::Book::RestorePace(const Totals& saved, std::uint32_t timeUs, 
     timeUs = static_cast<std::uint32_t>(std::min(saved.paceTimeUs, kMaximumUs));
     characters = (timeUs * kCharacterUnit + pace / 2) / pace;
   }
-  // Age only the saved contribution when a failed read left newer samples
-  // in memory. The saturating sample count bounds this work on a long retry.
+  // If the first read failed, the book already has newer visits in memory.
+  // Reduce the saved sums once for each of them. unsavedSamples stops at
+  // UINT8_MAX, which limits this loop.
   for (std::uint8_t i = 0; i < unsavedSamples; ++i) {
     timeUs = Discount(timeUs);
     characters = Discount(characters);
@@ -128,7 +130,8 @@ void ReadingStats::ClearHistory() noexcept {
 }
 
 bool ReadingStats::CheckpointDue() const noexcept {
-  // A forced save from the library can include a visit that has yet to end.
+  // attemptedUs can be larger than the totals, because a forced save includes
+  // the visit that is still open.
   const auto& book = books_.front();
   return open_ && book.totals.timeUs >= book.attemptedUs && book.totals.timeUs - book.attemptedUs >= kCheckpointUs;
 }
@@ -139,7 +142,7 @@ void ReadingStats::CloseBook(std::uint64_t now) noexcept {
 }
 
 std::uint64_t ReadingStats::Visit::Elapsed(std::uint64_t now) const noexcept {
-  // A press queued during refresh can predate the page it turns.
+  // `now` can be earlier than `since`, if the press came during the refresh.
   return elapsedUs + (since && now > *since ? now - *since : 0);
 }
 

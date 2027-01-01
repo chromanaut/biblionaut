@@ -31,7 +31,7 @@
 namespace bn::reader {
 namespace {
 
-// A listing keeps the most rows that a page can have.
+// Each listing holds as many books as a page can have rows.
 constexpr std::size_t kRows = LibraryScreen::kMostListed;
 
 using From = BookShelf::Window::From;
@@ -57,7 +57,8 @@ void LibraryScreen::ShowCardWarning(std::uint16_t margin) noexcept {
 }
 
 void LibraryScreen::Enter(bool open, std::uint16_t margin, bool hints, const LastBook& last) noexcept {
-  // The shelf's name stays as it is until the library ends.
+  // These names stay valid until Done(), because the shelf opens no book until
+  // then.
   const std::string_view first = open ? std::string_view(shelf_.Name()) : last.name;
   lastPart_ = open ? std::string_view() : last.part;
   cycle_.Begin();
@@ -86,7 +87,8 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool hints, const Las
   drawDue_ = false;
   done_ = false;
   empty_ = false;
-  // A foreground import can have lent the panel's buffers to the importer.
+  // The card can prove incompatible during a foreground import, while the
+  // importer has the panel's buffers.
   if (cardWarning_ && !desk_.panel.TakeMemoryBack()) {
     stream_.SendText("library: cannot allocate memory for the card warning");
     cycle_.GiveUp();
@@ -143,7 +145,8 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
     return;
   }
   const std::vector<ListedBook>& books = shelf_.Listed();
-  // Only a listing from the first book on says whether that is the open one.
+  // Only a listing that begins with the first book shows whether that is the
+  // open book.
   const std::size_t first = shelf_.ListedFirst();
   const bool openFirst =
       first != 0 || books.empty() ? list_.OpenFirst() : books.front().read >= ReadingOrder::kOpenInOtherCase;
@@ -173,8 +176,8 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
 }
 
 void LibraryScreen::ShowNote() noexcept {
-  // The menu has no items, only the tabs. A book that is open cannot be read from
-  // this card either, so nothing goes back to it.
+  // The menu has no items, only the tabs. There is no Back action, because the
+  // open book cannot be read from this card either.
   ui::MenuDrawer::Frame frame = menu_.Frame();
   frame.back = false;
   menu_.UseFrame(frame);
@@ -192,8 +195,8 @@ void LibraryScreen::ShowMark() noexcept {
     }
     return;
   }
-  // The pages before and after the one shown begin next to a book whose name the
-  // list holds.
+  // The next page begins after a book that the list holds, and the previous
+  // page ends before such a book, so list the books after or before its name.
   const std::size_t end = page.first + page.count;
   if (page.first == 0) {
     BeginListing({.from = From::kStart, .after = kRows});
@@ -204,7 +207,7 @@ void LibraryScreen::ShowMark() noexcept {
   } else if (const ListedBook* after = list_.At(end); after != nullptr) {
     BeginListing({.from = From::kName, .name = after->name, .read = after->read, .before = kRows});
   } else {
-    // Only where the books changed while the library listed them.
+    // This happens only if the books changed while the library listed them.
     menu_.TheMenu().MarkAt(0);
     BeginListing({.from = From::kStart, .after = kRows});
   }
@@ -237,7 +240,7 @@ void LibraryScreen::BeginCovers() noexcept {
   const auto room = [this](std::size_t index) {
     return desk_.drawer.PictureRoom(list_.MenuItemAt(0, index), desk_.panel, margin_);
   };
-  // Every row but the open book's is like the one after it.
+  // All rows except the open book's have the same layout.
   covers_.Begin({.books = list_.Books(rowsFirst_, rowsCount_),
                  .rows = index_.Rows(),
                  .index = &index_,
@@ -281,9 +284,8 @@ bool LibraryScreen::TitleStep() noexcept {
     if (title_.Step()) {
       return true;
     }
-    // Saving the title writes to the card and syncs it, which can take long. So
-    // the save waits for a later turn, after the loop has collected presses and
-    // checked the panel.
+    // Saving the title syncs the card, which can take long. So save it in a
+    // later turn, after the loop has read the input and polled the panel.
     titles_ = Titles::kSave;
     return false;
   }
@@ -314,14 +316,13 @@ bool LibraryScreen::TitleStep() noexcept {
 
 void LibraryScreen::TitleRead() noexcept {
   if (title_.Ended() == TitleReader::Result::kCardFailed) {
-    // The books keep the names of their files until the library reads the page
-    // again.
+    // The rows show the file names until the library reads the page again.
     stream_.SendText("library: the card failed as the library read a title");
     EndTitles();
     return;
   }
-  // A book that could not be read has a record too, without a title, so that the
-  // library does not read it again each time.
+  // Also add a record for a damaged book, without a title, so that the library
+  // does not read the book again each time.
   const ListedBook& book = TitleBook();
   const core::StorageStatus status = index_.Add({.name = book.name,
                                                  .epub = book.epub,
@@ -374,8 +375,8 @@ void LibraryScreen::SaveOpenBook() noexcept {
 }
 
 ui::MenuItem LibraryList::MenuItemAt(std::uint16_t, std::size_t index) const {
-  // The menu divides the list into pages before the rows are read, so what a row
-  // has room for does not depend on what is known of its book.
+  // The menu divides the list into pages before the library has read the rows,
+  // so the height of a row must not depend on the index's data.
   const bool open = openFirst_ && index == 0;
   return {.kind = ui::MenuItem::Kind::kOption,
           .current = open,
@@ -450,7 +451,9 @@ void LibraryScreen::Draw(ui::GlyphPanel::Change change) noexcept {
   for (std::size_t row = 0; row < shownCovers_.size(); ++row) {
     std::optional<ui::RowPicture> picture = covers_.Picture(row);
     if (picture && !picture->size.Empty() && !shownCovers_[row]) {
-      picture = ui::RowPicture{};  // The panel may still show something else there.
+      // A fast refresh would leave traces of the last screen under the cover
+      // (docs/library-cover.md), so draw an empty frame first.
+      picture = ui::RowPicture{};
     }
     shownCovers_[row] = picture;
   }
@@ -481,7 +484,7 @@ void LibraryScreen::OnInput(const core::InputEvent& event) noexcept {
     return;
   }
   if (const auto press = input_.Read(input->event, false, input->swipe)) {
-    // A full queue keeps its oldest presses.
+    // If the queue is full, drop this press.
     static_cast<void>(input_.Push(*press));
   }
 }
@@ -510,12 +513,14 @@ bool LibraryScreen::WorkWaiting() const noexcept {
   if (cycle_.Showing()) {
     return desk_.panel.WorkWaiting() || ready;
   }
-  // Nothing is to be done while covers that are ready wait for their time.
+  // Covers that are ready need no turn until kCoverPauseUs has passed
+  // (ShowsMore()).
   return ready || WorkDue() || ShowsMore(clock_.NowUs()) || !cycle_.Awake();
 }
 
 LibraryScreen::Background LibraryScreen::NextBackground() const noexcept {
-  // Save the open book's progress even if a press or sleep is pending.
+  // Save the open book's progress even if a press or a sleep request is
+  // waiting.
   const bool awake = cycle_.Awake();
   if (index_.Reading() && (awake || index_.OpenUnsaved())) {
     return Background::kIndex;
@@ -526,8 +531,8 @@ LibraryScreen::Background LibraryScreen::NextBackground() const noexcept {
   if (!awake || !input_.Empty() || (pendingInput_ != nullptr && pendingInput_->Pending())) {
     return Background::kNone;
   }
-  // Find out whether the open book has a cover, then finish the visible
-  // titles, then the covers, and only then look beyond the page.
+  // The order is: whether the open book has a cover, the titles of the page,
+  // the covers of the page, and then the titles of other books.
   if (covers_.Searching() || (covers_.Working() && !PageNeedsTitles())) {
     return Background::kCover;
   }
@@ -552,8 +557,9 @@ void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept 
     }
     case Background::kCover: {
       BN_TRACE_PROFILE_SCOPE(kSpanLibraryCovers);
-      // Titles and covers use the same memory. Reconsider the page as soon
-      // as we know whether the open book has a cover.
+      // TitleReader and PagePictures use the same memory. End the slice as soon
+      // as the search for the open book's cover ends, because the first drawing
+      // may wait for that.
       title_.Release();
       const bool searching = covers_.Searching();
       (void)core::RunSlice({clock_, until, pendingInput_}, true, [this, searching] {
@@ -567,8 +573,8 @@ void LibraryScreen::BackgroundTurn(Background work, std::uint64_t now) noexcept 
         const bool visible = titleAt_ < rowsCount_;
         titles_ = Titles::kFind;
         TitleRead();
-        // That was the last title the page needed. The text shaper and the
-        // covers work in the title reader's memory, so free it for them.
+        // That was the last title that the page needed. Free the memory for the
+        // text shaper and the covers, which use it too.
         if (visible && !PageNeedsTitles()) {
           title_.Release();
         }
@@ -595,8 +601,8 @@ void LibraryScreen::Tick() noexcept {
     if (cycle_.TryAgain(input_)) {
       drawDue_ = true;
       if (rowsCount_ != 0 && !rowsDue_) {
-        // The failure ended the covers. The page waits, as it first did, to know
-        // whether the open book has one.
+        // PanelFailed() stopped the covers. The drawing waits again to find out
+        // whether the open book has a cover.
         waitUntil_ = clock_.NowUs() + kTitleWaitUs;
         BeginCovers();
       }
@@ -613,7 +619,8 @@ void LibraryScreen::Tick() noexcept {
     if (turn == ui::GlyphPanel::Turn::kFailed) {
       PanelFailed();
     } else if (turn == ui::GlyphPanel::Turn::kWaiting) {
-      // Only lend the panel's remaining time. A slow poll can use it all.
+      // Follow() polls the panel, and a slow poll can use the whole turn. Work
+      // only in the time that is left.
       const Background work = NextBackground();
       if (work != Background::kNone && clock_.NowUs() < WorkPolicy::Background(now)) {
         BackgroundTurn(work, now);
@@ -621,9 +628,9 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  // The library reads the order and lists the books while the panel refreshes. As
-  // it sleeps it needs no order, but for an open book the index goes on to read
-  // the file (NextBackground()), to find the place of that book's record.
+  // Before sleep, the library needs no order. If a book is open, the index
+  // still reads the rest of the file (NextBackground()) to find the position of
+  // that book's record.
   orderDue_ = orderDue_ && awake;
   if (orderDue_) {
     BN_TRACE_PROFILE_SCOPE(kSpanLibraryIndex);
@@ -636,7 +643,7 @@ void LibraryScreen::Tick() noexcept {
     shelf_.CancelList();
     listing_ = false;
     entering_ = false;
-    // The open book's row must still find its place in the index.
+    // The index must still find the position of the open book's record.
     if (index_.OpenUnsaved()) {
       index_.BeginRead({});
     }
@@ -647,7 +654,6 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  // It also reads what the rows show.
   if (rowsDue_ && awake) {
     BN_TRACE_PROFILE_SCOPE(kSpanLibraryIndex);
     if (!index_.ReadStep() || index_.RowsKnown()) {
@@ -655,9 +661,8 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  // It draws a page once more when every title of it that can be read has come,
-  // before it reads the titles of the other books, and with the covers after a pause.
-  // A press comes before that drawing.
+  // Draw the page if it is due, or if titles or covers have become ready since
+  // the last drawing (ShowsMore()).
   const bool busy = desk_.panel.Busy(now);
   const bool draws = drawDue_ ? !WaitsForMore(now) : ShowsMore(now);
   if (draws && awake && !busy) {
@@ -681,9 +686,9 @@ void LibraryScreen::Tick() noexcept {
     return;
   }
   if (cycle_.SleepAsked() && cardWarning_ && (drawDue_ || !desk_.batteryEmpty)) {
-    // Leave the warning visible through sleep, even if sleep was already
-    // pending. If the battery is empty, SleepStep() adds the band that says so,
-    // but only after the panel has shown the warning.
+    // Keep the warning on the panel during sleep. If the battery is empty,
+    // SleepStep() adds a band with that message, but only after the panel has
+    // shown the warning.
     if (drawDue_) {
       drawDue_ = false;
       Draw();
@@ -703,14 +708,15 @@ void LibraryScreen::Tick() noexcept {
 }
 
 void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
-  // A touch that does nothing else still has the list drawn without the mark.
+  // A touch hides the mark, so draw the list again even if the touch does
+  // nothing else.
   const bool markGone = press.touch && menu_.NoteTouch();
   const ui::Menu::Result result = menu_.Take(press);
   if (const auto tab = menu_.TakeTab()) {
     tabAsked_ = static_cast<LibraryTab>(*tab);
   }
-  // On the note that there are no books, Confirm looks for them again, and so does
-  // a tap anywhere but on the tabs.
+  // On the note that there are no books, Confirm or a tap outside the tabs
+  // looks for them again.
   const bool noBooks = list_.MenuCount(0) == 0;
   const bool again =
       noBooks && press.swipe == ui::Swipe::kNone &&
@@ -718,7 +724,7 @@ void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
   if (result == ui::Menu::Result::kClosed || tabAsked_ != LibraryTab::kLibrary || again) {
     last_ = ui::EventOf(press);
     empty_ = again;
-    // A row chosen is on the page drawn, whose books the list holds.
+    // The list holds the name, because the chosen row is on the page shown.
     if (const std::optional<std::size_t> index = list_.Chosen()) {
       name_ = list_.NameAt(*index);
       chosen_ = true;

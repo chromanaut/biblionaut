@@ -69,11 +69,6 @@ ui/include/ui/screen_text.h
 # Books:
 
 # The library and the settings:
-books/include/books/library_index.h
-library/include/library/library_covers.h
-library/include/library/library_screen.h
-settings/include/settings/battery_level.h
-settings/include/settings/settings_file.h
 
 # The book viewer:
 docs/book-menu.md

@@ -39,7 +39,7 @@ Footnote To(std::uint16_t chapter, std::string_view id, std::string_view marker)
   return footnote;
 }
 
-// Opens the note of `reference` over whatever `stack` shows.
+// Opens the note of `reference` over the page or the note that is open.
 void OpenNote(FootnoteStack& stack, const Footnote& reference) {
   if (stack.IsOpen()) {
     stack.NoteRefersTo({reference}, kPageChapter);
@@ -56,8 +56,9 @@ void SetBreaking(BookChapter& chapter, std::size_t block, std::uint16_t bits) {
   style.breaking |= bits;
 }
 
-// A chapter of `count` paragraphs of one line each, in which the paragraphs from
-// `first` up to `end` are a marked note with the id "note". Five fill a page.
+// Returns a chapter of `count` paragraphs of one line each. Those from `first`
+// up to `end` are a marked note with the id "note". Five paragraphs fill a
+// page.
 BookChapter WithNote(std::size_t count, std::size_t first, std::size_t end) {
   BookChapter chapter = Paragraphs(count);
   for (std::size_t i = first; i < end; ++i) {
@@ -80,8 +81,8 @@ Ending FindEnd(FootnoteStack& stack, Fixture& fixture) {
   return Ending::kMore;
 }
 
-// Has the finder find the page of `goal`, and then does as the viewer does with
-// what the stack makes of it, until there is a page to draw.
+// Finds the page of `goal`, and does what PageFound() requires, as the viewer
+// does, until there is a page to draw.
 void FindPage(FootnoteStack& stack, Fixture& fixture, const FootnoteStack::Goal& goal, std::string_view id = {}) {
   fixture.finder.Go(goal, id);
   for (int turn = 0; turn < 10; ++turn) {
@@ -102,7 +103,7 @@ void FindPage(FootnoteStack& stack, Fixture& fixture, const FootnoteStack::Goal&
   FAIL() << "the stack never had a page to draw";
 }
 
-// Opens the note of `chapter` 0 and finds its first page.
+// Opens the note "note" of chapter 0, and finds its first page.
 void ShowNote(FootnoteStack& stack, Fixture& fixture) {
   stack.PageRefersTo({To(0, "note", "1")});
   const FootnoteStack::Search search = stack.Open(0);
@@ -146,7 +147,8 @@ TEST(FootnoteStack, LeavesOutTheReferenceBackToWhereTheNoteWasOpenedFrom) {
   ASSERT_EQ(stack.References().size(), 1U);
   EXPECT_EQ(stack.References()[0].id, "b");
 
-  // The note over it was opened from chapter 7, not from the page's chapter.
+  // The reader opens the second note from chapter 7, not from the page's
+  // chapter.
   static_cast<void>(stack.Open(0));
   stack.NoteRefersTo({toNote}, kPageChapter);
   EXPECT_TRUE(stack.References().empty());
@@ -195,8 +197,8 @@ TEST(FootnoteStack, ClosesAMissingNoteAtAnyPress) {
 }
 
 TEST(FootnoteStack, StartsAtTheNoteWhereAPageFilledUpwardWouldBeginBeforeIt) {
-  // The note's fourth paragraph starts a page, so a page filled upward from it
-  // has room for two paragraphs from before the note.
+  // Paragraph 5 starts a page, so a page filled upward from it has room for the
+  // two paragraphs before the note.
   BookChapter chapter = WithNote(12, 2, 9);
   SetBreaking(chapter, 5, bn::epub::kBreakPageBefore);
   Fixture fixture;
@@ -220,9 +222,9 @@ TEST(FootnoteStack, StartsAtTheNoteWhereAPageFilledUpwardWouldBeginBeforeIt) {
 }
 
 TEST(FootnoteStack, ReturnsToAPageThatWasFilledUpward) {
-  // Paragraphs 3 and 4 are kept together, and the page before paragraph 9 has
-  // room for only one of them. It begins at paragraph 5, from which a page
-  // filled down would take paragraph 9 too.
+  // Paragraphs 3 and 4 must be on the same page. The page before paragraph 9
+  // has room for paragraph 4 but not for both, so it begins at paragraph 5. A
+  // page filled down from there would also contain paragraph 9.
   BookChapter chapter = WithNote(20, 1, 18);
   SetBreaking(chapter, 3, bn::epub::kBreakKeepWithNext);
   Fixture fixture;

@@ -12,89 +12,82 @@
 
 namespace bn::reader {
 
-// Makes one book's cover at the size that its row in the library shows
-// (library/library_screen.h), with the book viewer's pictures
-// (books/page_pictures.h), which know the book and which the viewer does not
-// use while the library shows. The cover becomes a bitmap, so drawing the page
-// again reads nothing from the card. LibraryCovers (library/library_covers.h)
-// makes the covers of a whole page, one after another.
+// Makes the cover of one book as a bitmap, at the size of its row in the
+// library. LibraryCovers (library/library_covers.h) uses it for each row of a
+// page. docs/library-cover.md explains the design.
 //
-// PagePictures makes the cover from the EPUB at the first visit, and stores it in the
-// picture cache. At a later visit it finds the cover there, and the EPUB stays
-// closed. Where the cache has lost the cover, it is made again as at the first visit.
-//
-// Call Use(), then Begin() and Step() until it returns false. It borrows the
-// memory that PagePictures reads and makes pictures in from the first Step() that
-// needs it until the cover has ended, or Stop(). TitleReader works in the same
-// memory, so the two take turns.
+// Call Use() and Begin(), and then Step() until it returns false. PagePictures
+// finds the cover in the picture cache or makes it from the EPUB. It allocates
+// memory for that, which this class frees when the cover ends and in Stop().
+// TitleReader uses the same memory, so only one of the two can work at a time.
 //
 // Used by one task at a time.
 class LibraryCover final {
  public:
-  // The book: its open bundle, the pictures that know it (PagePictures::Book()),
-  // and the bytes for the cover, which the panel places it from. All must outlast
-  // their use here, until Forget(). Begins nothing yet.
+  // Sets the book. `bundle` must be open, and the caller must already have
+  // passed the same book to `pictures` (PagePictures::Book()). Step() writes
+  // the cover's bitmap to `bytes`. All three must stay valid until Forget().
   void Use(epub::Bundle& bundle, PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept;
-  // The same for a book without a bundle, whose cover is known.
+  // The same for a book without a bundle. `cover` is the location of its cover.
   void Use(const EpubCover& cover, PagePictures& pictures, std::span<std::uint8_t> bytes) noexcept;
-  // Gives up the cover, and forgets the book.
+  // Stops, and discards the cover and the book.
   void Forget() noexcept;
   std::span<const std::uint8_t> Bytes() const noexcept { return bytes_; }
 
-  // Whether the book's cover has yet to be begun.
+  // Returns whether Use() has set a book whose cover Begin() has not begun.
   bool Due() const noexcept { return pictures_ != nullptr && stage_ == Stage::kDue; }
-  // Begins the cover, as large as fits in `room`. Only while Due().
+  // Begins the cover, as large as fits in `room`. Call this only while Due().
   void Begin(ui::RowPictureSize room) noexcept;
-  // Does one step: reads a few of the bundle's records, or does one step of
-  // PagePictures. Returns false once the cover has ended.
+  // Does one step of the CoverSearch or of PagePictures. Returns false once the
+  // cover is ready, has failed, or turns out not to exist.
   [[nodiscard]] bool Step() noexcept;
-  // Whether it has begun, and has not ended.
+  // Returns whether the cover has begun and not ended.
   bool Working() const noexcept { return stage_ == Stage::kSearch || Making(); }
-  // Whether it is still to find out whether the book has a cover that a row can
-  // show, for which it reads a few of the bundle's records. After that it works in
-  // the memory that titles are read in.
+  // Returns whether this class is still looking for the cover in the bundle.
+  // During the search, it uses no memory of PagePictures.
   bool Searching() const noexcept { return stage_ == Stage::kSearch; }
-  // Gives up a cover that has not ended, which is then due again.
+  // Stops a cover that has not ended. It is then Due() again.
   void Stop() noexcept;
 
-  // The cover for the book's row: the picture once it is ready, an empty frame
-  // while it is being made or where it could not be, and nothing for a book
-  // without a cover that a row can show.
+  // Returns the picture for the book's row:
+  // - the cover, once it is ready;
+  // - an empty frame while PagePictures makes the cover, or if the cover failed;
+  // - nothing until the search ends, or if the book has no cover that the
+  //   library can show.
   std::optional<ui::RowPicture> Picture() const noexcept;
-  // The size of a cover that is ready, or empty.
+  // Returns the size of the cover, or an empty size if it is not ready.
   ui::RowPictureSize Size() const noexcept { return stage_ == Stage::kReady ? size_ : ui::RowPictureSize{}; }
-  // Whether it was made from its file, and not found in the cache; and why a
-  // cover could not be made, or null.
+  // Returns whether PagePictures made the cover from the EPUB, because the
+  // cache did not have it.
   bool Made() const noexcept { return made_; }
+  // Returns the reason if the cover failed, and otherwise null.
   const char* Why() const noexcept { return why_; }
 
  private:
   enum class Stage : std::uint8_t {
     kDue,
-    kSearch,  // Looking for the cover among the book's pictures.
-    kFit,     // Finding it in the cache, or making it, which tells its size.
-    kRead,    // Reading it into the bytes.
+    kSearch,  // Looking for the cover in the bundle's records.
+    kFit,     // Finding the cover in the cache or making it. Its size is known only after this.
+    kRead,    // Copying the cover from the cache to bytes_.
     kReady,
     kFailed,
-    kNone,  // The book has no cover, or one that is not a picture made of pixels.
+    kNone,  // The book has no cover that the library can show.
   };
   bool Making() const noexcept { return stage_ == Stage::kFit || stage_ == Stage::kRead; }
   void Found(const epub::BundleFile& file, std::uint16_t number) noexcept;
-  // Has the cover found in the cache, or made from its file.
   bool BeginFit() noexcept;
-  // Has the cover read into the bytes, `size` large.
   bool BeginRead(ui::RowPictureSize size) noexcept;
   bool Fail(const char* why) noexcept;
   bool End(Stage stage) noexcept;
 
-  // The book's bundle, or its cover where that is known.
+  // One of these is null, depending on which Use() the caller called.
   epub::Bundle* bundle_ = nullptr;
   const EpubCover* cover_ = nullptr;
   PagePictures* pictures_ = nullptr;
   std::span<std::uint8_t> bytes_;
   CoverSearch search_;
-  std::uint16_t number_ = 0;  // The cover's, among the book's pictures.
-  std::uint32_t index_ = PagePictures::kNone;
+  std::uint16_t number_ = 0;                   // The cover's number among the book's pictures.
+  std::uint32_t index_ = PagePictures::kNone;  // The cover's index in pictures_.
   ui::RowPictureSize room_;
   ui::RowPictureSize size_;
   const char* why_ = nullptr;

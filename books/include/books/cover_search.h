@@ -8,26 +8,23 @@
 
 namespace bn::reader {
 
-// Finds the picture that a book's package names as its cover, among the records
-// of the book's pictures in its bundle, a few records at a time.
+// Finds a book's cover among the bundle's records of the book's pictures, a few
+// records at a time. Call Begin(), and then Step() until it returns false.
 class CoverSearch final {
  public:
-  // How many records a step reads.
+  // The most records that a step reads.
   static constexpr std::size_t kRecordsPerStep = 32;
 
-  // The cover's number among the book's pictures, and its record.
   struct Cover {
-    std::uint16_t number = 0;
+    std::uint16_t number = 0;  // The cover's number among the book's pictures.
     epub::BundleFile file;
   };
 
-  // Begins at the first picture.
   void Begin() noexcept;
-  // Reads at most kRecordsPerStep records of `bundle`, which is open. Returns
-  // whether there are more to read: false once it has found the cover, and at the
-  // end of the records.
+  // Reads at most kRecordsPerStep records of `bundle`, which must be open.
+  // Returns false once it has found the cover or read every record.
   [[nodiscard]] bool Step(epub::Bundle& bundle) noexcept;
-  // The cover, or nothing where the book has none.
+  // Returns the cover, or nothing if the book has none.
   const std::optional<Cover>& Found() const noexcept { return found_; }
 
  private:

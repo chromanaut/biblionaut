@@ -40,13 +40,13 @@ using bn::test::PictureFile;
 using bn::ui::RowPicture;
 using bn::ui::RowPictureSize;
 
-// The room for a cover in the open book's row and in another, on an X4.
+// The space for a cover in the open book's row and in each other row, on an X4.
 constexpr RowPictureSize kOpenRoom{.width = 67, .height = 101};
 constexpr RowPictureSize kRoom{.width = 40, .height = 60};
 constexpr std::optional<RowPicture> kFrame = RowPicture{};
 constexpr std::optional<RowPicture> kBlank = RowPicture{.blank = true};
 
-// A PNG of 200 by 300 pixels, every one of them at `gray`.
+// Returns a PNG of 200 by 300 pixels in which every pixel is `gray`.
 std::vector<std::uint8_t> PlainPng(std::uint8_t gray) {
   bn::test::PngPicture picture;
   picture.width = 200;
@@ -69,8 +69,7 @@ struct Fixture {
   static std::string PathOf(const std::string& name) { return bn::reader::BookPath(name); }
   static std::string BundleOf(const std::string& name) { return bn::reader::BundlePathOf(PathOf(name)); }
 
-  // Adds a book to the page: one that has been opened, or a new one, which has no
-  // bundle.
+  // Adds a book to the page. It has a bundle only if `opened`.
   void Add(const std::string& name, const std::vector<PictureFile>& files, bool opened = true) {
     auto& storage = device.storage;
     const std::vector<bn::test::BookChapter> chapters = {
@@ -93,14 +92,13 @@ struct Fixture {
         {.name = name, .epub = {.bytes = static_cast<std::uint32_t>(entry.data.size()), .modified = entry.modified}});
     rows.push_back({.known = false, .isNew = true});
   }
-  // Has the index read the page.
   void ReadIndex() {
     index.BeginRead(books);
     while (index.ReadStep()) {
     }
   }
-  // Reads the title and the cover of the book in a row, as the library does, and
-  // has the index keep them.
+  // Reads the title and the cover of the book in a row, and adds them to the
+  // index, as the library does.
   void ReadTitle(std::size_t row) {
     bn::reader::TitleReader reader(device.storage);
     ASSERT_TRUE(reader.Take());
@@ -115,8 +113,8 @@ struct Fixture {
               bn::core::StorageStatus::kOk);
     rows[row] = index.Rows()[row];
   }
-  // Adds `count` books, each with a cover of its own ink: black, dark gray, light
-  // gray, black and so on. The books have all been opened, or none has.
+  // Adds `count` books. Their covers are black, dark gray, and light gray, in
+  // turn.
   void AddMany(std::size_t count, bool opened = true) {
     for (std::size_t at = 0; at < count; ++at) {
       constexpr std::array<std::uint8_t, 3> kGrays = {0, 85, 170};
@@ -135,7 +133,7 @@ struct Fixture {
       }
     }
   }
-  // Opens the first book of the page, as the viewer has it open.
+  // Opens the bundle of the first book, as the viewer does.
   void OpenFirst() {
     open = true;
     ASSERT_EQ(file.Open(device.storage, BundleOf(books[0].name), bn::core::OpenMode::kRead),
@@ -173,10 +171,11 @@ struct Fixture {
     EXPECT_EQ(device.storage.OpenCount(), open ? 1 : 0) << "the open book's bundle alone";
   }
 
-  // The size of the cover in a row, or nothing where it has none that is ready.
+  // Returns the size of the cover in a row, or an empty size if it is not
+  // ready.
   RowPictureSize SizeAt(std::size_t row) const { return covers.Picture(row).value_or(RowPicture{}).size; }
-  // The ink of the first and the last pixel of the cover in a row, which are the
-  // same for a plain one; or 4 where they differ.
+  // Returns the ink of the first and the last pixel of the cover in a row, or 4
+  // if they differ. Every pixel of an intact cover here has the same ink.
   unsigned InkOf(std::size_t row) const {
     const RowPicture picture = covers.Picture(row).value_or(RowPicture{});
     const auto at = [this, &picture](std::size_t pixel) {
@@ -238,8 +237,9 @@ TEST(LibraryCovers, MakesTheCoverOfABookNeverOpenedAndTheOpenedBookFindsIt) {
   Fixture fixture;
   auto& storage = fixture.device.storage;
   ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3, /*opened=*/false));
-  // Made at the first visit, found at the second, and found at the third through the
-  // bundle of each book, which has been opened since.
+  // LibraryCovers makes the covers at the first visit, and finds them in the
+  // cache at the second. Before the third visit, the reader has opened each
+  // book, so LibraryCovers finds the covers through the bundles.
   for (int visit = 0; visit < 3; ++visit) {
     SCOPED_TRACE(visit);
     if (visit == 2) {
@@ -266,9 +266,9 @@ TEST(LibraryCovers, MakesTheCoverOfABookNeverOpenedAndTheOpenedBookFindsIt) {
 }
 
 TEST(LibraryCovers, MakesEachBooksOwnCoverWhereverItIsAmongTheBooksPictures) {
-  // The new book's cover is the second of its pictures, of which it has more than
-  // the smallest file of the cache has lists for; the opened book's is the first of
-  // two.
+  // The new book's cover is its second picture, and the book has more pictures
+  // than the smallest cache file has lists (PictureCache::kLeastLists). The
+  // opened book's cover is the first of its two pictures.
   const PictureFile black{.name = "OEBPS/black.png", .bytes = PlainPng(0)};
   const PictureFile gray{.name = "OEBPS/gray.png", .bytes = PlainPng(85), .cover = true};
   const PictureFile light{.name = "OEBPS/light.png", .bytes = PlainPng(170), .cover = true};
@@ -296,7 +296,8 @@ TEST(LibraryCovers, MakesEachBooksOwnCoverWhereverItIsAmongTheBooksPictures) {
 TEST(LibraryCovers, WaitsForTheCoverOfAnEpubThatWasCopiedAgain) {
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.AddMany(1, /*opened=*/false));
-  // The same size and another time: the index has a cover for the EPUB before it.
+  // The EPUB's time differs from the record's, so the record's cover is for the
+  // previous copy of the EPUB.
   ++fixture.books[0].epub.modified;
   fixture.ReadIndex();
   fixture.rows[0] = fixture.index.Rows()[0];
@@ -373,8 +374,8 @@ TEST(LibraryCovers, MakesTheCoverThatTheIndexHasOfAnOpenedBookWhoseBundleHasNone
 }
 
 TEST(LibraryCovers, MakesTheCoversThatTheIndexLearnsOfAfterThePageHasBegun) {
-  // Titles are read before the page's covers have begun, while it waits with some
-  // to make, or after it has ended.
+  // The library can read titles before LibraryCovers has a cover to make, while
+  // it has some, or after it has ended the page.
   for (const bool opened : {false, true}) {
     SCOPED_TRACE(opened);
     Fixture fixture;
@@ -425,7 +426,8 @@ TEST(LibraryCovers, MakesTheCoversThatTheIndexLearnsOfAfterThePageHasBegun) {
     EXPECT_EQ(fixture.covers.Picture(0), first);
     EXPECT_TRUE(fixture.device.Said("library: made 1 cover and found 0 in ")) << "each run counts its own";
 
-    // A row that has its cover, and one that is not on the page, change nothing.
+    // AddRow() ignores a row that has its cover, and a row past the page's
+    // last.
     fixture.covers.AddRow(0, fixture.rows[0]);
     fixture.covers.AddRow(4, fixture.rows[0]);
     EXPECT_FALSE(fixture.covers.Working());
@@ -443,7 +445,8 @@ TEST(LibraryCovers, LeavesAFrameWhereTheRecordOrTheEpubOfABookNeverOpenedHasGone
       // The first record on the card is the first book's.
       storage.entries.at(std::string(bn::reader::LibraryIndex::kPath)).data[100] ^= 1U;
     } else {
-      // Another EPUB of the same size, as the checksum of its directory tells.
+      // Change the checksum of the ZIP directory, as in another EPUB of this
+      // size.
       auto& data = storage.entries.at(Fixture::PathOf(fixture.books[0].name)).data;
       data[data.size() - 30] ^= 1U;
     }
@@ -493,8 +496,8 @@ TEST(LibraryCovers, LooksForTheOpenBooksCoverBeforeItOpensAnotherBook) {
 
 TEST(LibraryCovers, OpensTheBundleOfTheOpenBookWhereNothingElseHasItOpen) {
   // After a start in the library, nothing has the last book's bundle open. The
-  // library made that book's cover at an earlier visit, while the viewer had the
-  // book open.
+  // library made that book's cover at an earlier visit, while the viewer had
+  // the book open.
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
   ASSERT_NO_FATAL_FAILURE(fixture.OpenFirst());
@@ -560,10 +563,10 @@ TEST(LibraryCovers, KeepsOnlyTheRoomForABookWithoutACover) {
   storage.entries.at(Fixture::BundleOf("Damaged bundle.epub")).data.assign(5000, 7);
   ASSERT_NO_FATAL_FAILURE(fixture.Add("Empty bundle.epub", cover));
   storage.entries.at(Fixture::BundleOf("Empty bundle.epub")).data.clear();
-  // Another EPUB took the name of the one that the bundle was made from.
+  // The bundle was made from an EPUB of another size.
   ASSERT_NO_FATAL_FAILURE(fixture.Add("Replaced.epub", cover));
   ++fixture.books.back().epub.bytes;
-  // The index has no record of a book that it has yet to read.
+  // The index has no record of this book.
   ASSERT_NO_FATAL_FAILURE(fixture.Add("Unknown.epub", cover));
   fixture.rows.back() = {};
   ASSERT_NO_FATAL_FAILURE(fixture.Add("Cover.epub", cover));
@@ -619,7 +622,8 @@ TEST(LibraryCovers, LeavesTheFrameOfACoverThatItCannotMakeAndGoesOn) {
 TEST(LibraryCovers, LeavesTheFramesOfCoversThatTheBytesHaveNoRoomFor) {
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.AddMany(5));
-  // Making a cover needs a little more room than the cover takes: one record.
+  // While PagePictures makes a cover, it needs a little more memory than the
+  // bitmap, for one record.
   const std::size_t each = bn::draw::PictureBytes(kRoom.width, kRoom.height);
   fixture.bytes.fill(std::uint8_t{0xA5});
   const std::size_t room = (3 * each) + 100 + LibraryCovers::kBundleBytes;
@@ -646,7 +650,8 @@ TEST(LibraryCovers, MakesTheOpenBooksCoverAloneWithoutRoomForAnotherBundle) {
 }
 
 TEST(LibraryCovers, OpensBundlesInBytesThatBeginAnywhere) {
-  // The bundle's page has to begin at a multiple of four, wherever the bytes end.
+  // The address of the bundle's page must be a multiple of four, wherever the
+  // bytes end.
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.AddMany(3));
   for (std::size_t less = 0; less < 5; ++less) {
@@ -660,8 +665,9 @@ TEST(LibraryCovers, OpensBundlesInBytesThatBeginAnywhere) {
 }
 
 TEST(LibraryCovers, GivesEverythingBackWhereverItStops) {
-  // Stops after each number of steps, and then makes the whole page: the open book,
-  // another that has been opened, and one that has not.
+  // Stop after each possible number of steps, and then make the whole page. The
+  // page has the open book, another book with a bundle, and a book that has
+  // never been opened.
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.AddMany(2));
   ASSERT_NO_FATAL_FAILURE(fixture.AddUnread("New.epub", CoverOf(PlainPng(0))));

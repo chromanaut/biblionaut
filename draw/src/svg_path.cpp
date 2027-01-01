@@ -8,7 +8,8 @@ namespace bn::draw {
 
 namespace {
 
-// How many numbers a command takes, or -1 if the letter is not a command.
+// Returns how many numbers a command needs, or -1 if the letter is not a
+// command.
 int ArgumentsOf(char command) noexcept {
   switch (command) {
     case 'M':
@@ -42,7 +43,7 @@ int ArgumentsOf(char command) noexcept {
   }
 }
 
-// A command in a small letter counts its points from the current one.
+// The coordinates of a command in lowercase are relative to the current point.
 bool IsRelative(char command) noexcept { return core::IsAsciiSmall(command); }
 
 bool StartsNumber(char c) noexcept { return core::IsAsciiDigit(c) || c == '+' || c == '-' || c == '.'; }
@@ -66,8 +67,7 @@ std::size_t SvgPathReader::Step(std::string_view text, std::uint32_t commands) n
   std::size_t taken = 0;
   while (taken < text.size() && commands_ - before < commands) {
     if (status_ != SvgPathStatus::kOk) {
-      // After an error, the path reader examines nothing more: it consumes the
-      // rest of the text unread.
+      // After an error, consume the rest of the text without examining it.
       return text.size();
     }
     Take(text[taken]);
@@ -81,8 +81,8 @@ SvgPathStatus SvgPathReader::Finish() noexcept {
   if (status_ == SvgPathStatus::kOk && inNumber_) {
     EndNumber();
   }
-  // The data may not end partway through a command, on a command that has
-  // received no numbers, or on a comma.
+  // It is an error if the data ends within a command, after a command letter
+  // that needs numbers, or after a comma.
   if (status_ == SvgPathStatus::kOk && (argumentCount_ != 0 || commaPending_ || !satisfied_)) {
     Fail();
   }
@@ -94,9 +94,9 @@ void SvgPathReader::Fail() noexcept {
   errorOffset_ = bytes_;
 }
 
-// The two flags of an arc are each a single 0 or 1, and nothing need come
-// between one of them and what follows it: "a1 1 0 011 1" ends at (1, 1). So
-// the path reader does not parse them as numbers.
+// Each of an arc's two flags is a single 0 or 1, and needs no separator after
+// it: "a1 1 0 011 1" ends at (1, 1). So the path reader does not parse a flag
+// as a number.
 bool SvgPathReader::WantsFlag() const noexcept {
   return (command_ == 'A' || command_ == 'a') && (argumentCount_ == 3 || argumentCount_ == 4);
 }
@@ -110,7 +110,7 @@ void SvgPathReader::Take(char c) noexcept {
     if (status_ != SvgPathStatus::kOk) {
       return;
     }
-    // `c` is not part of the number, so the code below examines it afresh.
+    // `c` is not part of the number, so the code below examines it.
   }
   if (IsSvgSpace(c)) {
     return;
@@ -133,7 +133,7 @@ void SvgPathReader::Take(char c) noexcept {
     return;
   }
   if (StartsNumber(c)) {
-    // A number must belong to a command, and to one that takes numbers.
+    // A number must belong to a command that needs numbers.
     if (command_ == 0 || ArgumentsOf(command_) == 0) {
       Fail();
       return;
@@ -145,8 +145,8 @@ void SvgPathReader::Take(char c) noexcept {
     return;
   }
   const int arguments = ArgumentsOf(c);
-  // A command may not come before the previous one has all its numbers, nor
-  // after a comma, and the first command must be a move.
+  // A command may not follow a comma or an incomplete command, and the first
+  // command must be a move.
   if (arguments < 0 || argumentCount_ != 0 || commaPending_ || !satisfied_ || (command_ == 0 && c != 'M' && c != 'm')) {
     Fail();
     return;
@@ -203,8 +203,8 @@ Point SvgPathReader::Rounded(Place place) noexcept {
   return {.x = FixedOf(place.x, clamped_), .y = FixedOf(place.y, clamped_)};
 }
 
-// After an outline is closed, the next command that draws, other than a move,
-// begins a new outline where the closed one began.
+// After a closed subpath, a command that draws begins a new subpath where the
+// closed one began.
 void SvgPathReader::BeginDrawing() noexcept {
   if (needsMove_) {
     sink_->MoveTo(Rounded(start_));
@@ -249,8 +249,9 @@ void SvgPathReader::Emit() noexcept {
     }
     case 'c':
     case 's': {
-      // The short form's first control point mirrors the second control point
-      // of the cubic before it, or is the current point if there was none.
+      // The first control point of the shorthand form mirrors the second
+      // control point of the previous command, if that was a cubic curve.
+      // Otherwise it is the current point.
       const bool full = core::AsciiLower(command_) == 'c';
       const Place control1 = full ? PlaceAt(0, relative) : (lastCurve_ == Curve::kCubic ? Mirrored() : current_);
       const Place control2 = PlaceAt(full ? 2 : 0, relative);
@@ -275,7 +276,7 @@ void SvgPathReader::Emit() noexcept {
       break;
     }
     case 'a': {
-      // The path reader ignores the minus sign of a radius written with one.
+      // SVG uses the absolute value of a radius.
       const Fixed radiusX = FixedOf(arguments_[0], clamped_);
       const Fixed radiusY = FixedOf(arguments_[1], clamped_);
       const Place to = PlaceAt(5, relative);
@@ -286,7 +287,7 @@ void SvgPathReader::Emit() noexcept {
       break;
     }
     default:  // 'z'
-      // Closing an outline that has just been closed draws nothing.
+      // Closing a closed subpath again draws nothing.
       if (!needsMove_) {
         sink_->Close();
       }

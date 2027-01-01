@@ -9,16 +9,16 @@
 
 namespace bn::draw {
 
-// What a style sheet contained that the sheet reader did not parse. Dropped()
-// has one bit for each kind that the sheet reader encountered.
+// The parts of a style sheet that the sheet reader skips. Dropped() has one bit
+// for each kind that the sheet contained.
 enum class SvgSheetDropped : std::uint8_t {
-  kSelector = 1U << 0U,  // A selector other than a class or an element's name: its rule is skipped.
-  kAtRule = 1U << 1U,    // An `@` rule, such as `@media` or `@import`: skipped, with its block.
-  kTooLong = 1U << 2U,   // Selectors, or a declaration, too long to hold: that rule, or that declaration, is skipped.
-  kUnended = 1U << 3U,   // The sheet ended inside a rule, a comment or a string: what was not finished is lost.
+  kSelector = 1U << 0U,  // A rule with a selector other than a class or an element's name.
+  kAtRule = 1U << 1U,    // An `@` rule, such as `@media` or `@import`, with its block.
+  kTooLong = 1U << 2U,   // A rule whose selectors, or a declaration whose name or value, are too long.
+  kUnended = 1U << 3U,   // The unfinished part of a sheet that ended inside a rule, a comment, or a string.
 };
 
-// What a selector matches.
+// A selector, which matches elements by class or by name.
 struct SvgSelector {
   enum class Kind : std::uint8_t {
     kClass,    // `.name`: an element with `name` among its classes.
@@ -32,60 +32,49 @@ struct SvgSelector {
 // One item that SvgSheetReader reports from a style sheet.
 struct SvgSheetToken {
   enum class Kind : std::uint8_t {
-    kNone,         // Nothing yet: the text ran out.
-    kSelector,     // A rule begins, or continues, with this selector. Every selector of a rule comes before any
-                   // of its declarations.
+    kNone,         // No item: the text ran out.
+    kSelector,     // A selector of a rule. All of a rule's selectors come before its declarations.
     kDeclaration,  // The rule sets `property` to `value`.
-    kRuleEnd,      // The rule is over.
+    kRuleEnd,      // The rule ends.
   };
 
   Kind kind = Kind::kNone;
   SvgSelector selector;
-  // In lowercase, because CSS treats a property's name the same in any case.
+  // In lowercase, because CSS ignores the case of a property's name.
   std::string_view property;
-  // As written, `!important` included, but without the whitespace around it.
+  // The value as written, including any `!important`, but without comments or
+  // surrounding white space.
   std::string_view value;
 };
 
-// Parses the text of an SVG file's own style sheet, the contents of a
-// `<style>` element: as much of CSS as the drawings in books use.
+// Parses the style sheet in an SVG file's `<style>` element, which the caller
+// supplies in pieces of any size, split anywhere. docs/svg.md (Style sheets)
+// describes the part of CSS that it supports.
 //
-// In every sheet inside a drawing in the books, every selector is a class,
-// `.st0`, or an element's name, `path`, and the sheets set only a handful of
-// properties. So this reader parses rules whose selectors are each one of
-// those, and reports the declarations of each rule as they are written. The
-// caller decides which of them matter and what they mean. The sheet reader
-// skips a whole rule that has any other selector, as CSS skips a rule with a
-// selector it does not understand, and it skips an `@` rule too. Dropped()
-// reports what it skipped.
+// Next() reports one item per call: each selector of a rule, each declaration
+// as written, and the end of the rule. The caller decides which declarations
+// matter and what they mean. The sheet reader skips a rule that it does not
+// support, and Dropped() returns the kinds of text that it skipped. No text
+// makes it fail.
 //
-// The text arrives in pieces of any size, split anywhere. The sheet reader
-// skips comments, and also the `<!--` and `-->` that a sheet may be written
-// inside. A comment between words keeps them separate. It parses the
-// declarations of a rule with SvgDeclarationReader.
-//
-// The sheet reader reports one item per call, and holds no more of the sheet
-// than one rule's selectors, in kLongestSelectors bytes, and one declaration.
-// Whatever the text, reading ends with a report of what the sheet reader
-// dropped. The object is 400 bytes on the device.
+// The sheet reader holds the selectors of one rule and one declaration.
 class SvgSheetReader {
  public:
-  // The most bytes of selectors before a rule's `{`. The sheet reader skips a
-  // rule with longer ones, and a declaration that is too long for
-  // SvgDeclarationReader.
+  // The most bytes of selectors before a rule's `{`. SvgDeclarationReader
+  // limits a declaration.
   static constexpr std::size_t kLongestSelectors = 128;
 
-  // Consumes text from the front of `text` until it has an item to report,
-  // and returns the item in `token`. Returns how many bytes it consumed, which
-  // may be none when it still has an item to report from text it consumed
-  // before. Call it until the text is used up and `token` holds nothing.
+  // Parses `text` up to the next item, stores the item in `token`, and returns
+  // the number of bytes consumed. That can be 0, because one byte can complete
+  // several items. Call this until it has consumed the text and `token` is
+  // kNone.
   [[nodiscard]] std::size_t Next(std::string_view text, SvgSheetToken& token) noexcept;
 
-  // Signals the end of the sheet, and drops anything begun and not finished.
+  // Ends the sheet, and drops an unfinished rule.
   void Finish() noexcept;
 
-  // One bit of SvgSheetDropped for each kind of content the sheet reader
-  // skipped.
+  // Returns one bit of SvgSheetDropped for each kind of text that the sheet
+  // reader skipped.
   std::uint8_t Dropped() const noexcept { return dropped_; }
 
  private:
@@ -96,34 +85,35 @@ class SvgSheetReader {
     kSkipping,      // Skipping the block of a rule.
   };
 
-  // Handles one byte, and returns true if there is an item to report. Outside
-  // a rule's declarations, Take() handles comments, and passes everything else
-  // to Byte().
+  // Each function handles one byte, and returns whether `token` has an item to
+  // report. Take() calls TakeInRule() for a byte inside a rule. For any other
+  // byte, it removes comments and then calls Byte().
   bool Take(char c, SvgSheetToken& token) noexcept;
   bool Byte(char c, SvgSheetToken& token) noexcept;
   bool TakeInRule(char c, SvgSheetToken& token) noexcept;
-  // Parses the selectors before a `{`. Returns true if it can parse every one.
+  // Checks the selectors before a `{`. Returns whether the reader supports all
+  // of them.
   bool ReadSelectors() noexcept;
   bool NextSelector(SvgSheetToken& token) noexcept;
   // Reports a declaration, unless it is too long.
   bool Report(const SvgDeclaration& declaration, SvgSheetToken& token) noexcept;
-  // Forgets the text before a rule.
+  // Discards the text before a rule's `{`.
   void ClearSelectors() noexcept;
 
   State state_ = State::kSelectors;
   std::uint8_t dropped_ = 0;
-  // The comments and strings outside a rule's declarations. declarations_
-  // tracks those inside.
+  // Track the comments and strings outside a rule's declarations.
+  // `declarations_` tracks those inside.
   SvgCssComments comments_;
   SvgCssString string_;
-  std::uint32_t blocks_ = 0;  // Blocks open while skipping.
-  bool ruleEnded_ = false;    // The `}` of a rule has arrived, and the sheet reader has yet to report the rule's end.
+  std::uint32_t blocks_ = 0;  // The number of open blocks in kSkipping.
+  bool ruleEnded_ = false;    // Whether the next call must report the end of the rule.
 
   std::array<char, kLongestSelectors> selectors_{};
   std::size_t selectorsSize_ = 0;
   bool selectorsTooLong_ = false;
-  std::size_t telling_ = 0;     // Where the next selector to report begins,
-  std::size_t tellingEnd_ = 0;  // and where the selectors end.
+  std::size_t telling_ = 0;     // The position of the next selector to report.
+  std::size_t tellingEnd_ = 0;  // The end of the selectors.
 
   SvgDeclarationReader declarations_;
   SvgDeclarationReader::Room value_{};

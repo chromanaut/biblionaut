@@ -14,7 +14,7 @@ using bn::draw::TestPattern;
 constexpr std::uint16_t kWidth = 800;
 constexpr std::uint16_t kHeight = 480;
 
-// A whole picture, rendered in one go.
+// A whole picture, rendered in one call.
 struct Picture {
   Picture(std::uint16_t w, std::uint16_t h, std::uint8_t step)
       : width(w), height(h), rowBytes((static_cast<std::size_t>(w) + 7) / 8), bits(rowBytes * h) {
@@ -63,7 +63,7 @@ TEST(TestPattern, HasAFrameAroundTheVeryEdge) {
     EXPECT_TRUE(picture.Black(798, y)) << y;
     EXPECT_TRUE(picture.Black(799, y)) << y;
   }
-  // And it is only two pixels thick.
+  // The frame is two pixels thick.
   EXPECT_FALSE(picture.Black(600, 2));
   EXPECT_FALSE(picture.Black(200, 477));
   EXPECT_FALSE(picture.Black(3, 100));
@@ -76,32 +76,32 @@ TEST(TestPattern, HasAnUnbrokenDiagonalFromTheFirstPixelToTheLast) {
     const int x = (y * (kWidth - 1)) / (kHeight - 1);
     EXPECT_TRUE(picture.Black(x, y)) << y;
     if (y + 1 < kHeight) {
-      // Each row's piece reaches the column where the next row's begins.
+      // Each row's piece extends to the column where the next row's begins.
       const int next = ((y + 1) * (kWidth - 1)) / (kHeight - 1);
       EXPECT_TRUE(picture.Black(next, y)) << y;
     }
   }
-  // Away from the line, the pixels are white: it is a line, not a wedge.
+  // The pixels beside the line are white.
   EXPECT_FALSE(picture.Black(400 + 12, 240));
   EXPECT_FALSE(picture.Black(400 - 12, 240));
 }
 
 TEST(TestPattern, HasMarksThatDistinguishTheCorners) {
   const Picture picture(kWidth, kHeight, 1);
-  // The F: stem, top bar, middle bar, and the gaps that make it an F.
+  // The bars of the F, and the gaps between them.
   EXPECT_TRUE(picture.Black(40, 180));
   EXPECT_TRUE(picture.Black(90, 100));
   EXPECT_TRUE(picture.Black(70, 144));
   EXPECT_FALSE(picture.Black(70, 124));
   EXPECT_FALSE(picture.Black(90, 144));
   EXPECT_FALSE(picture.Black(60, 180));
-  // A solid square in the corner at the end of the first row.
+  // The solid square near the end of the first row.
   EXPECT_TRUE(picture.Black(kWidth - 52, 52));
-  // A hollow one in the corner at the end of the first column.
+  // The hollow square near the end of the first column.
   EXPECT_TRUE(picture.Black(33, kHeight - 71));
   EXPECT_FALSE(picture.Black(52, kHeight - 52));
 
-  // So the picture is not its own mirror image in either direction.
+  // The picture is not symmetric in either direction.
   int differencesAcross = 0;
   int differencesDown = 0;
   for (int y = 0; y < kHeight; y += 3) {
@@ -127,11 +127,11 @@ TEST(TestPattern, HasAStripThatChangesEveryEightyRows) {
 
 TEST(TestPattern, HasPatchesOfSinglePixelDetail) {
   const Picture picture(kWidth, kHeight, 1);
-  // Vertical lines one pixel wide.
+  // Vertical lines.
   EXPECT_TRUE(picture.Black(250, 60));
   EXPECT_FALSE(picture.Black(251, 60));
   EXPECT_TRUE(picture.Black(252, 61));
-  // Horizontal lines one pixel high.
+  // Horizontal lines.
   EXPECT_TRUE(picture.Black(380, 40));
   EXPECT_FALSE(picture.Black(380, 41));
   EXPECT_TRUE(picture.Black(381, 42));
@@ -140,7 +140,7 @@ TEST(TestPattern, HasPatchesOfSinglePixelDetail) {
   EXPECT_FALSE(picture.Black(475, 40));
   EXPECT_FALSE(picture.Black(474, 41));
   EXPECT_TRUE(picture.Black(475, 41));
-  // A quarter of the pixels black, and three quarters.
+  // Dots, with a quarter and three quarters of the pixels black.
   int quarter = 0;
   int threeQuarters = 0;
   for (int dy = 0; dy < 96; ++dy) {
@@ -157,16 +157,13 @@ TEST(TestPattern, ShowsItsStepAndChangesNothingElse) {
   const Picture first(kWidth, kHeight, 1);
   for (std::uint8_t step = 1; step <= TestPattern::kStepCount; ++step) {
     const Picture picture(kWidth, kHeight, step);
-    // As many boxes filled as the step number.
     for (int box = 0; box < TestPattern::kStepCount; ++box) {
       const int x = 60 + (72 * box);
       EXPECT_EQ(picture.Black(x + 24, 324), box < step) << "step " << int{step} << " box " << box;
-      EXPECT_TRUE(picture.Black(x + 1, 301));  // Its outline is always there.
+      EXPECT_TRUE(picture.Black(x + 1, 301));  // Every box has an outline.
     }
-    // The block's stripes, 8 pixels wide, are horizontal on odd steps and
-    // vertical on even ones. Two points one above the other differ when the
-    // stripes are horizontal; two points side by side differ when they are
-    // vertical.
+    // The block's stripes are 8 pixels wide, horizontal in odd steps, and
+    // vertical in even steps.
     const bool above = picture.Black(150, 372 + 4);
     const bool below = picture.Black(150, 372 + 12);
     const bool left = picture.Black(100 + 4, 400);
@@ -185,13 +182,13 @@ TEST(TestPattern, ShowsItsStepAndChangesNothingElse) {
                            picture.bits.begin()))
         << "step " << int{step};
   }
-  // A step number out of range fills nothing more than the boxes there are.
+  // Step 0, which is out of range, fills no box.
   const Picture none(kWidth, kHeight, 0);
   EXPECT_FALSE(none.Black(84, 324));
 }
 
 TEST(TestPattern, StaysWithinAPictureOfAnySize) {
-  // A width that is not a whole number of bytes: the spare bits stay white.
+  // In a row that does not fill its last byte, the spare bits stay white.
   const Picture small(37, 20, 1);
   ASSERT_EQ(small.rowBytes, 5u);
   EXPECT_TRUE(small.Black(36, 10));  // The frame's right edge.
@@ -199,7 +196,7 @@ TEST(TestPattern, StaysWithinAPictureOfAnySize) {
     EXPECT_EQ(small.bits[(static_cast<std::size_t>(y) * 5) + 4] & 0x07U, 0x07U) << y;
   }
 
-  // Rows requested past the bottom come out white.
+  // Rows below the picture are white.
   const TestPattern pattern(37, 20, 1);
   constexpr std::size_t kTenRows = 50;  // Rows 15 to 24, of which the picture has 15 to 19.
   constexpr std::ptrdiff_t kFiveRows = 25;
@@ -212,12 +209,12 @@ TEST(TestPattern, StaysWithinAPictureOfAnySize) {
   pattern.RenderRows(400, beyond);
   EXPECT_TRUE(std::ranges::all_of(beyond, [](std::uint8_t byte) { return byte == 0xFF; }));
 
-  // The other supported panel is a different shape; nothing lands outside it.
+  // The size of the X3's panel.
   const Picture x3(792, 528, 4);
   EXPECT_EQ(x3.rowBytes, 99u);
   EXPECT_TRUE(x3.Black(791, 527));
 
-  // An empty band receives nothing, whatever the picture's size.
+  // An empty band.
   std::vector<std::uint8_t> nothing;
   TestPattern(0, 0, 1).RenderRows(0, nothing);
   TestPattern(800, 480, 1).RenderRows(0, nothing);

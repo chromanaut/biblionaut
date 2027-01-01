@@ -13,8 +13,8 @@ namespace bn::draw {
 
 namespace {
 
-// Returns the text without the `<!--` and `-->` that a sheet may be written
-// inside, however many of them stand at its front.
+// Returns the text without any `<!--` and `-->` at its front. A sheet may be
+// inside such marks, which hide it from programs that do not know `<style>`.
 std::string_view WithoutMarks(std::string_view text) noexcept {
   constexpr std::string_view kOpen = "<!--";
   constexpr std::string_view kClose = "-->";
@@ -37,8 +37,7 @@ bool BeginsName(char c) noexcept {
 
 bool InName(char c) noexcept { return BeginsName(c) || core::IsAsciiDigit(c); }
 
-// Parses one selector, if it is a kind this reader supports: a class or an
-// element's name.
+// Parses one selector. Returns false if it is not a class or an element's name.
 bool ReadSelector(std::string_view text, SvgSelector& selector) noexcept {
   text = core::TrimAsciiSpace(text);
   SvgSelector read;
@@ -85,9 +84,10 @@ bool SvgSheetReader::Take(char c, SvgSheetToken& token) noexcept {
   }
   const SvgCssComments::Found found = comments_.Take(c, string_.Open());
   if (found.ended && state_ == State::kSelectors && selectorsSize_ > 0) {
-    // A comment may separate the dot from a class name, as in `./**/a`.
-    // Keep it from joining parts of a name, `<!--` or `-->`. The two
-    // hyphens count as name characters unless they end a complete mark.
+    // CSS allows a comment between the dot and the name of a class, as in
+    // `./**/a`. Elsewhere, removing a comment must not join two names, or two
+    // parts of a `<!--` or a `-->`, so a space replaces it. A hyphen counts as
+    // part of a name unless it ends a complete mark.
     const char last = selectors_[selectorsSize_ - 1];
     const bool joinsMark = (last == '<' && c == '!') || (last == '!' && c == '-') || (last == '-' && c == '>');
     if (joinsMark || (InName(last) && InName(c) && !WithoutMarks({selectors_.data(), selectorsSize_}).empty())) {
@@ -95,7 +95,7 @@ bool SvgSheetReader::Take(char c, SvgSheetToken& token) noexcept {
     }
   }
   if (found.slash) {
-    // On its own a `/` ends nothing, so it produces no item to report.
+    // A `/` never completes an item.
     static_cast<void>(Byte('/', token));
   }
   return found.byte && Byte(c, token);
@@ -106,7 +106,7 @@ bool SvgSheetReader::TakeInRule(char c, SvgSheetToken& token) noexcept {
   if (c != '}' || !declarations_.AtTopLevel()) {
     return declarations_.Take(c, value_, declaration) && Report(declaration, token);
   }
-  // The rule ends, and its last declaration with it.
+  // The `}` also ends the last declaration, which needs no semicolon.
   state_ = State::kSelectors;
   ClearSelectors();
   if (declarations_.Finish(value_, declaration) && Report(declaration, token)) {
@@ -121,8 +121,8 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
   switch (state_) {
     case State::kSelectors:
       if (string_.Take(c)) {
-        // Part of selectors that this reader does not support; kept, so that
-        // the sheet reader reports them as dropped.
+        // No supported selector contains a string. The code below keeps the
+        // byte, so that ReadSelectors() rejects the rule.
       } else if (c == '{') {
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
@@ -135,9 +135,8 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
         blocks_ = 1;
         return false;
       } else if (c == ';') {
-        // An `@` rule with no block, such as `@import`, ends here. After any
-        // other text, a semicolon is part of selectors that this reader does
-        // not support.
+        // An `@` rule without a block, such as `@import`, ends here. In any
+        // other text the semicolon makes the selectors invalid.
         const std::string_view written = WithoutMarks({selectors_.data(), selectorsSize_});
         if (!written.empty() && written.front() == '@') {
           dropped_ |= std::to_underlying(SvgSheetDropped::kAtRule);
@@ -145,7 +144,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
           return false;
         }
       } else if (c == '}') {
-        // A `}` with no rule open: the text before it is not a rule.
+        // No rule is open, so the text before this `}` is not a rule.
         ClearSelectors();
         return false;
       }
@@ -172,7 +171,7 @@ bool SvgSheetReader::Byte(char c, SvgSheetToken& token) noexcept {
       return false;
 
     case State::kTelling:
-      // The sheet reader consumes nothing until it has reported every selector.
+      // Next() consumes nothing until it has reported every selector.
     case State::kDeclarations:
       // TakeInRule() handles these.
       return false;
@@ -205,7 +204,7 @@ bool SvgSheetReader::ReadSelectors() noexcept {
     }
     rest.remove_prefix(comma + 1);
   }
-  // The sheet reader reports them from where the marks before them end.
+  // Skip the marks that WithoutMarks() removed.
   telling_ = static_cast<std::size_t>(written.data() - selectors_.data());
   tellingEnd_ = telling_ + written.size();
   return true;
@@ -220,7 +219,7 @@ bool SvgSheetReader::NextSelector(SvgSheetToken& token) noexcept {
   const std::size_t comma = rest.find(',');
   const std::size_t length = comma == std::string_view::npos ? rest.size() : comma;
   telling_ += comma == std::string_view::npos ? rest.size() : comma + 1;
-  // ReadSelectors() already parsed each one when the `{` arrived.
+  // This cannot fail, because ReadSelectors() has checked every selector.
   static_cast<void>(
       ReadSelector(std::string_view(rest.begin(), rest.begin() + static_cast<std::ptrdiff_t>(length)), token.selector));
   token.kind = SvgSheetToken::Kind::kSelector;

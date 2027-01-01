@@ -20,7 +20,7 @@ namespace {
 constexpr std::array<std::uint8_t, 8> kSignature = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
 // The longest chunk that PNG allows.
 constexpr std::uint32_t kLongestChunk = 0x7FFFFFFF;
-// The longest palette, and the most alpha values that `tRNS` can assign to it.
+// The most bytes and the most entries of a palette.
 constexpr std::uint32_t kMostPaletteBytes = 768;
 constexpr std::size_t kMostEntries = 256;
 
@@ -35,19 +35,19 @@ bool Is(std::span<const std::uint8_t, 4> name, const Name& wanted) noexcept {
   return std::equal(name.begin(), name.end(), wanted.begin());
 }
 
-// A chunk's name is four letters, each uppercase or lowercase.
+// Returns whether a chunk's name is four ASCII letters, as PNG requires.
 bool IsName(std::span<const std::uint8_t, 4> name) noexcept {
   const std::string_view letters = core::TextOf(name);
   return std::ranges::all_of(letters, core::IsAsciiLetter);
 }
 
-// A chunk whose name begins with an uppercase letter is critical: a decoder
-// must understand it to read the picture.
+// Returns whether a decoder must understand the chunk to read the picture. The
+// name of such a chunk begins with an uppercase letter.
 bool IsCritical(std::span<const std::uint8_t, 4> name) noexcept {
   return core::IsAsciiCapital(core::TextOf(name).front());
 }
 
-// Whether a kind of picture may have samples of `depth` bits.
+// Returns whether PNG allows samples of `depth` bits in this kind of picture.
 bool DepthAllowed(PngColour colour, std::uint8_t depth) noexcept {
   switch (colour) {
     case PngColour::kGray:
@@ -67,16 +67,16 @@ bool HeaderAllowed(const PngHeader& header) noexcept {
          header.height <= PngReader::kMaxSide && DepthAllowed(header.colour, header.depth);
 }
 
-// A sample of `depth` bits, fewer than 8, from a row: the one at `index`,
-// counting from the most significant bits of the row's first byte.
+// Returns sample `index` of a row whose samples have `depth` bits, fewer than
+// 8. The first sample is in the most significant bits of the first byte.
 std::uint8_t PackedSample(std::span<const std::uint8_t> row, std::size_t index, unsigned depth) noexcept {
   const std::size_t bit = index * depth;
   const std::size_t shift = std::size_t{8} - depth - (bit & 7U);
   return static_cast<std::uint8_t>((static_cast<unsigned>(row[bit >> 3U]) >> shift) & ((1U << depth) - 1U));
 }
 
-// The predictor of PNG's fourth filter: whichever of the bytes to the
-// left, above, and above to the left is nearest to left + above - corner.
+// The predictor of PNG's Paeth filter. Returns the byte to the left, above, or
+// above to the left (`corner`) that is nearest to left + above - corner.
 std::uint8_t Paeth(std::uint8_t left, std::uint8_t above, std::uint8_t corner) noexcept {
   const int guess = int{left} + int{above} - int{corner};
   const int toLeft = std::abs(guess - int{left});
@@ -239,7 +239,7 @@ bool PngReader::Fill(std::span<std::uint8_t> dst) noexcept {
 bool PngReader::ReadSignature() noexcept {
   std::array<std::uint8_t, kSignatureBytes> bytes{};
   if (!Fill(bytes)) {
-    // A file too short to have a signature is not a picture.
+    // A file that is shorter than the signature is not a PNG.
     return status_ == PngStatus::kTruncated ? Fail(PngStatus::kNotPng) : false;
   }
   if (bytes != kSignature) {
@@ -274,13 +274,12 @@ bool PngReader::StartChunk() noexcept {
     stage_ = Stage::kDataStart;
     return true;
   } else if (Is(name, kEndName)) {
-    // The end, before any of the picture's data.
+    // The file has no `IDAT` chunk.
     return Fail(PngStatus::kTruncated);
   } else if (Is(name, kPaletteName)) {
-    // Only a palette picture uses its palette. A color picture may suggest a
-    // palette for display with fewer colors, and the PNG reader skips it. The
-    // PNG reader also skips a palette in a gray picture, which should not have
-    // one.
+    // Skips the palette of a picture that is not indexed. In a color picture,
+    // the palette is only a suggestion for displays with few colors. PNG does
+    // not allow a palette in a gray picture.
     if (header_.colour != PngColour::kPalette) {
       chunk_ = Chunk::kOther;
     } else if (seenPalette_ || length == 0 || length % 3 != 0 || length > kMostPaletteBytes) {
@@ -289,10 +288,10 @@ bool PngReader::StartChunk() noexcept {
       chunk_ = Chunk::kPalette;
     }
   } else if (Is(name, kTransparencyName)) {
-    // The PNG reader uses the chunk only if it is the first `tRNS` chunk and
-    // holds what this kind of picture can use. For a palette picture, the chunk
-    // must also come after the palette and hold no more alpha values than the
-    // palette has entries. Otherwise the PNG reader skips the chunk.
+    // Uses only the first valid `tRNS` chunk, and skips any other. The chunk of
+    // an indexed picture must follow the palette, and have no more alpha values
+    // than the palette has entries. A picture with alpha samples has no use for
+    // the chunk.
     bool usable = false;
     if (!seenTransparency_) {
       switch (header_.colour) {
@@ -324,12 +323,14 @@ bool PngReader::StartChunk() noexcept {
 }
 
 bool PngReader::ReadChunkData() noexcept {
-  // In one call, the PNG reader reads all of a chunk that it keeps: the
-  // header is 13 bytes, a palette at most 768 and its alpha values at most
-  // 256. It reads a chunk that it skips through the window, kChunkBytes at a
-  // time. The window is not in use until the picture's data begins. The PNG
-  // reader reads such a chunk only when the caller requests rows, so the
-  // window is there.
+  // One call reads all of a chunk that the reader uses, because StartChunk()
+  // limits the header, a palette, and its alpha values to less than
+  // kChunkBytes. A chunk that the reader skips can be longer, and then takes
+  // several calls.
+  //
+  // Every chunk except the header goes into the inflater's window, which is
+  // free until the picture's data begins. The window is large enough, because
+  // TakeHeader() has checked it.
   const std::size_t take = std::min<std::size_t>(chunkLeft_, kChunkBytes);
   const std::span<std::uint8_t> bytes =
       chunk_ == Chunk::kHeader ? std::span<std::uint8_t>(headerBytes_) : window_.first(take);
@@ -399,6 +400,8 @@ bool PngReader::TakeHeader() noexcept {
     return Finish();
   }
   if (header_.interlaced) {
+    // An interlaced file stores the pixels in seven passes over the picture, so
+    // the reader would have to keep the whole picture to complete its rows.
     return Fail(PngStatus::kInterlaced);
   }
   const std::uint64_t needed = RowBytesFor(header_);
@@ -408,8 +411,8 @@ bool PngReader::TakeHeader() noexcept {
   const auto stride = static_cast<std::size_t>(header_.Stride());
   row_ = rowMemory_.first(stride);
   piece_ = rowMemory_.subspan(stride, static_cast<std::size_t>(needed) - stride);
-  // The distance back to the byte "to the left": the bytes of a whole pixel,
-  // or one byte for a pixel smaller than a byte.
+  // For the filters, the byte "to the left" is the same byte of the previous
+  // pixel, or the previous byte if a pixel is smaller than a byte.
   pixelBytes_ = std::max<std::size_t>(1, (header_.Samples() * header_.depth) / 8U);
   stage_ = Stage::kChunkStart;
   return true;
@@ -438,9 +441,9 @@ void PngReader::TakeTransparency(std::span<const std::uint8_t> bytes) noexcept {
 }
 
 bool PngReader::StartData() noexcept {
-  // zlib's two bytes in front of the compressed data: the compression
-  // method (DEFLATE, with a window of at most 32 KB) and a check on those
-  // bytes. The data must not start from a preset dictionary.
+  // The data begins with zlib's two header bytes. They must specify DEFLATE, a
+  // window of at most 32 KB, and no preset dictionary. As a 16-bit number, they
+  // must be a multiple of 31, which is zlib's check.
   std::array<std::uint8_t, 2> start{};
   std::size_t got = 0;
   while (got < start.size()) {
@@ -472,7 +475,7 @@ bool PngReader::ReadRow() noexcept {
     return Fail(DataFailure());
   }
   if (read == 0) {
-    // The compressed data ended correctly, but before the picture's last row.
+    // The compressed data is valid, but ends before the picture's last row.
     return Fail(PngStatus::kTruncated);
   }
   std::span<const std::uint8_t> bytes = piece_.first(static_cast<std::size_t>(read));
@@ -493,34 +496,34 @@ bool PngReader::ReadRow() noexcept {
 }
 
 void PngReader::Unfilter(std::span<const std::uint8_t> bytes) noexcept {
-  // Each byte takes the place of the one above it. The loops keep what they
-  // refer to in variables of their own, not in the object, from which the
-  // compiler would load it again for each byte.
+  // Until a loop writes row[at], row[at] is the byte above. The loops use local
+  // copies of the members, because the compiler would otherwise load the
+  // members again for each byte.
   const std::span<std::uint8_t> row = row_.subspan(filled_ - 1U, bytes.size());
   const std::size_t pixelBytes = pixelBytes_;
   std::array<std::uint8_t, kMostPixelBytes> left = left_;
   std::size_t k = pixelAt_;
   switch (filter_) {
-    case 1:  // Sub: the difference from the byte to the left.
+    case 1:  // Sub: adds the byte to the left.
       for (std::size_t at = 0; at < bytes.size(); ++at) {
         left[k] = static_cast<std::uint8_t>(bytes[at] + left[k]);
         row[at] = left[k];
         k = k + 1U == pixelBytes ? 0 : k + 1U;
       }
       break;
-    case 2:  // Up: from the byte above.
+    case 2:  // Up: adds the byte above.
       for (std::size_t at = 0; at < bytes.size(); ++at) {
         row[at] = static_cast<std::uint8_t>(bytes[at] + row[at]);
       }
       break;
-    case 3:  // Average: from the mean of the bytes to the left and above.
+    case 3:  // Average: adds the mean of the bytes to the left and above.
       for (std::size_t at = 0; at < bytes.size(); ++at) {
         left[k] = static_cast<std::uint8_t>(bytes[at] + ((unsigned{left[k]} + row[at]) / 2U));
         row[at] = left[k];
         k = k + 1U == pixelBytes ? 0 : k + 1U;
       }
       break;
-    case 4: {  // Paeth: from whichever of left, above and the corner is nearest a guess.
+    case 4: {  // Paeth: adds the predictor.
       std::array<std::uint8_t, kMostPixelBytes> corner = corner_;
       for (std::size_t at = 0; at < bytes.size(); ++at) {
         const std::uint8_t above = row[at];
@@ -532,7 +535,7 @@ void PngReader::Unfilter(std::span<const std::uint8_t> bytes) noexcept {
       corner_ = corner;
       break;
     }
-    default:  // None: the bytes as they are. FinishRow() rejects a filter that PNG does not have.
+    default:  // 0, None: copies the bytes. FinishRow() rejects a filter that PNG does not define.
       std::ranges::copy(bytes, row.begin());
       break;
   }
@@ -554,15 +557,20 @@ bool PngReader::FinishRow() noexcept {
   ++rowsGiven_;
   filled_ = 0;
   if (rowsGiven_ == header_.height) {
-    // The inflater stops reading where the rows end, which may be before the
-    // end of the last data chunk, and so before that chunk's CRC.
+    // The inflater stops where the rows end, which may be before the CRC of the
+    // last data chunk. ReadRest() continues to the end of the data.
     stage_ = Stage::kRest;
   }
   return true;
 }
 
 bool PngReader::ReadRest() noexcept {
-  // The inflater has finished with its window, which holds what is read.
+  // Discards the bytes that it reads, because its only purpose is to make data_
+  // check the CRCs. The window is free, because the inflater has finished.
+  //
+  // The reader does not check zlib's checksum (Adler-32) at the end of the
+  // data. The inflater reads ahead and may already have consumed it, and the
+  // CRCs cover the same bytes.
   const std::ptrdiff_t read = data_.Read(window_.first(kChunkBytes));
   if (read < 0) {
     return Fail(data_.Status());
@@ -575,8 +583,8 @@ bool PngReader::ReadRest() noexcept {
 
 void PngReader::ToGray(std::size_t from, std::span<std::uint8_t> gray) const noexcept {
   const unsigned depth = header_.depth;
-  // From the first of the pixels on, or, where a pixel is smaller than a byte,
-  // from the row's start.
+  // If a pixel is smaller than a byte, pixel `from` may begin inside a byte, so
+  // the loops for such pixels count from the start of the row.
   const std::span<const std::uint8_t> row = row_.subspan(depth < 8 ? 0 : from * pixelBytes_);
   switch (header_.colour) {
     case PngColour::kGray:
@@ -590,8 +598,7 @@ void PngReader::ToGray(std::size_t from, std::span<std::uint8_t> gray) const noe
           gray[x] = hasKey_ && row[x] == key_[0] ? std::uint8_t{255} : row[x];
         }
       } else {
-        // 1, 2 or 4 bits: scaled so that the largest value is white
-        // (multiplied by 255, 85 or 17).
+        // Scales 1, 2, or 4 bits so that the largest value is white.
         const unsigned stretch = 255U / ((1U << depth) - 1U);
         for (std::size_t x = 0; x < gray.size(); ++x) {
           const std::uint8_t sample = PackedSample(row, from + x, depth);
@@ -675,7 +682,7 @@ bool PngReader::Finish() noexcept {
   return false;
 }
 
-// ---- The compressed data, chunk after chunk ----
+// ---- The compressed data, from the `IDAT` chunks ----
 
 void PngReader::DataSource::Start(core::ByteSource& source, std::uint32_t length) noexcept {
   source_ = &source;
@@ -705,7 +712,7 @@ std::ptrdiff_t PngReader::DataSource::Read(std::span<std::uint8_t> dst) noexcept
     return kError;
   }
   if (read == 0) {
-    // The file ends inside the chunk, so the data ends too.
+    // The file ends inside the chunk. There is no CRC to check.
     ended_ = true;
     return 0;
   }
@@ -715,7 +722,7 @@ std::ptrdiff_t PngReader::DataSource::Read(std::span<std::uint8_t> dst) noexcept
 }
 
 bool PngReader::DataSource::NextChunk() noexcept {
-  // The checksum of the chunk that has ended, and the start of the next.
+  // The CRC of the chunk that has ended, and the length and name of the next.
   std::array<std::uint8_t, kChunkSeam> seam{};
   std::size_t got = 0;
   while (got < seam.size()) {
@@ -733,7 +740,7 @@ bool PngReader::DataSource::NextChunk() noexcept {
   }
   const std::span<const std::uint8_t, 4> name = std::span(seam).last<4>();
   if (got < seam.size() || !Is(name, kDataName)) {
-    // The file ends, or a chunk that is not data begins: the data ends.
+    // The data ends where the file ends or another kind of chunk begins.
     ended_ = true;
     return false;
   }

@@ -9,19 +9,18 @@ namespace {
 
 constexpr std::uint8_t kOn = 0;
 constexpr std::uint8_t kSecond = 1;  // A quadratic control point.
-constexpr std::uint8_t kThird = 2;   // One of a cubic curve's two control points.
+constexpr std::uint8_t kThird = 2;   // A cubic control point.
 constexpr std::size_t kMostNumberBytes = 3;
 
-// The position of a read through an outline: how many of its bytes have been
-// read, and the last point read, in units.
+// The position in an outline: the next byte, and the last point, in units.
 struct Cursor {
   std::size_t at = 0;
   std::int32_t x = 0;
   std::int32_t y = 0;
 };
 
-// Reads the number at the cursor. False if the bytes end inside it, or if it
-// has more bytes than a number may have.
+// Reads the number at the cursor. Returns false if the bytes end inside it, or
+// if it is longer than kMostNumberBytes.
 bool ReadNumber(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint32_t& number) noexcept {
   number = 0;
   for (std::size_t i = 0; i < kMostNumberBytes; ++i) {
@@ -38,15 +37,13 @@ bool ReadNumber(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint32
   return false;
 }
 
-// Undoes the folding of a number: an even number n becomes n / 2, and an odd
-// number n becomes -(n + 1) / 2.
+// Returns the signed number that a folded number represents.
 constexpr std::int32_t Unfolded(std::uint32_t folded) noexcept {
   const auto half = static_cast<std::int32_t>(folded / 2U);
   return (folded & 1U) == 0 ? half : -half - 1;
 }
 
-// Reads the point at the cursor and its kind, and moves the cursor's point to
-// it.
+// Reads the point at the cursor, and its kind.
 bool ReadPoint(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint8_t& kind) noexcept {
   std::uint32_t across = 0;
   std::uint32_t up = 0;
@@ -65,25 +62,24 @@ bool ReadPoint(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint8_t
 
 constexpr Point PointOf(const Cursor& cursor) noexcept { return {cursor.x * kFixedOne, cursor.y * kFixedOne}; }
 
-// The point halfway between two points. They are in whole units, so their
-// halves are exact.
+// Returns the point halfway between two points. The result is exact, because
+// both are whole units.
 constexpr Point Middle(Point a, Point b) noexcept { return {(a.x + b.x) / 2, (a.y + b.y) / 2}; }
 
-// Reads how many points the contour at the cursor has. False if the bytes end,
-// if the count is more than the remaining bytes can hold at two or more bytes
-// per point, or if it is more than an outline may have after the `sofar` points
-// before it.
+// Reads the number of points of the contour at the cursor, after `sofar` points
+// in earlier contours. Returns false if the remaining bytes cannot hold that
+// many points, or if the outline would have more than kMostPoints.
 bool ReadCount(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint32_t sofar,
                std::uint32_t& count) noexcept {
   return ReadNumber(bytes, cursor, count) && count <= (bytes.size() - cursor.at) / 2 &&
          count <= OutlineReader::kMostPoints - sofar;
 }
 
-// Passes the contour of `count` points at the cursor to the sink, and leaves
-// the cursor after the contour.
+// Passes the contour of `count` points at the cursor to the sink, and moves the
+// cursor past it.
 bool TellContour(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint32_t count, PathSink& sink) noexcept {
-  // A first pass finds the contour's first and last points, which determine
-  // where it begins.
+  // The first pass checks the points, and finds the first and the last, which
+  // determine where the contour begins.
   Cursor end = cursor;
   Point first;
   Point last;
@@ -102,10 +98,9 @@ bool TellContour(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint3
   if (firstKind == kThird) {
     return false;
   }
-  // A second pass passes its lines and curves to the sink. The contour begins
-  // at its first point if that point is on the curve; otherwise at its last
-  // point if that one is on the curve, and the pass then skips the last point;
-  // and otherwise halfway between the two.
+  // The second pass calls the sink. The contour begins at its first point if
+  // that point is on the curve, or else at its last point if that is on the
+  // curve. If neither is, the contour begins halfway between them.
   Cursor walk = cursor;
   std::uint32_t left = count;
   std::uint8_t kind = kOn;
@@ -120,7 +115,7 @@ bool TellContour(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint3
     start = Middle(first, last);
   }
   sink.MoveTo(start);
-  // Each point was read once already, so reading it again cannot fail.
+  // ReadPoint() cannot fail here, because the first pass read the same points.
   while (left > 0) {
     (void)ReadPoint(bytes, walk, kind);
     --left;
@@ -129,9 +124,9 @@ bool TellContour(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint3
       continue;
     }
     if (kind == kSecond) {
-      // One curve for each quadratic control point: to the on-curve point after
-      // it, to halfway to the next quadratic control point, or to the contour's
-      // start.
+      // Each quadratic control point makes one curve. The curve ends at the
+      // next point if that is on the curve, halfway to the next point if that
+      // is a quadratic control point, or at the contour's start.
       Point control = PointOf(walk);
       for (;;) {
         if (left == 0) {
@@ -152,8 +147,8 @@ bool TellContour(std::span<const std::uint8_t> bytes, Cursor& cursor, std::uint3
       }
       continue;
     }
-    // A cubic curve: this control point, a second cubic control point, and the
-    // on-curve point where the curve ends, or the contour's start.
+    // A cubic curve needs a second control point, and ends at the point after
+    // that, or at the contour's start.
     const Point control1 = PointOf(walk);
     if (left == 0) {
       return false;

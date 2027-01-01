@@ -17,11 +17,8 @@
 #include "png_builder.h"
 #include "source_fakes.h"
 
-// These tests pass `PngReader` PNG files of every kind of picture, which the
-// test makes with zlib. They compare the rows that `PngReader` returns with the
-// gray that each pixel should have, which png_builder.h computes from the
-// picture's samples one pixel at a time. Then they pass it files damaged in
-// each way that `PngReader` checks for.
+// png_builder.h makes the files for these tests with zlib, and computes the
+// expected gray of each pixel from the picture's samples (PlainGray()).
 
 namespace {
 
@@ -39,8 +36,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
-// Keeps every row it receives, and checks that the rows arrive in order and
-// whole, each from its left to its right.
+// Keeps every row, and checks that the parts of the rows arrive in order
+// without gaps.
 class Rows final : public RowPieceSink {
  public:
   void RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uint8_t> gray) noexcept override {
@@ -58,7 +55,7 @@ class Rows final : public RowPieceSink {
 
   std::uint32_t width = 0;
   std::uint32_t count = 0;
-  std::uint32_t across = 0;  // How much of the next row has arrived.
+  std::uint32_t across = 0;  // How many pixels of the current row have arrived.
   Bytes pixels;
 };
 
@@ -75,13 +72,11 @@ struct Reading {
   bool transparent = false;
 };
 
-// Reads `file` a step at a time from a source that returns `piece` bytes from
-// each call, with `rowBytes` of room for rows (by default, what the picture
-// needs). Checks every step against `PngReader`'s bound.
+// Reads `file` from a source that returns at most `piece` bytes from each call.
+// `PngReader` has `rowBytes` of memory for rows (if 0, as much as the picture
+// needs). Checks that each step reads at most MostInputPerStep() bytes.
 Reading ReadPng(std::span<const std::uint8_t> file, std::size_t piece = 4096, std::size_t rowBytes = 0) {
   static Bytes window(PngReader::kWindowBytes);
-  // The width for the sink, and the room for rows, come from the file's own
-  // header if it has one.
   std::uint32_t width = 0;
   if (rowBytes == 0) {
     PngReader peek({}, {});
@@ -118,13 +113,13 @@ Reading ReadPng(std::span<const std::uint8_t> file, std::size_t piece = 4096, st
   reading.transparent = reader.Transparent();
   EXPECT_EQ(sink.count, reading.rows);
   EXPECT_EQ(sink.across, 0U) << "part of a row arrived without the rest";
-  // Once it has stopped, it stays stopped.
+  // After the end, a step changes nothing.
   EXPECT_FALSE(reader.Step());
   EXPECT_EQ(reader.Status(), reading.status);
   return reading;
 }
 
-// A picture of the given kind, with random samples.
+// Returns a picture of the given kind with random samples.
 PngPicture RandomPicture(std::mt19937& random, std::uint32_t width, std::uint32_t height, std::uint8_t depth,
                          std::uint8_t colour) {
   PngPicture picture;
@@ -137,8 +132,8 @@ PngPicture RandomPicture(std::mt19937& random, std::uint32_t width, std::uint32_
   for (auto& value : picture.rows) {
     value = static_cast<std::uint8_t>(byte(random));
   }
-  // The bits past the last pixel of a row hold arbitrary values, and the test
-  // leaves them as they are: `PngReader` must not look at them.
+  // The unused bits after the last pixel of a row are also random. `PngReader`
+  // must ignore them.
   return picture;
 }
 
@@ -176,8 +171,8 @@ constexpr std::array<Kind, 15> kEveryKind = {{
 
 constexpr std::array<std::uint8_t, 7> kEveryFilter = {0, 1, 2, 3, 4, 4, 1};
 
-// A random palette of `entries` colors, returned as the chunk holds it and
-// added to `extras` as they keep it.
+// Returns the data of a `PLTE` chunk with `entries` random colors, and adds the
+// colors to `extras`.
 Bytes RandomPalette(std::mt19937& random, std::size_t entries, PngExtras& extras) {
   Bytes chunk;
   std::uniform_int_distribution<int> byte(0, 255);
@@ -215,8 +210,7 @@ TEST(Png, ReadsTheHeaderAloneWithNoMemory) {
   EXPECT_EQ(reader.Header().depth, 8);
   EXPECT_EQ(reader.Header().colour, PngColour::kRgb);
   EXPECT_FALSE(reader.Header().interlaced);
-  // The signature, the header's start, its 13 bytes and its checksum, and
-  // nothing after.
+  // The signature, and the header's start, data, and CRC.
   EXPECT_EQ(source.Taken(), 8U + 8U + 13U + 4U);
   EXPECT_EQ(reader.RowsGiven(), 0U);
 }
@@ -263,9 +257,9 @@ TEST(Png, ReversesEachFilterOnItsOwn) {
 }
 
 TEST(Png, ReversesEachFilterAcrossThePiecesThatARowArrivesIn) {
-  // Rows of more than two pieces, whose ends fall inside pixels of 3, 6 and 8
-  // bytes: a filter refers to the pixel before from one piece to the next, and
-  // to the row above in the bytes that the row has not reached yet.
+  // `PngReader` decodes each of these rows in at least three pieces. Some
+  // pieces end inside a pixel of 3, 6, or 8 bytes, so the filters need the
+  // previous pixel, in this row and the row above, from an earlier piece.
   std::mt19937 random = Repeatable(21);
   for (const Kind kind : kEveryKind) {
     PngPicture sized;
@@ -318,7 +312,7 @@ TEST(Png, CompositesWhatIsNotOpaqueOverWhite) {
   picture.height = 1;
   picture.depth = 8;
   picture.colour = 4;
-  picture.rows = {0, 255, 0, 0, 100, 128};  // Black, opaque; black, fully transparent; 100 at half.
+  picture.rows = {0, 255, 0, 0, 100, 128};  // Opaque black, transparent black, and 100 at half opacity.
   const std::array<std::uint8_t, 1> none = {0};
   const Reading reading = ReadPng(bn::test::PngFor(picture, none));
   EXPECT_EQ(reading.pixels, (Bytes{0, 255, bn::test::PlainOverWhite(100, 128)}));
@@ -332,7 +326,7 @@ TEST(Png, UsesAGrayOrColorThatMarksTransparentPixels) {
       continue;
     }
     PngPicture picture = RandomPicture(random, 16, 4, kind.depth, kind.colour);
-    // The key is the first pixel's samples, so that some pixel has it.
+    // The key is the color of the first pixel, so at least one pixel matches.
     PngExtras extras;
     extras.hasKey = true;
     Bytes chunk;
@@ -350,8 +344,8 @@ TEST(Png, UsesAGrayOrColorThatMarksTransparentPixels) {
 }
 
 TEST(Png, ComparesAKeyOfSixteenBitsWhole) {
-  // Two pixels whose high bytes match the key's: only the pixel that matches
-  // the whole key is transparent.
+  // The high bytes of both pixels match the key, but only one pixel matches all
+  // of it.
   PngPicture picture;
   picture.width = 2;
   picture.height = 1;
@@ -369,7 +363,7 @@ TEST(Png, AppliesAlphasToAPalettesEntries) {
     const PngPicture picture = RandomPicture(random, 20, 6, depth, 3);
     PngExtras extras;
     const Bytes palette = RandomPalette(random, std::size_t{1} << depth, extras);
-    // Alphas for some of the entries, not all.
+    // Only some of the entries have an alpha value.
     extras.alphas.resize(std::max<std::size_t>(1, extras.palette.size() / 2));
     std::uniform_int_distribution<int> byte(0, 255);
     for (auto& alpha : extras.alphas) {
@@ -402,7 +396,8 @@ TEST(Png, SkipsTransparencyItCannotUse) {
   picture.rows[0] = 7;
   const std::array<std::uint8_t, 1> none = {0};
   const PngExtras plain;
-  // The wrong length for a gray picture; and a second chunk after a good one.
+  // A chunk of the wrong length for a gray picture, and then a second chunk
+  // after a valid one.
   Reading reading = ReadPng(bn::test::PngFor(picture, none, {{"tRNS", Bytes{0, 7, 0}}}));
   EXPECT_EQ(reading.pixels, bn::test::PlainGray(picture, plain));
   EXPECT_EQ(reading.passedOver, 1U);
@@ -413,8 +408,7 @@ TEST(Png, SkipsTransparencyItCannotUse) {
   reading = ReadPng(bn::test::PngFor(picture, none, {{"tRNS", Be16({7})}, {"tRNS", Be16({9})}}));
   EXPECT_EQ(reading.pixels, bn::test::PlainGray(picture, keyed));
   EXPECT_EQ(reading.passedOver, 1U);
-  // Alphas before the palette arrives, and more alphas than the palette has
-  // entries.
+  // Alphas before the palette, and more alphas than the palette has entries.
   PngPicture indexed = RandomPicture(random, 5, 2, 1, 3);
   PngExtras extras;
   const Bytes palette = RandomPalette(random, 2, extras);
@@ -422,7 +416,7 @@ TEST(Png, SkipsTransparencyItCannotUse) {
   EXPECT_EQ(reading.pixels, bn::test::PlainGray(indexed, extras));
   EXPECT_EQ(reading.passedOver, 2U);
   EXPECT_FALSE(reading.transparent);
-  // Alphas for an alpha picture.
+  // A `tRNS` chunk in a picture with alpha samples.
   const PngPicture alpha = RandomPicture(random, 5, 2, 8, 4);
   reading = ReadPng(bn::test::PngFor(alpha, none, {{"tRNS", Be16({0})}}));
   EXPECT_EQ(reading.pixels, bn::test::PlainGray(alpha, plain));
@@ -470,28 +464,27 @@ TEST(Png, RejectsMoreEmptyDataChunksInARowThanAnEncoderWouldWrite) {
   PngFile file;
   file.Header(20, 20, 8, 0).Data(stream, 10, PngReader::kMaxEmptyChunksInARow + 1).End();
   EXPECT_EQ(ReadPng(file.Bytes()).status, PngStatus::kBadData);
-  // An empty chunk first, then data.
+  // One empty chunk before the data is valid.
   PngFile first;
   first.Header(20, 20, 8, 0).Add("IDAT", std::span<const std::uint8_t>()).Data(stream).End();
   EXPECT_EQ(ReadPng(first.Bytes()).status, PngStatus::kOk);
 }
 
 TEST(Png, KeepsAStepWithinItsBoundForDataInOneByteChunks) {
-  // The most input that a step can be made to read: data one byte to a chunk,
-  // with the most empty chunks between, and a picture whose rows are long
-  // enough for a step to request all it may from the inflater.
+  // Chunks of one byte, with the most empty chunks between them, give each byte
+  // of data its largest cost. The rows are longer than kRowBytesPerStep.
   std::mt19937 random = Repeatable(9);
   const PngPicture picture = RandomPicture(random, 3000, 3, 8, 2);
   const std::array<std::uint8_t, 1> none = {0};
-  // Stored, not compressed: a byte of data is a byte of the row.
+  // Level 0 stores the data, so each byte of it is a byte of a row.
   const Bytes stream = bn::test::ZlibStream(bn::test::FilterPngRows(picture, none), 0);
   PngFile file;
   file.Header(3000, 3, 8, 2).Data(stream, 1, PngReader::kMaxEmptyChunksInARow).End();
   const Reading reading = ReadPng(file.Bytes(), 4096);
   ASSERT_EQ(reading.status, PngStatus::kOk);
   EXPECT_EQ(reading.pixels, bn::test::PlainGray(picture, PngExtras{}));
-  // Within the bound, and not far within it: a step requests 1 KB, and each
-  // byte of stored data costs 37 bytes of the file here.
+  // The step must come near what this file allows. Each byte of a row costs 37
+  // bytes of the file: the byte itself, and three chunk boundaries of 12 bytes.
   EXPECT_LE(reading.mostTakenInAStep, PngReader::MostInputPerStep());
   EXPECT_GT(reading.mostTakenInAStep, PngReader::kRowBytesPerStep * 36);
 }
@@ -514,7 +507,7 @@ TEST(Png, RejectsInterlacedRowsButReadsTheirHeader) {
   EXPECT_TRUE(reading.headerKnown);
   EXPECT_TRUE(reading.header.interlaced);
   EXPECT_EQ(reading.rows, 0U);
-  // When the caller requests no rows, the header is all there is to read.
+  // Without a sink, the reading succeeds.
   PngReader reader({}, {});
   bn::core::MemoryByteSource source(file);
   EXPECT_EQ(reader.Read(source, nullptr), PngStatus::kOk);
@@ -524,8 +517,7 @@ TEST(Png, RejectsInterlacedRowsButReadsTheirHeader) {
 TEST(Png, RejectsWhatIsNotAPng) {
   EXPECT_EQ(ReadPng(Bytes{}, 4096, 1).status, PngStatus::kNotPng);
   EXPECT_EQ(ReadPng(Bytes{0x89, 'P', 'N', 'G'}, 4096, 1).status, PngStatus::kNotPng);
-  // Any byte of the signature changed, including the line ends, which a copy
-  // made as text would change.
+  // A signature with any one byte changed.
   for (std::size_t at = 0; at < 8; ++at) {
     Bytes file = PngFile().Header(1, 1, 8, 0).Bytes();
     file[at] = static_cast<std::uint8_t>(file[at] ^ 0x20U);
@@ -552,10 +544,11 @@ TEST(Png, RejectsAHeaderPngDoesNotAllow) {
   Bytes filtered = PngHeaderBytes(1, 1, 8, 0);
   filtered[11] = 1;
   EXPECT_EQ(status(filtered), PngStatus::kBadHeader);
-  // A header of the wrong length, and a first chunk that is not a header.
+  // A header of the wrong length, and another chunk before the header.
   EXPECT_EQ(status(Bytes(12, 1)), PngStatus::kBadHeader);
   EXPECT_EQ(ReadPng(PngFile().Add("tEXt", {'a'}).Header(1, 1, 8, 0).Bytes(), 4096, 1).status, PngStatus::kBadHeader);
-  // The largest side that PNG allows is accepted.
+  // `PngReader` accepts a header with the largest side, and then has no memory
+  // for the rows.
   EXPECT_EQ(status(PngHeaderBytes(0x7FFFFFFF, 1, 1, 0)), PngStatus::kNoRoom);
 }
 
@@ -570,8 +563,7 @@ TEST(Png, RejectsAChunkThePictureNeedsWithAWrongChecksum) {
   EXPECT_EQ(ReadPng(PngFile().Add("IHDR", header, true).Bytes(), 4096, 1).status, PngStatus::kBadChecksum);
   EXPECT_EQ(ReadPng(PngFile().Add("IHDR", header).Add("PLTE", palette, true).Data(stream).End().Bytes()).status,
             PngStatus::kBadChecksum);
-  // `PngReader` finds the data's checksum wrong only once it has read the
-  // chunk, and by then it has returned the rows made from that data.
+  // The first of two data chunks has a wrong CRC.
   PngFile spoiled;
   spoiled.Add("IHDR", header).Add("PLTE", palette);
   spoiled.Add("IDAT", std::span(stream).first(stream.size() / 2), true);
@@ -622,13 +614,13 @@ TEST(Png, RejectsChunksPngDoesNotAllow) {
   PngFile ancillary;
   ancillary.Header(1, 1, 8, 0).Add("abcd", {1}).Add("vpAg", {1, 2});
   EXPECT_EQ(status(ancillary), PngStatus::kOk);
-  // A chunk longer than any chunk may be.
+  // A chunk longer than PNG allows.
   Bytes huge = PngFile().Header(1, 1, 8, 0).Bytes();
   bn::test::PutBe32(huge, 0x80000000U);
   huge.insert(huge.end(), {'t', 'E', 'X', 't'});
   EXPECT_EQ(ReadPng(huge, 4096, 4096).status, PngStatus::kBadChunk);
-  // And a data chunk after the first that claims such a length: `PngReader`
-  // finds it when it reaches the chunk, which is before the picture's last row.
+  // A data chunk that is also too long, after a valid data chunk with half of
+  // the data.
   std::mt19937 random = Repeatable(19);
   const PngPicture picture = RandomPicture(random, 100, 20, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};
@@ -642,9 +634,8 @@ TEST(Png, RejectsChunksPngDoesNotAllow) {
 }
 
 TEST(Png, ReadsDataOnlyFromConsecutiveDataChunks) {
-  // The data split by another chunk, which PNG does not allow: the data ends
-  // where the other chunk begins, and `PngReader` reads none of that chunk as
-  // data.
+  // A text chunk splits the data, which PNG does not allow. The data ends where
+  // the text chunk begins.
   std::mt19937 random = Repeatable(20);
   const PngPicture picture = RandomPicture(random, 60, 30, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};
@@ -667,7 +658,7 @@ TEST(Png, ReportsAPictureThatEndsTooSoon) {
   const Bytes stream = bn::test::ZlibStream(bn::test::FilterPngRows(picture, none), 0);
   const Bytes whole = PngFile().Header(40, 40, 8, 2).Data(stream, 1000).End().Bytes();
   const Bytes expected = bn::test::PlainGray(picture, PngExtras{});
-  // Cut anywhere: inside the header, between chunks, inside the data.
+  // The file is empty, or ends inside the data.
   for (std::size_t length = 0; length + 40 < whole.size(); length += 97) {
     const Bytes cut(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(length));
     const Reading reading = ReadPng(cut, 4096, 8192);
@@ -676,13 +667,13 @@ TEST(Png, ReportsAPictureThatEndsTooSoon) {
     EXPECT_LT(reading.rows, 40U);
     EXPECT_TRUE(std::equal(reading.pixels.begin(), reading.pixels.end(), expected.begin())) << length;
   }
-  // Data that is a whole stream, but of too few rows.
+  // The compressed data is complete, but has one row too few.
   const Reading shorter = ReadPng(PngFile().Header(40, 41, 8, 2).Data(stream).End().Bytes());
   EXPECT_EQ(shorter.status, PngStatus::kTruncated);
   EXPECT_EQ(shorter.rows, 40U);
-  // The end, before any data.
+  // `IEND` comes before any data.
   EXPECT_EQ(ReadPng(PngFile().Header(1, 1, 8, 0).End().Bytes(), 4096, 4096).status, PngStatus::kTruncated);
-  // All the rows, and no end after them: that is a whole picture.
+  // A file without `IEND` is valid if it has every row.
   const Bytes noEnd = PngFile().Header(40, 40, 8, 2).Data(stream, 1000).Bytes();
   EXPECT_EQ(ReadPng(noEnd).status, PngStatus::kOk);
 }
@@ -693,8 +684,8 @@ TEST(Png, RejectsDataPngDoesNotAllow) {
   const std::array<std::uint8_t, 1> none = {0};
   Bytes filtered = bn::test::FilterPngRows(picture, none);
   const Bytes stream = bn::test::ZlibStream(filtered);
-  // zlib's own two bytes: another method, a window too large, a check that
-  // fails, a dictionary.
+  // zlib's header with another method, a window that is too large, a wrong
+  // check, and a preset dictionary.
   for (const auto& [first, second] :
        std::vector<std::pair<std::uint8_t, std::uint8_t>>{{0x79, 0x9C}, {0x88, 0x98}, {0x78, 0x9D}, {0x78, 0xBB}}) {
     Bytes changed = stream;
@@ -703,12 +694,11 @@ TEST(Png, RejectsDataPngDoesNotAllow) {
     EXPECT_EQ(ReadPng(PngFile().Header(10, 10, 8, 0).Data(changed).End().Bytes()).status, PngStatus::kBadData)
         << int{first} << " " << int{second};
   }
-  // A DEFLATE block of a type that does not exist.
+  // A DEFLATE block of an undefined type.
   Bytes broken = stream;
   broken[2] = 0x07;
   EXPECT_EQ(ReadPng(PngFile().Header(10, 10, 8, 0).Data(broken).End().Bytes()).status, PngStatus::kBadData);
-  // A row with a filter that PNG does not have: `PngReader` returns the rows
-  // before it.
+  // The fifth row has a filter that PNG does not define.
   filtered[(picture.Stride() + 1) * 4] = 5;
   const Reading reading = ReadPng(PngFile().Header(10, 10, 8, 0).Data(bn::test::ZlibStream(filtered)).End().Bytes());
   EXPECT_EQ(reading.status, PngStatus::kBadData);
@@ -726,22 +716,23 @@ TEST(Png, ReportsWhenItHasNoRoomForThePicture) {
   header.depth = 16;
   header.colour = PngColour::kRgba;
   const std::uint64_t needed = PngReader::RowBytesFor(header);
-  // The row, and as much again with its filter byte.
+  // The row, and a piece as long as the row and its filter byte.
   EXPECT_EQ(needed, 800U + 801U);
   EXPECT_EQ(ReadPng(file, 4096, needed - 1).status, PngStatus::kNoRoom);
   EXPECT_EQ(ReadPng(file, 4096, needed).status, PngStatus::kOk);
-  // A row longer than a step reads needs a kilobyte besides.
+  // For a longer row, the piece is kRowBytesPerStep.
   header.depth = 8;
   header.width = 3840;
   EXPECT_EQ(PngReader::RowBytesFor(header), 16384U);
-  // A row with fewer bytes than pixels passes its gray on in pieces.
+  // A row that has more pixels than bytes needs no more memory, because
+  // `PngReader` passes its grays to the sink in pieces.
   header.width = 100;
   header.depth = 1;
   header.colour = PngColour::kGray;
   EXPECT_EQ(PngReader::RowBytesFor(header), 13U + 14U);
   header.depth = 3;
   EXPECT_EQ(PngReader::RowBytesFor(header), 0U);
-  // Without a whole window.
+  // A window that is one byte too small.
   Bytes small(PngReader::kWindowBytes - 1);
   Bytes rows(needed);
   PngReader reader(small, rows);
@@ -790,34 +781,32 @@ TEST(Png, ReadsOnePictureAfterAnother) {
 }
 
 TEST(Png, ChecksEveryChunkOfItsDataAfterItsLastRow) {
-  // The inflater stops reading where it has the last row, before the end of
-  // the data, so `PngReader` reads the rest of the data itself.
   std::mt19937 random = Repeatable(21);
   const PngPicture picture = RandomPicture(random, 30, 10, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};
   const Bytes stream = bn::test::ZlibStream(bn::test::FilterPngRows(picture, none));
   const Bytes expected = bn::test::PlainGray(picture, PngExtras{});
-  // The data in one chunk, with a wrong CRC.
+  // The only data chunk has a wrong CRC.
   PngFile one;
   one.Header(30, 10, 8, 0).Add("IDAT", stream, true).End();
   Reading reading = ReadPng(one.Bytes());
   EXPECT_EQ(reading.status, PngStatus::kBadChecksum);
   EXPECT_EQ(reading.pixels, expected);
-  // zlib's checksum alone in the last chunk, which has a wrong CRC.
+  // The last data chunk, which holds only zlib's checksum, has a wrong CRC.
   PngFile last;
   last.Header(30, 10, 8, 0).Add("IDAT", std::span(stream).first(stream.size() - 4));
   last.Add("IDAT", std::span(stream).last(4), true).End();
   reading = ReadPng(last.Bytes());
   EXPECT_EQ(reading.status, PngStatus::kBadChecksum);
   EXPECT_EQ(reading.pixels, expected);
-  // A chunk of data after the end of the compressed data, with a wrong CRC.
+  // A data chunk after the end of the compressed data has a wrong CRC.
   PngFile after;
   after.Header(30, 10, 8, 0).Data(stream).Add("IDAT", {1, 2, 3}, true).End();
   reading = ReadPng(after.Bytes());
   EXPECT_EQ(reading.status, PngStatus::kBadChecksum);
   EXPECT_EQ(reading.pixels, expected);
-  // Among the chunks of data after the rows, a chunk longer than any chunk
-  // may be, and more empty chunks in a row than an encoder would write.
+  // After the rows, a data chunk that is longer than PNG allows, and then too
+  // many empty data chunks.
   Bytes tooLong = PngFile().Header(30, 10, 8, 0).Data(stream).Bytes();
   bn::test::PutBe32(tooLong, 0x80000000U);
   tooLong.insert(tooLong.end(), {'I', 'D', 'A', 'T'});
@@ -836,7 +825,7 @@ TEST(Png, ReadsAPictureWholeWhereTheFileEndsInItsDataAfterItsLastRow) {
   const std::array<std::uint8_t, 1> none = {0};
   const Bytes stream = bn::test::ZlibStream(bn::test::FilterPngRows(picture, none));
   const Bytes whole = PngFile().Header(30, 10, 8, 0).Data(stream).Bytes();
-  // Without the chunk's CRC, and without zlib's checksum before it too.
+  // The file ends before the chunk's CRC, or before zlib's checksum.
   for (const std::size_t less : {4UL, 8UL}) {
     const Bytes cut(whole.begin(), whole.end() - static_cast<std::ptrdiff_t>(less));
     const Reading reading = ReadPng(cut);
@@ -846,10 +835,9 @@ TEST(Png, ReadsAPictureWholeWhereTheFileEndsInItsDataAfterItsLastRow) {
 }
 
 TEST(Png, ReadsNothingAfterItsData) {
-  // `PngReader` reads the rest of the data after the last row, here 500 bytes
-  // more than the rows hold, and after the data only the start of the next
-  // chunk, which tells it that the data has ended: that chunk is not one that
-  // PNG allows, and its body is missing.
+  // The data has 500 bytes more than the rows need. `PngReader` also reads the
+  // start of the next chunk, to find the end of the data. It must not reject
+  // that chunk, although the chunk's name is not valid and its data is missing.
   std::mt19937 random = Repeatable(18);
   const PngPicture picture = RandomPicture(random, 10, 3, 8, 0);
   const std::array<std::uint8_t, 1> none = {0};

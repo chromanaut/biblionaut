@@ -5,79 +5,64 @@
 
 #include "draw/svg_path.h"
 
-// A glyph's outline, as a fonts image stores it (draw/font.h): the shape that a
-// font draws a letter with, independent of size, for letters that the painter
-// fills when they are needed, so that the image need not store them as pictures
-// (draw/letter.h).
+// The format of a glyph's outline in a fonts image (docs/fonts.md, Outlines,
+// for letters larger than text). LetterPainter (draw/letter.h) draws from it.
 //
-// An outline is its contours, each a closed sequence of points, as a font file
-// has them. A point is either on the curve or a control point that a curve is
-// pulled towards: one quadratic control point between two on-curve points makes
-// a quadratic curve, and two cubic control points make a cubic curve. Two
-// consecutive quadratic control points imply an on-curve point halfway between
-// them that is not stored, as in TrueType fonts; a contour may begin with a
-// quadratic control point. Coordinates are in the font's units, x to the right
-// and y up from the baseline.
+// An outline consists of closed contours, and a contour of points. A point is
+// on the curve, or is a quadratic or a cubic control point. As in TrueType, two
+// consecutive quadratic control points imply a point on the curve halfway
+// between them, and a contour may begin with a quadratic control point.
+// Coordinates are in the font's units, with y up from the baseline.
 //
-// The format. Numbers are integers, stored seven bits per byte from the lowest
-// bits up, with the top bit set in every byte of a number except the last, and
-// at most three bytes per number. A number that may be negative is folded
-// first: a number n that is not negative becomes 2n, and a negative number n
-// becomes 2(-n) - 1.
-//
-//   contours        how many contours there are
+//   contours        the number of contours
 //   for each contour:
-//     points        how many points it has
+//     points        the number of its points
 //     for each point:
-//       across      how far right of the previous point it is, folded,
-//                   times four, plus its kind in the low two bits: 0 on the
-//                   curve, 1 a quadratic control point, 2 a cubic control
-//                   point
-//       up          how far above the previous point it is, folded
+//       across      the folded distance to the right of the previous point,
+//                   times four, plus the kind of the point: 0 on the curve,
+//                   1 a quadratic control point, 2 a cubic control point
+//       up          the folded distance above the previous point
 //
-// The first point of the first contour is relative to (0, 0), and the first
-// point of each later contour is relative to the last point of the contour
-// before it. An empty outline has nothing to draw.
-//
-// The bytes are not trusted. OutlineReader rejects an outline that is shorter
-// than its counts require, has a number of more than three bytes or a point of
-// none of the three kinds, has more than kMostPoints points, or has cubic
-// control points other than in pairs followed by an on-curve point (or the
-// contour's end). It clamps each coordinate of a point that lies further than
-// kMostUnit from (0, 0) in either direction to that limit.
+// A number has one to three bytes of seven bits each, the lowest bits first,
+// with the top bit set in every byte except the last. Folding makes a distance
+// positive: n becomes 2n, and -n becomes 2n - 1. The first point of the outline
+// is relative to (0, 0), and the first point of each later contour is relative
+// to the last point of the previous contour.
 
 namespace bn::draw {
 
-// The bounding box of an outline's points, in units: every point lies from
-// `left` to `right` horizontally and from `bottom` to `top` vertically. The
-// points include the control points, which a curve does not go beyond.
+// The bounding box of an outline's points, in units. It includes the control
+// points, so the curves are inside it too.
 struct OutlineBox {
-  bool any = false;  // False for an outline with no points; the other members are then 0.
+  bool any = false;  // Whether the outline has points. If not, the other members are 0.
   std::int32_t left = 0;
   std::int32_t bottom = 0;
   std::int32_t right = 0;
   std::int32_t top = 0;
 };
 
+// Reads outlines. Both functions accept any bytes, and treat an empty outline
+// as a glyph with nothing to draw.
 class OutlineReader {
  public:
-  // The most points an outline may have, over all its contours.
+  // The most points in all the contours of an outline.
   static constexpr std::uint32_t kMostPoints = 1024;
-  // The furthest a point may be from (0, 0), either way.
+  // The limit of a coordinate, in units. The reader clamps coordinates to it.
   static constexpr std::int32_t kMostUnit = 32767;
 
-  // Passes the outline to `sink`: for each contour that has points, its start,
-  // its lines and curves, and its close. A unit is kFixedOne, and y goes up.
-  // False if the bytes are not a valid outline; by then the sink may have
-  // received part of one. It reads each byte at most twice, and makes no more
-  // calls to the sink than the number of points plus twice the number of
-  // contours.
+  // Passes the lines and curves of each contour to `sink`, with kFixedOne for a
+  // unit. Returns false if the bytes are not a valid outline, or have more than
+  // kMostPoints points. The sink may have received a part of the outline by
+  // then. Cubic control points are valid only in pairs. A pair must follow a
+  // point on the curve, and precede another such point or end the contour.
+  //
+  // Tell() reads each byte at most twice, and calls the sink at most once for
+  // each point and twice for each contour.
   [[nodiscard]] static bool Tell(std::span<const std::uint8_t> outline, PathSink& sink) noexcept;
 
-  // Computes the bounding box of the outline's points, and how many points it
-  // has. False if the bytes are shorter than their counts require, or hold
-  // more points than an outline may have. It does not check whether the curves
-  // are stored validly: Tell() checks that.
+  // Computes the bounding box and the number of the outline's points. Returns
+  // false in the same cases as Tell(), except that it does not check the order
+  // of the control points.
   [[nodiscard]] static bool Measure(std::span<const std::uint8_t> outline, OutlineBox& box,
                                     std::uint32_t& points) noexcept;
 };

@@ -9,13 +9,13 @@ namespace {
 
 constexpr int kWayBits = 30;
 constexpr std::int64_t kWayOne = 1073741824;
-// The largest miter limit that the stroker uses, which keeps the limit's square
-// in range: a miter that long belongs to a corner of a thousandth of a turn.
+// The largest miter limit that the stroker uses, so that the limit's square
+// fits. Only a corner of less than a thousandth of a turn has a longer miter.
 constexpr Fixed kLongestMiter = 16777216;
 
 std::int64_t Size(std::int64_t value) noexcept { return value < 0 ? -value : value; }
 
-// The direction from one point to another, and the distance between them.
+// The direction from one point to another, in 2^30ths, and the distance.
 struct Between {
   std::int64_t x = 0;
   std::int64_t y = 0;
@@ -25,7 +25,7 @@ struct Between {
 Between Measure(Point from, Point to) noexcept {
   std::int64_t x = std::int64_t{to.x} - from.x;
   std::int64_t y = std::int64_t{to.y} - from.y;
-  // Shift them down until their squares can be added.
+  // Shift both down until the sum of their squares fits.
   int shift = 0;
   while (Size(x) >= 2147483648 || Size(y) >= 2147483648) {
     x = ShiftDown(x, 1);
@@ -54,7 +54,7 @@ void Stroker::Begin(PathSink& out, const StrokeStyle& style, Progress* progress)
   style_.miterLimit = std::clamp<Fixed>(style.miterLimit, kFixedOne, kLongestMiter);
   half_ = std::max<Fixed>(style.width, 0) / 2;
 
-  // A pattern with a negative length, or with no length at all, is no pattern.
+  // A pattern with a negative length, or with a sum of 0, makes a solid stroke.
   const std::uint8_t count = std::min<std::uint8_t>(style.dashCount, StrokeStyle::kMostDashes);
   std::int64_t sum = 0;
   bool negative = false;
@@ -107,12 +107,13 @@ void Stroker::Close() noexcept {
 
 void Stroker::EndClosedPart() noexcept {
   if (inPiece_ && pieceFromStart_) {
-    // A subpath drawn whole from its start, or a dash that covers all of it,
-    // has a corner there, not ends.
+    // The piece begins where the subpath does, and reaches its end, so the
+    // subpath has a corner there and no ends.
     PieceEnd(true);
   } else if (startHeld_ && inPiece_ && pieceHasLine_) {
-    // The dash that reaches the end of the subpath and the dash that the
-    // subpath began with are one dash, with a corner between them.
+    // The dash that reaches the subpath's end and the dash at its start are one
+    // dash, with a corner between them. SVG 2's algorithm gives each dash an
+    // end there, but rsvg-convert and Skia join the two, as this code does.
     JoinHeldStart();
   } else {
     PieceEnd(false);
@@ -130,14 +131,14 @@ void Stroker::StartPart(Point at) noexcept {
   pieceFromStart_ = false;
   startHeld_ = false;
   if (dashed_) {
-    // Where in the pattern the subpath begins.
     std::int64_t into = style_.dashOffset % dashCycle_;
     if (into < 0) {
       into += dashCycle_;
     }
     dashIndex_ = 0;
     dashLeft_ = style_.dashes[0];
-    // A dash of no length at the very start counts as a dash, and is drawn.
+    // A dash without length at the very start counts as a dash, and becomes a
+    // dot.
     while (into > 0 && into >= dashLeft_) {
       into -= dashLeft_;
       dashIndex_ = static_cast<std::uint8_t>((dashIndex_ + 1) % dashTotal_);
@@ -192,8 +193,8 @@ bool Stroker::Continue() noexcept {
 }
 
 void Stroker::DashStep(Progress& part) noexcept {
-  // Keep the original start and direction across pauses. Recomputing them
-  // from a rounded dash end would move later dashes.
+  // Keep the line's start and direction across pauses. A direction computed
+  // again from a rounded dash end would move the later dashes.
   const Way& way = segmentWay_;
   const auto along = [this, &way](std::int64_t distance) noexcept {
     return Point{.x = Clamp32(current_.x + ShiftDown(way.x * distance, kWayBits), clamped_),
@@ -204,7 +205,6 @@ void Stroker::DashStep(Progress& part) noexcept {
   const Point to = part.to;
   while (true) {
     if (dashLeft_ == 0) {
-      // A dash or a gap ends here, and the next begins.
       if (dashOn_) {
         DashEnd();
       }
@@ -213,7 +213,6 @@ void Stroker::DashStep(Progress& part) noexcept {
       dashOn_ = !dashOn_;
       if (dashOn_) {
         if (dashesBegun_ == kMostDashesPerOutline) {
-          // The rest is solid.
           dashesCut_ = true;
           dashed_ = false;
           PieceBegin(from);
@@ -258,9 +257,9 @@ void Stroker::DashEnd() noexcept {
     PieceEnd(false);
     return;
   }
-  // The dash that the subpath began with. Whether it begins with an end or
-  // with a corner depends on how the subpath ends, so the stroker holds its
-  // beginning: the piece of its first line, and the end or corner before it.
+  // The subpath began with this dash. Hold the dash's first line, because the
+  // end of the subpath determines whether the dash begins with an end or with a
+  // corner.
   inPiece_ = false;
   startHeld_ = true;
   heldStart_ = {
@@ -289,7 +288,8 @@ void Stroker::JoinHeldStart() noexcept {
   Edge start;
   Join(partStart_, final, heldStart_.way, heldStart_.length, end, start);
   Emit(start, heldStart_.end);
-  // The dash that ends here began with an end of its own.
+  // The start of the dash at the subpath's end is not joined, so it needs an
+  // end.
   const Edge open = Square(pieceStart_, first_.way);
   if (hasLast_) {
     Emit(open, first_.end);
@@ -305,8 +305,8 @@ Stroker::Edge Stroker::Square(Point at, const Way& way) noexcept {
 }
 
 void Stroker::Emit(const Edge& start, const Edge& end) noexcept {
-  // Forwards along the left side and back along the right, the direction in
-  // which every piece winds.
+  // Go forward along the left side and back along the right, so that every
+  // piece winds the same way.
   out_->MoveTo(start.left);
   out_->LineTo(end.left);
   if (end.hasMiddle) {
@@ -322,8 +322,8 @@ void Stroker::Emit(const Edge& start, const Edge& end) noexcept {
 
 void Stroker::PieceLine(Point from, Point to, const Way& way, std::int64_t length) noexcept {
   if (!pieceHasLine_) {
-    // Hold the first line until the stroker knows how the line begins, which
-    // for a subpath that closes it knows only at the subpath's end.
+    // Hold the first line until the stroker knows how it begins. In a subpath
+    // that closes, that is only at the subpath's end.
     pieceHasLine_ = true;
     first_ = {.to = to, .way = way, .length = length, .start = Edge(), .end = Edge()};
     return;
@@ -348,7 +348,7 @@ void Stroker::PieceEnd(bool closing) noexcept {
   inPiece_ = false;
   if (!pieceHasLine_) {
     if (partHasSegment_) {
-      // A subpath, or a dash, with no length.
+      // A dash or a subpath without length.
       Dot(pieceStart_, dashed_ ? segmentWay_ : Way());
     }
     return;
@@ -377,20 +377,19 @@ void Stroker::PieceEnd(bool closing) noexcept {
   Cap(final.to, final.way);
 }
 
-// The two lines' pieces end along the line that bisects the corner, inside it,
-// where their inner sides meet, and square on its outer side, from which the
-// corner's own piece fills the corner out as `join` specifies. The corner's
-// piece winds the same way as the lines' pieces, so Join() emits its points in
-// the order that keeps that winding, and every round edge turns the same way.
+// On the inner side of the corner, the two lines' pieces end on the line that
+// bisects the corner. On the outer side they end square, and the corner's own
+// piece fills the space between them as `join` specifies. Join() emits that
+// piece's points in the order that gives it the same winding as the others.
 void Stroker::Join(Point at, const Line& before, const Way& after, std::int64_t afterLength, Edge& end,
                    Edge& start) noexcept {
   const Way& way = before.way;
   const std::int64_t cross = ShiftDown((way.x * after.y) - (way.y * after.x), kWayBits);
   const std::int64_t dot = ShiftDown((way.x * after.x) + (way.y * after.y), kWayBits);
   if (cross == 0) {
-    // Straight on, or straight back. A round join where the line goes
-    // straight back is half a circle, whatever the stroke's ends are; a miter
-    // there is beyond any limit, and a bevel has nothing to fill.
+    // The outline goes straight on or straight back. A round join at a turn
+    // straight back is half a circle, with any kind of cap. A miter there
+    // exceeds any limit, and a bevel has no area.
     end = Square(at, way);
     start = Square(at, after);
     if (dot < 0 && style_.join == StrokeJoin::kRound) {
@@ -398,8 +397,8 @@ void Stroker::Join(Point at, const Line& before, const Way& after, std::int64_t 
     }
     return;
   }
-  // The outer side of the corner, where the two lines' sides diverge: the left
-  // side of the lines when `side` is 1, the right when it is -1.
+  // The outer side of the corner, where the sides of the two lines diverge:
+  // their left side if `side` is 1, and their right side if it is -1.
   const std::int64_t side = cross < 0 ? 1 : -1;
   const std::int64_t beforeX = side * -way.y;
   const std::int64_t beforeY = side * way.x;
@@ -407,11 +406,12 @@ void Stroker::Join(Point at, const Line& before, const Way& after, std::int64_t 
   const std::int64_t afterY = side * after.x;
   const Point one = Off(at, beforeX, beforeY);
   const Point other = Off(at, afterX, afterY);
-  // 1 + cos of the turn, in 2^30ths. The two lines' sides meet on the bisecting
-  // line, (sum of the directions to the two sides) / (1 + cos turn) half-widths
-  // from the corner: on the inner side, as far back along each line as tan(half
-  // the turn) = |cross| / (1 + cos turn) half-widths, which must be no more
-  // than half of either line.
+  // `room` is 1 + cos(turn), in 2^30ths. The sides of the two lines meet on the
+  // bisecting line, at (sum of the directions to the two sides) / (1 +
+  // cos(turn)) half-widths from the corner. On the inner side, that point is
+  // tan(turn / 2) half-widths back along each line, which is |cross| / (1 +
+  // cos(turn)). That distance must be at most half the length of the shorter
+  // line.
   const std::int64_t room = kWayOne + dot;
   const std::int64_t shortest = std::min<std::int64_t>({before.length, afterLength, 4294967296}) / 2;
   if (room > 0 && half_ * Size(cross) <= shortest * room) {
@@ -425,17 +425,16 @@ void Stroker::Join(Point at, const Line& before, const Way& after, std::int64_t 
     start = Square(at, after);
   }
 
-  const bool ahead = cross < 0;  // Whether `one` comes first around the corner's piece.
+  const bool ahead = cross < 0;  // Whether `one` precedes `other` around the corner's piece.
   out_->MoveTo(at);
   out_->LineTo(ahead ? one : other);
   switch (style_.join) {
     case StrokeJoin::kBevel:
       break;
     case StrokeJoin::kMiter: {
-      // The miter reaches 1 / cos(half the turn) half-widths from the
-      // corner, which is within the limit while (1 + cos turn) times the
-      // limit squared is at least two. Both sides are in 2^30ths, and the
-      // limit in 4,096ths.
+      // The tip of the miter is 1 / cos(turn / 2) half-widths from the corner.
+      // That is within the limit if (1 + cos(turn)) times the square of the
+      // limit is at least two. `room` is in 2^30ths, and the limit in 4,096ths.
       const std::int64_t limit = style_.miterLimit;
       constexpr std::int64_t kTwo = 36028797018963968;  // Two, in 2^30ths times 4,096ths squared: 2^55.
       const std::int64_t least = (kTwo + (limit * limit) - 1) / (limit * limit);
@@ -521,7 +520,7 @@ void Stroker::Arc(Point at, const Way& from, Angle turn, std::uint32_t steps) no
   for (std::uint32_t step = 1; step < steps; ++step) {
     const auto angle = static_cast<Angle>((std::uint64_t{turn} * step) / steps);
     const SinCos sc = SinCosOf(angle);
-    // Rotated from x towards -y, the direction in which every round edge turns.
+    // Every round edge rotates from x toward -y.
     const std::int64_t x = ShiftDown((from.x * sc.cos) + (from.y * sc.sin), kUnitBits);
     const std::int64_t y = ShiftDown((from.y * sc.cos) - (from.x * sc.sin), kUnitBits);
     out_->LineTo(Off(at, x, y));

@@ -34,7 +34,8 @@ SvgSizeReader Read(std::string_view file, std::size_t piece = 4096) {
   return size;
 }
 
-// The size as "WIDTHxHEIGHT" in whole pixels, or why there is none.
+// Returns the size as "WIDTHxHEIGHT" in whole pixels, or the reason that the
+// size is not known.
 std::string Natural(const SvgSizeReader& reader) {
   if (!reader.Size().known) {
     return reader.NotSvg() ? "not a drawing" : "not known";
@@ -79,7 +80,7 @@ TEST(SvgSize, IgnoresWhatFollowsTheFirstTag) {
   EXPECT_EQ(Natural(Read("<svg width='5' height='6'><svg width='7' height='x' viewBox='0'/></svg>")), "5x6");
   EXPECT_EQ(Natural(Read("<svg width='5' height='6'/><svg width='7'/>")), "5x6");
   EXPECT_FALSE(Read("<svg width='5' height='6'><rect width='q'/>").BadValue());
-  // A file whose first element is another has no size, even with an `svg` in it.
+  // The first element must be an `svg`, and XML distinguishes the cases.
   EXPECT_EQ(Natural(Read("<html width='5' height='6'><svg width='7' height='8'/></html>")), "not a drawing");
   EXPECT_EQ(Natural(Read("<SVG width='5' height='6'/>")), "not a drawing");
 }
@@ -102,13 +103,13 @@ TEST(SvgSize, KeepsTheLastValidValueAndReportsTheOthers) {
   const SvgSizeReader worse = size("width='5' width='seven' viewBox='0 0 1 2' viewBox='0 0 9'");
   EXPECT_EQ(Natural(worse), "5x10");
   EXPECT_TRUE(worse.BadValue());
-  // The longest value that is read, and one a byte longer.
+  // A value of the longest length, and a value that is one byte longer.
   const std::string spaces(SvgSizeReader::kLongestValue - 1, ' ');
   EXPECT_EQ(Natural(size("height='6' width='" + spaces + "5'")), "5x6");
   const SvgSizeReader tooLong = size("height='6' width='" + spaces + "50' viewBox='0 0 3 2'");
   EXPECT_EQ(Natural(tooLong), "9x6");
   EXPECT_TRUE(tooLong.BadValue());
-  // A value too long is not cut short, and leaves the next one alone.
+  // A value that is too long does not affect the next value.
   EXPECT_EQ(Natural(size("width='" + spaces + "50' height='6' width='8'")), "8x6");
   const SvgSizeReader large = size("viewBox='0 0 9e99 1'");
   EXPECT_TRUE(large.Clamped());

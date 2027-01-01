@@ -9,14 +9,15 @@ namespace {
 // The largest value a Number may have: 2^30, in 1/2^32ths.
 constexpr std::uint64_t kLargest = 4611686018427387904;
 
-// The largest value the part before the point may have: 2^30.
+// The largest value of the part before the point: 2^30.
 constexpr std::uint64_t kLargestWhole = 1073741824;
 
-// Bound both counts so their sum and difference fit a signed 32-bit integer.
+// The limit of `point_` and of `exponent_`, so that their sum and their
+// difference fit 32 bits.
 constexpr std::int32_t kMostPlaces = 1'000'000'000;
 
 // The value of a 1 in each place after the point, in 1/2^48ths: a tenth, a
-// hundredth and so on. Twelve places are more than a Number can resolve.
+// hundredth, and so on. Twelve places are finer than a Number.
 constexpr std::array<std::uint64_t, 12> kPlaces = {28147497671066, 2814749767107, 281474976711, 28147497671,
                                                    2814749767,     281474977,     28147498,     2814750,
                                                    281475,         28147,         2815,         281};
@@ -124,10 +125,10 @@ Number SvgNumber::Value(bool& clamped) const noexcept {
   if (kept_ == 0) {
     return 0;
   }
-  // Move the point while the digits are still decimal. The whole part has
-  // at most ten places in range, and digits_ supplies zeros past the last
-  // digit written. A point before the first digit leaves leading zeros in
-  // the fraction.
+  // Move the point while the digits are still decimal. A number in range has at
+  // most ten digits before the point, and `digits_` has zeros after the last
+  // digit. If the point is before the first digit, the fraction begins with
+  // zeros.
   const std::int32_t point = point_ + (exponentNegative_ ? -exponent_ : exponent_);
   if (point > 10) {
     clamped = true;
@@ -171,9 +172,9 @@ Coefficient CoefficientOf(Number number, bool& clamped) noexcept {
 }
 
 Angle AngleOfDegrees(Number number) noexcept {
-  // A full turn is 360 degrees, or 2^32 in an Angle, and the number is in
-  // 1/2^32ths of a degree. So the angle is the number divided by 360, and
-  // whatever does not fit in 32 bits is whole turns.
+  // A full turn is 360 degrees and 2^32 in an Angle, and the number is in
+  // 1/2^32ths of a degree. So the angle is the number divided by 360. The bits
+  // beyond 32 are whole turns.
   return static_cast<Angle>(static_cast<std::uint64_t>(number / 360));
 }
 

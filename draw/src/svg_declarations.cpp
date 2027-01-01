@@ -56,7 +56,7 @@ SvgCssComments::Found SvgCssComments::Take(char c, bool inString) noexcept {
       break;
   }
   if (c == '/' && !inString) {
-    // It may begin a comment: the next byte decides.
+    // It may begin a comment. The next byte decides.
     place_ = Place::kSlash;
   } else {
     place_ = Place::kOutside;
@@ -68,8 +68,8 @@ SvgCssComments::Found SvgCssComments::Take(char c, bool inString) noexcept {
 bool SvgDeclarationReader::Take(char c, Room& room, SvgDeclaration& read) noexcept {
   const SvgCssComments::Found found = comments_.Take(c, string_.Open());
   if (found.ended && blocks_ == 0) {
-    // A comment separates two words even without whitespace. One at the end of
-    // a value adds nothing to it, so it takes none of the value's room.
+    // A comment separates two words even without white space. A comment at the
+    // end of a value adds no space, which would use a byte of `room`.
     if (!inValue_) {
       nameEnded_ = nameSize_ != 0;
     } else if (valueSize_ > 0 && !core::IsAsciiSpace(room[valueSize_ - 1U]) && !core::IsAsciiSpace(c) && c != ';') {
@@ -77,7 +77,7 @@ bool SvgDeclarationReader::Take(char c, Room& room, SvgDeclaration& read) noexce
     }
   }
   if (found.slash) {
-    // On its own a `/` ends nothing, so there is no declaration to report.
+    // A `/` never ends a declaration, so ignore the result.
     static_cast<void>(TakeByte('/', room, read));
   }
   return found.byte && TakeByte(c, room, read);
@@ -107,10 +107,10 @@ bool SvgDeclarationReader::TakeByte(char c, Room& room, SvgDeclaration& read) no
     return false;
   }
   if (inValue_ && string_.Take(c)) {
-    // Kept as written.
+    // The code below stores a byte of a string as written.
   } else if (c == '{') {
-    // The declaration that the block is in, or the text before the block, is
-    // none that this reader supports. The next declaration follows the block.
+    // Skip a declaration with a block, and any text before a block. The next
+    // declaration follows the block.
     BeginDeclaration();
     blocks_ = 1;
     return false;
@@ -118,7 +118,7 @@ bool SvgDeclarationReader::TakeByte(char c, Room& room, SvgDeclaration& read) no
     if (c == ':') {
       inValue_ = true;
     } else if (c == ';') {
-      // A name with no value: no declaration.
+      // Skip a name without a colon.
       BeginDeclaration();
     } else {
       TakeNameByte(c);

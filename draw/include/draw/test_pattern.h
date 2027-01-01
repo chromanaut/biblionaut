@@ -6,25 +6,22 @@
 
 namespace bn::draw {
 
-// A test picture for a panel, produced a band of rows at a time, the way
-// every picture reaches the panel. Each part of it is there to make one kind
-// of fault visible:
+// Renders a test picture for a panel, a band of rows at a time. Each part of
+// the picture shows a kind of fault:
 //
-//   - a frame around the very edge: a picture that is shifted or cut off;
-//   - a diagonal from the first pixel to the last: rows out of order, or a
-//     band put in the wrong place, breaks the line;
-//   - a strip down the left that changes color every 80 rows;
-//   - a letter F near the first corner, a solid square in the corner along
-//     the first row and a hollow one in the corner down the first column: a
-//     picture that is mirrored or rotated;
-//   - squares of fine lines, checks and dots: bits in the wrong order within
-//     a byte, and how cleanly the panel shows single pixels;
-//   - four boxes, as many filled as the step number, and a block whose
-//     stripes switch direction with each step: a change between one picture
-//     and the next, for refreshes that only redraw what changed.
+//   - The frame at the edge shows if the picture is shifted or cut off.
+//   - The diagonal breaks if rows are out of order, or a band is misplaced.
+//   - The strip at the left changes color every 80 rows, which is the height of
+//     the bands that the pattern viewer sends to the panel.
+//   - The letter F, the solid square, and the hollow square are near three
+//     corners, and show if the picture is mirrored or rotated.
+//   - The squares of fine lines, checks, and dots show if the bits of a byte
+//     are in the wrong order, and how cleanly the panel shows single pixels.
+//   - The four boxes and the striped block change with each step, to test
+//     refreshes that drive only the pixels that change.
 //
-// The pattern is laid out for 800 x 480; at another size, the pattern clips
-// whatever falls outside.
+// The positions are for 800 by 480 pixels. At a smaller size, the picture's
+// edge cuts off some of the parts.
 class TestPattern {
  public:
   // Steps run from 1 to kStepCount.
@@ -33,13 +30,12 @@ class TestPattern {
   constexpr TestPattern(std::uint16_t width, std::uint16_t height, std::uint8_t step) noexcept
       : width_(width), height_(height), step_(step) {}
 
-  // Bytes in one row: a bit per pixel.
+  // Returns the number of bytes in a row, with one bit per pixel.
   constexpr std::size_t RowBytes() const noexcept { return (static_cast<std::size_t>(width_) + 7) / 8; }
 
-  // Renders rows of the picture into `out`, starting at row `firstRow`: as
-  // many complete rows as `out` has room for. In each row the first byte is
-  // the leftmost eight pixels, its top bit the leftmost, and a set bit is
-  // white. Rows past the bottom of the picture come out white.
+  // Renders as many complete rows as fit in `out`, from row `firstRow` on. The
+  // top bit of a row's first byte is the leftmost pixel, and a set bit is
+  // white. Rows below the picture are white.
   void RenderRows(std::uint16_t firstRow, std::span<std::uint8_t> out) const noexcept;
 
  private:

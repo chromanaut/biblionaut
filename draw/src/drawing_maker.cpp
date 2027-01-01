@@ -85,8 +85,8 @@ bool DrawingMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
     }
     canvas = &filler_;
   } else {
-    // As many rows as have their cells and their grays in the memory that is
-    // free once the drawing has been read.
+    // After the end of the source, a band's cells use `afterSource`, and its
+    // grays replace the definitions.
     bandRows_ = static_cast<std::uint32_t>(
         std::min<std::size_t>({CellRows(memory_.afterSource.size(), width), kDefinitionBytes / width, height}));
     if (!spool_.Begin(static_cast<std::int32_t>(width), static_cast<std::int32_t>(height),
@@ -94,7 +94,8 @@ bool DrawingMaker::Make(core::ByteSource& source, std::uint32_t width, std::uint
                       *store)) {
       return false;
     }
-    // The rest of the window, after the chunk index, is free until replay.
+    // The batch uses the memory after the numbers of the chunks' bands.
+    // BeginBand() reuses that memory later, for the replay.
     using Batch = SpoolWriter::Batch;
     static_assert(sizeof(Batch) + alignof(Batch) - 1 <= kWindowBytes - kDefinitionBytes - kMostChunks);
     static_assert(std::is_trivially_destructible_v<Batch>);
@@ -147,8 +148,7 @@ bool DrawingMaker::Step() noexcept {
 
 void DrawingMaker::ReadingStep() noexcept {
   const std::uint64_t started = Now();
-  // The renderer can still have work to do from the last bytes it consumed,
-  // even at the file's end.
+  // At the end of the file, the renderer may still have to draw what it read.
   if (inputAt_ < inputSize_ || renderer_.Pending()) {
     inputAt_ += renderer_.Step(core::TextOf(memory_.input.subspan(inputAt_, inputSize_ - inputAt_)));
     phase_ = Phase::kOutline;
@@ -172,8 +172,8 @@ void DrawingMaker::ReadingStep() noexcept {
 }
 
 void DrawingMaker::OutlineStep() noexcept {
-  // A line that ends a closed subpath can also emit its join and caps.
-  // Leave that much space before asking for the next piece of the stroke.
+  // One call to Continue() can add a line of a stroke with its joins and caps,
+  // so the loop below stops while the batch still has room for them.
   constexpr std::size_t kLines = 32;
   static_assert(kLines + Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd <= SpoolWriter::Batch::kLines);
   if (steps_.path.Overflowed()) {
@@ -234,8 +234,8 @@ void DrawingMaker::FinishStep() noexcept {
 }
 
 bool DrawingMaker::BeginBand() noexcept {
-  // The band's grays replace the definitions, which the renderer has finished
-  // with, and its chunks come back after the record of which band each is in.
+  // The renderer has finished with the definitions, so the band's grays replace
+  // them. The replay buffer is after the numbers of the chunks' bands.
   const std::size_t rows = std::min<std::uint32_t>(bandRows_, height_ - row_);
   phase_ = Phase::kDrawing;
   return BeginFiller(memory_.window.first(rows * width_), memory_.afterSource) &&
@@ -259,7 +259,6 @@ void DrawingMaker::DrawingStep() noexcept {
 
 void DrawingMaker::RowStep() noexcept {
   const std::uint64_t started = Now();
-  // The ditherer works in place.
   const std::span<std::uint8_t> row = gray_.subspan(std::size_t{row_ % bandRows_} * width_, width_);
   if (!ditherer_.Row(row)) {
     Fail(DrawingMakeStatus::kBadSize);

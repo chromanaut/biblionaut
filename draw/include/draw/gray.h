@@ -2,26 +2,24 @@
 
 #include <cstdint>
 
-// How a color, and a color that is not fully opaque, become the gray in
-// which a picture is drawn. Every kind of picture is converted to gray the
-// same way, so that a color looks the same in a drawing as in a photograph.
-// How many grays a panel can show is a separate matter, settled after this.
+// Converts colors and transparency to gray. The PNG, GIF, and SVG readers use
+// GrayOf(), and a JPEG's luma has the same weights, so a color has the same
+// gray in a drawing as in a photograph. The ditherer (draw/dither.h) later
+// reduces the grays to the levels of the panel.
 
 namespace bn::draw {
 
-// A color as the gray it looks, from black (0) to white (255): 0.299 of its
-// red, 0.587 of its green and 0.114 of its blue. These weights are how
-// bright each color looks, and they define a JPEG's gray.
+// Returns the gray that is as bright as a color, from black (0) to white (255):
+// 0.299 of its red, 0.587 of its green, and 0.114 of its blue.
 constexpr std::uint8_t GrayOf(std::uint8_t red, std::uint8_t green, std::uint8_t blue) noexcept {
   return static_cast<std::uint8_t>(((77U * red) + (150U * green) + (29U * blue) + 128U) >> 8U);
 }
 
-// `gray` at opacity `alpha` (255: fully opaque; 0: fully transparent),
-// composited over white paper: how a pixel looks where the page shows
-// through. Rounded to the nearest value, with halves rounded up.
+// Returns `gray` composited over white paper at opacity `alpha`, from 0
+// (transparent) to 255 (opaque). Rounds to the nearest gray, and halves up.
 constexpr std::uint8_t OverWhite(std::uint8_t gray, std::uint8_t alpha) noexcept {
-  // (gray * alpha + 255 * (255 - alpha)) / 255, rounded. Dividing by 255
-  // this way is exact for every value that the two can produce.
+  // (gray * alpha + 255 * (255 - alpha)) / 255, rounded. The shifts divide by
+  // 255 exactly for every gray and alpha.
   const std::uint32_t mixed = (std::uint32_t{gray} * alpha) + (255U * (255U - alpha)) + 128U;
   return static_cast<std::uint8_t>((mixed + (mixed >> 8U)) >> 8U);
 }

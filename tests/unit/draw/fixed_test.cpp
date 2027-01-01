@@ -51,7 +51,7 @@ double Length(Fixed value) { return static_cast<double>(value) / kFixedOne; }
 Coefficient AsFactor(double value) { return static_cast<Coefficient>(std::lround(value * kCoefficientOne)); }
 Fixed AsLength(double value) { return static_cast<Fixed>(std::lround(value * kFixedOne)); }
 
-// Returns how far apart two angles are, the short way around, in radians.
+// Returns the smaller angle between `a` and `radians`, in radians.
 double AngleBetween(Angle a, double radians) {
   const double difference = std::remainder(Radians(a) - radians, 2.0 * std::numbers::pi);
   return std::abs(difference);
@@ -68,8 +68,8 @@ TEST(Fixed, ReturnsSinesAndCosinesAccurateToAFewPartsInAHundredMillion) {
   for (int i = 0; i < 200000; ++i) {
     check(static_cast<Angle>(random()));
   }
-  // The quarter turns, and each side of each, where the calculation changes
-  // from one case to the next.
+  // The quarter turns, and the angles just beside them, where SinCosOf()
+  // switches from one case to the next.
   for (std::uint64_t quarter = 0; quarter < 4; ++quarter) {
     for (const std::int64_t beside : {-2, -1, 0, 1, 2}) {
       check(static_cast<Angle>((quarter * kQuarterTurn) + static_cast<std::uint64_t>(beside)));
@@ -113,7 +113,7 @@ TEST(Fixed, FindsTheAngleOfAPointOfAnySize) {
 }
 
 TEST(Fixed, ReturnsAnAngleForEachAxisAQuarterTurnFromTheLast) {
-  // Each is correct to within a few parts in a hundred million of a turn.
+  // Each angle is correct to within a few parts in a hundred million of a turn.
   constexpr double kNear = 64.0;
   EXPECT_NEAR(static_cast<double>(AngleOf(100, 100)), static_cast<double>(kEighthTurn), kNear);
   EXPECT_NEAR(static_cast<double>(AngleOf(100, 0)), static_cast<double>(kQuarterTurn), kNear);
@@ -121,7 +121,7 @@ TEST(Fixed, ReturnsAnAngleForEachAxisAQuarterTurnFromTheLast) {
   EXPECT_NEAR(static_cast<double>(AngleOf(-100, 0)), 3.0 * kQuarterTurn, kNear);
   EXPECT_NEAR(static_cast<double>(AngleOf(INT32_MAX, INT32_MAX)), static_cast<double>(kEighthTurn), kNear);
   EXPECT_NEAR(static_cast<double>(AngleOf(-INT32_MAX, -INT32_MAX)), 5.0 * kEighthTurn, kNear);
-  // Along the x axis the angle may miss zero by a tiny amount either way.
+  // Along the x axis, the angle may be slightly more or less than zero.
   EXPECT_LT(AngleBetween(AngleOf(0, 100), 0.0), 1e-7);
 }
 
@@ -137,7 +137,7 @@ TEST(Fixed, ComputesSquareRootsRoundedDown) {
   const auto check = [](std::uint64_t value) {
     const std::uint64_t root = SquareRoot(value);
     EXPECT_LE(root * root, value) << value;
-    // The next integer up is too large, or would not fit.
+    // The next integer is too large, or its square would not fit.
     if (root < UINT32_MAX) {
       EXPECT_GT((root + 1) * (root + 1), value) << value;
     }
@@ -179,7 +179,7 @@ TEST(Fixed, ClampsAValueThatIsTooLargeAndSetsTheFlag) {
   clamped = false;
   EXPECT_EQ(Clamp32(INT64_MIN, clamped), kFixedMin);
   EXPECT_TRUE(clamped);
-  // Once set, the flag stays set, so one flag can track a whole calculation.
+  // Clamp32() leaves the flag set.
   EXPECT_EQ(Clamp32(5, clamped), 5);
   EXPECT_TRUE(clamped);
 }
@@ -219,7 +219,8 @@ TEST(Matrix, MultipliesAsMatricesDo) {
     const Real got = AsReal(Multiply(outer, inner, clamped));
     const Real want = Product(AsReal(outer), AsReal(inner));
     ASSERT_FALSE(clamped);
-    // Each factor is correct to a part in a million, each offset to a 4096th.
+    // Each factor is correct to a part in a million, and each offset to a
+    // 4096th.
     ASSERT_NEAR(got.a, want.a, 2e-6);
     ASSERT_NEAR(got.b, want.b, 2e-6);
     ASSERT_NEAR(got.c, want.c, 2e-6);
@@ -257,7 +258,7 @@ TEST(Matrix, ChangesNothingByDefault) {
 
 TEST(Matrix, AppliesTheInnerMatrixFirst) {
   bool clamped = false;
-  // Scales by two, then translates ten along x: not the other way around.
+  // This scales by two, and then translates by ten along x.
   const Matrix both = Multiply(Translation(AsLength(10.0), 0), Scaling(AsFactor(2.0), AsFactor(2.0)), clamped);
   EXPECT_EQ(Apply(both, {.x = AsLength(1.0), .y = AsLength(1.0)}, clamped),
             (Point{.x = AsLength(12.0), .y = AsLength(2.0)}));
@@ -314,7 +315,7 @@ TEST(Matrix, ClampsAProductThatIsTooLargeAndSetsTheFlag) {
 }
 
 TEST(Matrix, DoesNotOverflowAtTheLimits) {
-  // For the sanitizers: every number at its largest, positive and negative.
+  // For the sanitizers: every number is at its positive or negative limit.
   for (const std::int32_t value : {kFixedMax, kFixedMin}) {
     Matrix m;
     m.a = m.b = m.c = m.d = m.e = m.f = value;
@@ -325,8 +326,8 @@ TEST(Matrix, DoesNotOverflowAtTheLimits) {
     EXPECT_TRUE(clamped);
     EXPECT_EQ(LargestScale(m), kFixedMax);
     EXPECT_EQ(LongestStretch(m), kFixedMax);
-    // And with the signs that make each of its two lengths as large as it can
-    // be.
+    // With these signs, the two lengths in LongestStretch() are those of
+    // (0, b - c) and (a - d, 0).
     m.c = m.d = value == kFixedMax ? kFixedMin : kFixedMax;
     EXPECT_EQ(LongestStretch(m), kFixedMax);
   }
@@ -350,8 +351,8 @@ TEST(Matrix, GrowsNoLengthByMoreThanItsLargestScale) {
 }
 
 TEST(Matrix, MeasuresTheMostThatItStretchesALength) {
-  // A turn stretches nothing, whatever the angle, and a scale stretches by its
-  // larger factor, whatever its signs.
+  // A rotation does not change a length, and a scale stretches by its larger
+  // factor, even if a factor is negative.
   std::mt19937 random = Repeatable(7);
   for (int i = 0; i < 2000; ++i) {
     ASSERT_NEAR(Factor(LongestStretch(Rotation(static_cast<Angle>(random())))), 1.0, 4e-6);
@@ -360,8 +361,7 @@ TEST(Matrix, MeasuresTheMostThatItStretchesALength) {
   EXPECT_EQ(LongestStretch(Scaling(AsFactor(3), AsFactor(-0.5))), AsFactor(3));
   EXPECT_EQ(LongestStretch(Scaling(AsFactor(-0.25), AsFactor(0.125))), AsFactor(0.25));
   EXPECT_EQ(LongestStretch(Scaling(0, 0)), 0);
-  // Any matrix: the larger of its two singular values, small factors and the
-  // largest that a matrix holds alike.
+  // For any matrix, the result is the larger of its two singular values.
   double worst = 0;
   for (const double scale : {0.01, 1.0, 6.0, 2047.0}) {
     for (int i = 0; i < 2000; ++i) {

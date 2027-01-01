@@ -7,22 +7,21 @@
 
 namespace bn::draw {
 
-// How reading the tags of a file ended.
+// The result of parsing a file's tags.
 enum class SvgTagStatus : std::uint8_t {
   kOk = 0,
-  kMalformed,   // What follows a `<`, or an attribute's name, is not what XML allows there.
+  kMalformed,   // A tag is not valid XML.
   kUnbalanced,  // An end tag closes an element that was never opened.
   kTruncated,   // The bytes ended inside a tag, or with elements still open.
 };
 
-// The name of a status, for diagnostics: "ok", "malformed", "unbalanced",
-// "truncated".
+// Returns a status's name for diagnostics, such as "malformed".
 const char* SvgTagStatusName(SvgTagStatus status) noexcept;
 
 // One item that SvgTagReader reports from a file's tags.
 struct SvgTagToken {
   enum class Kind : std::uint8_t {
-    kNone,       // Nothing yet: the bytes ran out, or reading has failed.
+    kNone,       // No item: the bytes ran out, or reading has failed.
     kOpen,       // An element begins. `text` is its name.
     kAttribute,  // An attribute of the element begins. `text` is its name.
     kValue,      // A piece of that attribute's value.
@@ -32,88 +31,70 @@ struct SvgTagToken {
   };
 
   Kind kind = Kind::kNone;
-  // A name is complete, and is the tag reader's own copy. A piece of a value or
-  // of text is as much as was available, up to SvgTagReader::kLongestPiece
-  // bytes, and may be any length from one byte up to that. Either remains
-  // valid until the next call to the tag reader.
+  // A complete name, or a piece of a value or of text, which has from one to
+  // SvgTagReader::kLongestPiece bytes. Valid until the next call to the tag
+  // reader.
   std::string_view text;
-  // With kOpened: the element has ended too, because it was written `<a/>`.
+  // With kOpened: the element has no contents and no end tag (`<a/>`). No
+  // kClose follows.
   bool empty = false;
-  // With kValue and kText: the piece is the last bytes of those just
-  // consumed, exactly as written. Otherwise it is something that those bytes
-  // stood for, such as the `&` of `&amp;`.
+  // With kValue and kText: `text` is the last of the bytes just consumed,
+  // exactly as written. If false, `text` is a copy, such as the `&` that
+  // `&amp;` represents.
   bool ofInput = false;
 };
 
-// Parses the tags of an SVG file: as much of XML as a drawing needs, with no
-// more memory than a name.
+// Parses the tags of an SVG file without holding a whole tag in memory.
+// docs/svg.md (A whole file) explains why drawings need their own XML reader.
 //
-// expat, which parses a book's other XML, has to hold a whole tag at once. An
-// SVG file can have a tag of megabytes: the outline of an engraving is one
-// attribute, and so is a picture inside a cover. So this reader passes an
-// attribute's value on in pieces as it arrives, and keeps none of it. The
-// caller supplies the bytes in pieces of any size, split anywhere.
+// The caller supplies the bytes in pieces of any size, split anywhere. Next()
+// reports one item per call, and examines each byte once, unless the caller
+// gives a part of a piece back. Any sequence of bytes ends in a status.
 //
-// It reports one item per call: an element's name, an attribute's name, a
-// piece of a value, the end of an element's attributes, an element's end, or
-// a piece of text. So the caller decides how much work happens at a time, and
-// the tag reader examines each byte once, unless the caller gives a piece back.
+// The reader supports only a part of XML:
 //
-// The XML it supports: elements and attributes, with either kind of quote;
-// `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&apos;` and numeric character
-// references, in values and in text; and CDATA sections. It skips comments,
-// processing instructions and a document type declaration. It does not do the
-// following:
-//
-// - It does not check that an end tag matches its element's name, only that
-//   as many elements are closed as were opened.
-// - It reports a name longer than kLongestName as its first kLongestName
-//   bytes.
-// - An entity it does not know, which a document type declaration can
-//   declare, expands to nothing, and UnknownEntities() counts such entities.
-//   An `&` that begins no entity stands for itself.
-// - It reports a value as written: it does not convert the value's line ends
-//   and tabs to spaces.
-// - It assumes that the bytes are UTF-8, or at least that the tags are ASCII.
-//
-// The tag reader does not trust the bytes. Whatever they are, reading ends
-// with a status. The object is 80 bytes on the device.
+// - It compares the number of end tags with the number of open elements, but
+//   not their names.
+// - It cuts a name to kLongestName bytes.
+// - It decodes the five predefined entities and numeric character references.
+//   It drops any other entity, and UnknownEntities() counts those. If an
+//   `&` does not begin an entity, it reports the `&` unchanged.
+// - It reports the contents of a CDATA section as text. It skips comments,
+//   processing instructions, and a document type declaration.
+// - It does not convert the line ends and tabs in a value to spaces.
+// - It requires the tags to be ASCII or UTF-8.
 class SvgTagReader {
  public:
   static constexpr std::size_t kLongestName = 40;
-  // The maximum number of bytes in a piece of a value or of text. A caller
-  // that consumes only the front of a piece gives the rest back, for the tag
-  // reader to examine again. So this limits what one call examines, however
-  // many bytes the caller passes.
+  // The most bytes in a piece of a value or of text. The tag reader scans
+  // bytes twice if the caller gives them back, so this limits the cost for a
+  // caller that uses only the front of each piece.
   static constexpr std::size_t kLongestPiece = 512;
 
-  // Parses from the front of `bytes` up to the next item to report, puts that
-  // item in `token`, and returns how many bytes it consumed: the rest are for
-  // the next call. If the bytes run out first, it has consumed them all and
-  // `token` is kNone. Once reading has failed, it consumes whatever it is
-  // given and reports nothing.
+  // Parses `bytes` up to the next item, stores the item in `token`, and returns
+  // the number of bytes consumed. Pass the rest in the next call. If the bytes
+  // contain no complete item, consumes them all and sets `token` to kNone. Does
+  // the same after a failure.
   [[nodiscard]] std::size_t Next(std::string_view bytes, SvgTagToken& token) noexcept;
 
-  // Gives back the last `count` bytes of a piece just reported with `ofInput`
-  // set, for the tag reader to report again: for when the caller could use only
-  // the front of the piece. The caller must pass them as the first bytes of
-  // the next call.
+  // Moves the tag reader back by `count` bytes, for a caller that could use only
+  // the front of the piece just reported. The piece must have `ofInput` set. The
+  // caller must begin the next call with those bytes.
   void GiveBack(std::size_t count) noexcept { offset_ -= static_cast<std::uint32_t>(count); }
 
-  // Signals that the bytes have ended.
+  // Ends the file, and returns the final status.
   SvgTagStatus Finish() noexcept;
 
   SvgTagStatus Status() const noexcept { return status_; }
-  // How many bytes the tag reader had read when reading failed.
+  // Returns the offset in the file at which reading failed.
   std::uint32_t ErrorOffset() const noexcept { return errorOffset_; }
-  // How many elements are open.
+  // Returns the number of open elements.
   std::uint32_t Depth() const noexcept { return depth_; }
   std::uint32_t UnknownEntities() const noexcept { return unknownEntities_; }
-  // How many bytes the tag reader has consumed and not given back; and,
-  // counted the same way, where the most recently begun tag starts: the
-  // position of its `<`. A caller that keeps the bytes as they go by can find
-  // an element among them again from that position. Once reading has failed,
-  // the tag reader does not count the bytes it consumes after that.
+  // Offset() returns the number of bytes consumed, minus those that the caller
+  // gave back. It does not count the bytes of calls after a failure.
+  // TagOffset() returns the offset of the `<` of the most recent tag, so a
+  // caller that keeps the bytes can find an element in them again.
   std::uint32_t Offset() const noexcept { return offset_; }
   std::uint32_t TagOffset() const noexcept { return tagOffset_; }
 
@@ -124,9 +105,9 @@ class SvgTagReader {
     kOpenName,            // In the name of an element that begins.
     kInTag,               // Between an element's attributes.
     kEmptySlash,          // After the `/` of `<a/>`.
-    kAttributeName,       //
+    kAttributeName,       // In the name of an attribute.
     kAfterAttributeName,  // Before the `=`.
-    kBeforeValue,         // After it, before the quote.
+    kBeforeValue,         // After the `=`, before the quote.
     kValue,               // Within the quotes.
     kEntity,              // After an `&`.
     kCloseName,           // In the name of an element that ends.
@@ -137,7 +118,7 @@ class SvgTagReader {
     kCData,               // In `<![CDATA[ ... ]]>`.
     kDeclaration,         // In `<!DOCTYPE ... >`.
     kSubsetComment,       // In a comment between the square brackets of a document type.
-    kSubsetInstruction,   // In a processing instruction there.
+    kSubsetInstruction,   // In a processing instruction between those brackets.
   };
 
   std::size_t Give(SvgTagToken::Kind kind, std::string_view text, bool ofInput, std::size_t taken,
@@ -145,20 +126,20 @@ class SvgTagReader {
   std::size_t Fail(SvgTagStatus status, std::size_t taken, std::size_t size) noexcept;
   void AddToName(char c) noexcept;
   std::string_view Name() const noexcept { return {name_.data(), nameSize_}; }
-  // What the entity that the tag reader has read stands for, as bytes in
-  // `entity_`: none if it is not a known entity.
+  // Replaces the entity in `entity_` with the text that it represents, and
+  // returns the length of that text, or 0 if the entity is not known.
   std::size_t Decoded() noexcept;
 
   State state_ = State::kContent;
-  State back_ = State::kContent;  // Where the tag reader found an entity: in text or in a value.
+  State back_ = State::kContent;  // The state to return to after an entity: kContent or kValue.
   SvgTagStatus status_ = SvgTagStatus::kOk;
-  char quote_ = 0;            // The quote a value began with, or the one open in a document type.
-  std::uint8_t matched_ = 0;  // How much of the end of a comment, an instruction or CDATA the tag reader has seen.
+  char quote_ = 0;            // The quote that began the value, or the open quote in a document type.
+  std::uint8_t matched_ = 0;  // The number of characters matched of a delimiter, such as `-->` or `]]>`.
   std::uint8_t nameSize_ = 0;
   std::uint8_t entitySize_ = 0;
-  std::uint8_t nesting_ = 0;  // Square brackets open in a document type.
+  std::uint8_t nesting_ = 0;  // The number of open square brackets in a document type.
   std::array<char, kLongestName> name_{};
-  std::array<char, 12> entity_{};  // An `&` and what follows it, up to the `;`.
+  std::array<char, 12> entity_{};  // An `&` and the characters after it, up to the `;`.
   std::uint32_t depth_ = 0;
   std::uint32_t offset_ = 0;
   std::uint32_t tagOffset_ = 0;

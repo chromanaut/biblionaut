@@ -17,11 +17,10 @@
 #include "draw/flatten.h"
 #include "draw/svg_path.h"
 
-// These tests draw the stroker's pieces with the filler, and compare them with
-// where the stroke should be, which they compute another way. With round
-// corners and ends, a point is in the stroke if it is no further from the
-// outline than half the width. With the other corners and ends, the corner's or
-// end's own shape decides.
+// These tests fill the stroker's pieces with the filler, and compare the
+// picture with the expected stroke. With round corners and ends, a point is in
+// the stroke if it is at most half the width from the outline. For the other
+// corners and ends, each test states the expected shape.
 
 namespace {
 
@@ -65,18 +64,17 @@ StrokeStyle Style(double width, StrokeJoin join, StrokeCap cap) {
   return style;
 }
 
-// A picture to draw the stroke on, white until the stroke is drawn.
+// A picture for the stroke, white at first.
 struct Picture {
   static constexpr std::size_t kSize = 64;
   std::vector<std::uint8_t> gray = std::vector<std::uint8_t>(kSize * kSize, kWhite);
 
-  // How much of a pixel is covered, from 0 to 1.
+  // Returns how much of a pixel is black, from 0 to 1.
   double Cover(std::size_t x, std::size_t y) const { return (kWhite - gray[(y * kSize) + x]) / 255.0; }
 };
 
-// Strokes `parts` (each a list of points, closed if its `closed` is set) and
-// draws the stroke black. Returns the stroker, so that the test can ask it what
-// it found.
+// Strokes `parts` in black, and returns the stroker. A part is a list of
+// points, and is closed if `closed` is set.
 struct Part {
   std::vector<Real> points;
   bool closed = false;
@@ -111,8 +109,9 @@ double DistanceToSegment(Real p, Real a, Real b) {
   return std::hypot(p.x - (a.x + (t * dx)), p.y - (a.y + (t * dy)));
 }
 
-// Returns how much of each pixel should be covered, as `inside` determines it
-// at sixteen by sixteen points in the pixel.
+// Returns the expected coverage of each pixel. Expected() samples sixteen by
+// sixteen points in the pixel, and `inside` returns whether a point is in the
+// stroke.
 template <typename Inside>
 std::vector<double> Expected(Inside inside) {
   constexpr int kTries = 16;
@@ -133,9 +132,8 @@ std::vector<double> Expected(Inside inside) {
   return cover;
 }
 
-// The largest difference between what was drawn and what should have been, the
-// largest difference where the drawing is lighter than it should be, and the
-// mean difference.
+// The differences between a picture and the expected coverage: the largest, the
+// largest at a pixel that is too light, and the mean.
 struct Apart {
   double worst = 0;
   double lighter = 0;
@@ -156,8 +154,8 @@ Apart Compare(const Picture& picture, const std::vector<double>& expected) {
   return apart;
 }
 
-// Returns whether a point is within `half` of any line of an outline: the
-// stroke with round corners and round ends.
+// Returns whether a point is within `half` of any line of an outline, which is
+// the stroke with round corners and round ends.
 bool NearOutline(Real p, const std::vector<Real>& points, double half, bool closed) {
   for (std::size_t i = 0; i + 1 < points.size(); ++i) {
     if (DistanceToSegment(p, points[i], points[i + 1]) <= half) {
@@ -193,7 +191,7 @@ TEST(Stroker, RoundCornersAndEndsCoverEverythingWithinHalfTheWidth) {
 }
 
 TEST(Stroker, ARoundJoinWhereTheOutlineGoesStraightBackIsHalfACircleWhateverTheEnds) {
-  // From 10 to 50 and back to 30, 8 wide: the turn at 50 is the join.
+  // The outline goes from 10 to 50 and back to 30, so the join is at 50.
   const std::vector<Real> points = {{10, 30}, {50, 30}, {30, 30}};
   const auto inBand = [](Real p, double from) { return p.x >= from && p.x <= 50 && p.y >= 26 && p.y <= 34; };
   const auto inCircle = [](Real p, double x) { return std::hypot(p.x - x, p.y - 30) <= 4; };
@@ -206,7 +204,7 @@ TEST(Stroker, ARoundJoinWhereTheOutlineGoesStraightBackIsHalfACircleWhateverTheE
                                 }));
     EXPECT_LT(apart.worst, 0.1) << std::to_underlying(cap);
   }
-  // A miter there is beyond any limit, and a bevel has nothing to fill.
+  // A miter there exceeds any limit, and a bevel has no area.
   for (const StrokeJoin join : {StrokeJoin::kMiter, StrokeJoin::kBevel}) {
     Picture picture;
     Draw(picture, Style(8, join, StrokeCap::kButt), {{.points = points}});
@@ -216,16 +214,15 @@ TEST(Stroker, ARoundJoinWhereTheOutlineGoesStraightBackIsHalfACircleWhateverTheE
 }
 
 TEST(Stroker, AWideStrokeAlongACurveIsAsDarkAsItShouldBeOnBothEdges) {
-  // A circle in the form in which the stroker receives a curve: many short
-  // lines, each turning a little from the one before. The pieces meet without
-  // overlapping, so the inner edge is no darker than the outer.
+  // A flattened circle: many short lines with a small turn between them. The
+  // pieces do not overlap, so they must not darken the inner edge.
   std::vector<Real> points;
   for (int i = 0; i < 64; ++i) {
     const double angle = i * 2 * std::numbers::pi / 64;
     points.push_back({32 + (20 * std::cos(angle)), 32 + (20 * std::sin(angle))});
   }
-  // A point can be nearest only to the line its angle lies in, or to one beside
-  // it.
+  // The nearest line to a point is the line at the point's angle, or a line
+  // next to that.
   const auto near = [&points](Real p, double half) {
     const double angle = std::atan2(p.y - 32, p.x - 32);
     const auto line = static_cast<int>(
@@ -249,10 +246,9 @@ TEST(Stroker, AWideStrokeAlongACurveIsAsDarkAsItShouldBeOnBothEdges) {
 }
 
 TEST(Stroker, StrokesAnOutlineThatCrossesItselfWhereverItGoes) {
-  // Where the stroke goes over itself it is no less black: every piece goes
-  // around the same way, so the pieces add up. Where an edge of the stroke
-  // crosses an edge of the part where it goes over itself, a pixel can come out
-  // darker than it should (see the class comment), and no lighter.
+  // Every piece winds the same way, so the stroke stays black where it crosses
+  // itself. Where edges cross, a pixel can be too dark (the comment on Filler
+  // explains why), but not too light.
   const std::vector<Real> points = {{10, 10}, {54, 54}, {54, 10}, {10, 54}, {32, 5}};
   Picture picture;
   Draw(picture, Style(9, StrokeJoin::kRound, StrokeCap::kRound), {{.points = points, .closed = true}});
@@ -262,9 +258,8 @@ TEST(Stroker, StrokesAnOutlineThatCrossesItselfWhereverItGoes) {
 }
 
 TEST(Stroker, RandomOutlinesWithRoundCornersCoverEverythingWithinHalfTheWidth) {
-  // Random points make outlines that cross themselves and turn sharply between
-  // short lines, where pieces overlap. Pixels there come out darker, and never
-  // lighter.
+  // Random outlines cross themselves and turn sharply between short lines,
+  // where pieces overlap. Pixels there can be too dark, but not too light.
   std::mt19937 random = Repeatable(7);
   std::uniform_real_distribution<double> place(8.0, 56.0);
   std::uniform_real_distribution<double> width(0.5, 12.0);
@@ -286,7 +281,7 @@ TEST(Stroker, RandomOutlinesWithRoundCornersCoverEverythingWithinHalfTheWidth) {
 }
 
 TEST(Stroker, AMiteredCornerIsSquareAndABeveledOneIsCutAcross) {
-  // A right angle, with the outside of its corner toward the top right.
+  // A right angle, with its outer side toward the top right.
   const std::vector<Part> corner = {{.points = {{10, 20}, {40, 20}, {40, 55}}}};
   Picture mitered;
   Draw(mitered, Style(8, StrokeJoin::kMiter, StrokeCap::kButt), corner);
@@ -304,8 +299,8 @@ TEST(Stroker, AMiteredCornerIsSquareAndABeveledOneIsCutAcross) {
 }
 
 TEST(Stroker, BevelsAMiterLongerThanTheLimit) {
-  // A corner of 20 degrees, whose miter reaches 5.76 widths from the corner
-  // along the line that bisects it: to about (56.3, 28).
+  // The corner is 20 degrees. Its miter reaches 5.76 half-widths from the
+  // corner, along the bisecting line, to about (56.3, 28).
   const std::vector<Part> sharp = {{.points = {{5, 30}, {45, 30}, {5, 44.56}}}};
   StrokeStyle style = Style(4, StrokeJoin::kMiter, StrokeCap::kButt);
   Picture within;
@@ -314,7 +309,7 @@ TEST(Stroker, BevelsAMiterLongerThanTheLimit) {
   Picture beyond;
   style.miterLimit = Of(5);
   Draw(beyond, style, sharp);
-  // A point beyond the corner, where the miter would be.
+  // A pixel beyond the corner, inside the miter.
   EXPECT_GT(within.Cover(50, 28), 0.5);
   EXPECT_LT(beyond.Cover(50, 28), 0.02);
 }
@@ -340,7 +335,8 @@ TEST(Stroker, DashesAndGapsGoAlongTheLineFromTheOffset) {
   style.dashOffset = Of(2);
   Picture picture;
   Draw(picture, style, {{.points = {{4, 30}, {60, 30}}}});
-  // From 4: a dash of 6 (8 less the offset), a gap of 4, a dash of 8...
+  // From 4: a dash of 6 (8 less the offset), a gap of 4, a dash of 8, and so
+  // on.
   const Apart apart = Compare(picture, Expected([](Real p) {
                                 if (p.y < 28 || p.y > 32 || p.x < 4 || p.x > 60) {
                                   return false;
@@ -363,8 +359,8 @@ TEST(Stroker, UsesAnOddNumberOfDashLengthsTwice) {
 }
 
 TEST(Stroker, DashesGoAroundCornersWithTheirJoins) {
-  // A dash of 30 from (10, 10): 20 along the top and 10 down the side, with the
-  // corner between them filled.
+  // One dash of 30 from (10, 10): 20 along the top, 10 down the side, and the
+  // corner between them.
   StrokeStyle style = Style(4, StrokeJoin::kMiter, StrokeCap::kButt);
   style.dashes[0] = Of(30);
   style.dashes[1] = Of(100);
@@ -378,7 +374,8 @@ TEST(Stroker, DashesGoAroundCornersWithTheirJoins) {
   EXPECT_LT(apart.worst, 0.02);
 }
 
-// `style` with dashes and gaps of `lengths`, begun `offset` into the pattern.
+// Returns `style` with dashes and gaps of `lengths`, and with the offset
+// `offset`.
 StrokeStyle Dashed(StrokeStyle style, std::initializer_list<double> lengths, double offset = 0) {
   for (const double length : lengths) {
     style.dashes[style.dashCount] = Of(length);
@@ -388,15 +385,14 @@ StrokeStyle Dashed(StrokeStyle style, std::initializer_list<double> lengths, dou
   return style;
 }
 
-// A square whose sides are 32 long, drawn from its top left corner: along the
-// top, down the right, back along the bottom and up the left.
+// A square with sides 32 long, clockwise from its top left corner.
 const std::vector<Part> kClosedSquare = {{.points = {{16, 16}, {48, 16}, {48, 48}, {16, 48}}, .closed = true}};
 
 TEST(Stroker, TheDashesAtTheEndAndTheStartOfAClosedOutlineAreOneDashWithACorner) {
-  // The square begins 24 into a dash of 48, so the dash goes on for 24 along
-  // the top. After a gap of 64 the next dash covers the last 8 of the bottom
-  // and all of the left side, and reaches the corner where the square began.
-  // The two are one dash, with a mitered corner there and no ends.
+  // The square begins 24 into a dash of 48, so that dash covers 24 of the top.
+  // After a gap of 64, the next dash covers the last 8 of the bottom and all of
+  // the left side, up to the corner where the square began. The two are one
+  // dash, with a mitered corner and no ends there.
   Picture picture;
   Draw(picture, Dashed(Style(8, StrokeJoin::kMiter, StrokeCap::kButt), {48, 64}, 24), kClosedSquare);
   const Apart apart = Compare(picture, Expected([](Real p) {
@@ -409,10 +405,10 @@ TEST(Stroker, TheDashesAtTheEndAndTheStartOfAClosedOutlineAreOneDashWithACorner)
 }
 
 TEST(Stroker, TheCornerThatJoinsAClosedOutlinesDashesHasNoEnds) {
-  // The first dash covers the top and 8 of the right side, and the last covers
-  // the upper 24 of the left side. With square ends and beveled corners, each
-  // far end reaches 4 further, and the corner where the square began is cut
-  // across: an end there would fill it.
+  // The first dash covers the top and 8 of the right side, and the last one
+  // covers the upper 24 of the left side. With square caps, each far end
+  // reaches 4 further. The bevel cuts the corner where the square began, and a
+  // cap there would fill it.
   Picture picture;
   Draw(picture, Dashed(Style(8, StrokeJoin::kBevel, StrokeCap::kSquare), {40, 64}), kClosedSquare);
   const Apart apart = Compare(picture, Expected([](Real p) {
@@ -423,13 +419,13 @@ TEST(Stroker, TheCornerThatJoinsAClosedOutlinesDashesHasNoEnds) {
                                 const bool turned = p.x >= 48 && p.x <= 52 && p.y >= 12 && p.y <= 16 && p.x - p.y <= 36;
                                 return top || right || left || began || turned;
                               }));
-  // The points that Expected() tries are coarser along a diagonal edge.
+  // Sampling is less exact along a diagonal edge.
   EXPECT_LT(apart.worst, 0.05);
 }
 
 TEST(Stroker, AClosedOutlineThatEndsInAGapBeginsWithAnEnd) {
-  // One dash of 24 along the top, with square ends, and nothing else: the
-  // outline ends in a gap, so the dash begins with an end, not a corner.
+  // The pattern has one dash of 24 along the top. The outline ends in a gap, so
+  // the dash begins with a cap and not a corner.
   Picture picture;
   Draw(picture, Dashed(Style(8, StrokeJoin::kMiter, StrokeCap::kSquare), {24, 200}), kClosedSquare);
   const Apart apart =
@@ -446,9 +442,9 @@ TEST(Stroker, ADashLongerThanAClosedOutlineIsDrawnAsTheOutlineWithoutDashes) {
 }
 
 TEST(Stroker, TheDashesAtTheEndAndTheStartOfAnOpenOutlineHaveEnds) {
-  // The same square left open, with a line back to where it began: its last
-  // dash ends there and its first begins there, each with an end, so nothing
-  // fills the corner between them.
+  // The square is open, with a line back to its start. Its last dash ends there
+  // and its first begins there, each with a cap, so the corner between them
+  // stays empty.
   std::vector<Part> open = kClosedSquare;
   open[0].points.push_back({16, 16});
   open[0].closed = false;
@@ -486,7 +482,7 @@ TEST(Stroker, DashesOfNoLengthWithRoundEndsAreDots) {
   style.dashCount = 2;
   Picture picture;
   Draw(picture, style, {{.points = {{10, 30}, {60, 30}}}});
-  // Dots at 10, 26 and 42, and at 58.
+  // Dots at 10, 26, 42, and 58.
   const Apart apart = Compare(picture, Expected([](Real p) {
                                 for (const double x : {10.0, 26.0, 42.0, 58.0}) {
                                   if (std::hypot(p.x - x, p.y - 30) <= 3) {
@@ -510,13 +506,13 @@ TEST(Stroker, APartWithNoLengthIsADotOnlyIfTheEndsAreRoundOrSquare) {
   Picture butt;
   Draw(butt, Style(10, StrokeJoin::kMiter, StrokeCap::kButt), dot);
   EXPECT_EQ(Compare(butt, Expected([](Real) { return false; })).worst, 0);
-  // A part that is only a move goes nowhere, and draws nothing at all.
+  // A part that is only a move draws nothing.
   Picture moved;
   Draw(moved, Style(10, StrokeJoin::kMiter, StrokeCap::kRound), {{.points = {{32, 32}}}});
   EXPECT_EQ(Compare(moved, Expected([](Real) { return false; })).worst, 0);
 }
 
-// Counts the lines and closes that the stroker emits, and draws nothing.
+// Counts the lines and the closes that the stroker emits, and draws nothing.
 class Counter final : public PathSink {
  public:
   std::uint32_t lines = 0;
@@ -548,9 +544,8 @@ TEST(Stroker, EmitsNoMoreLinesForALineThanItsBound) {
       const std::uint32_t before = counter.lines;
       stroker.Close();
       EXPECT_LE(most, Stroker::kMostLinesPerLine);
-      // A close adds a line back to the start, and ends the subpath.
+      // Close() adds a line back to the start, and ends the subpath.
       EXPECT_LE(counter.lines - before, Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd);
-      // A dot.
       const std::uint32_t dotFrom = counter.lines;
       stroker.MoveTo({.x = 0, .y = 0});
       stroker.LineTo({.x = 0, .y = 0});
@@ -561,8 +556,9 @@ TEST(Stroker, EmitsNoMoreLinesForALineThanItsBound) {
 }
 
 TEST(Stroker, EndsADashedOutlineWithNoMoreLinesThanItsBound) {
-  // The outline's first dash has ended, and its last dash, which has two
-  // lines, reaches the end: the end of the outline emits the most that it can.
+  // The outline's first dash has ended, and its last dash has two lines and
+  // reaches the end. So the end of the outline emits the largest possible
+  // number of lines.
   for (const StrokeJoin join : {StrokeJoin::kMiter, StrokeJoin::kRound, StrokeJoin::kBevel}) {
     for (const StrokeCap cap : {StrokeCap::kButt, StrokeCap::kRound, StrokeCap::kSquare}) {
       for (const bool closed : {false, true}) {
@@ -576,7 +572,7 @@ TEST(Stroker, EndsADashedOutlineWithNoMoreLinesThanItsBound) {
         stroker.LineTo(AsPoint({16, 17}));
         const std::uint32_t before = counter.lines;
         if (closed) {
-          // A close adds a line back to the start, and ends the subpath.
+          // Close() adds a line back to the start, and ends the subpath.
           stroker.Close();
           EXPECT_LE(counter.lines - before, Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd);
         } else {
@@ -592,7 +588,7 @@ TEST(Stroker, BeginsNoMoreDashesInAnOutlineThanItsBound) {
   Counter counter;
   Stroker stroker;
   StrokeStyle style = Style(1, StrokeJoin::kMiter, StrokeCap::kRound);
-  style.dashes[0] = 1;  // A 4,096th, and a gap as long.
+  style.dashes[0] = 1;  // A dash of a 4,096th, and a gap of the same length.
   style.dashCount = 1;
   stroker.Begin(counter, style);
   stroker.MoveTo({.x = 0, .y = 0});

@@ -10,8 +10,8 @@ namespace bn::draw {
 
 namespace {
 
-// Parses one item of the list: its name and the numbers in its parentheses.
-// Returns false if the text at `at` is not such an item.
+// Parses an item of the list: its name, and the numbers in its parentheses.
+// Returns false if the text at `at` is not a valid item.
 bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped) noexcept {
   const std::size_t nameStart = at;
   while (at < text.size() && core::IsAsciiLetter(text[at])) {
@@ -65,8 +65,8 @@ bool ReadOne(std::string_view text, std::size_t& at, Matrix& one, bool& clamped)
   if (name == "rotate" && (count == 1 || count == 3)) {
     one = Rotation(AngleOfDegrees(numbers[0]));
     if (count == 3) {
-      // A rotation about a point: translate the point to (0, 0), rotate, and
-      // translate it back.
+      // To rotate about a point, translate the point to (0, 0), rotate, and
+      // translate back.
       const Fixed x = fixed(1);
       const Fixed y = fixed(2);
       one = Multiply(Translation(x, y), Multiply(one, Translation(-x, -y), clamped), clamped);

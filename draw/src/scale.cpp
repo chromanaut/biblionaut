@@ -8,11 +8,10 @@ namespace bn::draw {
 
 namespace {
 
-// The unit of a blend's weight between two old pixels: 4096ths of the way
-// from one to the next. The unit is no finer because the sums of a vertical
-// blend would then not fit in 32 bits, and no coarser because 256ths left a
-// pixel of a picture enlarged in both directions up to one and a half gray
-// levels from its exact value.
+// The full weight of an old pixel in a blend. Weights in 256ths would be too
+// coarse, because their rounding could move a pixel by almost half a gray on
+// each axis. A picture enlarged on both axes might then differ from the exact
+// result by more than one gray.
 constexpr std::uint32_t kWeightOne = 4096;
 
 }  // namespace
@@ -33,14 +32,13 @@ const char* ScaleStatusName(ScaleStatus status) noexcept {
   return "unknown";
 }
 
-// ---- Where new pixels lie over old ones, when upscaling ----
+// ---- The blend of each new pixel, if an axis grows ----
 
 void Scaler::Blend::Begin(std::uint32_t oldSize, std::uint32_t newSize) noexcept {
-  // The center of new pixel x lies at (x + 1/2) * old / new - 1/2 in old
-  // pixels, which is ((2x + 1) * old - new) / (2 * new). For the first new
-  // pixel, that position is before the first old pixel's center (old < new):
-  // the blend starts one pixel before it, (old + new) / (2 * new) of the way
-  // to the next.
+  // In old pixels, the center of new pixel x is at (x + 1/2) * old / new - 1/2,
+  // which is ((2x + 1) * old - new) / (2 * new). The center of new pixel 0 is
+  // before the center of old pixel 0, because old < new. So the blend begins at
+  // old pixel -1, with a weight of (old + new) / (2 * new) for old pixel 0.
   oldSize_ = oldSize;
   newSize_ = newSize;
   before_ = -1;
@@ -49,8 +47,8 @@ void Scaler::Blend::Begin(std::uint32_t oldSize, std::uint32_t newSize) noexcept
 }
 
 void Scaler::Blend::Next() noexcept {
-  // The next new pixel lies 2 * old / (2 * new) further on, which is less
-  // than one old pixel.
+  // The next center is 2 * old / (2 * new) further on, which is less than one
+  // old pixel.
   remainder_ += 2U * oldSize_;
   if (remainder_ >= 2U * newSize_) {
     remainder_ -= 2U * newSize_;
@@ -81,30 +79,31 @@ void Scaler::Across(std::span<const std::uint8_t> gray, Put put) noexcept {
       if (next >= end) {
         break;  // The blend needs an old pixel of the next part.
       }
-      // The one before it is in this part, or is the last of the part before.
+      // The left pixel is in this part, or is the last of the previous part.
       const std::uint32_t one = before < 0 ? 0U : static_cast<std::uint32_t>(before);
       const std::uint32_t left = one < from ? part_.last : gray[one - from];
       const std::uint32_t right = gray[next - from];
       const std::uint32_t weight = blend.Weight();
       blend.Next();
-      // In 4096ths of a gray, rounded to 256ths.
+      // Rounds from 4096ths of a gray to 256ths.
       put(x, ((left * (kWeightOne - weight)) + (right * weight) + 8U) >> 4U);
     }
     part_.blend = blend;
     part_.last = gray.back();
   } else {
-    // Downscaling. A new pixel covers `oldWidth_` units and an old one covers
-    // `newWidth_`. The loop adds up the old pixels that a new pixel covers, each
-    // weighted by how many of its units the new pixel covers, and divides the
-    // sum by the new pixel's units.
+    // A new pixel covers `oldWidth_` units, and an old pixel covers
+    // `newWidth_`. To make a new pixel, the scaler multiplies each old pixel by
+    // the units that the new pixel covers of it, adds up the products, and
+    // divides by `oldWidth_`. It averages the grays as stored, not the light
+    // that they represent, because that keeps thin dark lines darker.
     const std::uint32_t half = oldWidth_ / 2U;
     std::uint32_t left = part_.left;
     std::uint32_t whole = part_.whole;
     std::uint32_t sum = part_.sum;
     std::size_t at = 0;
     while (true) {
-      // The old pixels that this new pixel covers completely: the loop adds
-      // them up unweighted, and multiplies the sum by their units once.
+      // Adds up the old pixels that the new pixel covers completely. They all
+      // have the same weight, so one multiplication below is enough.
       for (; left >= newWidth_ && at < gray.size(); left -= newWidth_) {
         whole += gray[at];
         ++at;
@@ -114,8 +113,8 @@ void Scaler::Across(std::span<const std::uint8_t> gray, Put put) noexcept {
       }
       sum += whole * newWidth_;
       whole = 0;
-      // The start of the old pixel that this new pixel ends partway into, if
-      // any, and its rest, which the next new pixel begins with.
+      // If the new pixel ends inside an old pixel, `rest` is the units of that
+      // old pixel that the next new pixel covers.
       std::uint32_t rest = 0;
       std::uint32_t pixel = 0;
       if (left > 0) {
@@ -191,8 +190,8 @@ bool Scaler::Ready() const noexcept {
     case Vertical::kSmaller:
       return waiting_;
     case Vertical::kLarger: {
-      // The new row needs the old rows on either side of its center, so the
-      // scaler must have received the later of them.
+      // The new row blends the old rows on both sides of its center, so the
+      // scaler must have the later of the two.
       const std::int32_t later = std::min<std::int32_t>(down_.Before() + 1, static_cast<std::int32_t>(oldHeight_ - 1U));
       return static_cast<std::int32_t>(taken_) > std::max<std::int32_t>(later, 0);
     }
@@ -228,9 +227,10 @@ void Scaler::RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uin
       Across(gray, [first](std::uint32_t at, std::uint32_t pixel) { first[at] = pixel; });
       break;
     case Vertical::kSmaller: {
-      // A new row covers `oldHeight_` units and an old row covers
-      // `newHeight_`. This old row's units go to the new row being made, and
-      // if they complete that row, the remaining units go to the next.
+      // A new row covers `oldHeight_` units, and an old row covers
+      // `newHeight_`. `take` units of this old row go to the new row in
+      // progress. If they complete it, the remaining units go to the next new
+      // row.
       const std::uint32_t take = std::min(newHeight_, oldHeight_ - filled_);
       const std::uint32_t rest = newHeight_ - take;
       const std::span<std::uint32_t> making = current_ == 0 ? first : second;
@@ -244,12 +244,12 @@ void Scaler::RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uin
         });
       }
       if (part_.old < oldWidth_) {
-        return;  // The rest of the row is still to come.
+        return;  // More parts of the row follow.
       }
       filled_ += take;
       if (filled_ == oldHeight_) {
-        // That new row is complete and waits to be output. The next new row
-        // holds the rest of this old row.
+        // The new row is complete. The next new row has the rest of this old
+        // row.
         waiting_ = true;
         current_ ^= 1U;
         filled_ = rest;
@@ -257,8 +257,6 @@ void Scaler::RowPiece(std::uint32_t y, std::uint32_t x, std::span<const std::uin
       break;
     }
     case Vertical::kLarger: {
-      // The scaler keeps the last two rows it received, by whether the row's
-      // number is even or odd.
       const std::span<std::uint32_t> into = (y & 1U) == 0 ? first : second;
       Across(gray, [into](std::uint32_t at, std::uint32_t pixel) { into[at] = pixel; });
       break;
@@ -284,8 +282,8 @@ bool Scaler::Step() noexcept {
       }
       break;
     case Vertical::kSmaller: {
-      // The complete row is the one that is not being made. This loop
-      // clears it for the row after next.
+      // The complete row is the one that is not in progress. The loop also
+      // clears it, because the row after next will add to it.
       const std::span<std::uint32_t> whole = current_ == 0 ? second : first;
       const std::uint32_t half = oldHeight_ * 128U;
       for (std::uint32_t x = 0; x < newWidth_; ++x) {
@@ -302,8 +300,8 @@ bool Scaler::Step() noexcept {
       const std::uint32_t lower = std::min(static_cast<std::uint32_t>(before + 1), oldHeight_ - 1U);
       const std::span<std::uint32_t> above = (upper & 1U) == 0 ? first : second;
       const std::span<std::uint32_t> below = (lower & 1U) == 0 ? first : second;
-      // 256ths of a gray times 4096ths of the way: the sum is in
-      // 1,048,576ths of a gray.
+      // The old rows are in 256ths of a gray and the weights in 4096ths, so the
+      // sum is in 2^20ths of a gray, and 524288 is half a gray.
       for (std::uint32_t x = 0; x < newWidth_; ++x) {
         row[x] = static_cast<std::uint8_t>(((above[x] * (kWeightOne - weight)) + (below[x] * weight) + 524288U) >> 20U);
       }

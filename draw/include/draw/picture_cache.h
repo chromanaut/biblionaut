@@ -11,8 +11,7 @@
 
 namespace bn::draw {
 
-// The width and height of a picture in pixels, or zeros for a size that is not
-// known.
+// The size of a picture in pixels, or zeros if the size is not known.
 struct PictureSize {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
@@ -20,30 +19,31 @@ struct PictureSize {
   bool Known() const noexcept { return width != 0 && height != 0; }
   bool operator==(const PictureSize&) const noexcept = default;
 
-  // The size of this picture as large as fits in `box` with its own proportions,
-  // reduced or enlarged until it is as wide or as high as the box. Each side is at
-  // least 1. Both sizes must be known.
+  // Returns the size of this picture when it is scaled, up or down, to the
+  // largest size that fits in `box`. Keeps its proportions, rounds down, and
+  // makes each side at least 1. Both sizes must be known.
   PictureSize FittedTo(PictureSize box) const noexcept;
 };
 
-// Identifies a picture stored in the cache: the drawing or picture file it
-// was made from, and the size and the panel's levels it was made at. Two
-// keys are equal only if every field is.
+// Identifies a picture in the cache. The cache finds a picture only if all the
+// fields match.
 struct PictureKey {
-  std::uint64_t source = 0;          // Identifies the source file, for example by core::TextHash() of its path.
-  std::uint32_t sourceSize = 0;      // The source file's size in bytes.
-  std::uint32_t sourceModified = 0;  // The source file's last-modified time (core::FileInfo::modified).
-  std::uint16_t width = 0;           // Width in pixels, as stored,
-  std::uint16_t height = 0;          // and height in rows.
-  std::uint16_t levels = 0;          // The panel's levels: from 2 to 256.
-  // The picture's orientation on the panel, in whatever encoding the caller
-  // uses: when the panel is rotated, a picture stored in the panel's
-  // orientation rotates with it.
+  // These three identify the source, and must change if the source changes.
+  // They are a hash of the file's path (core::TextHash()), its size, and its
+  // last-modified time (core::FileInfo::modified), or other numbers that serve
+  // the same purpose.
+  std::uint64_t source = 0;
+  std::uint32_t sourceSize = 0;
+  std::uint32_t sourceModified = 0;
+  std::uint16_t width = 0;   // In pixels, as stored.
+  std::uint16_t height = 0;  // In rows, as stored.
+  std::uint16_t levels = 0;  // The number of gray levels, from 2 to 256.
+  // The orientation of the stored rows on the panel. The caller chooses the
+  // values.
   std::uint8_t turn = 0;
-  // Chooses the list that the cache keeps it in: the same number for a picture
-  // at every size, and another for another picture, such as its number in the
-  // book. Pictures that share a number share a list, which costs a search more
-  // reads.
+  // The list that holds the picture, such as the picture's number in the book.
+  // Use the same number for all the sizes of a picture. A search takes longer
+  // if several pictures share a list.
   std::uint16_t list = 0;
 
   bool operator==(const PictureKey& other) const noexcept = default;
@@ -52,138 +52,70 @@ struct PictureKey {
 // The result of a call to the cache.
 enum class PictureCacheStatus : std::uint8_t {
   kOk,
-  kMissing,      // The cache has no such picture.
-  kOther,        // Only something else is stored where it would be: other pictures, or those of another owner.
-  kDamaged,      // What is stored there is incomplete, differs from what the cache wrote, or is unlisted.
+  kMissing,      // There is no file, or the picture's list is empty.
+  kOther,        // The list has only other pictures, or the file has another owner or number of lists.
+  kDamaged,      // The file or the picture is damaged or incomplete, or the picture is unlisted.
   kStoreFailed,  // A storage call failed.
-  // The caller requested something impossible: a key with no pixels, with
-  // levels out of range or of a picture larger than the longest file, rows that
-  // are incomplete or more than the picture has, rows when no picture has been
-  // begun, a path that is too long, or a buffer smaller than a sector.
+  // The call is invalid, for one of these reasons. The key has no pixels, has
+  // levels out of range, or is for a picture larger than the longest file. The
+  // rows are incomplete, or more than the picture has. No picture is in
+  // progress. The path is missing or too long. The buffer is smaller than a
+  // sector.
   kMisused,
 };
 
-// The name of a status, for diagnostics: "ok", "missing", "other",
+// Returns the name of a status, for diagnostics: "ok", "missing", "other",
 // "damaged", "store failed", "misused".
 const char* PictureCacheStatusName(PictureCacheStatus status) noexcept;
 
-// Stores pictures on storage once they are made, so that a caller can show
-// them again without making them again: a drawing that has been drawn, or a
-// picture file that has been read and scaled, at the size at which it is
-// shown and in the panel's levels.
+// Stores finished pictures in a file, so that the caller does not have to
+// decode or draw them again. docs/picture-cache.md explains the design and the
+// format of the file.
 //
-// The cache is one file, such as the file of a book's pictures, and it keeps
-// every picture stored in it. The file is:
+// First call Use() for the file and GatherIn() for the buffer. To store a
+// picture, call BeginWrite(), then WriteRows() for all the rows, and then
+// FinishWrite(). To read a picture, call BeginRead() or BeginReadFitted(), and
+// then ReadRows(). The cache handles one picture at a time: each call that
+// begins a picture ends the previous one. To read several pictures a few rows
+// at a time, leave a read with Where(), and continue it with Resume().
 //
-//   0          its header, a sector: how many lists it has, and whose
-//              pictures it holds
-//   512        for each list, where its newest picture begins, or 0: four
-//              bytes each, in whole sectors
-//   then       the pictures, one after another
+// A row has RowBytesFor() bytes. Each pixel has BitsFor() bits, with 0 for
+// black, and the leftmost pixel is in the top bits of the first byte.
 //
-// A picture is a header of kHeaderBytes, which records what the picture is, the
-// size of the original that it was made from, where the picture before it in its
-// list begins, and a checksum of the rows, and carries a checksum of itself; then the rows, RowBytesFor() bytes each,
-// and zeros to the end of the last sector. Each pixel is its level, 0 for
-// black, packed into BitsFor() bits, with the leftmost pixel in the top bits
-// of the first byte.
+// Any bytes in the file result in a status. If ReadRows() finds damage, it may
+// already have returned some wrong rows, because one checksum covers all of
+// them. After a storage failure, the cache closes the file, and the next call
+// opens it again.
 //
-// So a search reads the entry of one list, and then a header for each picture
-// in that list, from the newest, until it finds the picture. Where a list
-// belongs to one picture, those are the sizes at which it has been shown. A
-// search looks at the kLooks newest and no further, so that no file makes it
-// read more: an older one is made again.
-//
-// A caller that shows a picture as large as fits in a box does not know its size
-// until it knows the original's, which it would have to read from the original's
-// file. Each picture's header states that size, so one search finds the picture
-// for the box (BeginReadFitted()), and the original's file stays closed.
-//
-// The caller says whose pictures the file holds (Use()), such as the EPUB that
-// a book's pictures come from. When the cache stores a picture, it starts the
-// file over if its owner or its number of lists is another, if its header is
-// damaged, or if the picture would make it longer than the most that the cache
-// was given.
-//
-// The cache keeps its file open from one picture to the next, so that finding
-// one does not cost a search of the card's folders. It opens the file for
-// reading, and again for writing before it first stores a picture. Settle()
-// closes a file that is open for writing, because storage can jump about in a
-// large file quickly only while it is open for reading (hw/esp32/
-// sd_storage.cpp).
-//
-// Storage reads and writes in sectors, and a write that begins or ends
-// partway through a sector costs a read of that sector and a write of all of
-// it. So everything in the file begins on a sector, and the cache gathers the
-// rows in memory that the caller provides. It writes them to storage as many
-// whole sectors at a time as that memory holds, and reads them back the same
-// way.
-//
-// The cache writes a new picture after all the others: its header and its
-// rows, then the header again unless that memory held them all, and last the
-// entry of its list; and then it syncs the file. Until then no list leads to
-// the picture, so a button press or a power loss before that leaves the cache
-// as it was, and the next picture is written over the unfinished one. A power
-// loss can also leave an entry that leads to a picture that the card does not
-// have, or a damaged sector of entries. An entry that does not lead to a whole
-// picture ends its list, and those pictures are made again.
-//
-// A picture can be unlisted: its header says so, and no search for its key
-// (BeginRead()) finds it, so that the picture is made again the next time it is
-// needed. A caller stores a picture unlisted (FinishWrite()) to show it once,
-// because a later making of it would be better. The cache also unlists a
-// picture whose rows it finds damaged, in the call that reads the last of them
-// (ReadRows()). Only a caller that has a mark for the picture (Stored(),
-// Where()) can still read it (Resume()), until the cache stores that picture
-// again. It then stores it in the same place, so that a picture that has to be
-// made at every visit does not make the file grow.
-//
-// The cache does not trust what it reads: whatever a file holds, reading it
-// ends in a status, and the cache never returns a row that is not complete.
-//
-// A caller that reads several pictures a few rows at a time, as the glyph
-// panel reads pictures that stand side by side on a page, can leave a read
-// and continue it later from where it stood (Where(), Resume()), rather than
-// read the picture again from its first row. While the file stays open, a
-// resumed read costs nothing but the reads of the rows.
-//
-// After a call that storage failed, the cache closes its file, and opens it
-// again for the next. Before it uses a file that it has kept open, it asks
-// storage for the file's size, which reads nothing. That call fails for a file
-// that storage has finished, because someone has taken the card out and put it
-// back, or because the card has rejected a write (core/storage.h), and the
-// cache then opens the file again.
+// Used by one task.
 class PictureCache {
  public:
-  // The most pictures of a list that a search looks at.
+  // The most pictures of a list that a search examines, from the newest.
   static constexpr std::size_t kLooks = 8;
-  // The unit in which storage reads and writes.
   static constexpr std::size_t kSectorBytes = 512;
-  // A sector, of which a picture's header uses the first 52 bytes.
+  // The space for a picture's header. The header uses only the start of it.
   static constexpr std::size_t kHeaderBytes = kSectorBytes;
-  // The longest path that the cache can store pictures at: given a longer one,
-  // the cache rejects every call.
+  // The longest path for Use().
   static constexpr std::size_t kLongestPath = 96;
-  // How many lists a file has: a sector of them at least, and at most the
-  // number that keeps making a file to a few writes. Pictures of a book with
-  // more share lists.
+  // The limits on the number of lists in a file. The lower limit fills a
+  // sector. The upper limit keeps the creation of a file short.
   static constexpr std::uint32_t kLeastLists = kSectorBytes / 4;
   static constexpr std::uint32_t kMostLists = 4096;
-  // The most bytes of a file, unless the caller gives another number. A file on
-  // a FAT card holds at most 4 GB, and the larger a file is, the longer the card
-  // takes to empty it.
+  // The default limit on the length of a file. A file on a FAT card can have up
+  // to 4 GB, but the card takes longer to empty a larger file.
   static constexpr std::uint32_t kMostFileBytes = 0x80000000;
 
-  // The bits that a pixel uses at `levels` levels: 1, 2, 4 or 8. 0 for a
-  // number of levels that the cache cannot store.
+  // Returns the number of bits for each pixel, or 0 if the cache cannot store
+  // that number of levels.
   static constexpr unsigned BitsFor(std::uint32_t levels) noexcept {
     return levels < 2 ? 0 : levels <= 2 ? 1 : levels <= 4 ? 2 : levels <= 16 ? 4 : levels <= 256 ? 8 : 0;
   }
-  // The bytes of each row of a picture with that key.
+  // Returns the number of bytes in each row of the picture.
   static constexpr std::size_t RowBytesFor(const PictureKey& key) noexcept {
     return ((std::size_t{key.width} * BitsFor(key.levels)) + 7) / 8;
   }
-  // How many lists the file of `pictures` pictures has: whole sectors of them.
+  // Returns the number of lists in a file for `pictures` pictures. The lists
+  // fill whole sectors.
   static constexpr std::uint32_t ListsFor(std::uint32_t pictures) noexcept {
     const std::uint32_t wanted = pictures < kLeastLists ? kLeastLists : pictures > kMostLists ? kMostLists : pictures;
     return ((wanted + kLeastLists - 1) / kLeastLists) * kLeastLists;
@@ -195,204 +127,194 @@ class PictureCache {
   PictureCache(const PictureCache&) = delete;
   PictureCache& operator=(const PictureCache&) = delete;
 
-  // Sets the file: at `path`, for about `pictures` pictures (ListsFor()),
-  // which belong to `owner`. Ends whatever was begun, and closes the file
-  // before, unless it is the same. Reads nothing. The cache creates the file,
-  // and any folder above it that is missing, when it first stores a picture.
+  // Sets the file at `path`, for about `pictures` pictures that belong to
+  // `owner`. Ends the picture in progress, and closes the previous file if the
+  // path, the number of lists (ListsFor()), or the owner differs. Reads
+  // nothing.
+  //
+  // The cache creates the file, and the folders above it, when it first stores
+  // a picture. If the file on the card has another owner or number of lists,
+  // the cache then discards all the pictures in it.
   void Use(std::string_view path, std::uint32_t pictures, std::uint64_t owner) noexcept;
-  // Sets the memory in which the cache gathers rows on their way to and from
-  // storage: the cache uses as many whole sectors of `buffer` as it holds.
-  // Until the cache has a sector, it rejects every call. A few KB is the right
-  // size: a picture then needs only a few reads and writes. Storage may
-  // need the buffer at an address that is a multiple of four to use it
-  // directly. The buffer must outlive the cache, or last until the next call of
-  // GatherIn(), which ends whatever was begun and closes the file. The cache
-  // keeps nothing in the buffer while no picture is open, or between
-  // BeginWrite() and the first WriteRows(), so the caller may use it for
-  // something else until then.
+  // Sets the buffer for reads and writes, and closes the file. The cache uses
+  // as many whole sectors as fit in `buffer`, and needs at least one. With a
+  // few KB, it needs few storage calls for a picture. Align the buffer to four
+  // bytes, so that the card's driver can use it directly. It must last until
+  // the next call to GatherIn() or the end of the cache.
+  //
+  // The cache keeps nothing in the buffer while no picture is in progress, or
+  // between BeginWrite() and the first WriteRows(). The caller may use the
+  // buffer during that time.
   void GatherIn(std::span<std::uint8_t> buffer) noexcept;
 
-  // Begins storing the picture of `key`, which writes nothing yet to a file
-  // that is there. If a search would come to a copy of that picture, listed or
-  // not, the picture will take that copy's place, and the copy can no longer be
-  // read. Otherwise it goes after all the others. The caller lists in `keep`
-  // where the pictures begin that it will still read (Mark::at), and the cache
-  // replaces none of those. `original` is the size of the original, for
-  // BeginReadFitted(), if the caller knows it. Costs the search that BeginRead() costs, and the
-  // opening of the file for writing. For a new file it writes the header and
-  // the lists: at most 33 sectors.
+  // Begins to store the picture of `key`. Searches the list, as BeginRead()
+  // does. If the search finds a copy of the picture, listed or not, WriteRows()
+  // writes over it, unless `keep` contains its position (Mark::at). Pass in
+  // `keep` the positions of the pictures that you still have to read.
+  // `original` is the size of the original, which BeginReadFitted() needs.
+  // Writes nothing, except the header and the lists of a new file.
   [[nodiscard]] PictureCacheStatus BeginWrite(const PictureKey& key, std::span<const std::uint32_t> keep = {},
                                               PictureSize original = {}) noexcept;
-  // Writes the picture's next rows, complete: a multiple of RowBytesFor()
-  // bytes.
+  // Stores the picture's next rows. `rows` must contain complete rows. A
+  // failure of storage may show only in a later call, because the cache
+  // collects rows in the buffer.
   [[nodiscard]] PictureCacheStatus WriteRows(std::span<const std::uint8_t> rows) noexcept;
-  // Once every row is written: writes the last of them, the header and the
-  // entry of the list, and syncs the file. With `listed` false, only the mark
-  // that Stored() returns finds the picture.
+  // Completes the picture after its last row, and syncs the file. If `listed`
+  // is false, a search does not find the picture, and the caller can read it
+  // only with the mark from Stored().
   [[nodiscard]] PictureCacheStatus FinishWrite(bool listed = true) noexcept;
 
-  // Finds the picture of `key`, and begins reading it: a read of its list's
-  // entry, and at most kLooks reads of a header. Returns kOk only if the
-  // picture is there, whole as far as its header and the file's size tell. If
-  // the cache does not find it, the status is the worst of what it found, in
-  // this order: kStoreFailed, then kDamaged (which may have been this
-  // picture), then kOther, then kMissing.
+  // Searches for the picture of `key`, and begins to read it. Reads the list's
+  // entry and at most kLooks headers. If the search fails, returns the worst
+  // status that it found, in this order: kStoreFailed, kDamaged, kOther,
+  // kMissing.
   [[nodiscard]] PictureCacheStatus BeginRead(const PictureKey& key) noexcept;
-  // The same for the picture that is as large as fits in a box: `key` has the
-  // box's width and height. The picture must be stored with the size of its
-  // original, which says how large that is (PictureSize::FittedTo()). If it
-  // returns kOk, `key` has the picture's own width and height; if not, `key` is
-  // unchanged. Costs what BeginRead() costs.
+  // Does the same as BeginRead(), for a picture that fits in a box. Pass the
+  // size of the box in `key`. Finds the picture if BeginWrite() received the
+  // size of its original, and its own size is PictureSize::FittedTo() the box.
+  // On kOk, sets the size in `key` to the picture's.
   [[nodiscard]] PictureCacheStatus BeginReadFitted(PictureKey& key) noexcept;
-  // Reads the picture's next complete rows into all of `rows`: a multiple of
-  // RowBytesFor() bytes. Returns kDamaged if they are not all there, or, at
-  // the last row, if the rows differ from what the cache wrote. In that last
-  // case it also unlists the picture, which costs one more open of the file,
-  // for writing, a read and a write of the header's sector, and a sync.
+  // Reads the picture's next rows. The length of `rows` must be a whole number
+  // of rows. Returns kDamaged if the file ends too early, or if the checksum is
+  // wrong at the last row. In the second case, `rows` is filled, and the cache
+  // marks the picture in the file as unlisted.
   [[nodiscard]] PictureCacheStatus ReadRows(std::span<std::uint8_t> rows) noexcept;
 
-  // The rows written or read so far.
+  // How many rows of the current picture the cache has written or read.
   std::uint32_t Rows() const noexcept { return rows_; }
 
-  // Where a read stands: where in the file the picture begins; the rows read
-  // so far, and their checksum; the checksum of all the rows that the picture's
-  // header records; and which opening of the file the mark was made in.
+  // The position of a read, to continue it later with Resume().
   struct Mark {
-    std::uint32_t at = 0;
-    std::uint32_t rows = 0;
-    std::uint32_t crc = 0;
-    std::uint32_t kept = 0;
-    std::uint32_t opened = 0;
+    std::uint32_t at = 0;      // The position of the picture in the file.
+    std::uint32_t rows = 0;    // The number of rows read.
+    std::uint32_t crc = 0;     // The checksum of those rows.
+    std::uint32_t kept = 0;    // The checksum of all the rows, from the picture's header.
+    std::uint32_t opened = 0;  // How often the cache had opened a file when it made the mark.
   };
-  // While the cache reads a picture, and has not read its last row: where the
-  // read stands, so that the caller can continue it later (Resume()).
+  // Returns the position of the current read, or nothing if no read is in
+  // progress or it has reached the last row.
   std::optional<Mark> Where() const noexcept;
-  // Once FinishWrite() has returned kOk, and until the next call that begins
-  // something: where a read of the picture just stored begins, so that the
-  // caller can read it (Resume()) without searching for it.
+  // Returns a mark for the first row of the picture just stored. Call this only
+  // after FinishWrite() has returned kOk, and before another picture begins.
   Mark Stored() const noexcept { return {.at = at_, .rows = 0, .crc = 0, .kept = crc_, .opened = opened_}; }
-  // Continues reading the picture of `key` from where `mark` stands: the next
-  // ReadRows() returns the row after the last one read. While the file has
-  // stayed open since the mark was made, this reads nothing, and the check of
-  // the rows' checksum at the last row finds out if they are no longer the
-  // same. Where the cache has opened the file again since, it reads the
-  // picture's header, and continues only if that is still the header of that
-  // picture, listed or not, with the checksum of its rows that the mark
-  // records. If not, it returns kOther, or what opening the file or reading the
-  // header returned.
-  // The first read begins where the sector that holds the next row begins, and
-  // reads only the whole sectors that hold the next `nextRows` rows, the rows
-  // the caller expects to read before it leaves the read again, if the memory
-  // holds them; with `nextRows` 0, it reads as much as the memory holds. The
-  // check of the rows' checksum at the last row covers the rows read before the
-  // mark as well.
+  // Continues to read the picture of `key` at `mark`, listed or not. If the
+  // cache has opened the file again since it made the mark, this checks the
+  // picture's header, and returns kOther or kDamaged if the file does not hold
+  // the same picture there. Otherwise it reads nothing, and only the checksum
+  // at the last row shows whether the rows have changed.
+  //
+  // `nextRows` is how many rows you will read before you leave this picture
+  // again. The first read then covers only the sectors that contain them. With
+  // 0, it fills the buffer.
   [[nodiscard]] PictureCacheStatus Resume(const PictureKey& key, const Mark& mark, std::uint32_t nextRows) noexcept;
 
-  // Ends whatever was begun, and keeps the file open. No search finds a picture
-  // that was not finished.
+  // Ends the picture in progress, and keeps the file open. A search does not
+  // find an unfinished picture.
   void End() noexcept { mode_ = Mode::kNone; }
-  // The same, and closes the file if it is open for writing.
+  // Ends the picture in progress, and closes the file if it is open for
+  // writing.
   void Settle() noexcept;
-  // Ends whatever was begun, and closes the file.
+  // Ends the picture in progress, and closes the file.
   void Close() noexcept;
 
  private:
   enum class Mode : std::uint8_t { kNone, kWriting, kReading };
 
-  // What a picture's header holds.
+  // The contents of a picture's header.
   struct Held {
     PictureCacheStatus status =
-        PictureCacheStatus::kMissing;  // kOk for a whole header of a picture that fits in the file.
+        PictureCacheStatus::kMissing;  // kOk if the header is valid and the picture fits in the file.
     PictureKey key;
     PictureSize original;
-    std::uint32_t before = 0;  // Where the picture before it in its list begins, or 0.
+    std::uint32_t before = 0;  // The position of the previous picture in the list, or 0.
     std::uint32_t rowsCrc = 0;
     bool unlisted = false;
   };
-  // What a search found.
+  // The result of a search.
   struct Found {
-    PictureCacheStatus status = PictureCacheStatus::kMissing;  // kOk if it found the picture, listed.
-    PictureKey key;                                            // Its key,
-    std::uint32_t at = 0;                                      // where it begins,
-    std::uint32_t rowsCrc = 0;                                 // and the checksum of its rows.
-    std::uint32_t newest = 0;  // Where the newest picture of the list begins, or 0 if none is whole.
-    // The newest copy of the picture that the caller does not keep, listed or
-    // not: where it begins, or 0, and the picture before it in the list.
+    // kOk if the search found a listed picture. `key`, `at`, and `rowsCrc` then
+    // describe it.
+    PictureCacheStatus status = PictureCacheStatus::kMissing;
+    PictureKey key;
+    std::uint32_t at = 0;
+    std::uint32_t rowsCrc = 0;
+    std::uint32_t newest = 0;  // The list's newest picture, or 0 if it is missing or damaged.
+    // The position of the newest copy, listed or not, that a new picture can
+    // replace, or 0, and of the previous picture in the list.
     std::uint32_t copyAt = 0;
     std::uint32_t copyBefore = 0;
   };
 
-  // Whether the cache has what it needs, and can store a picture with this key.
+  // Returns whether the path, the buffer, and `key` are valid, and the picture
+  // fits in a file.
   bool Ready(const PictureKey& key) const noexcept;
-  // Where the entry of the list of `key` is in the file.
+  // Returns the position of the list's entry in the file.
   std::uint32_t EntryAt(const PictureKey& key) const noexcept;
-  // The bytes that a picture with this key takes in the file.
+  // Returns the size of the picture in the file, with its header.
   static std::uint64_t BytesOf(const PictureKey& key) noexcept;
-  // Opens the file, if it is not open so already, and checks its header.
-  // Returns kMissing if there is none, and kOther or kDamaged, with the file
-  // closed, if it is not one that this cache can use.
+  // Opens the file and checks its header, unless it is already open and allows
+  // writing if `writing`. Closes the file if this fails.
   PictureCacheStatus OpenFile(bool writing) noexcept;
-  // Makes the file anew, with no picture in it, open for writing.
+  // Creates an empty file, or empties the existing one, and opens it for
+  // writing.
   PictureCacheStatus MakeFile() noexcept;
   void CloseFile() noexcept;
-  // Reads a sector of the file into `sector`: false, with the file closed, if
-  // storage fails.
+  // These return false if storage fails, and then close the file.
   bool ReadSector(std::uint32_t at, std::span<std::uint8_t> sector) noexcept;
-  // Writes bytes into the file at `at`: false, with the file closed, if storage
-  // fails.
   bool Write(std::uint32_t at, std::span<const std::uint8_t> bytes) noexcept;
   bool Sync() noexcept;
-  // Reads the header of the picture at `at`. The picture is damaged unless it
-  // ends at `end` or before. Reads nothing if it does not begin before that.
+  // Reads the header of the picture at `at`, into the buffer. Returns kDamaged
+  // if the picture does not end at or before `end`.
   Held Look(std::uint32_t at, std::uint32_t end) noexcept;
-  // Which picture a search looks for: the one of a key, or the one of a key whose
-  // width and height are those of a box that the picture fits in.
+  // Whether the size in a key is the picture's, or that of a box that the
+  // picture fits in.
   enum class Wanted : std::uint8_t { kExact, kFitted };
-  // Whether `held` is that picture.
+  // Returns whether `held` is the picture of `key`.
   static bool Is(const Held& held, const PictureKey& key, Wanted wanted) noexcept;
-  // Looks for the picture of `key` in the file, which it opens for reading or,
-  // if `writing`, for writing.
+  // Searches the list of `key`, and opens the file for that if necessary.
+  // `Found::copyAt` is never in `keep`.
   Found Search(const PictureKey& key, Wanted wanted, bool writing, std::span<const std::uint32_t> keep) noexcept;
-  // Finds that picture and begins reading it.
+  // Searches for the picture, and begins to read it.
   Found BeginFound(const PictureKey& key, Wanted wanted) noexcept;
-  // Writes the bytes gathered in the buffer at their position in the file.
+  // Writes the bytes collected in the buffer.
   bool Flush() noexcept;
-  // Fills the first sector of the buffer with the header of the picture of
-  // `key_`, whose rows have the checksum `crc`.
+  // Fills the first sector of the buffer with the header of the current
+  // picture, whose rows have the checksum `crc`.
   void FillHeader(std::uint32_t crc, bool unlisted) noexcept;
-  // Begins reading the picture of `key` from where `mark` stands.
+  // Begins to read the picture of `key` at `mark`.
   void BeginRows(const PictureKey& key, const Mark& mark) noexcept;
-  // Unlists the picture just read, whose rows are damaged.
+  // Marks the picture just read as unlisted in the file.
   void Unlist() noexcept;
 
   core::Storage& storage_;
   std::uint32_t mostBytes_;
   std::array<char, kLongestPath> path_{};
-  std::size_t pathBytes_ = 0;  // 0 for none, or for a path that is too long.
+  std::size_t pathBytes_ = 0;  // 0 if there is no path, or if it is too long.
   std::uint32_t lists_ = 0;
   std::uint64_t owner_ = 0;
   std::span<std::uint8_t> buffer_;  // As many whole sectors as the caller provided.
-  std::size_t gathered_ = 0;        // Bytes in it: waiting to be written, or read and not yet all returned,
-  std::size_t given_ = 0;           // of which the cache has returned this many.
-  std::uint32_t position_ = 0;      // The position in the file of the buffer's next write or read.
+  std::size_t gathered_ = 0;        // The number of bytes in the buffer, to write or to return.
+  std::size_t given_ = 0;           // How many of them ReadRows() has returned.
+  std::uint32_t position_ = 0;      // The position of the next write or read in the file.
   core::FileHandle file_ = core::kNoFile;
-  bool writable_ = false;     // The file is open for writing.
+  bool writable_ = false;     // Whether the file is open for writing.
   std::uint32_t opened_ = 0;  // How many times the cache has opened a file.
-  std::uint32_t size_ = 0;    // The whole sectors of the file, as it was when last open.
-  // Where the next new picture goes: past the last one that was finished.
+  std::uint32_t size_ = 0;    // The size of the file, in bytes of whole sectors.
+  // The position for the next new picture, after the last finished one.
   std::uint32_t end_ = 0;
   Mode mode_ = Mode::kNone;
-  // The picture being written or read, and where it begins.
+  // The current picture. Only a write uses `added_`, and only writing a header
+  // (also in Unlist(), after a read) uses `original_` and `before_`.
   PictureKey key_;
-  PictureSize original_;  // When writing.
-  std::uint32_t at_ = 0;
-  std::uint32_t before_ = 0;  // The picture before it in its list, or 0, when writing.
-  bool added_ = false;        // It goes after all the others, when writing.
-  std::uint32_t rows_ = 0;
-  std::uint32_t crc_ = 0;   // Of the rows so far,
-  std::uint32_t kept_ = 0;  // and as the header records it, when reading.
-  std::size_t skip_ = 0;    // Bytes of the next read to pass over: a resumed read begins at a sector's start.
-  std::size_t ahead_ = 0;   // The most bytes the next read reads, if not 0: a resumed read reads what the caller needs.
+  PictureSize original_;
+  std::uint32_t at_ = 0;      // The picture's position in the file.
+  std::uint32_t before_ = 0;  // The position of the previous picture in the list, or 0.
+  bool added_ = false;        // Whether the picture is new, and does not replace a copy.
+  std::uint32_t rows_ = 0;    // How many rows the cache has written or read.
+  std::uint32_t crc_ = 0;     // The checksum of those rows.
+  std::uint32_t kept_ = 0;    // When reading, the checksum of all the rows, from the header.
+  std::size_t skip_ = 0;      // How many bytes of the next read are before the next row.
+  std::size_t ahead_ = 0;     // The limit on the next read, or 0 for none (Resume()).
 };
 
 }  // namespace bn::draw

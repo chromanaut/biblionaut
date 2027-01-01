@@ -13,8 +13,8 @@ namespace bn::draw {
 void SvgSize::Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept {
   constexpr Fixed kUsualWidth = 300 * kFixedOne;
   constexpr Fixed kUsualHeight = 150 * kFixedOne;
-  // The minimum for a side computed from the view box. A very flat or narrow
-  // box can produce a side that rounds to zero, which callers treat as "no size".
+  // The least value of a side computed from the view box. A very flat or narrow
+  // box can produce a side that rounds to zero, which callers treat as no size.
   constexpr Fixed kLeastSide = 1;
   bool clamped = false;
   const bool wide = hasWidth && width.unit != SvgUnit::kPercent;
@@ -57,7 +57,8 @@ void SvgSizeReader::Take(const SvgTagToken& token) noexcept {
   }
   switch (token.kind) {
     case SvgTagToken::Kind::kOpen:
-      // Nothing opens inside a tag, so this is the first element.
+      // Take() returns early after the first tag ends, and an element cannot
+      // begin inside a tag, so this is the first element.
       notSvg_ = token.text != "svg" && token.text != "svg:svg";
       break;
     case SvgTagToken::Kind::kAttribute:
@@ -68,7 +69,7 @@ void SvgSizeReader::Take(const SvgTagToken& token) noexcept {
       if (part_ == Part::kNone) {
         break;
       }
-      // A size is short enough to hold whole, or it is not a valid value at all.
+      // EndAttribute() rejects a value that does not fit whole.
       if (token.text.size() > value_.size() - valueSize_) {
         tooLong_ = true;
       } else {

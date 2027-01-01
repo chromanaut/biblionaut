@@ -13,8 +13,8 @@ struct Rect {
   int h;
 };
 
-// Whether the pixel `dx` across and `dy` down inside a textured rectangle is
-// black.
+// Returns whether a pixel of a textured rectangle is black. `dx` and `dy` are
+// its distances from the rectangle's top left corner.
 using Texture = bool (*)(int dx, int dy);
 
 bool VerticalLines(int dx, int /*dy*/) { return dx % 2 == 0; }
@@ -27,8 +27,7 @@ bool ThreeQuarterDots(int dx, int dy) { return dx % 2 == 0 || dy % 2 == 0; }
 bool HorizontalBars(int /*dx*/, int dy) { return (dy / 8) % 2 == 0; }
 bool VerticalBars(int dx, int /*dy*/) { return (dx / 8) % 2 == 0; }
 
-// The rows of the picture that are being rendered: everything drawn is
-// clipped to them.
+// The rows that RenderRows() renders. Clips everything to them.
 class Band {
  public:
   Band(std::span<std::uint8_t> bits, int width, int top) noexcept
@@ -45,7 +44,7 @@ class Band {
     }
   }
 
-  // The outline of a rectangle, `stroke` pixels thick, drawn inside it.
+  // Draws the outline of a rectangle, `stroke` pixels thick, inside it.
   void Frame(Rect rect, int stroke) noexcept {
     Fill({rect.x, rect.y, rect.w, stroke}, true);
     Fill({rect.x, rect.y + rect.h - stroke, rect.w, stroke}, true);
@@ -66,7 +65,8 @@ class Band {
   int Bottom() const noexcept { return top_ + rows_; }
 
  private:
-  // The part of `rect` that lies in this band; empty (w or h of 0) if none.
+  // Returns the part of `rect` in this band, with a width or height of 0 if
+  // there is none.
   Rect Clip(Rect rect) const noexcept {
     const int left = std::max(rect.x, 0);
     const int right = std::min(rect.x + rect.w, width_);
@@ -75,7 +75,8 @@ class Band {
     return {left, top, std::max(right - left, 0), std::max(bottom - top, 0)};
   }
 
-  // Pixels [x0, x1) of picture row `y`, which must lie inside the band.
+  // Fills the pixels [x0, x1) of row `y` of the picture, which must be in the
+  // band.
   void FillSpan(int y, int x0, int x1, bool black) noexcept {
     if (x0 >= x1) {
       return;
@@ -83,7 +84,6 @@ class Band {
     std::uint8_t* row = bits_.data() + (static_cast<std::size_t>(y - top_) * static_cast<std::size_t>(rowBytes_));
     const int firstByte = x0 / 8;
     const int lastByte = (x1 - 1) / 8;
-    // Within a byte the leftmost pixel is the top bit.
     const auto firstMask = static_cast<std::uint8_t>(0xFFU >> static_cast<unsigned>(x0 % 8));
     const auto lastMask = static_cast<std::uint8_t>(0xFFU << static_cast<unsigned>(7 - ((x1 - 1) % 8)));
     for (int byte = firstByte; byte <= lastByte; ++byte) {
@@ -94,8 +94,7 @@ class Band {
       if (byte == lastByte) {
         mask &= lastMask;
       }
-      // Unsigned arithmetic throughout: a narrow type would be widened to a
-      // signed one by the operators.
+      // Unsigned, because the operators convert a std::uint8_t to a signed int.
       const unsigned bits = row[byte];
       row[byte] = static_cast<std::uint8_t>(black ? bits & ~static_cast<unsigned>(mask) : bits | mask);
     }
@@ -108,38 +107,35 @@ class Band {
   int rows_;
 };
 
-// The number of rows the left-hand strip spends on each color: the height of
-// the bands in which pictures are sent to a panel.
+// The number of rows of each color in the strip at the left.
 constexpr int kStripPeriod = 80;
 
 }  // namespace
 
 void TestPattern::RenderRows(std::uint16_t firstRow, std::span<std::uint8_t> out) const noexcept {
-  // Not memset: `out` may be empty, and memset must not be handed the null
-  // pointer an empty span can have, even to write nothing.
+  // Not memset(), because `out` may be empty with a null pointer, which
+  // memset() does not allow.
   std::ranges::fill(out, std::uint8_t{0xFF});
   const int width = width_;
   const int height = height_;
   if (width <= 0 || height <= 0) {
     return;
   }
-  // Rows past the bottom stay white.
   const std::size_t rowsInPicture = firstRow < height_ ? static_cast<std::size_t>(height_ - firstRow) : 0;
   const std::size_t rows = std::min(out.size() / RowBytes(), rowsInPicture);
   Band band(out.first(rows * RowBytes()), width, firstRow);
 
-  // The frame around the edge.
   band.Frame({0, 0, width, height}, 2);
 
-  // The strip that changes every kStripPeriod rows.
+  // The strip at the left.
   for (int top = 0, block = 0; top < height; top += kStripPeriod, ++block) {
     if (block % 2 == 0) {
       band.Fill({6, top, 8, std::min(kStripPeriod, height - top)}, true);
     }
   }
 
-  // The diagonal, first pixel to last. Each row's piece reaches the start of
-  // the next row's, so the line has no gaps however steep it is.
+  // The diagonal. Each row's piece extends to the start of the next row's, so
+  // the line has no gaps.
   if (height > 1) {
     for (int y = band.Top(); y < band.Bottom(); ++y) {
       const int x = (y * (width - 1)) / (height - 1);
@@ -148,11 +144,11 @@ void TestPattern::RenderRows(std::uint16_t firstRow, std::span<std::uint8_t> out
     }
   }
 
-  // The marks that distinguish the corners. Everything from here on is placed
-  // clear of the diagonal.
-  band.Fill({32, 96, 16, 96}, true);   // The F: its stem,
-  band.Fill({32, 96, 64, 16}, true);   // top bar,
-  band.Fill({32, 136, 48, 16}, true);  // and middle bar.
+  // The marks near the corners. At 800 by 480, these and the parts below do not
+  // touch the diagonal.
+  band.Fill({32, 96, 16, 96}, true);   // The stem of the F.
+  band.Fill({32, 96, 64, 16}, true);   // Its top bar.
+  band.Fill({32, 136, 48, 16}, true);  // Its middle bar.
   band.Fill({width - 72, 32, 40, 40}, true);
   band.Frame({32, height - 72, 40, 40}, 4);
 
@@ -165,7 +161,7 @@ void TestPattern::RenderRows(std::uint16_t firstRow, std::span<std::uint8_t> out
   band.FillTexture({552, 152, 96, 96}, ThreeQuarterDots);
   band.FillTexture({664, 152, 96, 96}, Checks8);
 
-  // What changes from step to step, below the diagonal.
+  // The parts that change with each step, below the diagonal.
   for (int box = 0; box < kStepCount; ++box) {
     const Rect rect{60 + (72 * box), 300, 48, 48};
     if (box < step_) {

@@ -1,26 +1,15 @@
-// bn-png: reads PNG pictures with the PNG reader that the firmware uses,
-// and prints what it decoded: for one file, its header, or its rows as
-// gray; for an EPUB, a line for each PNG in it.
+// bn-png: reads PNG pictures with the firmware's PNG reader, and prints what
+// the reader decoded. PrintUsage() describes the commands and the lines that
+// they print. docs/pictures.md has examples.
 //
-// For a picture that it reads to the end, the tool prints one line:
+// The line for a picture is:
 //
 //   STATUS CRC WIDTH HEIGHT KIND DEPTH ROWS ROOM PASSED BAD
 //
-// where STATUS is how the reading ended ("ok", or what went wrong, with a
-// hyphen for a space: "bad-checksum"). CRC is the CRC-32, in hex, of the
-// rows of gray that PngReader produced, one after another. WIDTH, HEIGHT,
-// KIND and DEPTH are the header's fields ("-" for each if the header was
-// not read). ROWS is how many rows PngReader produced. ROOM is how much
-// memory the rows need (what a caller would have to provide PngReader).
-// PASSED is how many chunks PngReader skipped, and BAD is how many of those
-// had a wrong checksum. For an EPUB each line ends with the entry's name,
-// and a last line states the totals.
-//
-// Given a new size, `read` also passes the rows through the scaler, as the
-// firmware does to show a picture at the size that layout assigns it. CRC and
-// ROWS then describe the new picture, and the line ends with
-//
-//   scaled NEWWIDTH NEWHEIGHT
+// STATUS is one word, with hyphens for spaces ("bad-checksum"). The fields of
+// the header are "-" if the reader did not accept the header. If `read` scales
+// the picture, CRC and ROWS describe the scaled picture, and the line ends with
+// "scaled WIDTH HEIGHT".
 
 #include <cstddef>
 #include <cstdint>
@@ -44,7 +33,7 @@ void SetStatus(PictureReport& report, PngStatus status) {
   report.status = bn::tools::OneWord(bn::draw::PngStatusName(status));
 }
 
-// Reports how `reader` ended, and the header it read.
+// Copies the status and the header of `reader` into `report`.
 void Describe(PictureReport& report, const PngReader& reader) {
   SetStatus(report, reader.Status());
   report.headerKnown = reader.HeaderKnown();

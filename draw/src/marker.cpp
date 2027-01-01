@@ -13,10 +13,9 @@ bool PaintMarker(MarkerShape shape, std::uint8_t width, std::uint8_t height, std
     return false;
   }
   std::fill(picture.begin(), picture.begin() + static_cast<std::ptrdiff_t>(bytes), std::uint8_t{0});
-  // The middle of the box and the ring's two radii, whose squares the test
-  // below uses, are in eighths of a pixel, so that the sixteen points of a
-  // pixel, a quarter of a pixel apart and an eighth of a pixel in from its
-  // sides, have whole coordinates.
+  // The coordinates below are in eighths of a pixel. The sixteen samples of a
+  // pixel are a quarter of a pixel apart, and the outer ones an eighth from its
+  // sides, so all of them have whole coordinates.
   const std::int32_t across = std::min(width, height);
   const std::int32_t middleX = 4 * std::int32_t{width};
   const std::int32_t middleY = 4 * std::int32_t{height};

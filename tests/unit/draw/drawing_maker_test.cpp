@@ -31,7 +31,6 @@ using bn::draw::SvgRenderer;
 using bn::draw::SvgStatus;
 using Bytes = std::vector<std::uint8_t>;
 
-// Definitions, a style sheet, a gradient, strokes and a curve.
 constexpr std::string_view kDrawing =
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 40'><style>.hill { fill: #555 }</style>"
     "<defs><path id='leaf' d='M0 0c4-4 8-4 12 0c-4 4-8 4-12 0z'/></defs>"
@@ -40,7 +39,7 @@ constexpr std::string_view kDrawing =
     "<path class='hill' d='M0 40c10-14 22-14 32-4s18-10 28-6v10z'/><use href='#leaf' x='20' y='12'/>"
     "<use href='#leaf' x='40' y='33' fill='#fff'/><path d='M2 38L58 2' stroke='#000' stroke-width='.1'/></svg>";
 
-// A source that returns a few bytes at a time, and fails at its end if `fails`.
+// A source that returns at most 700 bytes at a time.
 class Source final : public bn::core::ByteSource {
  public:
   explicit Source(std::string_view text, bool failsAtEnd = false)
@@ -110,7 +109,7 @@ struct Fixture {
                 .window = window, .rows = rows, .input = input, .afterSource = afterSource, .errors = errors},
             nullptr)) {}
 
-  // Runs the maker to its end, checking that no step outputs more than a row.
+  // Runs the maker to its end. Checks that each step outputs at most one row.
   void Run(const Rows& made) const {
     bool more = true;
     while (more) {
@@ -129,7 +128,7 @@ struct Fixture {
   std::unique_ptr<DrawingMaker> maker;
 };
 
-// The drawing rendered in one strip as high as the picture, and dithered.
+// Returns the drawing rendered in one strip, and dithered.
 Bytes Expected(std::string_view file, std::uint32_t width, std::uint32_t height, std::uint32_t levels) {
   Bytes gray(std::size_t{width} * height, 255);
   std::vector<std::int16_t> cells(Filler::CellsFor(width, height));
@@ -241,8 +240,8 @@ TEST(DrawingMaker, HasRoomForADrawingAsLargeAsThePageOfEachDevice) {
 }
 
 TEST(DrawingMaker, RecordsAPictureThatLeavesNoRoomForTheDefinitions) {
-  // The rows of the widest page have room for the cells of all of these, but
-  // the first memory has room for the grays of 8,192 pixels alone.
+  // Memory::rows has room for the cells of all of these, but Memory::window
+  // has room for only 8,192 pixels beside the definitions.
   const Fixture fixture(684);
   for (const std::uint32_t height : {68U, 69U, 100U}) {
     Source source(kDrawing);
@@ -288,8 +287,8 @@ TEST(DrawingMaker, DrawsAFileWithAnErrorAsFarAsTheError) {
 }
 
 TEST(DrawingMaker, DrawsTheLastShapeOfAFileThatEndsRightAfterItsTag) {
-  // The renderer has the shape's outline still to read, and then its stroke to
-  // draw, or an element that a `use` draws, when the source ends.
+  // When the source ends, the renderer still has to draw the shape and its
+  // stroke, or an element for a `use`.
   constexpr std::string_view kFiles[] = {
       "<svg xmlns='http://www.w3.org/2000/svg' width='40' height='24'>"
       "<path d='M8 4h24v16h-24z' fill='#000' stroke='#000' stroke-width='8'/>",
@@ -367,9 +366,9 @@ TEST(DrawingMaker, StopsReadingADrawingWhoseRecordingIsTooLarge) {
 }
 
 TEST(DrawingMaker, StopsReadingADrawingOfTooManyLines) {
-  // Strokes along arcs of a circle thousands of times as large as the picture,
-  // each of tens of thousands of lines. They run above the picture, so there is
-  // nothing to record, and no limit on the recording ends them.
+  // Each of these huge arcs becomes tens of thousands of lines. They are above
+  // the picture, so the writer records none of them, and the limit on the
+  // recording does not stop the maker.
   std::string file =
       "<svg xmlns='http://www.w3.org/2000/svg' width='480' height='800'><path fill='none' stroke='#000' d='M0 -50";
   for (int i = 0; i < 2000; ++i) {

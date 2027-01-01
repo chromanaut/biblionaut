@@ -9,23 +9,23 @@ namespace bn::draw {
 namespace {
 
 // SinCosOf() and AngleOf() use CORDIC: they rotate a point through a fixed list
-// of ever smaller angles, each with a tangent that is a power of two, so that
-// each rotation is two shifts and two additions. Rotating towards a target
-// angle yields its sine and cosine; rotating a point down onto the x axis and
-// summing the rotations yields its angle.
+// of ever smaller angles. The tangent of each angle is a power of two, so each
+// rotation is two shifts and two additions. SinCosOf() rotates a point toward
+// the target angle, and the point's coordinates become the sine and the cosine.
+// AngleOf() rotates the point down onto the x axis, and adds up the rotations.
 //
-// The angles whose tangents are 1, 1/2, 1/4 and so on, as Angles.
+// The angles whose tangents are 1, 1/2, 1/4, and so on, as Angles.
 constexpr std::array<std::int32_t, 31> kTurns = {
     536870912, 316933406, 167458907, 85004756, 42667331, 21354465, 10679838, 5340245, 2670163, 1335087, 667544,
     333772,    166886,    83443,     41722,    20861,    10430,    5215,     2608,    1304,    652,     326,
     163,       81,        41,        20,       10,       5,        3,        1,       1};
 
-// Each of those rotations also stretches the point a little. This is the
-// reciprocal of the total stretch of all of them, as a Unit: a point that
-// starts this far out ends on the circle of radius one.
+// The reciprocal of the factor by which all of those rotations together stretch
+// the point, as a Unit. A point that starts at this radius ends on the circle
+// of radius one.
 constexpr Unit kStartingRadius = 652032874;
 
-// A Coefficient times a Coefficient or a Fixed, in the units of the second.
+// Returns `factor` times a Coefficient or a Fixed, in the units of `value`.
 std::int64_t Scaled(Coefficient factor, std::int32_t value) noexcept {
   constexpr std::int64_t kHalf = 524288;
   return ShiftDown((static_cast<std::int64_t>(factor) * value) + kHalf, kCoefficientBits);
@@ -37,7 +37,6 @@ Coefficient CoefficientOfUnit(Unit value) noexcept {
   return ShiftDown(value + kHalf, kShift);
 }
 
-// The tangent of an angle.
 Coefficient TangentOf(Angle angle, bool& clamped) noexcept {
   const SinCos at = SinCosOf(angle);
   if (at.cos == 0) {
@@ -62,7 +61,7 @@ std::int32_t Clamp32(std::int64_t value, bool& clamped) noexcept {
 }
 
 SinCos SinCosOf(Angle angle) noexcept {
-  // The quarter of the circle the angle is in, and how far into it.
+  // The quarter of the circle that contains the angle, and the angle within it.
   const unsigned quarter = angle >> 30U;
   auto left = static_cast<std::int32_t>(angle & 0x3FFFFFFFU);
   std::int32_t x = kStartingRadius;
@@ -82,7 +81,7 @@ SinCos SinCosOf(Angle angle) noexcept {
     }
     ++step;
   }
-  // (x, y) is the cosine and sine of the part within the quarter.
+  // (x, y) is the cosine and the sine of the angle within the quarter.
   switch (quarter) {
     case 0:
       return {.sin = y, .cos = x};
@@ -101,8 +100,9 @@ Angle AngleOf(std::int32_t y, std::int32_t x) noexcept {
   }
   std::int64_t wideX = x;
   std::int64_t wideY = y;
-  // Scale the larger of the two to 28 bits: large enough to lose nothing in the
-  // shifts below, and small enough that the stretching cannot overflow.
+  // Scale the larger coordinate to 28 bits. That keeps the shifts below
+  // precise, and leaves room for the factor by which the rotations stretch the
+  // point.
   const auto larger = static_cast<std::uint32_t>(std::max(wideX < 0 ? -wideX : wideX, wideY < 0 ? -wideY : wideY));
   const int shift = std::bit_width(larger) - 28;
   if (shift > 0) {
@@ -113,8 +113,8 @@ Angle AngleOf(std::int32_t y, std::int32_t x) noexcept {
     wideX *= factor;
     wideY *= factor;
   }
-  // The rotations below reach a little over a quarter turn in either direction,
-  // so a point left of the y axis is first rotated by a half turn.
+  // The rotations below cover a little over a quarter turn in either direction,
+  // so rotate a point left of the y axis by a half turn first.
   Angle angle = 0;
   if (wideX < 0) {
     wideX = -wideX;
@@ -146,7 +146,7 @@ std::uint32_t SquareRoot(std::uint64_t value) noexcept {
   if (value == 0) {
     return 0;
   }
-  // If the top bit is 2^k, the root starts with 2^floor(k/2).
+  // If the top bit of `value` is 2^k, the top bit of the root is 2^floor(k/2).
   const auto top = static_cast<unsigned>(std::bit_width(value)) - 1U;
   std::uint32_t root = 1U << (top / 2);
   for (std::uint32_t bit = root >> 1U; bit != 0; bit >>= 1U) {
@@ -181,8 +181,8 @@ Coefficient LargestScale(const Matrix& matrix) noexcept {
 }
 
 Coefficient LongestStretch(const Matrix& matrix) noexcept {
-  // The length of (x, y), where each is at most 2^32 in size. Halving both
-  // first, if either is 2^31 or more, keeps the sum of their squares in range.
+  // Returns the length of (x, y), where each is at most 2^32 in size. If either
+  // is 2^31 or more, halve both first, so that the sum of their squares fits.
   const auto length = [](std::int64_t x, std::int64_t y) noexcept -> std::int64_t {
     const auto sizeX = static_cast<std::uint64_t>(x < 0 ? -x : x);
     const auto sizeY = static_cast<std::uint64_t>(y < 0 ? -y : y);

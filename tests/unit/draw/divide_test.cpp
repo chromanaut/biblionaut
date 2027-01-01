@@ -8,8 +8,6 @@
 #include <random>
 #include <vector>
 
-// These tests compare a Divider with `/` itself: every quotient must match.
-
 namespace {
 
 using bn::draw::Divider;
@@ -51,8 +49,7 @@ TEST(Divider, DividesAtCompileTime) {
 }
 
 TEST(Divider, MatchesDivisionForEveryDivisorUpTo70000) {
-  // The divisors go past the scaler's largest side, and the test tries each at
-  // the numbers where a quotient changes.
+  // The largest divisor exceeds the longest side that the scaler accepts.
   for (std::uint32_t divisor = 1; divisor <= 70000; ++divisor) {
     const Divider by(divisor);
     for (const std::uint32_t number : NumbersFor(divisor)) {
@@ -95,8 +92,7 @@ TEST(Divider, MatchesDivisionForNumbersAndDivisorsAtRandom) {
   std::mt19937 random = Repeatable(20261117);
   std::uniform_int_distribution<std::uint32_t> any(1, kLargest);
   for (std::uint32_t round = 0; round < 20000; ++round) {
-    // The shift yields divisors of every size, not only the large ones that
-    // most random numbers are.
+    // The shift produces divisors of every size. Most random numbers are large.
     const std::uint32_t divisor = std::max<std::uint32_t>(1, any(random) >> (round % 32U));
     const Divider by(divisor);
     for (int at = 0; at < 50; ++at) {

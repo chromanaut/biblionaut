@@ -10,16 +10,16 @@ namespace bn::draw {
 
 namespace {
 
-// How many pixels a unit is, at `size` pixels to an em of `units` units.
+// Returns the number of pixels per unit, at `size` pixels per em of `units`
+// units.
 constexpr Coefficient ScaleOf(Fixed size, std::uint16_t units) noexcept {
-  // A size is at most 1,024 pixels, so the result fits in 32 bits even for an
-  // em of one unit.
+  // The result fits in 32 bits even for an em of one unit, because `size` is at
+  // most kMostSize.
   return static_cast<Coefficient>((std::int64_t{size} * (kCoefficientOne / kFixedOne)) / units);
 }
 
-// Converts `units` to 4096ths of a pixel in the same way that the flattener
-// places a point of the outline, so that the picture's box is the box of what
-// the painter draws.
+// Converts units to 4096ths of a pixel, with the same rounding as the
+// flattener, so that the bitmap contains every point that the painter draws.
 constexpr std::int64_t InPixels(std::int32_t units, Coefficient scale) noexcept {
   return ShiftDown(std::int64_t{units} * kFixedOne * scale, kCoefficientBits);
 }
@@ -80,7 +80,7 @@ std::expected<LetterMeasures, LetterStatus> LetterPainter::Measure(const Outline
     return std::unexpected(LetterStatus::kTooLarge);
   }
   if (right == left || top == bottom) {
-    return measures;  // No part of it covers a pixel.
+    return measures;  // The outline has no area.
   }
   measures.width = static_cast<std::uint8_t>(right - left);
   measures.height = static_cast<std::uint8_t>(top - bottom);
@@ -133,17 +133,15 @@ LetterStatus LetterPainter::Begin(const OutlineGlyph& glyph, std::uint16_t units
   picture_ = picture.first(bytes);
   std::ranges::fill(picture_, std::uint8_t{0});
   if (width == 0) {
-    return status_;  // Nothing to draw: the picture is done.
+    return status_;  // There is nothing to draw.
   }
-  // Fills as many rows at once as the cells and the gray have room for.
   stripRows_ = std::min({kMostStripRows, height, gray_.size() / width, cells_.size() / (width + 2)});
   if (stripRows_ == 0) {
     status_ = LetterStatus::kNoMemory;
     return status_;
   }
-  // Maps units to the picture's pixels: it flips y, and puts the box's left
-  // edge at the picture's left edge and the box's top at the picture's first
-  // row.
+  // Maps the outline to the bitmap: flips y, and moves the top left corner of
+  // the bounding box to the first pixel.
   const Coefficient scale = ScaleOf(size, units);
   matrix_ =
       Matrix{.a = scale, .b = 0, .c = 0, .d = -scale, .e = -measures_.left * kFixedOne, .f = measures_.top * kFixedOne};
@@ -179,7 +177,7 @@ bool LetterPainter::Step() noexcept {
   lines_ += flattener.Lines();
   cellsTouched_ += filler.CellsTouched();
   pixelsVisited_ += filler.PixelsVisited();
-  // Converts the strip's grays to ink, to the nearest third.
+  // Converts each gray to the nearest of the four levels of ink.
   for (std::size_t y = 0; y < rows; ++y) {
     for (std::size_t x = 0; x < width; ++x) {
       const std::uint32_t ink = (((255U - strip[(y * width) + x]) * 3U) + 127U) / 255U;

@@ -9,8 +9,8 @@
 #include "font_image.h"
 #include "outline_image.h"
 
-// Tests of the faces of outlines in a fonts image (draw/font.h). The tests of
-// the faces themselves are in font_test.cpp.
+// Tests of the faces of outlines in a fonts image (draw/font.h). font_test.cpp
+// tests the faces of bitmaps.
 
 namespace {
 
@@ -32,8 +32,8 @@ using bn::test::OutlineOf;
 using bn::test::PutLe16;
 using bn::test::PutLe32;
 
-// Returns outlines of a role and a style, with a box sized by `size` for each
-// of A, B and D, and nothing to draw for a space.
+// Returns a face of outlines with a space and the letters A, B, and D. Each
+// letter is a box, and `size` determines its size and the face's metrics.
 ImageOutlines OutlinesOf(std::uint8_t role, std::uint8_t style, int size) {
   ImageOutlines outlines;
   outlines.role = role;
@@ -50,7 +50,7 @@ ImageOutlines OutlinesOf(std::uint8_t role, std::uint8_t style, int size) {
   return outlines;
 }
 
-// Returns a face with one glyph, to precede the outlines in an image.
+// Returns a face of bitmaps with one glyph.
 ImageFace FaceWithAnA() {
   ImageFace face = bn::test::EmptyFace(0, 0, 20);
   face.glyphs['A'] = bn::test::Block(44, 9, 14);
@@ -85,8 +85,6 @@ TEST(FontOutlines, ReportTheRoleStyleAndMetricsOfEachFaceAndFindItsGlyphs) {
   EXPECT_EQ(sans.Units(), 1300);
   EXPECT_FALSE(fonts.OutlinesAt(2).Valid());
 
-  // Find() looks up a glyph by its character, and returns how far it moves the
-  // pen and its outline's own bytes.
   OutlineGlyph glyph;
   ASSERT_TRUE(serif.Find('B', glyph));
   EXPECT_EQ(glyph.index, 2U);
@@ -98,8 +96,8 @@ TEST(FontOutlines, ReportTheRoleStyleAndMetricsOfEachFaceAndFindItsGlyphs) {
   EXPECT_EQ(glyph.index, 3U);
   const std::vector<std::uint8_t> other = OutlineOf({BoxContour(0, 0, 300, 900)});
   EXPECT_EQ(std::vector<std::uint8_t>(glyph.outline.begin(), glyph.outline.end()), other);
-  // A space has a glyph and no outline; a character between two ranges, and
-  // one beyond them, has no glyph.
+  // The space has a glyph without an outline. C is between two ranges of
+  // characters, and E is after the last.
   ASSERT_TRUE(serif.Find(' ', glyph));
   EXPECT_EQ(glyph.advance, 250);
   EXPECT_TRUE(glyph.outline.empty());
@@ -109,7 +107,7 @@ TEST(FontOutlines, ReportTheRoleStyleAndMetricsOfEachFaceAndFindItsGlyphs) {
   ASSERT_TRUE(serif.GlyphAt(3, glyph));
   EXPECT_EQ(glyph.advance, 620);
   EXPECT_FALSE(serif.GlyphAt(4, glyph));
-  // A default-constructed OutlineFace is not valid and has nothing.
+  // A default-constructed face.
   const OutlineFace none;
   EXPECT_FALSE(none.Valid());
   EXPECT_EQ(none.Units(), 0);
@@ -126,7 +124,8 @@ TEST(FontOutlines, AreFoundByRoleAndTheNearestStyle) {
   EXPECT_EQ(fonts.FindOutlines(FaceRole::kSerif, kBold).Units(), 1200);
   EXPECT_FALSE(fonts.FindOutlines(FaceRole::kSerif, kItalic).Valid());
   EXPECT_FALSE(fonts.FindOutlines(FaceRole::kMono, 0).Valid());
-  // Bold italic falls back to bold, then italic; either falls back to regular.
+  // Bold italic falls back to bold, and then to italic. Each of those falls
+  // back to regular.
   EXPECT_EQ(fonts.NearestOutlines(FaceRole::kSerif, kBold | kItalic).Units(), 1200);
   EXPECT_EQ(fonts.NearestOutlines(FaceRole::kSans, kBold | kItalic).Units(), 1300);
   EXPECT_EQ(fonts.NearestOutlines(FaceRole::kSerif, kItalic).Units(), 1100);
@@ -184,8 +183,8 @@ TEST(FontOutlines, AreHeldLikeFacesInAnImageOpenedThroughAMap) {
   CopyingByteMap map(image);
   FontImage fonts;
   ASSERT_EQ(fonts.Open(map), FontStatus::kOk);
-  // FontImage maps the header by itself, and then the header with both tables
-  // of faces.
+  // FontImage maps the header, and then the header together with both tables of
+  // faces.
   EXPECT_EQ(map.asked, 2U);
   ASSERT_EQ(fonts.OutlineFaces(), 2U);
   OutlineFace face = fonts.OutlinesAt(1);
@@ -197,14 +196,13 @@ TEST(FontOutlines, AreHeldLikeFacesInAnImageOpenedThroughAMap) {
   ASSERT_TRUE(fonts.Hold(face));
   EXPECT_TRUE(face.Held());
   EXPECT_EQ(fonts.Held(), 1U);
-  // The part of the image that a held face maps holds its ranges, its glyphs
-  // and its outlines.
+  // For a held face, FontImage maps its ranges, glyphs, and outlines.
   EXPECT_EQ(fonts.HeldBytes(), (places[1].outlines + places[1].outlineBytes) - places[1].ranges);
   ASSERT_TRUE(face.Find('D', glyph));
   const std::vector<std::uint8_t> wanted = OutlineOf({BoxContour(0, 0, 300, 900)});
   EXPECT_EQ(std::vector<std::uint8_t>(glyph.outline.begin(), glyph.outline.end()), wanted);
-  // A face found again while it is held is already held, and holding it again
-  // requests nothing from the map.
+  // If a face is held, later lookups return it as held, and Hold() maps nothing
+  // more.
   const auto asked = map.asked;
   EXPECT_TRUE(fonts.OutlinesAt(1).Held());
   EXPECT_TRUE(fonts.FindOutlines(FaceRole::kSans, kBold | kItalic).Find('A', glyph));
@@ -212,7 +210,7 @@ TEST(FontOutlines, AreHeldLikeFacesInAnImageOpenedThroughAMap) {
   EXPECT_TRUE(fonts.Hold(again));
   EXPECT_EQ(map.asked, asked);
   EXPECT_EQ(fonts.Held(), 1U);
-  // A face and a face of outlines with the same index count as two held faces.
+  // A face of bitmaps with the same index counts separately.
   Face letters = fonts.FaceAt(1);
   ASSERT_TRUE(fonts.Hold(letters));
   EXPECT_EQ(fonts.Held(), 2U);
@@ -236,8 +234,8 @@ TEST(FontOutlines, AreHeldLikeFacesInAnImageOpenedThroughAMap) {
 TEST(FontOutlines, AreNotHeldWithoutRoomOrPastTheLimitOnHeldFaces) {
   std::vector<ImageOutlinePlaces> places;
   const std::vector<std::uint8_t> image = ImageOfTwo(&places);
-  // Room for the header and the tables of faces, plus one byte less than the
-  // part of the image that the first face of outlines maps.
+  // The map has space for the header and the tables of faces, but one byte too
+  // little for the first face of outlines.
   const std::size_t head = 16 + (2 * 48) + (2 * 36);
   const std::size_t stretch = (places[0].outlines + places[0].outlineBytes) - places[0].ranges;
   CopyingByteMap tight(image, head + stretch - 1);
@@ -247,11 +245,11 @@ TEST(FontOutlines, AreNotHeldWithoutRoomOrPastTheLimitOnHeldFaces) {
   EXPECT_FALSE(fonts.Hold(face));
   EXPECT_FALSE(face.Held());
   EXPECT_EQ(fonts.Held(), 0U);
-  // With no room for both tables of faces, Open() fails.
+  // The map has too little space for both tables of faces.
   CopyingByteMap tighter(image, head - 1);
   EXPECT_EQ(fonts.Open(tighter), FontStatus::kNoRoom);
 
-  // A FontImage holds at most sixteen faces at once.
+  // One face more than FontImage::kMostHeld.
   std::vector<ImageOutlines> many;
   many.reserve(17);
   for (int i = 0; i < 17; ++i) {
@@ -282,7 +280,7 @@ TEST(FontOutlines, RejectAnImageWhoseOutlineRecordsAreInvalid) {
   ASSERT_TRUE(opens(sound));
   const std::size_t record = places[1].record;
   const auto size = static_cast<std::uint32_t>(sound.size());
-  // A role and a style that are not valid, and no units to the em.
+  // An invalid role, an invalid style, and 0 units per em.
   std::vector<std::uint8_t> image = sound;
   image[record] = 4;
   EXPECT_FALSE(opens(image));
@@ -292,8 +290,8 @@ TEST(FontOutlines, RejectAnImageWhoseOutlineRecordsAreInvalid) {
   image = sound;
   PutLe16(image, record + 2, 0);
   EXPECT_FALSE(opens(image));
-  // Ranges, glyphs or outlines that are not inside the image: where they
-  // begin, and how many there are.
+  // Positions of the ranges, the glyphs, and the outlines that are outside the
+  // image, and then sizes that are too large for it.
   for (const std::size_t field : {16U, 24U, 28U}) {
     image = sound;
     PutLe32(image, record + field, size + 1);
@@ -308,9 +306,8 @@ TEST(FontOutlines, RejectAnImageWhoseOutlineRecordsAreInvalid) {
   image = sound;
   PutLe32(image, record + 32, size - static_cast<std::uint32_t>(places[1].outlines) + 1);
   EXPECT_FALSE(opens(image));
-  // An image with more faces of outlines than an image may have does not open,
-  // even though it holds every one of them. An image with the most it may have
-  // opens.
+  // A complete image with the most faces of outlines opens, and one with
+  // another face does not.
   std::vector<ImageOutlines> most;
   most.reserve(FontImage::kMostOutlineFaces + 1);
   for (std::size_t i = 0; i < FontImage::kMostOutlineFaces; ++i) {
@@ -319,7 +316,8 @@ TEST(FontOutlines, RejectAnImageWhoseOutlineRecordsAreInvalid) {
   EXPECT_TRUE(opens(bn::test::WithOutlines(bn::test::FontImageBytes({FaceWithAnA()}), most)));
   most.push_back(OutlinesOf(0, 0, 100));
   EXPECT_FALSE(opens(bn::test::WithOutlines(bn::test::FontImageBytes({FaceWithAnA()}), most)));
-  // More faces of outlines than the image has room to record.
+  // The header has too high a number of faces of outlines. Then the image ends
+  // inside the table of faces.
   image = sound;
   PutLe16(image, 12, FontImage::kMostOutlineFaces + 1);
   EXPECT_FALSE(opens(image));
@@ -332,9 +330,8 @@ TEST(FontOutlines, RejectAnImageWhoseOutlineRecordsAreInvalid) {
 TEST(FontOutlines, ReturnNoGlyphWhoseOutlineLiesOutsideItsFace) {
   std::vector<ImageOutlinePlaces> places;
   std::vector<std::uint8_t> image = ImageOfTwo(&places);
-  // The B of the first face: the test changes its record so that its outline
-  // begins a byte before the end of the face's outlines, with its length
-  // unchanged.
+  // Move the start of B's outline to one byte before the end of the face's
+  // outlines, without changing its length.
   const std::size_t glyph = places[0].glyphs + (std::size_t{2} * 8);
   PutLe32(image, glyph + 4, static_cast<std::uint32_t>(places[0].outlineBytes - 1));
   FontImage fonts;
@@ -342,7 +339,7 @@ TEST(FontOutlines, ReturnNoGlyphWhoseOutlineLiesOutsideItsFace) {
   OutlineGlyph found;
   EXPECT_FALSE(fonts.OutlinesAt(0).Find('B', found));
   EXPECT_TRUE(fonts.OutlinesAt(0).Find('A', found));
-  // A range that names a glyph that the face does not have.
+  // Make the first range point to a glyph that the face does not have.
   PutLe32(image, places[0].ranges + 8, 100);
   ASSERT_EQ(fonts.Open(image), FontStatus::kOk);
   EXPECT_FALSE(fonts.OutlinesAt(0).Find(' ', found));

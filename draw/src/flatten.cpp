@@ -10,15 +10,13 @@ namespace bn::draw {
 
 namespace {
 
-// How many times the flattener may halve a curve, which bounds the number of
-// line segments the curve can become.
+// The largest number of times that the flattener halves a curve.
 constexpr std::uint8_t kDeepest = 10;
 static_assert(PathFlattener::kMostLinesPerCurve == 1U << kDeepest);
-// And an arc becomes at most thirty-two curves: a whole turn, in pieces of a
-// thirty-second of a turn.
+// An arc of a whole turn becomes at most thirty-two curves.
 static_assert(PathFlattener::kMostLinesPerArc == 32 * PathFlattener::kMostLinesPerCurve);
 
-// One, as the square of a Unit.
+// The square of kUnitOne.
 constexpr std::uint64_t kUnitSquared = 1152921504606846976;
 
 std::int64_t Size(std::int64_t value) noexcept { return value < 0 ? -value : value; }
@@ -28,16 +26,16 @@ Point Middle(Point a, Point b) noexcept {
           .y = static_cast<Fixed>(ShiftDown(std::int64_t{a.y} + b.y, 1))};
 }
 
-// Whether a curve stays within the tolerance of the straight line between its
-// ends. A curve is never further from that line than a quarter of how far its
-// control points lie from where a straight line would have them: the offsets
-// are (x1, y1) for one control point and (x2, y2) for the other. The test
-// uses the larger horizontal and the larger vertical offset of the two, so
-// that it errs towards dividing. `flatness` is sixteen times the tolerance
-// squared.
+// Returns whether a curve stays within the tolerance of the straight line
+// between its ends. (x1, y1) and (x2, y2) are the offsets of the two control
+// points from their places on a straight line. The caller scales them so that
+// the curve's distance from the line is at most a quarter of the longer offset.
+// The function combines the larger horizontal and the larger vertical distance,
+// which can only make the flattener divide a curve more often than necessary.
+// `flatness` is sixteen times the square of the tolerance.
 bool Within(std::int64_t x1, std::int64_t y1, std::int64_t x2, std::int64_t y2, std::uint64_t flatness) noexcept {
-  // Beyond this, the squares would not fit, and no curve with offsets this
-  // large is flat.
+  // A curve with an offset this large is not flat, and the squares might not
+  // fit.
   constexpr std::int64_t kTooFar = 1073741824;
   const std::int64_t across = std::max(Size(x1), Size(x2));
   const std::int64_t down = std::max(Size(y1), Size(y2));
@@ -47,8 +45,8 @@ bool Within(std::int64_t x1, std::int64_t y1, std::int64_t x2, std::int64_t y2, 
   return static_cast<std::uint64_t>((across * across) + (down * down)) <= flatness;
 }
 
-// Two numbers scaled to a size at which their squares can be added together:
-// their true values are these times two to the power of `shift`.
+// Two numbers, scaled so that the sum of their squares fits. The true values
+// are these times two to the power of `shift`.
 struct Fitted {
   std::int64_t x = 0;
   std::int64_t y = 0;
@@ -60,8 +58,7 @@ Fitted Fit(std::int64_t x, std::int64_t y) noexcept {
   if (larger == 0) {
     return {};
   }
-  // Fit the larger magnitude to 29 bits, leaving room to square both
-  // components and add the results.
+  // Scale the larger number to 29 bits, so that the sum of the squares fits.
   const int shift = std::bit_width(larger) - 29;
   if (shift > 0) {
     return {.x = ShiftDown(x, shift), .y = ShiftDown(y, shift), .shift = shift};
@@ -70,20 +67,21 @@ Fitted Fit(std::int64_t x, std::int64_t y) noexcept {
   return {.x = x * factor, .y = y * factor, .shift = shift};
 }
 
-// The flattener places an arc's ends on its ellipse from half the vector
-// between them, which it keeps this many bits finer than a Fixed. On a long
-// thin ellipse, the rounding error across the short axis is multiplied by the
-// ratio of the long axis to the short one: a thousand times, on some ellipses.
+// The number of extra bits, compared with a Fixed, in half the vector between
+// an arc's ends. The flattener computes the ends' places on the ellipse from
+// that vector. On a long, thin ellipse, the ratio of the axes multiplies the
+// rounding error across the short axis, and the ratio can be more than a
+// thousand.
 constexpr int kFiner = 16;
 
-// `fine`, which is kFiner bits finer than a Fixed, divided by `radius`, as a
-// Unit; or as near to that as a Unit can hold where the radius is negligible
-// beside `fine`.
+// Returns `fine`, which is kFiner bits finer than a Fixed, divided by `radius`,
+// as a Unit. If the radius is negligible compared with `fine`, returns a very
+// large number.
 std::int64_t InRadii(std::int64_t fine, std::int64_t radius) noexcept {
   constexpr std::uint64_t kFarOff = 2305843009213693952;
   constexpr std::uint64_t kFinerOne = 65536;
-  // Shift the two down together until both are under 2^31, which keeps their
-  // ratio and leaves room to multiply by kUnitOne.
+  // Shift both numbers down until they are under 2^31, which keeps their ratio
+  // and leaves room to multiply by kUnitOne.
   auto over = static_cast<std::uint64_t>(Size(fine));
   std::uint64_t under = static_cast<std::uint64_t>(radius) * kFinerOne;
   const int width = std::bit_width(over | under);
@@ -97,8 +95,8 @@ std::int64_t InRadii(std::int64_t fine, std::int64_t radius) noexcept {
   return fine < 0 ? -ratio : ratio;
 }
 
-// `radius` multiplied by `length` times two to the power of `shift`, which is a
-// Unit: a radius lengthened until it is long enough to reach the arc's end.
+// Returns `radius` times `length` times two to the power of `shift`, where
+// `length` is a Unit: a radius that is just long enough to reach the arc's end.
 std::int64_t Lengthened(std::int64_t radius, std::int64_t length, int shift, bool& clamped) noexcept {
   const std::uint64_t product = static_cast<std::uint64_t>(radius) * static_cast<std::uint64_t>(length);
   const int down = kUnitBits - shift;
@@ -113,27 +111,27 @@ std::int64_t Lengthened(std::int64_t radius, std::int64_t length, int shift, boo
     clamped = true;
     return kFixedMax;
   }
-  // Rounding must not leave it shorter than it was.
+  // Rounding must not make the radius shorter than it was.
   return std::max(radius, static_cast<std::int64_t>(longer));
 }
 
-// A product of a number and a Unit, with the Unit's fraction shifted off again.
+// Returns the product of a number and a Unit, in the units of the number.
 std::int64_t InUnits(std::int64_t product) noexcept { return ShiftDown(product, kUnitBits); }
 
-// An ellipse, on which the flattener places the pieces of an arc.
+// The ellipse of an arc.
 struct Ellipse {
   std::int64_t radiusX = 0;
   std::int64_t radiusY = 0;
-  SinCos axes;  // How far its axes are rotated.
-  // The midpoint of the line between the arc's two ends, and the ellipse's
-  // center relative to that midpoint: the first as a Fixed, the second on the
-  // circle of radius one that the ellipse is stretched from.
+  SinCos axes;  // The rotation of the ellipse's axes.
+  // The midpoint between the arc's two ends, as a Fixed, and the offset of the
+  // ellipse's center from it. The offset is in the coordinates of the unit
+  // circle. The ellipse is a stretched and rotated copy of that circle.
   std::int64_t middleX = 0;
   std::int64_t middleY = 0;
   std::int64_t offsetX = 0;
   std::int64_t offsetY = 0;
 
-  // The point on the ellipse that a point of that circle maps to.
+  // Returns the point of the ellipse for a point of the unit circle.
   Point At(std::int64_t x, std::int64_t y, bool& clamped) const noexcept {
     const std::int64_t alongX = ShiftDown(radiusX * (x + offsetX), kUnitBits);
     const std::int64_t alongY = ShiftDown(radiusY * (y + offsetY), kUnitBits);
@@ -142,7 +140,7 @@ struct Ellipse {
   }
 };
 
-// An angle that may be more than a turn, or negative, as an Angle.
+// Returns the Angle of an angle that may be negative or more than a turn.
 Angle Wrapped(std::int64_t angle) noexcept { return static_cast<Angle>(static_cast<std::uint64_t>(angle)); }
 
 }  // namespace
@@ -200,8 +198,9 @@ void PathFlattener::KeepTo(Point topLeft, Point bottomRight) noexcept {
   keptTo_ = bottomRight;
 }
 
-// A curve never goes outside its control points, and a straight line
-// between two points on one side of an edge stays on that side.
+// A curve is always inside the convex hull of its ends and control points. So
+// if all four points are on one side of an edge, the curve and the line between
+// its ends are also on that side.
 bool PathFlattener::Outside(Point a, Point b, Point c, Point d) const noexcept {
   if (!kept_) {
     return false;
@@ -214,9 +213,8 @@ bool PathFlattener::Outside(Point a, Point b, Point c, Point d) const noexcept {
 }
 
 // The flattener halves a curve, and halves each half, until every piece is flat
-// enough to be a line. The pieces not yet examined wait in a small array, which
-// never holds more than one piece for each level of halving, because the
-// flattener always examines the first half of a piece before the second.
+// enough to be a line. It examines the first half of a piece before the second,
+// so at most one piece per level of halving waits in Curve::waiting.
 
 void PathFlattener::QuadTo(Point control, Point to) noexcept {
   Curve curve;
@@ -267,7 +265,7 @@ void PathFlattener::BeginCubic(Curve& curve, Point control1, Point control2, Poi
 }
 
 void PathFlattener::CurveStep(Curve& curve) noexcept {
-  // Each halving leaves one more half waiting.
+  // Each halving leaves one more piece waiting.
   static_assert(std::tuple_size_v<decltype(Curve::waiting)> == std::size_t{kDeepest} + 1);
   auto& waiting = curve.waiting;
   auto& count = curve.count;
@@ -354,7 +352,8 @@ bool PathFlattener::Steps::Step(PathFlattener& out) noexcept {
     reversed_ = false;
     return false;
   }
-  // Consume commands off the back so an arc can put its cubics there.
+  // Consume the commands from the back, so that an arc can put its curves
+  // there.
   const auto commands = std::span(commands_).first(count_);
   if (!reversed_) {
     std::ranges::reverse(commands);
@@ -390,14 +389,15 @@ bool PathFlattener::Steps::Step(PathFlattener& out) noexcept {
 }
 
 // `halfX` and `halfY` are half the vector between an arc's two ends, along the
-// two axes of its ellipse. Between two points that close together on an
-// ellipse, the shorter arc lies no further from the straight line than twice
-// (half / smaller radius) squared times the larger radius. If that distance
-// times the matrix's largest scale is at most half the tolerance, the arc is
-// within the tolerance of the line in pixels, and the line is enough. Both
-// divisions round up, so the distance computed here is never less than the real
-// one: the square of a small ratio, multiplied by a long radius, can be many
-// pixels.
+// axes of its ellipse. If the larger of the two, `half`, is less than the
+// smaller radius, the shorter arc is close to the straight line. Its distance
+// from the line is at most twice the square of (half / smaller radius) times
+// the larger radius. If that distance times the matrix's largest scale is at
+// most half the tolerance, a line is close enough.
+//
+// Both divisions round up, so that the computed distance is never less than the
+// real one. A rounding error in the small ratio, multiplied by a long radius,
+// could be many pixels.
 bool PathFlattener::NearlyStraight(Fixed halfX, Fixed halfY, Fixed radiusX, Fixed radiusY) const noexcept {
   const std::int64_t half = std::max(Size(halfX), Size(halfY));
   const std::int64_t smaller = std::min(radiusX, radiusY);
@@ -408,34 +408,33 @@ bool PathFlattener::NearlyStraight(Fixed halfX, Fixed halfY, Fixed radiusX, Fixe
   const auto ratio = static_cast<std::uint64_t>(((half * kCoefficientOne) + smaller - 1) / smaller);
   const auto reach =
       static_cast<std::uint64_t>(ShiftDown((larger * largestScale_) + kCoefficientOne - 1, kCoefficientBits));
-  // Compares 2 * ratio^2 * reach with half the tolerance, where the ratio is in
-  // units of 1 / kCoefficientOne. The product of the three could overflow, so
-  // the code divides by one of them instead. A tolerance above kMostTolerance,
-  // wider than any picture, counts as kMostTolerance.
+  // Compare 2 * ratio^2 * reach with half the tolerance, where the ratio is in
+  // units of 1 / kCoefficientOne. The product could overflow, so divide by
+  // `reach` instead. A tolerance above kMostTolerance, which is wider than any
+  // picture, counts as kMostTolerance.
   constexpr Fixed kMostTolerance = 8192 * kFixedOne;
   constexpr unsigned kShift = (2 * kCoefficientBits) - 2;
   const std::uint64_t most = static_cast<std::uint64_t>(std::min(tolerance_, kMostTolerance)) << kShift;
   return reach == 0 || ratio * ratio <= most / reach;
 }
 
-// ArcTo() computes the arc on the circle of radius one that the ellipse is
-// stretched from. There, the two ends are two points of the circle, the arc is
-// the way around from one to the other, and each piece of the arc is a curve
-// whose control points are easy to place. It then stretches and rotates each
-// piece onto the ellipse and draws it as any other curve.
+// The flattener computes an arc on the unit circle, because the ellipse is a
+// stretched and rotated copy of that circle. There, the arc is a rotation from
+// one point of the circle to another, and the control points of each piece are
+// easy to compute. The flattener then maps each piece onto the ellipse, and
+// draws it like any other curve.
 //
-// It finds the ellipse from the arc's two ends, its radii and its flags, and
-// handles radii too short to reach, by the method in the SVG specification's
-// notes on implementing arcs, carried out here in integers.
+// SVG's implementation notes for elliptical arcs describe how to find the
+// ellipse, and how to lengthen radii that are too short. This code does both in
+// integers.
 void PathFlattener::ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep, Point to) noexcept {
   Arc(*this, radiusX, radiusY, turn, largeArc, sweep, to);
 }
 
 void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep,
                         Point to) noexcept {
-  // Only the arc's ends count toward the bounds, so the bounds fall short of an
-  // arc that bulges past them. The renderer draws its ellipses as quarter arcs,
-  // whose ends are their furthest points.
+  // The curves below add their control points to the bounds, so that the bounds
+  // contain the whole arc.
   Bound(to);
   const Point from = current_;
   if (from == to) {
@@ -446,8 +445,8 @@ void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle tu
     return;
   }
 
-  // Half the vector from the end back to the start, along the ellipse's own
-  // axes: as a Fixed, and kFiner bits finer.
+  // Half the vector from the end back to the start, along the ellipse's axes:
+  // kFiner bits finer than a Fixed, and as a Fixed.
   const SinCos axes = SinCosOf(turn);
   const std::int64_t backX = std::int64_t{from.x} - to.x;
   const std::int64_t backY = std::int64_t{from.y} - to.y;
@@ -460,14 +459,14 @@ void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle tu
     return;
   }
 
-  // The same half vector on the circle: (u, v), each component divided by its
-  // own radius. Its direction and its length come from the two components
-  // scaled to a size that can be squared.
+  // The same half vector on the unit circle: (u, v), each component divided by
+  // its radius. Fit() scales (u, v) so that the sum of the squares fits, and
+  // the code below computes the vector's length and direction from the result.
   const std::int64_t u = InRadii(fineX, radiusX);
   const std::int64_t v = InRadii(fineY, radiusY);
   Fitted across = Fit(u, v);
   if (across.x == 0 && across.y == 0) {
-    // The two ends are too close together, relative to the radii, for (u, v) to
+    // The ends are too close together, relative to the radii, for (u, v) to
     // have a direction. The two halves, each multiplied by the other axis's
     // radius, have the same direction.
     across = Fit(std::int64_t{halfX} * radiusY, std::int64_t{halfY} * radiusX);
@@ -482,8 +481,8 @@ void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle tu
                   .axes = axes,
                   .middleX = ShiftDown(std::int64_t{from.x} + to.x, 1),
                   .middleY = ShiftDown(std::int64_t{from.y} + to.y, 1)};
-  // Where the arc starts on the circle, and how far around it goes: positive
-  // for a turn from the x axis towards the y axis.
+  // The arc's start on the unit circle, and the angle from its start to its
+  // end. A positive `round` is a rotation from the x axis toward the y axis.
   std::int64_t startX = directionX;
   std::int64_t startY = directionY;
   std::int64_t round = 0;
@@ -491,8 +490,9 @@ void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle tu
   if (Size(u) <= kUnitOne && Size(v) <= kUnitOne) {
     const auto square = static_cast<std::uint64_t>((u * u) + (v * v));
     if (square <= kUnitSquared) {
-      // The circle can reach from one end to the other. Its center lies off to
-      // one side of the line between them, and the two flags choose which side.
+      // The radii are long enough for the ellipse to pass through both ends.
+      // Its center is to one side of the line between the ends, and the two
+      // flags choose the side.
       reaches = true;
       const auto distance = static_cast<std::int64_t>(SquareRoot(kUnitSquared - square));
       const std::int64_t side = largeArc != sweep ? 1 : -1;
@@ -504,8 +504,8 @@ void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle tu
       const Angle startAngle = AngleOf(Clamp32(startY, unused), Clamp32(startX, unused));
       const Angle endAngle = AngleOf(Clamp32(-v - ellipse.offsetY, unused), Clamp32(-u - ellipse.offsetX, unused));
       Angle way = sweep ? endAngle - startAngle : startAngle - endAngle;
-      // Rounding can make an angle of almost nothing look like almost a whole
-      // turn, and the reverse. `largeArc` distinguishes the two.
+      // Rounding can turn an angle near zero into almost a whole turn, and the
+      // reverse. `largeArc` distinguishes the two.
       if (!largeArc && way > kHalfTurn) {
         way = way > kHalfTurn + kQuarterTurn ? 0 : kHalfTurn;
       }
@@ -516,10 +516,9 @@ void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle tu
     }
   }
   if (!reaches) {
-    // The radii are too short for the ellipse to reach from one end to the
-    // other: (u, v) is longer than one. Multiplying them by its length makes
-    // them just long enough, and puts the two ends opposite each other with the
-    // ellipse's center between them.
+    // The radii are too short for the ellipse to pass through both ends,
+    // because (u, v) is longer than one. Multiply them by that length, so that
+    // they just reach. The center is then midway between the ends.
     ellipse.radiusX = Lengthened(radiusX, length, across.shift, clamped_);
     ellipse.radiusY = Lengthened(radiusY, length, across.shift, clamped_);
     round = sweep ? std::int64_t{kHalfTurn} : -std::int64_t{kHalfTurn};
@@ -529,18 +528,19 @@ void PathFlattener::Arc(PathSink& curves, Fixed radiusX, Fixed radiusY, Angle tu
     return;
   }
 
-  // Pieces of an eighth of a turn or less. A curve approximates an eighth of a
-  // circle of radius one to within four parts in a million, and a sixteenth of
-  // a circle sixty-four times more closely. Four parts in a million of a large
-  // ellipse is too large a fraction of a pixel, so a large ellipse gets smaller
-  // pieces.
+  // Divide the arc into pieces of an eighth of a turn or less. A curve
+  // approximates an eighth of the unit circle to within four parts in a
+  // million, and it approximates a sixteenth sixty-four times more closely. On
+  // a large ellipse, four parts in a million is too large a fraction of a
+  // pixel, so the pieces are smaller.
   constexpr std::int64_t kLarge = 16777216;        // 4,096 pixels.
   constexpr std::int64_t kVeryLarge = 1073741824;  // 262,144 pixels.
   const std::int64_t reach = ShiftDown(std::max(ellipse.radiusX, ellipse.radiusY) * largestScale_, kCoefficientBits);
   const std::int64_t most = reach > kVeryLarge ? kEighthTurn / 4 : (reach > kLarge ? kEighthTurn / 2 : kEighthTurn);
   const std::int64_t pieces = (Size(round) + most - 1) / most;
-  // A curve's control points lie off its ends, along the circle, by four thirds
-  // of the tangent of a quarter of the angle that the curve covers.
+  // Each control point is on the circle's tangent line at one end of the piece.
+  // Its distance from that end is 4/3 * tan(angle / 4), where `angle` is the
+  // angle of the piece.
   const std::int64_t step = round / pieces;
   const SinCos quarter = SinCosOf(Wrapped(step / 4));
   const std::int64_t handle = (((std::int64_t{quarter.sin} * kUnitOne) / quarter.cos) * 4) / 3;

@@ -11,9 +11,8 @@
 #include <random>
 #include <vector>
 
-// The flattener works in integers. These tests compare what it draws with the
-// same curves and arcs computed in floating point, by the formulas that define
-// them and by none of the flattener's own steps.
+// These tests compare the flattener's lines with the same curves and arcs
+// computed in floating point, from the formulas that define them.
 
 namespace {
 
@@ -51,7 +50,7 @@ Angle AsAngle(double degrees) {
   return static_cast<Angle>(static_cast<std::int64_t>(std::llround(degrees / 360.0 * 4294967296.0)));
 }
 
-// Keeps the lines it receives, grouped into the outlines they make up.
+// Keeps the lines that it receives, one list per outline.
 class Kept final : public LineSink {
  public:
   void MoveTo(Point to) noexcept override {
@@ -76,8 +75,7 @@ class Kept final : public LineSink {
 
 double Distance(Real a, Real b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
-// Returns the distance from `point` to the nearest part of the line from `a` to
-// `b`.
+// Returns the distance from `point` to the line segment from `a` to `b`.
 double DistanceToLine(Real point, Real a, Real b) {
   const double dx = b.x - a.x;
   const double dy = b.y - a.y;
@@ -89,7 +87,8 @@ double DistanceToLine(Real point, Real a, Real b) {
   return Distance(point, {a.x + (along * dx), a.y + (along * dy)});
 }
 
-// Returns how far along a run of lines each of its points is.
+// Returns the distance from the start of a run of lines to each of its points,
+// along the lines.
 std::vector<double> LengthsAlong(const std::vector<Real>& lines) {
   std::vector<double> lengths = {0.0};
   for (std::size_t i = 1; i < lines.size(); ++i) {
@@ -98,16 +97,15 @@ std::vector<double> LengthsAlong(const std::vector<Real>& lines) {
   return lengths;
 }
 
-// Returns the furthest that any point of `from` is from `onto`, where both
-// follow the same curve from its start to its end. With `middles`, Stray()
-// measures the middle of each line of `from` as well as its ends.
+// Returns the largest distance of a point of `from` from `onto`, where both
+// follow the same curve from its start to its end. If `middles` is true,
+// Stray() also measures the middle of each line of `from`.
 //
-// Stray() measures a point to the lines of `onto` that are as far along it as
-// the point is along `from`, give or take a few pixels. So it compares the two
-// along their length, and a point does not pass by being near some other part
-// of a curve that crosses or doubles back on itself.
+// Stray() compares a point only with the lines of `onto` that are about as far
+// along the curve as the point. Otherwise, a wrong point could pass because it
+// is near another part of a curve that crosses itself or doubles back.
 double Stray(const std::vector<Real>& from, bool middles, const std::vector<Real>& onto) {
-  // How far the two may be out of step along their length.
+  // The largest difference between the two positions along the curve.
   constexpr double kSlack = 6.0;
   const std::vector<double> along = LengthsAlong(from);
   const std::vector<double> lengths = LengthsAlong(onto);
@@ -138,10 +136,9 @@ double Stray(const std::vector<Real>& from, bool middles, const std::vector<Real
   return furthest;
 }
 
-// Returns how far apart the lines that the flattener drew and the true curve
-// are at their worst, where the curve is given as many points along it: the
-// furthest that any point of one is from the other. The middle of a line is
-// where it lies furthest from the curve it cuts across.
+// Returns the largest distance between the flattener's lines and the true
+// curve. `curve` holds many points along the true curve. The function also
+// measures the middle of each line, where a line is furthest from the curve.
 double FurthestApart(const std::vector<Real>& drawn, const std::vector<Real>& curve) {
   return std::max(Stray(curve, false, drawn), Stray(drawn, true, curve));
 }
@@ -163,7 +160,7 @@ struct RealMatrix {
   }
 };
 
-// How many points along a true curve the tests compute.
+// The number of points that the tests compute along a true curve.
 constexpr int kSamples = 1024;
 
 std::vector<Real> CubicPoints(Real p0, Real p1, Real p2, Real p3, const RealMatrix& matrix) {
@@ -189,9 +186,9 @@ std::vector<Real> QuadPoints(Real p0, Real p1, Real p2, const RealMatrix& matrix
   return points;
 }
 
-// An arc as SVG defines one: its ellipse's center, its radii after any that
-// were too short have been lengthened, where on the ellipse it starts, and how
-// far around it goes.
+// An arc as SVG defines it: the center and the radii of its ellipse, the angle
+// at which it starts, and the angle that it covers. Solve() has lengthened
+// radii that were too short.
 struct TrueArc {
   double middleX = 0, middleY = 0, radiusX = 0, radiusY = 0, turn = 0, start = 0, round = 0;
 
@@ -214,8 +211,8 @@ double AngleFrom(double ux, double uy, double vx, double vy) {
   return std::atan2((ux * vy) - (uy * vx), (ux * vx) + (uy * vy));
 }
 
-// The SVG specification's calculation for converting an arc's two endpoints,
-// two radii and two flags into the ellipse it lies on.
+// Returns the ellipse of an arc, from the arc's two ends, two radii, and two
+// flags, by the calculation in the SVG specification.
 TrueArc Solve(Real from, double radiusX, double radiusY, double degrees, bool largeArc, bool sweep, Real to) {
   TrueArc arc;
   arc.turn = degrees / 180.0 * std::numbers::pi;
@@ -287,7 +284,7 @@ TEST(Flatten, BeginsANewOutlineAtEachMove) {
   flattener.MoveTo(AsPoint({0, 0}));
   flattener.LineTo(AsPoint({10, 0}));
   flattener.Close();
-  // After a close, the pen is back where the outline began.
+  // After Close(), the current point is where the outline began.
   flattener.MoveTo(AsPoint({5, 5}));
   flattener.QuadTo(AsPoint({6, 9}), AsPoint({7, 5}));
   ASSERT_EQ(kept.Outlines().size(), 2u);
@@ -329,11 +326,10 @@ TEST(Flatten, KeepsACubicWithinTheToleranceOfTheCurve) {
     worst = std::max(worst, FurthestApart(lines, CubicPoints(p0, p1, p2, p3, RealMatrix())));
     most = std::max(most, flattener.Lines());
   }
-  // Within the tolerance, plus a little for the rounding of each point and
-  // because the test knows the curve only at a limited number of points.
+  // The margin allows for the rounding of each point, and for the limited
+  // number of points at which the test computes the curve.
   EXPECT_LT(worst, kTolerance + 0.02);
-  // The flattener does not cut curves of this size into many pieces: a few
-  // dozen lines at most.
+  // Curves of this size need only a few dozen lines.
   EXPECT_LT(most, 100u);
   EXPECT_GT(most, 8u);
 }
@@ -359,8 +355,8 @@ TEST(Flatten, KeepsAQuadraticWithinTheToleranceOfTheCurve) {
 }
 
 TEST(Flatten, FlattensACurveAtItsTransformedSizeNotItsOriginalOne) {
-  // The same curve drawn small and scaled up a hundred times needs more lines
-  // than it does at its own size, and stays as close.
+  // At a hundred times its size, the curve needs more lines, and they must be
+  // as close to the curve as at its own size.
   const Real p0 = {0, 0};
   const Real p1 = {1, 3};
   const Real p2 = {4, 3};
@@ -398,26 +394,25 @@ TEST(Flatten, DrawsFewerLinesForALooserTolerance) {
 }
 
 TEST(Flatten, NeverCutsACurveIntoMoreThanItsLimitOfLinesAndReachesItForACurveThatBendsOneWay) {
-  // From one end of a position's range to the other and back.
+  // The curve goes from one end of a position's range to the other and back.
   Kept kept;
   PathFlattener flattener(kept, Matrix());
   flattener.MoveTo({.x = kFixedMin, .y = kFixedMin});
   flattener.CubicTo({.x = kFixedMax, .y = kFixedMin}, {.x = kFixedMin, .y = kFixedMax},
                     {.x = kFixedMax, .y = kFixedMax});
-  // Where the curve changes from bending one way to bending the other, it
-  // becomes flat sooner, so it need not reach the limit.
+  // This curve has a point where it begins to bend the other way. Near that
+  // point, the curve needs fewer halvings, so it need not reach the limit.
   const std::uint32_t cubic = flattener.Lines();
   EXPECT_LE(cubic, PathFlattener::kMostLinesPerCurve);
   EXPECT_GT(cubic, PathFlattener::kMostLinesPerCurve / 2);
-  // A curve that bends one way throughout is cut into the most lines allowed.
+  // A curve that bends one way throughout reaches the limit.
   flattener.QuadTo({.x = kFixedMin, .y = kFixedMax}, {.x = kFixedMin, .y = kFixedMin});
   EXPECT_EQ(flattener.Lines() - cubic, PathFlattener::kMostLinesPerCurve);
   EXPECT_EQ(PathFlattener::kMostLinesPerCurve, 1024u);
   EXPECT_FALSE(flattener.Clamped());
 }
 
-// One arc with all its parameters chosen at random, which the test checks
-// against the arc that SVG defines.
+// The parameters of an arc.
 struct ArcCase {
   Real from, to;
   double radiusX = 0, radiusY = 0, degrees = 0;
@@ -454,9 +449,9 @@ TEST(Flatten, DrawsTheOneOfFourArcsThatItsFlagsChoose) {
                            .largeArc = largeArc,
                            .sweep = sweep};
       EXPECT_LT(ArcError(arc, RealMatrix()), kTolerance + 0.02) << largeArc << sweep;
-      // The four differ by far more than the tolerance, so an arc near the
-      // right one is on it. How far around the arc went also shows in how many
-      // lines it needed.
+      // The four arcs differ by far more than the tolerance, so an arc this
+      // close is the right one. The number of lines also shows how far around
+      // the arc went.
       std::uint32_t lines = 0;
       (void)ArcError(arc, RealMatrix(), &lines);
       if (largeArc) {
@@ -513,7 +508,7 @@ TEST(Flatten, DrawsAnArcCorrectlyUnderAnyMatrix) {
     if (Distance(arc.from, arc.to) < 0.01) {
       continue;
     }
-    // Scaled, rotated, skewed and mirrored, all at once.
+    // The matrix scales, rotates, skews, and mirrors, all at once.
     RealMatrix matrix;
     matrix.a = factor(random);
     matrix.b = factor(random);
@@ -551,14 +546,15 @@ TEST(Flatten, KeepsACircleDrawnAsFourArcsOnTheCircle) {
       EXPECT_GT(Distance(middle, {300, 300}), 200.0 - kTolerance - 0.01) << i;
     }
   }
-  // It goes around in the direction requested: from the x axis toward the y.
+  // The arcs go in the direction that the sweep flag requests: from the x axis
+  // toward the y axis.
   EXPECT_GT(lines[1].y, 300.0);
   EXPECT_TRUE(kept.Closed(0));
 }
 
 TEST(Flatten, LengthensRadiiThatAreTooShortJustEnoughToReach) {
-  // Twenty apart, with a radius of five: SVG draws this as half a circle of
-  // radius ten.
+  // The ends are twenty apart and the radius is five, so SVG requires half a
+  // circle of radius ten.
   Kept kept;
   PathFlattener flattener(kept, Matrix());
   flattener.MoveTo(AsPoint({100, 100}));
@@ -567,15 +563,14 @@ TEST(Flatten, LengthensRadiiThatAreTooShortJustEnoughToReach) {
   for (const Real point : lines) {
     EXPECT_NEAR(Distance(point, {110, 100}), 10.0, 0.02);
   }
-  // With the sweep flag set, the arc goes from the x axis toward the y axis.
-  // From the left end, that is up the page in SVG's coordinates, where y is
-  // smaller.
+  // With the sweep flag, the arc goes from the x axis toward the y axis. From
+  // the left end, that is up the page, where y is smaller.
   EXPECT_LT(lines[lines.size() / 2].y, 91.0);
   EXPECT_EQ(lines.back().x, 120);
   EXPECT_EQ(lines.back().y, 100);
   EXPECT_FALSE(flattener.Clamped());
 
-  // An ellipse keeps the proportion of its radii.
+  // An ellipse keeps the ratio of its radii.
   const ArcCase ellipse = {
       .from = {0, 0}, .to = {300, 40}, .radiusX = 20, .radiusY = 5, .degrees = 30, .largeArc = true, .sweep = false};
   EXPECT_LT(ArcError(ellipse, RealMatrix()), kTolerance + 0.05);
@@ -597,9 +592,9 @@ TEST(Flatten, DrawsAnArcWithNoRadiusAsALineAndAnArcToItsOwnStartAsNothing) {
 }
 
 TEST(Flatten, DrawsANearlyStraightArcAsALine) {
-  // The radius of an arc can be anything at all: two books have arcs whose
-  // radius is seventeen digits long, which arrives here as the largest length.
-  // Five units of such a circle is a straight line.
+  // Books contain arcs with radii many digits long, which the path reader
+  // clamps to the largest length. A few units of such a circle are a straight
+  // line.
   Kept kept;
   PathFlattener flattener(kept, Matrix());
   flattener.MoveTo(AsPoint({10, 10}));
@@ -612,9 +607,8 @@ TEST(Flatten, DrawsANearlyStraightArcAsALine) {
 }
 
 TEST(Flatten, NeverDrawsAShallowArcMoreThanTheToleranceFromTheTrueArc) {
-  // Long radii and short distances between the ends, where the flattener
-  // chooses between drawing the arc and drawing a line. Whichever it chooses,
-  // what it draws must be near the true arc.
+  // The radii are long and the ends are close together, so the flattener must
+  // choose between the arc and a line. Either must be near the true arc.
   std::mt19937 random = Repeatable(13);
   std::uniform_real_distribution<double> place(0.0, 800.0);
   std::uniform_real_distribution<double> power(1.0, 5.3);
@@ -641,16 +635,16 @@ TEST(Flatten, NeverDrawsAShallowArcMoreThanTheToleranceFromTheTrueArc) {
                                         << arc.degrees << " sweep " << arc.sweep << " lines " << lines;
     (lines == 1 ? straight : curved) += 1;
   }
-  // The flattener took both paths; otherwise the test tried only one of them.
+  // The flattener must have made both choices.
   EXPECT_GT(straight, 80u);
   EXPECT_GT(curved, 80u);
 }
 
 TEST(Flatten, DrawsAShortArcOfAFlatEllipseAsACurveIfItBulges) {
-  // An arc four units wide of an ellipse that is 244 times longer than it is
-  // wide. In the middle it is 23.8 pixels from the straight line between its
-  // ends, although half the distance between them is less than a thousandth of
-  // the smaller radius.
+  // This arc is four units wide, on an ellipse 244 times longer than it is
+  // wide. Its middle is 23.8 pixels from the straight line between its ends,
+  // although half the distance between them is less than a thousandth of the
+  // smaller radius.
   RealMatrix larger;
   larger.a = 100;
   larger.d = 100;
@@ -660,8 +654,8 @@ TEST(Flatten, DrawsAShortArcOfAFlatEllipseAsACurveIfItBulges) {
   EXPECT_LT(ArcError(flat, larger, &lines), kTolerance + 0.05);
   EXPECT_GT(lines, 4u);
 
-  // Any other such ellipse, at any scale, where the flattener chooses between
-  // the arc and a line.
+  // Random ellipses of this kind, at many scales, for which the flattener must
+  // choose between the arc and a line.
   std::mt19937 random = Repeatable(15);
   std::uniform_real_distribution<double> power(2.0, 5.6);
   std::uniform_real_distribution<double> scale(0.0, 2.0);
@@ -686,8 +680,8 @@ TEST(Flatten, DrawsAShortArcOfAFlatEllipseAsACurveIfItBulges) {
       continue;
     }
     const double error = ArcError(arc, matrix, &lines);
-    // Far from the origin of a long ellipse, a point is as precise as a Fixed
-    // is, multiplied by the scale.
+    // Far from the origin of a long ellipse, a point has the precision of a
+    // Fixed times the scale.
     ASSERT_LT(error, kTolerance + 0.05 + (matrix.a / kFixedOne))
         << "to " << arc.to.x << "," << arc.to.y << " radii " << arc.radiusX << "," << arc.radiusY << " turned "
         << arc.degrees << " sweep " << arc.sweep << " scale " << matrix.a << " lines " << lines;
@@ -712,14 +706,14 @@ TEST(Flatten, ClampsAPointThatIsTooFarAwayAndReportsIt) {
 }
 
 TEST(Flatten, NeverOverflowsOrExceedsItsBoundOnAnyInput) {
-  // For the sanitizers, and for the bound on what one command can cost: arcs
-  // and curves made of the largest and smallest numbers there are, through
-  // matrices made of the same numbers.
+  // This test is for the sanitizers, and for the bound on the cost of a
+  // command. It makes arcs, curves, and matrices of the largest and smallest
+  // numbers.
   std::mt19937 random = Repeatable(14);
   const std::array<std::int32_t, 9> edges = {kFixedMin, kFixedMin + 1, -4096, -1, 0, 1, 4096, kFixedMax - 1, kFixedMax};
   const auto edge = [&random, &edges]() { return edges[random() % edges.size()]; };
   const auto any = [&random, &edge]() { return (random() % 3 == 0) ? edge() : static_cast<std::int32_t>(random()); };
-  // Receives the lines and keeps none of them: there can be a great many.
+  // Discards the lines, because there can be a great many.
   class Dropped final : public LineSink {
    public:
     void MoveTo(Point /*to*/) noexcept override {}
@@ -748,8 +742,8 @@ TEST(Flatten, NeverOverflowsOrExceedsItsBoundOnAnyInput) {
           flattener.LineTo({.x = any(), .y = any()});
           break;
         case 1: {
-          // Each point in its own statement: a call's arguments may be
-          // evaluated in any order, and each draws from `random`.
+          // Each point draws from `random`, and compilers evaluate a call's
+          // arguments in different orders. So each point has its own statement.
           const Point control{.x = any(), .y = any()};
           const Point to{.x = any(), .y = any()};
           flattener.QuadTo(control, to);
@@ -776,22 +770,19 @@ TEST(Flatten, NeverOverflowsOrExceedsItsBoundOnAnyInput) {
           break;
         }
       }
-      // Whatever the numbers, one command makes no more lines than the bound
-      // for its kind.
       ASSERT_LE(flattener.Lines() - before, most);
       costliest = std::max(costliest, flattener.Lines() - before);
     }
     flattener.Close();
   }
-  // The numbers tried must also bring an arc near the most it can cost, or the
-  // test has not tested the bound.
+  // An arc must come near its bound, or the test did not try the bound.
   EXPECT_GT(costliest, PathFlattener::kMostLinesPerArc / 4);
 }
 
 TEST(Flatten, CanDrawAnArcInAsManyLinesAsItsBoundAndNoMore) {
-  // Almost a whole turn of a circle 300,000 pixels in radius, at the finest
-  // tolerance there is: thirty-two curves, each cut into the most lines that a
-  // curve may have.
+  // The arc is almost a whole turn of a circle 300,000 pixels in radius, at the
+  // finest tolerance. So it becomes thirty-two curves, each with the most lines
+  // that a curve may have.
   class Dropped final : public LineSink {
    public:
     void MoveTo(Point /*to*/) noexcept override {}

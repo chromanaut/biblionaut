@@ -24,7 +24,7 @@ std::string Written(std::string_view name, std::string_view value) {
   return "{" + std::string(name) + "=" + std::string(value) + "}";
 }
 
-// The declarations in the text of a `style` attribute, written out.
+// Returns the declarations in the text of a `style` attribute.
 std::string Read(std::string_view text) {
   std::string said;
   SvgDeclarationReader reader;
@@ -58,7 +58,7 @@ TEST(SvgDeclarations, LeaveOutWhatIsNotADeclaration) {
 TEST(SvgDeclarations, LeaveOutOneWithABlockAndGoOnAfterTheBlock) {
   EXPECT_EQ(Read("fill:{a:b;{c}'}'}stroke:red"), "{stroke=red}");
   EXPECT_EQ(Read("g{fill:red}stroke:red;fill:x{"), "{stroke=red}");
-  // A parenthesis that was never closed does not hide the block.
+  // An open parenthesis does not hide the block.
   EXPECT_EQ(Read("fill:rgb(1{}stroke:red"), "{stroke=red}");
 }
 
@@ -69,7 +69,7 @@ TEST(SvgDeclarations, KeepSemicolonsAndBracesInStringsAndSemicolonsInParentheses
 TEST(SvgDeclarations, CountTheParenthesesThatAreOpen) {
   EXPECT_EQ(Read("fill:a);stroke:red"), "{fill=a)}{stroke=red}");
   EXPECT_EQ(Read("fill:a(b(c;d);e);stroke:red"), "{fill=a(b(c;d);e)}{stroke=red}");
-  // More than the count can hold.
+  // The value has more open parentheses than the reader can count.
   EXPECT_EQ(Read("fill:" + std::string(256, '(') + ";stroke:red"), "{too long}");
 }
 
@@ -106,12 +106,12 @@ TEST(SvgDeclarations, ReportOneThatIsTooLongAndReadTheRest) {
   EXPECT_EQ(Read(name + ":" + value), Written(name, value));
   EXPECT_EQ(Read(name + "n:1;fill:red"), "{too long}{fill=red}");
   EXPECT_EQ(Read("fill:" + value + "v;fill:red"), "{too long}{fill=red}");
-  // A comment after a value takes none of its room.
+  // A comment after a value does not count toward the value's length.
   EXPECT_EQ(Read("fill:" + value + "/**/;"), Written("fill", value));
 }
 
-// The declarations that the reader reports as `text` arrives, up to the `}` that
-// would end a rule. Without that `}`, the last declaration is not finished.
+// Returns the declarations in `text` up to the `}` that would end a rule.
+// Without that `}`, the last declaration is not complete.
 std::string ReadUpToABrace(std::string_view text) {
   std::string said;
   SvgDeclarationReader reader;
@@ -129,7 +129,7 @@ std::string ReadUpToABrace(std::string_view text) {
   return said;
 }
 
-// The declarations of a style sheet's rule that has `text` after its `{`.
+// Returns the declarations of a style sheet's rule, with `text` after its `{`.
 std::string ReadInARule(std::string_view text) {
   const std::string sheet = ".a{" + std::string(text);
   std::string said;

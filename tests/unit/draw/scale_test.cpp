@@ -17,12 +17,11 @@
 #include "png_builder.h"
 #include "row_fakes.h"
 
-// These tests compare what `Scaler` makes with a plain computation of the same
-// picture in floating point, one direction at a time. Each new pixel is either
-// the average of the old pixels it covers, weighted by how much of each it
-// covers, or a blend of the two old pixels nearest its middle. `Scaler` works
-// in integers, in 256ths of a gray, so it may differ from the plain computation
-// by one gray, and no more.
+// These tests compare the output of `Scaler` with two other computations of the
+// same picture. PlainScale() computes in floating point, and `Scaler` may
+// differ from it by one gray, because `Scaler` rounds. The other computation
+// uses exact fractions (Exact()) and rounds where `Scaler` does, and `Scaler`
+// must match it.
 
 namespace {
 
@@ -52,10 +51,9 @@ Picture RandomPicture(std::mt19937& random, std::uint32_t width, std::uint32_t h
   return picture;
 }
 
-// Returns `picture` scaled to `width` by `height`. The test passes `Scaler` the
-// rows one at a time, and collects the new rows after each, as a picture
-// reader would. With `pieces`, it passes each row in pieces of the lengths that
-// `pieces` returns.
+// Returns `picture` scaled to `width` by `height`. Passes the old rows to
+// `Scaler` one at a time, and collects the new rows after each. With `pieces`,
+// passes each row in parts of the lengths that `pieces` returns.
 Picture Scale(const Picture& picture, std::uint32_t width, std::uint32_t height,
               const std::function<std::uint32_t()>& pieces = {}) {
   std::vector<std::uint32_t> sums(Scaler::SumsFor(width), 0xA5A5A5A5U);
@@ -93,8 +91,8 @@ Picture Scale(const Picture& picture, std::uint32_t width, std::uint32_t height,
   return Picture{width, height, rows.pixels};
 }
 
-// One direction of the plain computation: `old` values resized to `size`
-// values.
+// Returns `old` resized to `size` values in floating point: one axis of
+// PlainScale().
 std::vector<double> PlainLine(const std::vector<double>& old, std::uint32_t size) {
   const auto count = static_cast<std::uint32_t>(old.size());
   std::vector<double> out(size);
@@ -102,7 +100,8 @@ std::vector<double> PlainLine(const std::vector<double>& old, std::uint32_t size
     if (size == count) {
       out[at] = old[at];
     } else if (size < count) {
-      // The new one covers [at * count / size, (at + 1) * count / size) of the old.
+      // The new value covers [at * count / size, (at + 1) * count / size) of
+      // the old.
       const double start = static_cast<double>(at) * count / size;
       const double end = static_cast<double>(at + 1) * count / size;
       double sum = 0;
@@ -127,7 +126,6 @@ std::vector<double> PlainLine(const std::vector<double>& old, std::uint32_t size
 }
 
 std::vector<double> PlainScale(const Picture& picture, std::uint32_t width, std::uint32_t height) {
-  // Across first, then down.
   std::vector<std::vector<double>> across;
   for (std::uint32_t y = 0; y < picture.height; ++y) {
     std::vector<double> row(picture.width);
@@ -150,7 +148,7 @@ std::vector<double> PlainScale(const Picture& picture, std::uint32_t width, std:
   return out;
 }
 
-// The largest distance of any pixel from the plain computation, in grays.
+// Returns the largest difference of a pixel from PlainScale(), in grays.
 double FurthestFromPlain(const Picture& scaled, const std::vector<double>& plain) {
   double furthest = 0;
   for (std::size_t at = 0; at < plain.size(); ++at) {
@@ -179,18 +177,17 @@ TEST(Scaler, KeepsAPictureOfOneGrayThatGrayAtAnySize) {
 }
 
 TEST(Scaler, AveragesWhatEachNewPixelCoversWhenDownscaling) {
-  // Halved: each new pixel is the average of a square of four.
+  // Half the size: each new pixel is the average of four old ones.
   const Picture square{4, 2, {0, 100, 200, 255, 50, 150, 40, 60}};
   EXPECT_EQ(Scale(square, 2, 1).gray, (Bytes{75, 139}));  // 300 / 4 and 555 / 4, rounded.
-  // Three into two: the first new pixel covers the first old one and half
-  // of the second.
+  // Three pixels to two: the first new pixel covers the first old pixel and
+  // half of the second.
   const Picture three{3, 1, {0, 255, 30}};
   EXPECT_EQ(Scale(three, 2, 1).gray, (Bytes{85, 105}));  // 127.5 / 1.5 and 157.5 / 1.5.
 }
 
 TEST(Scaler, KeepsALineOnePixelWideWhenDownscaling) {
-  // A black line down a white picture, scaled to a tenth of its width: the line
-  // is still there, and it is the only thing that is not white.
+  // A vertical black line on white, scaled to a tenth of its width.
   Picture picture{100, 20, Bytes(2000, 255)};
   for (std::uint32_t y = 0; y < 20; ++y) {
     picture.gray[(std::size_t{y} * 100) + 57] = 0;
@@ -204,11 +201,11 @@ TEST(Scaler, KeepsALineOnePixelWideWhenDownscaling) {
 }
 
 TEST(Scaler, BlendsTheTwoNearestPixelsWhenUpscaling) {
-  // Two pixels made four: the new middles lie at -1/4, 1/4, 3/4 and 5/4 of the
-  // old pixels.
+  // Two pixels to four: the centers of the new pixels are at -1/4, 1/4, 3/4,
+  // and 5/4 in old pixels.
   const Picture two{2, 1, {0, 255}};
   EXPECT_EQ(Scale(two, 4, 1).gray, (Bytes{0, 64, 191, 255}));
-  // The same down a column.
+  // The same on the vertical axis.
   const Picture column{1, 2, {0, 255}};
   EXPECT_EQ(Scale(column, 1, 4).gray, (Bytes{0, 64, 191, 255}));
 }
@@ -226,12 +223,12 @@ TEST(Scaler, StaysWithinAGrayOfThePlainComputation) {
     EXPECT_LE(distance, 1.0) << picture.width << "x" << picture.height << " to " << width << "x" << height;
     furthest = std::max(furthest, distance);
   }
-  // And not by luck: the test sees the rounding come near half a gray.
+  // The pictures must be varied enough to show the effect of the rounding.
   EXPECT_GT(furthest, 0.5);
 }
 
-// One direction of the computation in exact fractions: for each new pixel, the
-// old pixels it uses and the weight of each, over one denominator.
+// The exact weights for resizing one axis: for each new pixel, the old pixels
+// that it uses and the numerator of each weight. All have the same denominator.
 struct ExactLine {
   std::vector<std::vector<std::pair<std::uint32_t, std::uint64_t>>> parts;
   std::uint64_t denominator = 1;
@@ -245,8 +242,8 @@ ExactLine Exact(std::uint32_t count, std::uint32_t size) {
       line.parts[at] = {{at, 1}};
     }
   } else if (size < count) {
-    // A new pixel covers [at * count, (at + 1) * count) and an old one
-    // [i * size, (i + 1) * size).
+    // In units, new pixel `at` covers [at * count, (at + 1) * count), and old
+    // pixel i covers [i * size, (i + 1) * size).
     line.denominator = count;
     for (std::uint32_t at = 0; at < size; ++at) {
       const std::uint64_t start = std::uint64_t{at} * count;
@@ -257,7 +254,7 @@ ExactLine Exact(std::uint32_t count, std::uint32_t size) {
       }
     }
   } else {
-    // The middle at ((2 at + 1) count - size) / (2 size).
+    // The center of new pixel `at` is at ((2 at + 1) count - size) / (2 size).
     line.denominator = 2ULL * size;
     for (std::uint32_t at = 0; at < size; ++at) {
       const std::int64_t middle = ((2LL * at + 1) * count) - size;
@@ -275,20 +272,19 @@ ExactLine Exact(std::uint32_t count, std::uint32_t size) {
   return line;
 }
 
-// Computes, from the exact fractions, the integers that the scaler's header
-// describes: a pixel resized to the new width, rounded to 256ths of a gray,
-// and a blend's weight, rounded to 4096ths of the way, each rounded half up.
+// Returns the fraction rounded to the nearest integer, with halves rounded up,
+// as `Scaler` rounds.
 std::uint64_t RoundedHalfUp(std::uint64_t numerator, std::uint64_t denominator) {
   return ((2 * numerator) + denominator) / (2 * denominator);
 }
 
-// What one direction makes of `values` (in `unit`ths of a gray) at new
-// pixel `at`, in `unit`ths of a gray times `scale`, before it is rounded.
+// A new pixel before its rounding, as a fraction in the unit of the old values.
 struct Made {
   std::uint64_t numerator;
   std::uint64_t denominator;
 };
 
+// Returns new pixel `at` of `size`, made from the `count` old `values`.
 Made MadeAt(const ExactLine& line, std::uint32_t count, std::uint32_t size, std::uint32_t at,
             const std::vector<std::uint64_t>& values) {
   const auto& parts = line.parts[at];
@@ -302,14 +298,12 @@ Made MadeAt(const ExactLine& line, std::uint32_t count, std::uint32_t size, std:
     }
     return {sum, line.denominator};
   }
-  // A blend: its weight is rounded to 4096ths first.
+  // For a blend, `Scaler` first rounds the weight to 4096ths.
   const std::uint64_t weight = RoundedHalfUp(parts[1].second * 4096, line.denominator);
   return {(values[parts[0].first] * (4096 - weight)) + (values[parts[1].first] * weight), 4096};
 }
 
 TEST(Scaler, MatchesTheIntegerRoundingsItsHeaderStates) {
-  // Every new pixel equals the result of the stated roundings, computed another
-  // way: from exact fractions, rounded where the header states.
   std::mt19937 random = Repeatable(5);
   std::uniform_int_distribution<std::uint32_t> side(1, 90);
   for (int trial = 0; trial < 400; ++trial) {
@@ -319,7 +313,7 @@ TEST(Scaler, MatchesTheIntegerRoundingsItsHeaderStates) {
     const Picture scaled = Scale(picture, width, height);
     const ExactLine across = Exact(picture.width, width);
     const ExactLine downward = Exact(picture.height, height);
-    // Across: each old row resized to the new width, in 256ths of a gray.
+    // Resizes each old row to the new width, in 256ths of a gray.
     std::vector<std::vector<std::uint64_t>> rows;
     for (std::uint32_t y = 0; y < picture.height; ++y) {
       std::vector<std::uint64_t> old(picture.width);
@@ -333,7 +327,7 @@ TEST(Scaler, MatchesTheIntegerRoundingsItsHeaderStates) {
       }
       rows.push_back(row);
     }
-    // Down: each column resized to the new height, rounded to a gray.
+    // Resizes each column to the new height, in whole grays.
     for (std::uint32_t x = 0; x < width; ++x) {
       std::vector<std::uint64_t> column(picture.height);
       for (std::uint32_t y = 0; y < picture.height; ++y) {
@@ -350,8 +344,8 @@ TEST(Scaler, MatchesTheIntegerRoundingsItsHeaderStates) {
 }
 
 TEST(Scaler, ScalesAPageSizedPictureWithinAGray) {
-  // Sizes that a book's pictures meet: a wide picture scaled onto the panel,
-  // and a small one enlarged, at odd ratios.
+  // A wide picture reduced to the width of a panel, a small one enlarged, and
+  // two other reductions.
   std::mt19937 random = Repeatable(3);
   for (const auto& [from, to] :
        std::vector<std::pair<std::pair<std::uint32_t, std::uint32_t>, std::pair<std::uint32_t, std::uint32_t>>>{
@@ -364,14 +358,13 @@ TEST(Scaler, ScalesAPageSizedPictureWithinAGray) {
 }
 
 TEST(Scaler, KeepsItsSumsWithinThirtyTwoBitsAtTheLargestSides) {
-  // The widest old row, all white, scaled to one pixel: the sum is as large as
-  // it can be.
+  // The widest old row, all white, scaled to one pixel, has the largest sum.
   const Picture wide{Scaler::kMaxSide, 1, Bytes(Scaler::kMaxSide, 255)};
   EXPECT_EQ(Scale(wide, 1, 1).gray, (Bytes{255}));
   // The tallest picture scaled to one row.
   const Picture tall{1, Scaler::kMaxSide, Bytes(Scaler::kMaxSide, 255)};
   EXPECT_EQ(Scale(tall, 1, 1).gray, (Bytes{255}));
-  // And the other way: one pixel scaled to the largest width.
+  // One pixel scaled to the largest width.
   const Picture one{1, 1, {200}};
   const Picture large = Scale(one, Scaler::kMaxSide, 2);
   EXPECT_TRUE(std::ranges::all_of(large.gray, [](std::uint8_t v) { return v == 200; }));
@@ -389,7 +382,7 @@ TEST(Scaler, RejectsASideOfZeroOrTooLong) {
   EXPECT_EQ(scaler.Begin(Scaler::kMaxSide + 1, 1, 1, 1, rows), ScaleStatus::kBadSize);
   EXPECT_EQ(scaler.Begin(1, 1, Scaler::kMaxSide + 1, 1, rows), ScaleStatus::kBadSize);
   EXPECT_EQ(scaler.Begin(1, 1, 1, 1, rows), ScaleStatus::kOk);
-  // After a rejection, it accepts no rows and returns none.
+  // After a rejection, `Scaler` accepts no rows and makes none.
   EXPECT_EQ(scaler.Begin(5, 5, 0, 5, rows), ScaleStatus::kBadSize);
   const std::array<std::uint8_t, 5> gray{};
   scaler.Row(0, gray);
@@ -423,7 +416,7 @@ TEST(Scaler, MakesTheSamePictureFromRowsThatArriveInPieces) {
     for (auto& value : picture.gray) {
       value = static_cast<std::uint8_t>(byte(random));
     }
-    // Of one pixel, of up to a few, and of up to a whole row.
+    // Parts of one pixel, of up to five, and of up to a whole row.
     std::uniform_int_distribution<std::uint32_t> length(1, round % 3 == 0 ? 1 : round % 3 == 1 ? 5 : 90);
     EXPECT_EQ(Scale(picture, width, height, [&] { return length(random); }).gray, Scale(picture, width, height).gray)
         << oldWidth << "x" << oldHeight << " to " << width << "x" << height;
@@ -440,7 +433,7 @@ TEST(Scaler, RejectsARowOutOfTurn) {
     EXPECT_EQ(scaler.Begin(4, 3, 8, 6, rows), ScaleStatus::kOk);
     give(scaler);
     EXPECT_EQ(scaler.Status(), ScaleStatus::kOutOfTurn);
-    // And accepts nothing more.
+    // `Scaler` accepts no more rows.
     const std::array<std::uint8_t, 4> gray{};
     scaler.Row(scaler.RowsTaken(), gray);
     EXPECT_FALSE(scaler.Step());
@@ -448,33 +441,33 @@ TEST(Scaler, RejectsARowOutOfTurn) {
   };
   const std::array<std::uint8_t, 4> gray{};
   const std::array<std::uint8_t, 5> wide{};
-  refused([&](Scaler& scaler) { scaler.Row(1, gray); });  // Not the next.
-  refused([&](Scaler& scaler) { scaler.Row(0, wide); });  // Not as wide.
+  refused([&](Scaler& scaler) { scaler.Row(1, gray); });  // Not the next row.
+  refused([&](Scaler& scaler) { scaler.Row(0, wide); });  // Too wide.
   const std::span<const std::uint8_t> part = std::span(gray).first(3);
-  refused([&](Scaler& scaler) { scaler.RowPiece(0, 1, part); });                      // Not the row's first.
-  refused([&](Scaler& scaler) { scaler.RowPiece(0, 0, std::span(gray).first(0)); });  // Nothing in it.
+  refused([&](Scaler& scaler) { scaler.RowPiece(0, 1, part); });                      // Skips the first pixel.
+  refused([&](Scaler& scaler) { scaler.RowPiece(0, 0, std::span(gray).first(0)); });  // Empty.
   refused([&](Scaler& scaler) { scaler.RowPiece(0, 0, wide); });                      // Past the row's end.
   for (const std::uint32_t next : {2U, 3U, 4U}) {
     refused([&](Scaler& scaler) {
       scaler.RowPiece(0, 0, part);
       EXPECT_EQ(scaler.Status(), ScaleStatus::kOk);
       EXPECT_EQ(scaler.RowsTaken(), 0U);
-      scaler.RowPiece(0, next, std::span(gray).first(next == 3 ? 2 : 1));  // A pixel again, too many, one missing.
+      scaler.RowPiece(0, next, std::span(gray).first(next == 3 ? 2 : 1));  // Repeats one, passes the end, or skips one.
     });
   }
-  refused([&](Scaler& scaler) {  // A row while another is in pieces.
+  refused([&](Scaler& scaler) {  // A whole row after a part of the same row.
     scaler.RowPiece(0, 0, part);
     scaler.Row(0, gray);
   });
-  refused([&](Scaler& scaler) {  // The next row before the last piece of this one.
+  refused([&](Scaler& scaler) {  // The next row before the last part of this row.
     scaler.RowPiece(0, 0, part);
     scaler.RowPiece(1, 0, part);
   });
-  refused([&](Scaler& scaler) {  // New rows still waiting to be given out.
+  refused([&](Scaler& scaler) {  // An old row while a new row is ready.
     scaler.Row(0, gray);
     scaler.Row(1, gray);
   });
-  refused([&](Scaler& scaler) {  // Past the last.
+  refused([&](Scaler& scaler) {  // A row past the last.
     for (std::uint32_t y = 0; y < 4; ++y) {
       scaler.Row(y, gray);
       while (scaler.Step()) {
@@ -484,8 +477,8 @@ TEST(Scaler, RejectsARowOutOfTurn) {
 }
 
 TEST(Scaler, AcceptsARowWhenDownscalingOnlyAfterOutputtingTheReadyRow) {
-  // When the scaler makes a picture smaller, a finished new row also waits to
-  // be taken out; the next old row would add into the row after it.
+  // Two old rows complete a new row. `Scaler` must not accept the third before
+  // Step() makes the new row.
   std::vector<std::uint32_t> sums(Scaler::SumsFor(2));
   Bytes row(2);
   Scaler scaler(sums, row);
@@ -502,7 +495,6 @@ TEST(Scaler, AcceptsARowWhenDownscalingOnlyAfterOutputtingTheReadyRow) {
 }
 
 TEST(Scaler, ScalesTheRowsAPngReaderPassesIt) {
-  // A picture reader passes its rows straight to the scaler.
   std::mt19937 random = Repeatable(4);
   bn::test::PngPicture png;
   png.width = 120;
@@ -527,8 +519,7 @@ TEST(Scaler, ScalesTheRowsAPngReaderPassesIt) {
   ASSERT_EQ(scaler.Begin(120, 40, 48, 16, rows), ScaleStatus::kOk);
   bn::core::MemoryByteSource source(file);
   reader.Begin(source, &scaler);
-  // After each `PngReader` step, the test collects the new rows that the step
-  // made ready, including after the last step.
+  // Collects the new rows after every step of `PngReader`, including the last.
   bool more = true;
   while (more) {
     more = reader.Step();

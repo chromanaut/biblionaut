@@ -20,22 +20,23 @@ constexpr std::uint8_t kImageStart = 0x2C;
 constexpr std::uint8_t kTrailer = 0x3B;
 constexpr std::uint8_t kControlLabel = 0xF9;
 constexpr std::uint8_t kPlainTextLabel = 0x01;
-// The length of a Graphic Control Extension's block: its flags for the
-// image, how long to show the image, and the transparent color.
+// The length of a Graphic Control Extension's sub-block: one byte of flags, two
+// for the delay of an animation, and one for the transparent color.
 constexpr std::size_t kControlBytes = 4;
 constexpr std::uint8_t kWhite = 255;
 
-// The offset of each table in the memory supplied by the caller. The first
-// table holds the code that each string begins with, two bytes per code. The
-// second holds the pixel that each string ends with. The stack receives a
-// string's pixels, last pixel first.
+// The offset of each table in the caller's memory. LZW gives a code to each
+// string of pixels. The table stores a string in two parts. The prefix is the
+// code of the string without its last pixel (two bytes), and the suffix is that
+// last pixel (one byte). The stack receives the pixels of a string, last pixel
+// first.
 constexpr std::size_t kPrefixesAt = 0;
 constexpr std::size_t kSuffixesAt = 8192;
 constexpr std::size_t kStackAt = 12288;
 constexpr std::size_t kStackBytes = 4096;
 
-// The number of entries in a color table, from the three bits that a
-// descriptor holds.
+// Returns the number of entries in a color table, from the lowest three bits of
+// a descriptor's flags.
 constexpr std::uint16_t TableEntries(std::uint8_t packed) noexcept {
   return static_cast<std::uint16_t>(2U << (packed & 7U));
 }
@@ -201,8 +202,7 @@ bool GifReader::ReadTable(bool global) noexcept {
   if (!Fill(std::span(colours).first(entries * 3))) {
     return false;
   }
-  // An image's local table replaces the global one, and the entries that
-  // the local table lacks are black.
+  // A local table replaces all of the global one, even if it is shorter.
   gray_.fill(0);
   for (std::size_t entry = 0; entry < entries; ++entry) {
     gray_[entry] = GrayOf(colours[entry * 3], colours[(entry * 3) + 1], colours[(entry * 3) + 2]);
@@ -222,8 +222,8 @@ bool GifReader::StartBlock() noexcept {
         return false;
       }
       control_ = bytes[1] == kControlLabel;
-      // A Graphic Control Extension before a plain text extension applies
-      // to that text, not to the image after it.
+      // A Graphic Control Extension before a plain text extension applies to
+      // that text, and not to the image that follows.
       if (bytes[1] == kPlainTextLabel) {
         transparent_ = false;
       }
@@ -253,6 +253,8 @@ bool GifReader::StartImage() noexcept {
   imageKnown_ = true;
   const std::uint8_t packed = bytes[8];
   if ((packed & 0x40U) != 0) {
+    // An interlaced image stores its rows in four passes, so the reader would
+    // have to keep the whole image to pass on the rows in order.
     return Fail(GifStatus::kInterlaced);
   }
   if ((packed & 0x80U) != 0) {
@@ -268,8 +270,8 @@ std::uint64_t GifReader::ImagePixels() const noexcept {
   if (!imageKnown_ || top_ >= header_.height) {
     return 0;
   }
-  // The GIF reader stops at the screen's last row, so it decodes no row of
-  // the image below that.
+  // The reader stops at the screen's last row, so it does not decode the rows
+  // of the image below the screen.
   return std::uint64_t{width_} * std::min<std::uint32_t>(height_, header_.height - top_);
 }
 
@@ -341,7 +343,7 @@ GifReader::Code GifReader::NextCode(std::uint32_t& code, std::size_t& taken) noe
         return Code::kFailed;
       }
       if (length == 0) {
-        // The data's terminating block comes before the image's last pixel.
+        // The data ends before the image's last pixel.
         Fail(GifStatus::kTruncated);
         return Code::kFailed;
       }
@@ -373,7 +375,8 @@ bool GifReader::TakeCode(std::uint32_t code) noexcept {
   }
   const std::span<std::uint8_t> stack = tables_.subspan(kStackAt, kStackBytes);
   if (previous_ == kMostCodes) {
-    // The first code after a clear code must be a single pixel's code.
+    // The table is empty after a clear code, so the next code must be that of a
+    // single pixel.
     if (code > clear_) {
       return Fail(GifStatus::kBadData);
     }
@@ -385,17 +388,16 @@ bool GifReader::TakeCode(std::uint32_t code) noexcept {
   }
   std::uint32_t walked = code;
   if (code == next_ && next_ < kMostCodes) {
-    // A string that is not in the table yet: the previous string followed
-    // by that string's first pixel.
+    // The code is that of the string that this call adds to the table: the
+    // previous string, and then that string's first pixel.
     stack[stacked_++] = previousFirst_;
     walked = previous_;
   } else if (code >= next_) {
     return Fail(GifStatus::kBadData);
   }
-  // A string is the string of its prefix code followed by one more pixel.
-  // Each prefix code is less than the code it belongs to, down to a single
-  // pixel's code. A string has at most kMostCodes pixels, which the stack
-  // holds.
+  // A string is the string of its prefix code and one more pixel. The loop
+  // ends, and the stack holds every string, because a prefix is always less
+  // than its code, and there are at most kMostCodes codes.
   while (walked > clear_ + 1) {
     stack[stacked_++] = tables_[kSuffixesAt + walked];
     walked = Prefix(walked);
@@ -446,8 +448,6 @@ bool GifReader::ReadImage() noexcept {
     PlacePixels(count);
     placed += count;
     if (x_ == width_) {
-      // A row of the image is complete, so the screen's row that contains
-      // it is complete too.
       x_ = 0;
       ++y_;
       if (y_ == height_) {

@@ -19,11 +19,12 @@
 #include "row_fakes.h"
 #include "source_fakes.h"
 
-// These tests pass `JpegReader` JPEG files of every kind it reads, which the
-// test makes from the coefficients of their blocks. They compare the rows that
-// `JpegReader` returns with the pixels that those coefficients produce when
-// computed in real numbers (jpeg_builder.h). Then they pass it files of the
-// kinds it rejects, and files damaged in each way that it checks for.
+// These tests build JPEG files from random coefficients, and compare the rows
+// from `JpegReader` with the exact transform of those coefficients in
+// floating-point arithmetic (jpeg_builder.h). Other tests use files of the
+// kinds that `JpegReader` rejects, and damaged files.
+//
+// As in draw/jpeg.h, a block's "average" is its DC coefficient.
 
 namespace {
 
@@ -61,10 +62,10 @@ struct Reading {
   std::size_t mostTakenInAStep = 0;
 };
 
-// Reads `file` a step at a time from a source that returns `piece` bytes from
-// each call, with `rowBytes` of room for rows (by default, what the picture
-// needs). Checks every step against `JpegReader`'s bound, and checks that it
-// returns at most one row.
+// Reads `file` from a source that returns at most `piece` bytes per call, with
+// `rowBytes` bytes of memory for rows (by default, as much as the picture
+// needs). Expects every step to stay within MostInputPerStep(), and to output
+// at most one row.
 Reading ReadJpeg(std::span<const std::uint8_t> file, JpegReduction reduction = JpegReduction::kNone,
                  std::size_t piece = 4096, std::size_t rowBytes = SIZE_MAX, std::size_t failAt = SIZE_MAX) {
   if (rowBytes == SIZE_MAX) {
@@ -109,14 +110,14 @@ Reading ReadJpeg(std::span<const std::uint8_t> file, JpegReduction reduction = J
   reading.taken = source.Taken();
   reading.mostTakenInAStep = mostTakenInAStep;
   EXPECT_EQ(sink.count, reading.rows);
-  // Once it has stopped, it stays stopped.
+  // Another step after the end must do nothing.
   EXPECT_FALSE(reader.Step());
   EXPECT_EQ(reader.Status(), reading.status);
   return reading;
 }
 
-// Expects each pixel to be within `within` of the value that the picture's
-// coefficients produce, clamped to 0 to 255.
+// Expects each pixel to be within `within` of the exact transform of the
+// picture's coefficients, clamped to 0 to 255.
 void ExpectPixels(const Bytes& pixels, const std::vector<double>& expected, double within, const char* what) {
   ASSERT_EQ(pixels.size(), expected.size()) << what;
   for (std::size_t i = 0; i < pixels.size(); ++i) {
@@ -125,9 +126,9 @@ void ExpectPixels(const Bytes& pixels, const std::vector<double>& expected, doub
   }
 }
 
-// A picture with the given components and size, with random coefficients in
-// every block: averages that keep it mostly within the grays, and a few of the
-// other frequencies, more of them the lower the frequency.
+// Returns a picture with random coefficients in every block. The averages keep
+// most pixels within 0 to 255, and low frequencies are more common than high
+// ones.
 JpegPicture RandomPicture(std::mt19937& random, std::uint32_t width, std::uint32_t height,
                           std::vector<JpegComponent> components) {
   JpegPicture picture;
@@ -165,9 +166,9 @@ std::vector<JpegComponent> Colour(std::uint8_t across, std::uint8_t down) {
 constexpr JpegReduction kEveryReduction[] = {JpegReduction::kNone, JpegReduction::kHalf, JpegReduction::kQuarter,
                                              JpegReduction::kEighth};
 
-// Expects the pixels that the picture should produce at a reduction, within a
-// tolerance: at an eighth, a pixel is the block's average alone, which the test
-// computes exactly.
+// Expects the picture's exact pixels at a reduction, within a tolerance. At an
+// eighth, each pixel must be the exact value rounded to a whole gray, because
+// it is only a block's average.
 void ExpectPicture(const Reading& reading, const JpegPicture& picture, JpegReduction reduction, unsigned shift,
                    const char* what) {
   const auto by = std::uint32_t{std::to_underlying(reduction)};
@@ -253,11 +254,10 @@ TEST(Jpeg, DecodesAColorPicturesGrayHoweverItIsSampled) {
   }
 }
 
-// The table that transforms a block into `side` pixels on each side, computed
-// the way `JpegReader`'s source describes its tables: the contribution of
-// frequency u to a pixel, C(u)/2 * cos((2x + 1)u pi / 16), averaged over the
-// pixels of the full block that the pixel represents, multiplied by 4096 and
-// rounded.
+// Computes the table that transforms a block into `side` by `side` pixels, as
+// draw/src/jpeg.cpp describes it. An entry is the contribution of frequency u
+// to a pixel, C(u)/2 * cos((2x + 1)u pi / 16), averaged over the full-size
+// pixels that the pixel covers, multiplied by 4096 and rounded.
 std::array<std::array<std::int32_t, 8>, 8> TransformTable(std::size_t side) {
   std::array<std::array<std::int32_t, 8>, 8> table{};
   const std::size_t each = 8 / side;
@@ -275,12 +275,12 @@ std::array<std::array<std::int32_t, 8>, 8> TransformTable(std::size_t side) {
   return table;
 }
 
-// Computes a picture's first component with each block `side` pixels on each
-// side, by multiplying every coefficient by every entry of that table, down and
-// then across, in integers rounded as `JpegReader`'s source rounds them: 9 bits
-// dropped after the first product, and 15 after the second.
+// Computes a picture's first component with `side` by `side` pixels per block.
+// It multiplies every coefficient by every entry of that table, first down and
+// then across, and rounds as `JpegReader` does: it drops 9 bits after the first
+// pass, and 15 after the second.
 Bytes PixelsByTheWholeProduct(const JpegPicture& picture, std::size_t side) {
-  // A sum with the bits below `one` dropped, rounded down whatever its sign.
+  // Returns `sum` divided by `one`, rounded toward negative infinity.
   const auto dropped = [](std::int64_t sum, std::int64_t one) {
     return sum >= 0 ? sum / one : -((-sum + one - 1) / one);
   };
@@ -324,12 +324,9 @@ Bytes PixelsByTheWholeProduct(const JpegPicture& picture, std::size_t side) {
 }
 
 TEST(Jpeg, MatchesMultiplyingOutTheWholeTablePixelForPixel) {
-  // `JpegReader` computes each product once for a pixel and for the pixel at
-  // the same distance from the other end of its row or column. At full size it
-  // also reuses products across pairs. These shortcuts must be exact. Every
-  // pixel equals the full product exactly, not merely within a gray of it, at
-  // full size, at a half and at a quarter, for gray and for color, with sides
-  // that are not a whole number of blocks.
+  // `JpegReader` uses the symmetry of the transform to save multiplications.
+  // This must not change any pixel, so the test requires equal pixels and not
+  // only pixels within one gray level.
   EXPECT_EQ(TransformTable(8)[1][0], 2009);
   EXPECT_EQ(TransformTable(8)[7][3], -2009);
   EXPECT_EQ(TransformTable(4)[1][0], 1856);
@@ -338,9 +335,9 @@ TEST(Jpeg, MatchesMultiplyingOutTheWholeTablePixelForPixel) {
   EXPECT_EQ(TransformTable(2)[7][1], 261);
   auto random = Repeatable(61);
   std::size_t pixelsInAll = 0;
-  // Sides of exactly one block, less, more, and not a whole number of blocks.
-  // These lists are the same on every machine, and the values that a
-  // distribution produces from a generator's numbers are not.
+  // These lists hold sides of less than one block, one block, and more. They
+  // are fixed because a standard distribution gives different numbers on
+  // different platforms.
   constexpr std::array<std::uint32_t, 12> kWidths = {1, 7, 8, 9, 16, 31, 33, 45, 50, 64, 67, 70};
   constexpr std::array<std::uint32_t, 12> kHeights = {3, 8, 23, 17, 16, 9, 40, 29, 5, 48, 31, 50};
   for (std::size_t round = 0; round < kWidths.size(); ++round) {
@@ -364,11 +361,11 @@ TEST(Jpeg, MatchesMultiplyingOutTheWholeTablePixelForPixel) {
   }
   EXPECT_GT(pixelsInAll, 10000U);
 
-  // A sum that lies exactly on the midpoint where rounding changes direction
-  // occurs in only one pixel in 32,768 by chance. So the test searches for a
-  // block that has one in the far half of its rows, where a pixel is the
-  // difference of the two sums: an average and one frequency across, the same
-  // down every column, so that every row of pixels is the same.
+  // A random pixel's sum is exactly halfway between two grays in only one case
+  // in 32,768. So search for such a block. It has an average and one horizontal
+  // frequency, so all its rows are equal, and its halfway sum is in the right
+  // half of a row, where `JpegReader` subtracts the odd part from the even
+  // part.
   const std::array<std::array<std::int32_t, 8>, 8> table = TransformTable(8);
   const auto dropped = [](std::int64_t sum, std::int64_t one) {
     return sum >= 0 ? sum / one : -((-sum + one - 1) / one);
@@ -408,8 +405,8 @@ TEST(Jpeg, EachFrequencyAloneMatchesTheWholeProductAfterADenseBlock) {
   picture.height = 64;
   picture.Make();
   auto& blocks = picture.blocks[0];
-  // Exercise every column and row, including blocks with only one
-  // horizontal or vertical frequency, after filling the entire workspace.
+  // The first block fills the transform's whole workspace. The later blocks
+  // have few coefficients, so a value left from the first one would show.
   blocks[0].fill(11);
   for (std::size_t i = 1; i < blocks.size(); ++i) {
     blocks[i][0] = -7;
@@ -431,8 +428,8 @@ TEST(Jpeg, ReadsAPictureSmallerAtEachReduction) {
 }
 
 TEST(Jpeg, AveragesThePixelsOfABlockWhenItReadsItSmaller) {
-  // A block of alternating black and white columns, each one pixel wide. Read
-  // at a half, it becomes an even gray, not an edge that rings.
+  // The block has alternating black and white columns, each one pixel wide. At
+  // a half, every pixel must have the same gray.
   JpegPicture picture;
   picture.width = 8;
   picture.height = 8;
@@ -441,7 +438,7 @@ TEST(Jpeg, AveragesThePixelsOfABlockWhenItReadsItSmaller) {
   for (std::size_t x = 0; x < 8; ++x) {
     column[x] = x % 2 == 0 ? -128 : 127;
   }
-  // The forward transform of those columns, by T.81 A.3.3.
+  // Apply the forward transform to those columns (T.81 A.3.3).
   for (std::size_t u = 0; u < 8; ++u) {
     double sum = 0;
     for (std::size_t x = 0; x < 8; ++x) {
@@ -468,7 +465,7 @@ TEST(Jpeg, ReadsAProgressivePictureFromItsFirstScanAtAnEighth) {
       options.frame = 0xC2;
       options.shift = static_cast<std::uint8_t>(shift);
       options.grayAverageAlone = alone;
-      // Whatever reduction the caller requests, `JpegReader` reads an eighth.
+      // `JpegReader` uses an eighth for every requested reduction.
       const Reading reading = ReadJpeg(JpegFile(picture, options), JpegReduction::kNone);
       EXPECT_TRUE(reading.header.progressive);
       EXPECT_EQ(reading.reduction, JpegReduction::kEighth);
@@ -516,8 +513,8 @@ TEST(Jpeg, ReadsAPictureInSeveralScansFromTheGraysOwn) {
 TEST(Jpeg, FollowsRestartMarkers) {
   auto random = Repeatable(9);
   const JpegPicture picture = RandomPicture(random, 61, 33, Colour(2, 2));
-  // The picture is 4 units across. A restart inside a row of units, at its end,
-  // and past it.
+  // The picture is 4 MCUs wide, so the restarts come inside a row of MCUs, at
+  // its end, and after it.
   for (const std::uint16_t interval :
        {std::uint16_t{1}, std::uint16_t{3}, std::uint16_t{4}, std::uint16_t{5}, std::uint16_t{100}}) {
     for (const std::size_t fill : {std::size_t{0}, std::size_t{3}}) {
@@ -534,9 +531,9 @@ TEST(Jpeg, FollowsRestartMarkers) {
 }
 
 TEST(Jpeg, KeepsAStepWithinItsBoundWhenFillBytesFollowEveryDataByte) {
-  // The picture whose data costs a step the most input: one row of eight
-  // units of ten blocks each, with every coefficient at the largest size, so
-  // that each has a long code and ten more bits, and most bytes are 0xFF.
+  // This picture needs the most input per step: one row of eight MCUs of ten
+  // blocks each. Every coefficient has the largest size, and so a long code and
+  // ten extra bits, and most of the data bytes are 0xFF.
   JpegPicture picture;
   picture.width = 256;
   picture.height = 16;
@@ -549,13 +546,12 @@ TEST(Jpeg, KeepsAStepWithinItsBoundWhenFillBytesFollowEveryDataByte) {
   }
   const Reading plain = ReadJpeg(JpegFile(picture));
   ASSERT_EQ(plain.status, JpegStatus::kOk);
-  // The most a step reads from a file with no fill bytes inside its data.
+  // The most that a step reads from a file without fill bytes in its data.
   constexpr std::size_t kMostWithoutFill = 34096;
   EXPECT_LE(plain.mostTakenInAStep, kMostWithoutFill);
 
-  // The same data with as many fill bytes as the reader allows between each
-  // 0xFF and the 0 after it. A step reads several times as much, within its
-  // bound, and the picture is the same.
+  // Put as many fill bytes as `JpegReader` accepts between each 0xFF and the 0
+  // after it.
   JpegOptions options;
   options.fillInData = JpegReader::kMostFillBytes;
   const Reading filled = ReadJpeg(JpegFile(picture, options));
@@ -564,7 +560,7 @@ TEST(Jpeg, KeepsAStepWithinItsBoundWhenFillBytesFollowEveryDataByte) {
   EXPECT_GT(filled.mostTakenInAStep, kMostWithoutFill);
   EXPECT_LE(filled.mostTakenInAStep, JpegReader::MostInputPerStep());
 
-  // One fill byte more is no data byte: the reader takes it for a marker.
+  // With one more fill byte, `JpegReader` handles the 0xFF as a marker.
   options.fillInData = JpegReader::kMostFillBytes + 1;
   EXPECT_NE(ReadJpeg(JpegFile(picture, options)).status, JpegStatus::kOk);
 }
@@ -573,11 +569,11 @@ TEST(Jpeg, RejectsARestartMarkerOutOfSequenceOrMissing) {
   auto random = Repeatable(10);
   const JpegPicture picture = RandomPicture(random, 16, 32, Gray());
   JpegOptions options;
-  options.restartInterval = 2;  // Two units to a row: a restart at the start of each row.
+  options.restartInterval = 2;  // The picture is two MCUs wide, so each row of MCUs ends an interval.
   const Bytes file = JpegFile(picture, options);
   const Reading whole = ReadJpeg(file);
   ASSERT_EQ(whole.status, JpegStatus::kOk);
-  // The second restart marker, 0xFFD1, changed to 0xFFD5, and then removed.
+  // Change the second restart marker, 0xFFD1, to 0xFFD5, and then remove it.
   Bytes wrong = file;
   Bytes missing = file;
   for (std::size_t at = file.size() - 2; at > 0; --at) {
@@ -591,7 +587,7 @@ TEST(Jpeg, RejectsARestartMarkerOutOfSequenceOrMissing) {
   for (const Bytes& spoiled : {wrong, missing}) {
     const Reading reading = ReadJpeg(spoiled);
     EXPECT_EQ(reading.status, JpegStatus::kBadData);
-    // `JpegReader` returned the two rows of blocks before it.
+    // `JpegReader` outputs the two rows of blocks before that marker.
     EXPECT_EQ(reading.rows, 16U);
     EXPECT_TRUE(std::equal(reading.pixels.begin(), reading.pixels.end(), whole.pixels.begin()));
   }
@@ -610,7 +606,8 @@ TEST(Jpeg, SkipsSegmentsAndTheBytesBetweenThem) {
   options.beforeScan = JpegSegment(0xED, {1, 2, 3});
   const Reading reading = ReadJpeg(JpegFile(picture, options));
   ExpectPicture(reading, picture, JpegReduction::kNone, 0, "segments");
-  // Three segments, the standalone marker and the one before the scan.
+  // These are the three segments and the marker without a segment in `before`,
+  // and the segment in `beforeScan`.
   EXPECT_EQ(reading.segments, 5U);
   EXPECT_EQ(reading.junk, 4U);
 }
@@ -662,7 +659,7 @@ TEST(Jpeg, RejectsUnsupportedKindsOnceItHasReadTheirHeader) {
   JpegPicture later = colour;
   later.height = 0;
   refused(JpegFile(later), "height later");
-  // And the same when the caller requests only the header.
+  // The result must be the same if the caller reads only the header.
   JpegReader reader({});
   const Bytes cmykFile = JpegFile(cmyk);
   bn::core::MemoryByteSource source(cmykFile);
@@ -677,8 +674,7 @@ TEST(Jpeg, RejectsWhatIsNotAJpeg) {
   }
 }
 
-// Returns where the first segment with `marker` begins in `file`, found by
-// walking from one segment to the next.
+// Returns the offset in `file` of the first segment with `marker`.
 std::size_t SegmentAt(const Bytes& file, std::uint8_t marker) {
   for (std::size_t at = 2; at + 4 <= file.size();) {
     if (file[at + 1] == marker) {
@@ -729,7 +725,7 @@ TEST(Jpeg, RejectsAFrameHeaderJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(bad(0, 9)).status, JpegStatus::kBadHeader) << "9 bits";
   EXPECT_EQ(ReadJpeg(bad(5, 0)).status, JpegStatus::kBadHeader) << "no components";
   EXPECT_EQ(ReadJpeg(bad(5, 2)).status, JpegStatus::kBadHeader) << "a length that does not match the components";
-  // A second frame header.
+  // Insert a second frame header.
   Bytes twice = file;
   const Bytes second = JpegSegment(0xC0, good);
   twice.insert(twice.begin() + static_cast<std::ptrdiff_t>(SegmentAt(twice, 0xDA)), second.begin(), second.end());
@@ -753,12 +749,12 @@ TEST(Jpeg, RejectsTablesJpegDoesNotAllow) {
   const Bytes file = JpegFile(RandomPicture(random, 16, 16, Gray()));
   const auto huffman = [&](const Bytes& body) { return WithSegment(file, 0xC4, JpegSegment(0xC4, body)); };
   Bytes counts(17, 0);
-  counts[0] = 0x20;  // A third kind of table.
+  counts[0] = 0x20;  // Only kinds 0 and 1 exist.
   EXPECT_EQ(ReadJpeg(huffman(counts)).status, JpegStatus::kBadTable);
-  counts[0] = 0x04;  // A fifth table.
+  counts[0] = 0x04;  // Only tables 0 to 3 exist.
   EXPECT_EQ(ReadJpeg(huffman(counts)).status, JpegStatus::kBadTable);
   counts[0] = 0x00;
-  counts[1] = 3;  // Three codes of one bit.
+  counts[1] = 3;  // Only two codes of one bit are possible.
   counts.insert(counts.end(), {0, 1, 2});
   EXPECT_EQ(ReadJpeg(huffman(counts)).status, JpegStatus::kBadTable);
   Bytes allOnes(17, 0);
@@ -797,25 +793,25 @@ TEST(Jpeg, RejectsAScanJpegDoesNotAllow) {
   EXPECT_EQ(ReadJpeg(scan({1, 1, 0x40, 0, 63, 0})).status, JpegStatus::kBadScan) << "a fifth table";
   EXPECT_EQ(ReadJpeg(scan({1, 1, 0x22, 0, 63, 0})).status, JpegStatus::kBadScan) << "an undefined table";
   EXPECT_EQ(ReadJpeg(scan({1, 1, 0x00, 0, 63})).status, JpegStatus::kBadScan) << "too short";
-  // More than ten blocks in a unit.
+  // Use more than ten blocks in an MCU.
   const JpegPicture many = RandomPicture(random, 16, 16, {{1, 4, 2, 0}, {2, 2, 1, 1}, {3, 1, 1, 1}});
   EXPECT_EQ(ReadJpeg(JpegFile(many)).status, JpegStatus::kBadScan);
-  // A progressive scan of averages with other frequencies in it.
+  // Put other coefficients into a progressive scan of averages.
   JpegOptions progressive;
   progressive.frame = 0xC2;
   const Bytes first = JpegFile(picture, progressive);
   EXPECT_EQ(ReadJpeg(WithSegment(first, 0xDA, JpegSegment(0xDA, {3, 1, 0, 2, 0, 3, 0, 0, 5, 0}))).status,
             JpegStatus::kBadScan);
-  // Without a quantization table for the gray.
+  // Remove Y's quantization table.
   EXPECT_EQ(ReadJpeg(WithSegment(file, 0xDB, Bytes{})).status, JpegStatus::kBadScan);
 }
 
 TEST(Jpeg, RejectsCodedDataItsTablesDoNotAllow) {
-  // A gray picture whose only scan's data begins with sixteen 1 bits, which is
-  // no code in the standard table for averages.
+  // The scan's data begins with sixteen 1 bits, which are not a code in the
+  // standard table for averages.
   auto random = Repeatable(17);
   const Bytes file = JpegFile(RandomPicture(random, 8, 8, Gray()));
-  // The scan's header: its marker, length, one component and three bytes.
+  // Skip the scan's header: its marker, length, one component, and three bytes.
   const std::size_t start = SegmentAt(file, 0xDA) + 2 + 2 + 1 + 2 + 3;
   Bytes spoiled(file.begin(), file.begin() + static_cast<std::ptrdiff_t>(start));
   spoiled.insert(spoiled.end(), {0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00, 0xFF, 0xD9});
@@ -839,11 +835,11 @@ TEST(Jpeg, ReportsAPictureThatEndsTooSoon) {
     } else if (reading.status != JpegStatus::kOk) {
       EXPECT_TRUE(reading.status == JpegStatus::kTruncated || reading.status == JpegStatus::kBadHeader) << length;
     }
-    // The rows it returned match the whole picture's, as far as they go.
+    // The rows before the end must match the rows of the whole file.
     EXPECT_LE(reading.rows, whole.rows);
     EXPECT_TRUE(std::equal(reading.pixels.begin(), reading.pixels.end(), whole.pixels.begin())) << length;
   }
-  // Without its end marker, the picture is still whole.
+  // A missing end marker is not an error.
   EXPECT_EQ(ReadJpeg(std::span(file).first(file.size() - 2)).status, JpegStatus::kOk);
 }
 
@@ -879,9 +875,8 @@ std::size_t StepsFor(const Bytes& file) {
 }
 
 TEST(Jpeg, DecodesNoMoreMcusAStepThanItsStatedLimit) {
-  // Two gray pictures, each one row of blocks high, that differ only in width:
-  // 17 blocks across and 1. The wider one takes as many more steps as it takes
-  // to decode 16 more blocks at kMcusPerStep per step.
+  // Both pictures are one row of blocks high. One is 17 blocks wide, and the
+  // other is one block wide, so they differ only in the steps for MCUs.
   auto random = Repeatable(24);
   const Bytes wide = JpegFile(RandomPicture(random, 17 * 8, 8, Gray()));
   const Bytes narrow = JpegFile(RandomPicture(random, 8, 8, Gray()));
@@ -890,8 +885,8 @@ TEST(Jpeg, DecodesNoMoreMcusAStepThanItsStatedLimit) {
 }
 
 TEST(Jpeg, KeepsAStepWithinItsBoundForAnyData) {
-  // The longest codes and the most bits possible, in units of ten blocks:
-  // ReadJpeg checks each step against MostInputPerStep().
+  // Every block has the longest codes and the most bits, and every MCU has ten
+  // blocks. ReadJpeg checks each step against MostInputPerStep().
   JpegPicture picture;
   picture.width = 64;
   picture.height = 16;
@@ -939,8 +934,7 @@ TEST(Jpeg, ReportsWhenItHasNoRoomForThePicture) {
     bn::core::MemoryByteSource source(file);
     peek.Read(source, nullptr);
     const auto room = static_cast<std::size_t>(JpegReader::RowBytesFor(peek.Header(), reduction));
-    // Three units of 16 pixels across, and two rows of blocks: 48 by 16 at full
-    // size.
+    // At full size, the row of MCUs is three MCUs of 16 by 16 pixels.
     EXPECT_EQ(room, std::size_t{48} * 16 /
                         (std::size_t{std::to_underlying(reduction)} * std::size_t{std::to_underlying(reduction)}));
     EXPECT_EQ(ReadJpeg(file, reduction, 4096, room).status, JpegStatus::kOk);
@@ -951,15 +945,15 @@ TEST(Jpeg, ReportsWhenItHasNoRoomForThePicture) {
 }
 
 TEST(Jpeg, ReportsWhenItsSourceFails) {
-  // Wherever the source fails: in a segment, between segments, in the coded
-  // data, and at a restart marker.
+  // The file has segments, bytes between segments, and restart markers, and the
+  // source fails at each offset in them.
   auto random = Repeatable(21);
   JpegOptions options;
   options.restartInterval = 1;
   options.before = {JpegSegment(0xFE, {'a', 'b'}), {0x12, 0x34}};
   const Bytes file = JpegFile(RandomPicture(random, 16, 16, Colour(1, 1)), options);
-  // A source that fails only after the bytes that the reading needs is never
-  // called again.
+  // `JpegReader` does not read the bytes after this offset, so it cannot notice
+  // a failure there.
   const std::size_t taken = ReadJpeg(file, JpegReduction::kNone, 1).taken;
   for (std::size_t at = 0; at <= file.size(); ++at) {
     const Reading reading = ReadJpeg(file, JpegReduction::kNone, 1, SIZE_MAX, at);
@@ -982,8 +976,7 @@ TEST(Jpeg, ReadsOnePictureAfterAnother) {
     EXPECT_EQ(reader.Read(source, &sink), JpegStatus::kOk);
     EXPECT_EQ(sink.count, file == &secondFile ? 30U : 12U);
   }
-  // A picture's tables are its own: `JpegReader` rejects a second picture
-  // without them.
+  // `JpegReader` must not use the tables of the previous picture.
   const Bytes withoutTables =
       WithSegment(WithSegment(WithSegment(WithSegment(secondFile, 0xC4, {}), 0xC4, {}), 0xC4, {}), 0xC4, {});
   bn::core::MemoryByteSource source(withoutTables);
@@ -1039,8 +1032,8 @@ TEST(Jpeg, ChoosesTheNextReductionWhereThePictureDoesNotFitInItsRoom) {
   header.grayDown = 2;
   header.colourAcross = 1;
   header.colourDown = 1;
-  // As wide as the text of a page 540 pixels wide: half the picture is 4
-  // pixels too narrow, and all of it needs 16,640 bytes.
+  // At a half, the picture is 4 pixels narrower than the size shown. At full
+  // size, its rows need 16,640 bytes.
   ASSERT_EQ(JpegReader::ReductionFor(header, 524, 786), JpegReduction::kNone);
   ASSERT_EQ(JpegReader::RowBytesFor(header, JpegReduction::kNone), 16640U);
   EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 16640), JpegReduction::kNone);
@@ -1048,9 +1041,9 @@ TEST(Jpeg, ChoosesTheNextReductionWhereThePictureDoesNotFitInItsRoom) {
   EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 4160), JpegReduction::kHalf);
   EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 4159), JpegReduction::kQuarter);
   EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 1039), JpegReduction::kEighth);
-  // An eighth is the smallest there is, whether or not it fits.
+  // No reduction is larger than an eighth, even if the rows do not fit.
   EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 0), JpegReduction::kEighth);
-  // More room than it needs changes nothing.
+  // Extra memory does not change the result.
   EXPECT_EQ(JpegReader::ReductionThatFits(header, 260, 390, 1000000), JpegReduction::kQuarter);
   header.progressive = true;
   EXPECT_EQ(JpegReader::ReductionThatFits(header, 524, 786, 1000000), JpegReduction::kEighth);

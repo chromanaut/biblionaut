@@ -18,9 +18,12 @@
 // Drive() enables the panel's drivers (OE), once the lines they read are
 // driven (t5/panel_bus.h): if those lines floated, the gate driver's clock
 // could select rows at random. It then raises MODE, which stays high while
-// frames are being sent. Down() lowers OE and MODE with the first of the
-// chip's lines. The order of the expander's lines matches LilyGo's for the
-// board (THIRD_PARTY.md); the code is our own.
+// frames are being sent. StopDriving() lowers MODE and then OE, and tries OE
+// again if the expander does not accept the change. If the expander accepts
+// none, DriversOff() returns false, and the lines stay driven until Down()
+// has succeeded (s3panel/drive_panel.h), which lowers OE and MODE with the
+// first of the chip's lines. The order of the expander's lines matches
+// LilyGo's for the board (THIRD_PARTY.md); the code is our own.
 //
 // Only one task at a time may use it.
 
@@ -50,10 +53,8 @@ class T5PanelPower final : public PanelSupply, private Tps65185::Port {
   void SetVcom(std::uint16_t mv) noexcept { chip_.SetVcom(mv); }
   std::uint16_t Vcom() const noexcept { return chip_.Vcom(); }
   [[nodiscard]] bool Drive() noexcept override { return SetOutputEnable(true) && SetMode(true); }
-  void StopDriving() noexcept override {
-    (void)SetMode(false);
-    (void)SetOutputEnable(false);
-  }
+  void StopDriving() noexcept override;
+  [[nodiscard]] bool DriversOff() const noexcept override { return !driversMayBeOn_; }
   [[nodiscard]] bool Down() noexcept override { return chip_.Down(report_); }
 
   // What the last power-up did, and the power-down after it.
@@ -77,6 +78,9 @@ class T5PanelPower final : public PanelSupply, private Tps65185::Port {
   PanelPowerReport report_;
   i2c_master_dev_handle_t device_ = nullptr;
   unsigned outputs_ = 0;  // The expander's, as last set.
+  // Set before OE rises, since a write that failed may have reached the
+  // expander, and cleared once the expander has accepted one with OE low.
+  bool driversMayBeOn_ = false;
 };
 
 }  // namespace bn::hw

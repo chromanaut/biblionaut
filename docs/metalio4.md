@@ -69,6 +69,7 @@ On other pins:
 
 Before the firmware drives anything, it checks that it is running in an E-Ink 4 (`kMetalio4Board.Found()`, `hw/metalio4/board.h`).
 It looks twice, 2 ms apart, for the expander and the clock on GPIO 41 and 42: the expander's configuration must be readable, and the clock's seconds must be a valid BCD number.
+After a look that fails, it frees the bus and [looks again](building.md#other-boards), up to three times.
 A PaperS3 has its I2C bus on the same two pins and a clock at the same address, but no expander, and there GPIO46 switches on the panel's high voltages.
 
 When it finds the board, the firmware:
@@ -79,6 +80,8 @@ When it finds the board, the firmware:
 - and switches the main rail off (P06), which it then switches on only for a buzz ([The vibration motor](#the-vibration-motor)).
 
 It changes no other line of the expander.
+It sets the three lines with one change, which it tries up to three times, a millisecond apart.
+If the expander accepts none, the firmware logs it: the panel and the card may then have no power.
 The maker's firmware switches the main rail off while the board stands by.
 This firmware uses none of the three parts on that rail.
 With the rail off, every part on the I2C bus still answers, and the card still reads.

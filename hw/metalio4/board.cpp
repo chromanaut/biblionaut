@@ -18,6 +18,7 @@
 #include "hw/platform.h"
 #include "metalio4/power.h"
 #include "parts/tca9555.h"
+#include "parts/try_again.h"
 
 namespace bn::hw {
 
@@ -45,6 +46,11 @@ constexpr unsigned kPanelAndCardPower = 0x20U;  // P05.
 constexpr unsigned kMainPower = 0x40U;          // P06.
 constexpr unsigned kTouchReset = 0x02U;         // P11.
 constexpr unsigned kSwitchOffPulse = 0x08U;     // P13.
+
+// How many times the start tries to set the rails, and how long it waits
+// before each further try. Both were chosen, not measured.
+constexpr int kRailTries = 3;
+constexpr std::uint32_t kRailsAgainUs = 1'000;
 
 // The pulses that switch the board off, as the maker's firmware sends them
 // until the power goes. This firmware stops after 5 s, since USB power can
@@ -146,7 +152,13 @@ i2c_master_bus_handle_t Look() noexcept {
   Drive(kPinMotor, false);
   KeepPinThroughSleep(kPinMotor);
   LookAtCardSelect();
-  (void)expander.Set(0, kAmplifier | kPanelAndCardPower | kMainPower, kPanelAndCardPower);
+  // Without this write, the panel and the card may have no power.
+  const bool set = TryAgain(
+      kRailTries, [] { return expander.Set(0, kAmplifier | kPanelAndCardPower | kMainPower, kPanelAndCardPower); },
+      [] { esp_rom_delay_us(kRailsAgainUs); });
+  if (!set) {
+    esp_rom_printf("%s: the expander rejected the settings for the power of the panel and the card\n", kBoard);
+  }
   return bus;
 }
 
@@ -213,7 +225,7 @@ void SayKeys() noexcept {
 
 }  // namespace
 
-const I2cBoard kMetalio4Board{I2cBoard::DetectOnce<Look>};
+const I2cBoard kMetalio4Board{I2cBoard::DetectOnce<Look, kPinData, kPinClock>};
 
 void ReadyMetalio4Keys() noexcept {
   if (!kMetalio4Board.Found() || keysReady) {

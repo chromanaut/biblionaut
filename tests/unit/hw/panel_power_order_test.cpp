@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -27,11 +28,13 @@
 #include "metalio4plus/panel_lines.h"
 #include "papers3/board.h"
 #include "papers3/panel.h"
+#include "parts/tps65185.h"
 #include "s3panel/panel_bus.h"
 #include "s3panel/panel_controller.h"
 #include "stream_fakes.h"
 #include "t5/board.h"
 #include "t5/first_light.h"
+#include "t5/panel_bus.h"
 #include "t5/panel_controller.h"
 #include "tps65185_model.h"
 #include "trace_fakes.h"
@@ -69,6 +72,13 @@ unsigned metalioPort = 0;
 std::size_t rows = 0;
 // How many of the next changes the T5's expander loses.
 unsigned refusals = 0;
+// If set, the T5's expander raises OE without acknowledging the change, and
+// loses this many changes after it.
+std::optional<unsigned> refusalsAfterOe;
+// Whether a line of the T5's panel floated while OE was high, and whether the
+// bus still drove the lines when OE last fell.
+bool floatedWithOeHigh = false;
+bool oeFellOnTheBus = false;
 // When the panel's drivers were last switched off: OE or XOE went low, or the
 // PaperS3's high voltages.
 std::uint64_t driversOffAtUs = 0;
@@ -147,6 +157,9 @@ class PanelPowerOrder : public ::testing::Test {
     chip = &model;
     rows = 0;
     refusals = 0;
+    refusalsAfterOe.reset();
+    floatedWithOeHigh = false;
+    oeFellOnTheBus = false;
     idf::Hw() = {};
     idf::Hw().rowSent = [](std::span<const std::uint8_t> /*row*/) {
       ++rows;
@@ -170,6 +183,9 @@ class PanelPowerOrder : public ::testing::Test {
       } else if (board == Board::kPaperS3 && pin == GPIO_NUM_46) {
         Note(Level("boost", high));
       }
+    };
+    idf::Hw().pinLetGo = [](int /*pin*/) {
+      floatedWithOeHigh = floatedWithOeHigh || (t5Outputs & kT5OutputEnable) != 0;
     };
   }
   void TearDown() override {
@@ -198,6 +214,17 @@ class PanelPowerOrder : public ::testing::Test {
       return 15;
     };
     idf::WaitUs(6'000'000);
+  }
+
+  // The changes that switch the T5's drivers off: MODE once, and OE until the
+  // expander accepts it.
+  static constexpr unsigned kDriverChanges = 1 + Tps65185::kLowerTries;
+  static void LoseChangesAfterTheFrames(unsigned changes) {
+    idf::Hw().rowSent = [changes](std::span<const std::uint8_t> /*row*/) {
+      ++rows;
+      refusals = changes;
+      return 15;
+    };
   }
 
   Steps Refresh(S3PanelController& panel) {
@@ -478,12 +505,9 @@ TEST_F(PanelPowerOrder, LogsAFailureOfTheMetalio4PlussVoltagesAsATextFrame) {
 TEST_F(PanelPowerOrder, LowersOeAndModeWithTheFirstLineWhenTheExpanderLostTheirChanges) {
   board = Board::kT5;
   ASSERT_TRUE(T5Panel().Start());
-  // The expander loses the two changes after the frames, which lower MODE and
-  // OE, and accepts the next.
-  idf::Hw().rowSent = [](std::span<const std::uint8_t> /*row*/) {
-    refusals = 2;
-    return 15;
-  };
+  // The expander loses every change after the frames that lowers MODE or OE,
+  // and accepts the next.
+  LoseChangesAfterTheFrames(kDriverChanges);
   ASSERT_TRUE(T5Panel().StartRefresh(core::RefreshMode::kFast));
   while (T5Panel().Busy()) {
     idf::WaitUs(10'000);
@@ -492,6 +516,56 @@ TEST_F(PanelPowerOrder, LowersOeAndModeWithTheFirstLineWhenTheExpanderLostTheirC
   EXPECT_EQ(refusals, 0U);
   EXPECT_EQ(t5Outputs, 0U);
   EXPECT_FALSE(model.RailsUp());
+  EXPECT_FALSE(floatedWithOeHigh);
+}
+
+TEST_F(PanelPowerOrder, LowersOeBeforeTheVoltagesWhenTheExpanderLosesTheFirstChanges) {
+  board = Board::kT5;
+  ASSERT_TRUE(T5Panel().Start());
+  // Lost are the change that lowers MODE, and all but the last try at OE.
+  LoseChangesAfterTheFrames(kDriverChanges - 1);
+  model.steps.clear();
+  ASSERT_TRUE(T5Panel().StartRefresh(core::RefreshMode::kFast));
+  idf::WaitUs(1'000'000);
+  EXPECT_TRUE(T5Panel().LastSent());
+  const auto frames = std::ranges::find(model.steps, "rows");
+  EXPECT_EQ(Steps(frames, model.steps.end()),
+            (Steps{"rows", "OE low", "MODE low", "lines WAKEUP PWRUP", "lines WAKEUP", "read 0F", "lines low"}));
+  EXPECT_TRUE(oeFellOnTheBus);
+  EXPECT_FALSE(floatedWithOeHigh);
+  EXPECT_FALSE(idf::IsOutput(kT5PanelPins.gateClock));
+}
+
+TEST_F(PanelPowerOrder, LetsNoLineOfTheT5sPanelGoWhileOeMayBeHigh) {
+  board = Board::kT5;
+  // The expander loses every change until the second power-down, a second
+  // after the first, which tries each of its three.
+  constexpr unsigned kLost = kDriverChanges + (3 * Tps65185::kLowerTries);
+  for (const bool unanswered : {false, true}) {
+    SCOPED_TRACE(unanswered);
+    ASSERT_TRUE(T5Panel().Start());
+    if (unanswered) {
+      // OE rises, but the driver sees only that the change failed.
+      refusalsAfterOe = kLost;
+    } else {
+      LoseChangesAfterTheFrames(kLost);
+    }
+    ASSERT_TRUE(T5Panel().StartRefresh(core::RefreshMode::kFast));
+    idf::WaitUs(900'000);
+    EXPECT_EQ(T5Panel().LastSent(), !unanswered);
+    EXPECT_NE(t5Outputs & kT5OutputEnable, 0U);
+    EXPECT_TRUE(idf::IsOutput(kT5PanelPins.gateClock));
+    EXPECT_FALSE(idf::Driven(kT5PanelPins.gateClock));
+    idf::WaitUs(2'000'000);
+    EXPECT_EQ(refusals, 0U);
+    EXPECT_EQ(t5Outputs, 0U);
+    EXPECT_FALSE(floatedWithOeHigh);
+    EXPECT_FALSE(idf::IsOutput(kT5PanelPins.gateClock));
+    model.nowUs = idf::NowUs();
+    EXPECT_FALSE(model.RailsUp());
+    EXPECT_TRUE(T5Panel().Sleep());
+    LetTheBusGoOn();
+  }
 }
 
 }  // namespace
@@ -504,6 +578,8 @@ i2c_master_bus_handle_t TestBus() noexcept {
 }
 int failedProbes = 0;
 int successfulProbes = 0;
+int lateProbes = 0;
+int freedBuses = 0;
 i2c_master_bus_handle_t Miss() noexcept {
   ++failedProbes;
   return nullptr;
@@ -512,19 +588,43 @@ i2c_master_bus_handle_t Find() noexcept {
   ++successfulProbes;
   return TestBus();
 }
+i2c_master_bus_handle_t FindAtTheLastProbe() noexcept {
+  ++lateProbes;
+  return lateProbes == 1 + I2cBoard::kMoreProbes ? TestBus() : nullptr;
+}
 
-TEST(I2cBoard, ProbesOnceEvenWhenTheBoardDoesNotMatch) {
-  const I2cBoard missing{I2cBoard::DetectOnce<Miss>};
-  const I2cBoard present{I2cBoard::DetectOnce<Find>};
-  EXPECT_FALSE(missing.Found());
-  EXPECT_EQ(missing.Bus(), nullptr);
+TEST(I2cBoard, TakesNoLongerWhenTheFirstProbeFindsTheBoard) {
+  const I2cBoard present{I2cBoard::DetectOnce<Find, GPIO_NUM_1, GPIO_NUM_2>};
+  const std::uint64_t began = idf::NowUs();
+  freedBuses = 0;
   EXPECT_TRUE(present.Found());
   EXPECT_EQ(present.Bus(), TestBus());
-  EXPECT_EQ(failedProbes, 1);
   EXPECT_EQ(successfulProbes, 1);
+  EXPECT_EQ(freedBuses, 0);
+  EXPECT_EQ(idf::NowUs(), began);
+}
+
+TEST(I2cBoard, FreesTheBusAndProbesAgainAfterAProbeThatFailed) {
+  const I2cBoard present{I2cBoard::DetectOnce<FindAtTheLastProbe, GPIO_NUM_1, GPIO_NUM_2>};
+  const std::uint64_t began = idf::NowUs();
+  freedBuses = 0;
+  EXPECT_TRUE(present.Found());
+  EXPECT_EQ(present.Bus(), TestBus());
+  EXPECT_EQ(lateProbes, 1 + I2cBoard::kMoreProbes);
+  EXPECT_EQ(freedBuses, I2cBoard::kMoreProbes);
+  EXPECT_EQ(idf::NowUs() - began, std::uint64_t{I2cBoard::kMoreProbes} * I2cBoard::kProbeAgainUs);
+}
+
+TEST(I2cBoard, StopsProbingABoardThatDoesNotMatch) {
+  const I2cBoard missing{I2cBoard::DetectOnce<Miss, GPIO_NUM_1, GPIO_NUM_2>};
+  EXPECT_FALSE(missing.Found());
+  EXPECT_EQ(missing.Bus(), nullptr);
+  EXPECT_EQ(failedProbes, 1 + I2cBoard::kMoreProbes);
 }
 
 }  // namespace
+
+void FreeI2cPins(gpio_num_t /*data*/, gpio_num_t /*clock*/) noexcept { ++freedBuses; }
 
 const I2cBoard kT5Board{[]() noexcept { return board == Board::kT5 || idf::InT5() ? TestBus() : nullptr; }};
 const I2cBoard kMetalio4PlusBoard{
@@ -559,6 +659,13 @@ const DeviceConfig& SystemDevice() noexcept {
 }
 
 bool SetT5PanelOutputs(unsigned outputs) noexcept {
+  if (refusalsAfterOe && (outputs & kT5OutputEnable) != 0) {
+    refusals = *refusalsAfterOe;
+    refusalsAfterOe.reset();
+    t5Outputs = outputs;
+    Note("OE high");
+    return false;
+  }
   if (refusals > 0) {
     --refusals;
     return false;
@@ -566,6 +673,7 @@ bool SetT5PanelOutputs(unsigned outputs) noexcept {
   const unsigned changed = outputs ^ t5Outputs;
   t5Outputs = outputs;
   if ((changed & kT5OutputEnable) != 0) {
+    oeFellOnTheBus = (outputs & kT5OutputEnable) == 0 && idf::FollowsBus(kT5PanelPins.data.front());
     Note(Level("OE", (outputs & kT5OutputEnable) != 0));
   }
   if ((changed & kT5Mode) != 0) {

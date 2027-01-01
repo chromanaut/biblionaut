@@ -274,7 +274,7 @@ void SayTouch() noexcept {
 
 }  // namespace
 
-const I2cBoard kT5Board{I2cBoard::DetectOnce<Look>};
+const I2cBoard kT5Board{I2cBoard::DetectOnce<Look, kPinData, kPinClock>};
 
 bool ReadT5Keys(std::uint8_t& port1) noexcept {
   if (!kT5Board.Found() || expander == nullptr) {

@@ -242,7 +242,7 @@ void S3PanelController::PowerDown() noexcept {
     return;
   }
   const std::uint32_t downSince = BN_TRACE_NOW();
-  const bool down = supply_.Down();
+  const bool down = PanelDown(supply_, bus_);
   BN_TRACE_TOP_SPAN_SINCE(kSpanPanelPowerOff, downSince, 0);
   if (!down) {
     ++downFailures_;

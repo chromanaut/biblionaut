@@ -82,6 +82,7 @@ struct esp_lcd_panel_io {
   // bus may still read it.
   std::deque<const void*> held;
   std::size_t finished = 0;  // Those of them that are out.
+  int select = -1;           // The pin that is low while a row goes out.
 };
 
 namespace bn::test::idf {
@@ -129,6 +130,7 @@ struct Model {
   std::vector<Event> events;
   std::array<bool, kPins> driven{};
   std::array<bool, kPins> outputs{};
+  std::array<bool, kPins> followsBus{};
   // The outputs whose level the processor can also read.
   std::array<bool, kPins> readBack{};
   std::array<std::pair<gpio_isr_t, void*>, kPins> handlers{};
@@ -318,6 +320,7 @@ void EndRows() {
 }
 bool Driven(int pin) { return Get().driven.at(static_cast<std::size_t>(pin)); }
 bool IsOutput(int pin) { return Get().outputs.at(static_cast<std::size_t>(pin)); }
+bool FollowsBus(int pin) { return Get().followsBus.at(static_cast<std::size_t>(pin)); }
 int& AwakeHolds() { return Get().awakeHolds; }
 unsigned& LoopWakes() { return Get().loopWakes; }
 bool& InT5() { return Get().inT5; }
@@ -536,7 +539,12 @@ esp_err_t gpio_config(const gpio_config_t* config) {
   return ESP_OK;
 }
 esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode) {
-  Get().outputs.at(static_cast<std::size_t>(pin)) = mode != GPIO_MODE_INPUT;
+  const bool was = std::exchange(Get().outputs.at(static_cast<std::size_t>(pin)), mode != GPIO_MODE_INPUT);
+  // ESP-IDF takes the pin from any peripheral that drives it.
+  Get().followsBus.at(static_cast<std::size_t>(pin)) = false;
+  if (was && mode == GPIO_MODE_INPUT && Get().hardware.pinLetGo) {
+    Get().hardware.pinLetGo(pin);
+  }
   Get().readBack.at(static_cast<std::size_t>(pin)) = mode == GPIO_MODE_INPUT_OUTPUT;
   return ESP_OK;
 }
@@ -822,10 +830,15 @@ bool esp_ptr_dma_capable(const void* pointer) {
 
 // The LCD unit's bus.
 
-esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t* /*config*/, esp_lcd_i80_bus_handle_t* bus) {
+esp_err_t esp_lcd_new_i80_bus(const esp_lcd_i80_bus_config_t* config, esp_lcd_i80_bus_handle_t* bus) {
   if (std::exchange(Get().busMade, true)) {
     return ESP_FAIL;
   }
+  for (std::size_t line = 0; line < config->bus_width; ++line) {
+    Get().followsBus.at(static_cast<std::size_t>(config->data_gpio_nums[line])) = true;
+  }
+  Get().followsBus.at(static_cast<std::size_t>(config->dc_gpio_num)) = true;
+  Get().followsBus.at(static_cast<std::size_t>(config->wr_gpio_num)) = true;
   *bus = new esp_lcd_i80_bus;
   return ESP_OK;
 }
@@ -842,7 +855,10 @@ esp_err_t esp_lcd_new_panel_io_i80(esp_lcd_i80_bus_handle_t /*bus*/, const esp_l
                              .context = config->user_ctx,
                              .depth = config->trans_queue_depth,
                              .waiting = {},
-                             .held = {}};
+                             .held = {},
+                             .select = config->cs_gpio_num};
+  (void)gpio_set_direction(static_cast<gpio_num_t>(config->cs_gpio_num), GPIO_MODE_OUTPUT);
+  Get().followsBus.at(static_cast<std::size_t>(config->cs_gpio_num)) = true;
   Get().io = *io;
   return ESP_OK;
 }
@@ -867,6 +883,7 @@ esp_err_t esp_lcd_panel_io_del(esp_lcd_panel_io_handle_t io) {
   while (!io->held.empty()) {
     TakeRowBack(io);
   }
+  (void)gpio_set_direction(static_cast<gpio_num_t>(io->select), GPIO_MODE_INPUT);
   delete io;
   Get().io = nullptr;
   return ESP_OK;

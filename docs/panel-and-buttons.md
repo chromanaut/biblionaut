@@ -403,6 +403,7 @@ The PaperS3 switches off its high voltages and logic while the lines are still d
 The T5 and Metalio E-Ink 4 Plus release the lines before switching off the TPS65185 that powers the logic.
 The refresh task can return the images to the loop before the rails fall on these two boards.
 The loop can then write the next image, but the next refresh waits for power-down before bringing the rails up again.
+If a T5's expander does not accept the change that [switches the panel's drivers off](t5.md#first-light), the firmware drives the lines low instead and releases them after power-down succeeds.
 `hw/panel_power_on` and `hw/panel_power_off` time these steps on the refresh task.
 
 The [TPS65185 driver](../hw/parts/tps65185.cpp) attempts power-down even if startup failed partway.

@@ -366,7 +366,7 @@ void SayBoot() noexcept {
 
 }  // namespace
 
-const I2cBoard kMetalio4PlusBoard{I2cBoard::DetectOnce<Look>};
+const I2cBoard kMetalio4PlusBoard{I2cBoard::DetectOnce<Look, kPinData, kPinClock>};
 
 bool SetMetalio4PlusPanelLines(unsigned lines) noexcept {
   if (!kMetalio4PlusBoard.Found()) {

@@ -571,6 +571,15 @@ Use the same `--board` for every `tools/idf` command, including `flash` and [`fo
 **Flash a T5, PaperS3, or Metalio E-Ink 4 Plus firmware that drives the panel only while the owner watches the panel.**
 Read the board’s panel instructions before enabling it.
 
+**Each of the firmwares for one board drives only that board.**
+At start, it looks for the board's parts on the board's I2C pins, twice, 2 ms apart, and drives no other pin until it has found them (`hw/esp32/i2c_board.h`).
+Each board's document names the parts.
+One failed transfer fails a look, and it may say nothing about the board: a part may still be starting, or a run that ended in the middle of a transfer may have left a part holding the data line low.
+So after a look that fails, the firmware closes the bus, clocks a part that holds the data line until the part lets go, waits 5 ms, and looks again, up to three times.
+It does not call ESP-IDF's `i2c_master_bus_reset()`, which sends nine clocks whatever the data line does.
+An expander whose output register was being written would take the clocks after the line rose for a byte of ones, which could raise the lines that switch a panel's voltages on.
+If no look finds the board, the firmware uses none of the board's pins until it restarts.
+
 The board selects the chip and hardware drivers (`app/firmware/components/bn_hw`).
 The following example builds the default T5 firmware for hardware checks.
 `tools/idf --board t5` builds the T5 firmware in its own directory, `app/firmware/build-t5`, and keeps its settings there, because ESP-IDF keeps one chip's settings in a build directory and rejects another chip's:

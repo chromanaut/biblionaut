@@ -8,9 +8,11 @@
 // the middle of a transfer. This code needs neither, allocates nothing, and
 // ends within a stated time whatever the lines do.
 //
-// It is for one purpose: lowering lines of an I2C expander (LowerLines()),
-// which keeps them while the processor restarts. A board gives it the two
-// pins (esp32/bare_i2c_pins.h). The desktop tests run it on a model of a part
+// It has two uses. In a crash it lowers lines of an I2C expander
+// (LowerLines()), which keeps them while the processor restarts. As a board
+// starts, it frees a bus whose data line a part holds low (Free(),
+// FreeI2cPins() in esp32/bare_i2c_pins.h). A board gives it the two pins
+// (esp32/bare_i2c_pins.h). The desktop tests run it on a model of a part
 // (tests/unit/hw/bare_i2c_test.cpp).
 
 namespace bn::hw {

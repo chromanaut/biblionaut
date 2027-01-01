@@ -42,6 +42,7 @@ Its driver is the one that the E-Ink 4 uses (`hw/parts/tca9555.h`).
 
 Before the firmware drives anything, it checks that it is running in an E-Ink 4 Plus (`kMetalio4PlusBoard.Found()`, `hw/metalio4plus/board.h`).
 It looks twice, 2 ms apart, for the expander and the clock on GPIO 0 and 1: the expander's configuration must be readable, and the clock's seconds must be a valid BCD number.
+After a look that fails, it frees the bus and [looks again](building.md#other-boards), up to three times.
 
 When it finds the board, the firmware puts the TPS65185 to sleep, so that the panel has no voltages to move its pixels.
 It lowers VCOM_CTRL and PWRUP and, if WAKEUP was high, waits 50 ms and lowers WAKEUP, as the maker's firmware does.

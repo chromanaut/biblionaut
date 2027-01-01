@@ -5,31 +5,29 @@
 
 #include "epub/xml.h"
 
-// For comparing the XML parser with itself elsewhere (on a device with the
-// desktop), or with another parser altogether.
+// For comparing what the parser finds on a device with what it finds on the
+// desktop, or with another parser.
 
 namespace bn::epub {
 
-// Reduces what a parser found in a document, or in several documents one
-// after another, to a count and a checksum. Pass it to an XmlParser as the
-// handler.
+// A handler that reduces the events of one or more documents to a count and a
+// checksum.
 //
-// The digest represents each event by the line that `bn-xml events` prints
-// for it:
+// The digest represents each event by the line that `bn-xml events` prints for
+// it:
 //
-//   (name          an element begins
-//   Aname value    one of its attributes, in the order they were written
-//   )name          an element ends
+//   (name          the start of an element
+//   Aname value    an attribute, in the order of the document
+//   )name          the end of an element
 //   -text          text: everything between two other events, as one line
 //   &name          a reference to an entity that the parser did not expand
 //
-// with each backslash, line end, tab and carriage return in text and values
-// written as \\, \n, \t and \r. The checksum is the CRC-32 of those lines,
-// each with its line end, and the count is the number of lines. The digest
-// keeps none of the lines, so a document of any size costs no memory.
+// In text and values, a backslash, a line feed, a tab, and a carriage return
+// become \\, \n, \t, and \r. The checksum is the CRC-32 of the lines with their
+// line feeds, and the count is the number of lines. The digest stores no lines.
 //
-// Two parsers that produce the same count and checksum for the same documents
-// found the same things in them, in the same order.
+// If two parsers produce the same count and checksum, they found the same
+// things in the same order.
 class XmlEventDigest final : public XmlHandler {
  public:
   XmlEventDigest() noexcept = default;
@@ -39,9 +37,9 @@ class XmlEventDigest final : public XmlHandler {
   void OnText(std::string_view text) noexcept override;
   void OnEntity(std::string_view name) noexcept override;
 
-  // Call this when a document ends, however it ended: a line of text may
-  // still lack its line end. The count and the checksum then continue into
-  // the next document, unless the caller calls Reset().
+  // Call this after each document, even if the document failed: it ends an
+  // unfinished line of text. The count and the checksum continue with the next
+  // document, unless the caller calls Reset().
   void EndDocument() noexcept;
 
   // Resets the count and the checksum to zero.
@@ -49,13 +47,13 @@ class XmlEventDigest final : public XmlHandler {
 
   std::uint32_t Checksum() const noexcept { return checksum_; }
   std::uint32_t Events() const noexcept { return events_; }
-  // The total length of the lines in bytes: what the checksum covers.
+  // The total length of the lines, in bytes.
   std::uint64_t Bytes() const noexcept { return bytes_; }
 
  private:
   void Add(std::string_view bytes) noexcept;
   void AddEscaped(std::string_view raw) noexcept;
-  // Ends the current line of text, if there is one.
+  // Ends the current line of text, if there is any.
   void EndText() noexcept;
 
   std::uint32_t checksum_ = 0;
@@ -64,10 +62,9 @@ class XmlEventDigest final : public XmlHandler {
   bool inText_ = false;
 };
 
-// Whether the tools that check the parser treat a file of this name in an
-// EPUB as XML: a name that ends in .xhtml, .html, .htm, .xml, .opf or .ncx,
-// in upper or lower case. (An importer relies on the type that the book's
-// package file records for each file, not on its name.)
+// Returns whether the tools that check the parser treat a file with this name
+// as XML: whether the name ends in .xhtml, .html, .htm, .xml, .opf, or .ncx, in
+// any case. The importer uses the type in the package file instead.
 bool HasXmlFileEnding(std::string_view name) noexcept;
 
 }  // namespace bn::epub

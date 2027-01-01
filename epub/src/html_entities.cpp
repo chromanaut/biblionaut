@@ -14,10 +14,9 @@ struct Entity {
   std::uint16_t character;
 };
 
-// The character names that HTML 4.01 defines (its Latin-1, symbol and special
-// sets, 252 names) and `apos`, which XHTML 1.0 adds, sorted by their bytes.
-// THIRD_PARTY.md names their source. Case matters: `Aacute` and `aacute`
-// are two names.
+// The 252 names of HTML 4.01 (its Latin-1, symbol, and special sets), and
+// `apos`, which XHTML 1.0 adds, sorted by their bytes for the binary search.
+// THIRD_PARTY.md names their source.
 constexpr auto kEntities = std::to_array<Entity>({
     {"AElig", 0x00C6},    {"Aacute", 0x00C1},  {"Acirc", 0x00C2},   {"Agrave", 0x00C0},  {"Alpha", 0x0391},
     {"Aring", 0x00C5},    {"Atilde", 0x00C3},  {"Auml", 0x00C4},    {"Beta", 0x0392},    {"Ccedil", 0x00C7},

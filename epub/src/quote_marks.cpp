@@ -13,7 +13,7 @@ namespace bn::epub {
 
 namespace {
 
-// The marks that the languages below use.
+// Indexes into kMarks.
 enum Mark : std::uint8_t {
   kLdquo,             // U+201C, the left double quotation mark
   kRdquo,             // U+201D, the right double quotation mark
@@ -35,9 +35,9 @@ constexpr std::array<char16_t, 14> kMarks = {u'\u201C', u'\u201D', u'\u2018', u'
                                              u'\u201A', u'\u00AB', u'\u00BB', u'\u2039', u'\u203A',
                                              u'\u300C', u'\u300D', u'\u300E', u'\u300F'};
 
-// A language's first subtag, of two or three lowercase letters, as a number:
-// five bits for each letter, the first highest, and 0 for a third letter that
-// it does not have. So the numbers sort as the codes do.
+// Returns a language's code, of two or three lowercase letters, as a number that
+// sorts as the code does: five bits for each letter, with the first letter in
+// the highest bits, and 0 for a missing third letter.
 constexpr std::uint16_t Code(std::string_view code) noexcept {
   std::uint32_t out = 0;
   for (std::size_t i = 0; i < 3; ++i) {
@@ -46,7 +46,7 @@ constexpr std::uint16_t Code(std::string_view code) noexcept {
   return static_cast<std::uint16_t>(out);
 }
 
-// A language's four marks, four bits for each, the first lowest.
+// Packs four marks into 16 bits, with the first in the lowest four bits.
 constexpr std::uint16_t Marks(Mark open, Mark close, Mark innerOpen, Mark innerClose) noexcept {
   return static_cast<std::uint16_t>(unsigned{open} | (unsigned{close} << 4U) | (unsigned{innerOpen} << 8U) |
                                     (unsigned{innerClose} << 12U));
@@ -57,13 +57,13 @@ struct Language {
   std::uint16_t marks;
 };
 
-// The languages whose marks in CLDR 49 differ from those of its root, which
-// are English's, in the order of their codes (THIRD_PARTY.md). A language's
-// marks are the `quotationStart`, `quotationEnd`, `alternateQuotationStart`
-// and `alternateQuotationEnd` of its file in CLDR's `common/main`, or, where
-// its file has none, of the parent that CLDR's `parentLocales` names for it
-// (`nb` and `nn` have those of `no`). Only the values that CLDR has approved
-// or that a contributor confirmed count, which are the ones ICU reads.
+// The languages whose marks in CLDR 49 (THIRD_PARTY.md) differ from the marks of
+// its root, in the order of their codes. The root has the marks of English. The
+// marks in this table are `quotationStart`, `quotationEnd`,
+// `alternateQuotationStart`, and `alternateQuotationEnd` in the language's file
+// in `common/main`. If the file has none, they come from the parent that
+// `parentLocales` names (`no` for `nb` and `nn`). As ICU does, the table uses
+// only values that CLDR has approved or that a contributor has confirmed.
 constexpr auto kLanguages = std::to_array<Language>({
     {Code("ady"), Marks(kLaquo, kRaquo, kLsquo, kRsquo)},
     {Code("agq"), Marks(kBdquo, kRdquo, kSbquo, kRsquo)},
@@ -172,15 +172,14 @@ constexpr auto kLanguages = std::to_array<Language>({
 
 static_assert(std::ranges::is_sorted(kLanguages, {}, &Language::code));
 
-// Where a script or a region gives a language marks other than those of its
-// first subtag, in CLDR 49 (THIRD_PARTY.md). Chinese in its traditional script
-// has the marks of `zh_Hant`, as has Chinese in a region whose likely script
-// is that one, by CLDR's `likelySubtags`. Portuguese in Portugal has the marks
-// of `pt_PT`, as has Portuguese in the regions for which CLDR's
-// `parentLocales` names `pt_PT` as the parent. French in Canada and in
-// Switzerland have those of `fr_CA` and `fr_CH`, which differ from France's in
-// their inner pair. CLDR gives a few other scripts and regions marks of their
-// own, such as Azerbaijani in Cyrillic, which this table leaves out.
+// The scripts and regions whose marks differ from those of their language in
+// CLDR 49 (THIRD_PARTY.md):
+//   - `zh_Hant`, also for the regions whose likely script for Chinese is the
+//     traditional one (`likelySubtags`);
+//   - `pt_PT`, also for the regions whose parent is `pt_PT` (`parentLocales`);
+//   - `fr_CA` and `fr_CH`, whose inner pairs differ from that of `fr`.
+// CLDR has separate marks for a few other scripts and regions, such as
+// Azerbaijani in Cyrillic. This table leaves them out.
 constexpr std::uint16_t kTraditionalChinese = Marks(kLeftCorner, kRightCorner, kLeftWhiteCorner, kRightWhiteCorner);
 constexpr auto kTraditionalChineseRegions = std::to_array<std::string_view>(
     {"au", "bn", "gb", "gf", "hk", "id", "mo", "pa", "pf", "ph", "sr", "th", "tw", "us", "vn"});
@@ -190,8 +189,8 @@ constexpr auto kEuropeanPortugueseRegions =
 constexpr std::uint16_t kCanadianFrench = Marks(kLaquo, kRaquo, kRdquo, kLdquo);
 constexpr std::uint16_t kSwissFrench = Marks(kLaquo, kRaquo, kLsaquo, kRsaquo);
 
-// `text` in lowercase into `out`, if it is `out.size()` letters; false
-// otherwise.
+// Writes `text` into `out` in lowercase. Returns false if `text` is not exactly
+// `out.size()` ASCII letters.
 template <std::size_t N>
 bool LowerLetters(std::string_view text, std::array<char, N>& out) noexcept {
   if (text.size() != N) {
@@ -208,13 +207,12 @@ bool LowerLetters(std::string_view text, std::array<char, N>& out) noexcept {
   return true;
 }
 
-// The marks that the script or the region after a tag's first subtag gives
-// the language numbered `code`, where they differ from the language's own.
-// `rest` is what follows the first subtag and its separator.
+// Returns the marks for the script or the region in a tag, if they differ from
+// those of the language `code`. `rest` is the tag after its first subtag and the
+// separator.
 std::optional<std::uint16_t> VariantMarks(std::uint16_t code, std::string_view rest) noexcept {
-  // The script, of four letters, may come first; the region, of two, follows
-  // it, or comes first where there is no script. A subtag of one character
-  // begins an extension, and nothing after it is a script or a region.
+  // A script has four letters, and comes before the region, which has two. A
+  // subtag of one character begins an extension, which has neither.
   std::array<char, 4> script{};
   std::array<char, 2> region{};
   bool hasScript = false;

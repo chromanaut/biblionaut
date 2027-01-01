@@ -1,50 +1,25 @@
-// bn-css: reads CSS with the CSS reader that the firmware uses, and prints
-// what it found. For one sheet, it prints every rule. For an EPUB, it
-// prints a line for each of its style sheets and a count of what the CSS
-// reader skipped. For a document and the sheets it is given, it prints
-// what the rules resolve to for each of the document's elements. For an
-// EPUB's documents, it prints the sheets that each one requests, found as
-// the firmware finds them, and what was left out in finding them. It visits
-// the documents either by their names in the ZIP file, or from the book's
-// spine in reading order, as someone reads the book.
+// bn-css: reads CSS with the firmware's code, and prints what it finds and what
+// it skips (docs/css.md). PrintUsage() describes the commands and most of the
+// lines that they print.
 //
-// It writes what it finds one item to a line, in a form designed for
-// comparison with another CSS parser's reading of the same sheet:
+// The output has one item to a line, so that a script can compare it with the
+// output of another CSS parser. In any text, a backslash, a line end, a tab, and
+// a carriage return become \\, \n, \t, and \r.
 //
-//   {                    a rule begins
-//   S a,b,c selector     one of its selectors, after its specificity: the
-//                        counts of ids, of classes and of element names
-//   D property: value    one declaration (with " !important" if it is)
-//   }                    the rule ends
-//   I url                an @import
-//   X kind: text         something that the CSS reader skipped
+// A selector has a space for a descendant, " > " for a child, and " + " for the
+// next sibling. Each part has the element's name, the ID, the classes, the
+// attribute tests, and ":first-child", in this order, or "*" if it has none of
+// them. A pseudo-element comes last, after a space. An attribute test is [name],
+// or [name="value"] with the test's operator. Its name is as a document writes
+// it ("epub:type"), after "*|" if any prefix matches. " i" follows the value if
+// the test ignores case.
 //
-// It writes a selector with one space for a descendant, " > " for a child
-// and " + " for the element immediately after. It writes each compound as
-// its element's name, then its id, then its classes, then its attribute
-// tests, or as `*` if it has none of them, and adds " ::first-letter" at
-// the end if the selector has it. It writes an attribute test as [name], or
-// as [name="value"] with the sign that the sheet had before the `=`. The
-// name is as a document writes it ("epub:type"), with `*|` before it if any
-// prefix matches, and " i" after the value if the test ignores case.
-// It writes a length as a number and its unit, in pixels where the sheet
-// had points or inches. It writes a backslash, a line end, a tab and a
-// carriage return in any text as \\, \n, \t and \r.
+// A length has a number and a unit. Points, inches, and the other absolute units
+// become pixels.
 //
-// It writes what the rules resolve to for a document's elements the same
-// way:
-//
-//   < name               an element opens
-//   P property: value    a property set for it, with the value that wins
-//   F property: value    a property set for its first letter
-//   >                    the element closes
-//
-// And the sheets a document requests:
-//
-//   D name               a document of the book
-//   S path               a sheet it is given, in the order their rules
-//                        apply; `S <style>` for its own `<style>` rules
-//   X kind: text         something that was left out in finding them
+// `cascade` and `document` also print the `content` of an element's `::before` in
+// a line that begins with "B", and the `content` of its `::after` in a line that
+// begins with "A".
 
 #include <algorithm>
 #include <array>
@@ -93,16 +68,15 @@ using bn::epub::ZipStatus;
 using bn::tools::Escaped;
 using bn::tools::OpenZip;
 
-// The most bytes of a skipped item's text that the tool writes out.
+// The most bytes that the tool prints of a skipped item's text.
 constexpr std::size_t kMostDroppedText = 80;
 
-// The memory that `cascade` provides a document's parser, far more than a
-// document needs, and the memory it provides the cascade for the open
-// elements.
+// The memory for a document's parser, much more than a document needs, and the
+// memory for the cascade's open elements.
 constexpr std::size_t kParserBytes = 1024UL * 1024UL;
 constexpr std::size_t kCascadeBytes = 4096;
-// The memory that `sheets --spine` provides the package reader: more than any
-// book needs.
+// The memory for the package reader of `sheets --spine`, much more than a book
+// needs.
 constexpr std::size_t kPackageBytes = 256UL * 1024UL;
 
 void PrintUsage(const char* program) {
@@ -214,7 +188,7 @@ void PrintUsage(const char* program) {
                program, program, program, program, program, program, program);
 }
 
-// A number of thousandths, as a decimal: 1500 is "1.5".
+// Returns a number of thousandths as a decimal: "1.5" for 1500.
 std::string Number(std::int32_t thousandths) {
   const std::int64_t value = thousandths;
   const std::int64_t size = value < 0 ? -value : value;
@@ -238,7 +212,7 @@ std::string ValueText(const bn::epub::CssValue& value) {
       return Number(value.number) + bn::epub::CssUnitName(value.unit);
     case bn::epub::CssValue::Kind::kFamilies: {
       if (value.families.empty()) {
-        // From a cascade, which keeps the family class but not the names.
+        // The value is from a cascade, which keeps only the family class.
         return bn::epub::CssFamilyClassName(value.familyClass);
       }
       std::string out;
@@ -293,9 +267,8 @@ std::string SelectorText(const bn::epub::CssSelector& selector) {
   return out;
 }
 
-// Receives what the CSS reader reports and writes it out as lines, or only
-// counts the lines and computes their checksum. It also counts what the CSS
-// reader skipped, by kind and text.
+// Prints everything that the CSS reader reports, or only computes the checksum
+// of those lines. Also counts the skipped items, and the font-family values.
 class Writer final : public bn::epub::CssHandler {
  public:
   explicit Writer(bool print) : print_(print) {}
@@ -328,16 +301,16 @@ class Writer final : public bn::epub::CssHandler {
     ++tally[{bn::epub::CssDroppedName(dropped), what}];
   }
 
-  // The checksum of the lines so far.
+  // The checksum of the lines since the last Restart().
   std::uint32_t Checksum() const { return checksum_; }
   void Restart() { checksum_ = 0; }
 
-  // What the CSS reader skipped, by kind and text, and how many times.
+  // Counts each skipped item, by its kind and text.
   std::map<std::pair<std::string, std::string>, std::uint32_t> tally;
 
-  // The font-family values reported: how many, how many resolved to each
-  // family class, how many were classified in each way (by CssFamilyHow),
-  // and the ones that nothing classified, by their names.
+  // The number of font-family values, in total, by family class, and by what
+  // decided the class (CssFamilyHow). `unclassed` counts each value that has no
+  // class, by its names.
   std::uint32_t families = 0;
   std::array<std::uint32_t, bn::epub::kCssFamilyClasses> familiesOf{};
   std::array<std::uint32_t, 3> familiesBy{};
@@ -346,7 +319,7 @@ class Writer final : public bn::epub::CssHandler {
  private:
   void Line(const std::string& line) {
     if (print_) {
-      // Written by its length, because a sheet may contain a zero byte.
+      // Uses fwrite() because the text can contain a zero byte.
       std::fwrite(line.data(), 1, line.size(), stdout);
       std::fputc('\n', stdout);
     }
@@ -361,8 +334,7 @@ class Writer final : public bn::epub::CssHandler {
   std::uint32_t checksum_ = 0;
 };
 
-// Passes everything that the CSS reader reports about a sheet to two
-// handlers.
+// Passes every call to two handlers.
 class Both final : public bn::epub::CssHandler {
  public:
   Both(bn::epub::CssHandler& first, bn::epub::CssHandler& second) : first_(first), second_(second) {}
@@ -397,8 +369,8 @@ class Both final : public bn::epub::CssHandler {
   bn::epub::CssHandler& second_;
 };
 
-// The lines that show what the rules resolve to for a document's elements,
-// written out, or only counted and checksummed.
+// The lines about a document. Prints each line, or only counts the lines and
+// computes their checksum.
 class Lines {
  public:
   explicit Lines(bool print) : print_(print) {}
@@ -425,7 +397,7 @@ class Lines {
   std::uint32_t count_ = 0;
 };
 
-// An amount in units of 1/`over`, as a decimal: 96 with `over` 64 is "1.5".
+// Returns `amount` divided by `over` as a decimal: "1.5" for 96 and 64.
 std::string Part(std::int32_t amount, std::int32_t over) {
   const std::int64_t size = amount < 0 ? -std::int64_t{amount} : amount;
   std::string out = (amount < 0 ? "-" : "") + std::to_string(size / over);
@@ -441,8 +413,7 @@ std::string Part(std::int32_t amount, std::int32_t over) {
   return out;
 }
 
-// A length as its three amounts, with those that are not zero joined by
-// `+`: "1.5em+40px".
+// Returns the parts of a length that are not zero, joined by "+": "1.5em+40px".
 std::string LengthText(const bn::epub::StyleLength& length) {
   std::string out;
   const auto add = [&out](std::int32_t amount, std::int32_t over, const char* unit) {
@@ -456,7 +427,7 @@ std::string LengthText(const bn::epub::StyleLength& length) {
   return out.empty() ? "0" : out;
 }
 
-// The names of the text style bits that are set, separated by spaces.
+// Returns the names of the style bits that are set, separated by spaces.
 std::string BitsText(std::uint16_t bits) {
   constexpr std::array<const char*, 8> kNames = {"bold",       "italic", "underline", "line-through",
                                                  "small-caps", "raised", "lowered",   "oldstyle-nums"};
@@ -471,9 +442,8 @@ std::string BitsText(std::uint16_t bits) {
 
 const char* Book(bool fromBook) { return fromBook ? " book" : ""; }
 
-// Walks a document alongside its parser, queries the cascade for each
-// element, and writes down the cascade's answer or, with a style stack,
-// what the element resolves to.
+// Handles the parser's calls for a document. For each element, prints the values
+// that the cascade returns or, with a style stack, the element's computed style.
 class Styler final : public bn::epub::XmlHandler {
  public:
   Styler(bn::epub::CssCascade& cascade, Lines& lines, bn::epub::StyleStack* stack = nullptr)
@@ -507,9 +477,9 @@ class Styler final : public bn::epub::XmlHandler {
   std::uint32_t elements = 0;
 
  private:
-  // What the cascade set, in lines that begin with `mark`; and what the
-  // element's `::before` and `::after` generate, in lines that begin with
-  // `B` and `A`.
+  // Prints the values from the cascade in lines that begin with `mark`, except
+  // the `content` of the element's `::before` and `::after`, in lines that begin
+  // with "B" and "A".
   void Set(char mark, const bn::epub::CssStyle& style) {
     using bn::epub::CssProperty;
     for (std::size_t i = 0; i < bn::epub::kCssProperties; ++i) {
@@ -527,7 +497,7 @@ class Styler final : public bn::epub::XmlHandler {
     }
   }
 
-  // A text style, as lines that begin with `mark`.
+  // Prints a text style in lines that begin with `mark`.
   void Text(char mark, const bn::epub::TextStyle& text) {
     const std::string start(1, mark);
     if (text.size != 1000 || text.sizeFromBook) {
@@ -553,9 +523,8 @@ class Styler final : public bn::epub::XmlHandler {
     }
   }
 
-  // What an element resolves to: a line for each value that differs from
-  // the value that an element with no style, and no element around it,
-  // would have.
+  // Prints an element's computed style: a line for each value that is not the
+  // default.
   void ComesTo(const bn::epub::ElementStyle& said) {
     using bn::epub::StyleDisplay;
     using bn::epub::StyleLineHeight;
@@ -662,12 +631,11 @@ class Styler final : public bn::epub::XmlHandler {
   bn::epub::StyleStack* stack_;
 };
 
-// The memory a style stack receives: room for the languages' tags and for
-// 32 elements open at once.
+// The memory for a style stack: the languages, and 32 open elements.
 constexpr std::size_t kStyleBytes = bn::epub::StyleStack::kLanguagesBytes + (32 * bn::epub::StyleStack::kLevelBytes);
 
-// What a style stack did not apply as written, as words for the document's
-// summary line.
+// Returns the number of languages in a document, and how many times the style
+// stack did not apply a style as the book states it, for the summary line.
 std::string StylesLeftOut(const bn::epub::StyleStack& stack) {
   constexpr std::array<const char*, bn::epub::kStyleLeftOutKinds> kNames = {
       "styles_too_deep", "page_margins", "inherits_of_own", "languages_left_out", "not_shown", "nowraps_wrapped"};
@@ -679,13 +647,12 @@ std::string StylesLeftOut(const bn::epub::StyleStack& stack) {
   return out;
 }
 
-// The memory in which DocumentBlocks finds a document's blocks: room for
-// the languages' tags and for 32 elements open at once.
+// The memory for DocumentBlocks: the languages, and 32 open elements.
 constexpr std::size_t kBlockBytes =
     bn::epub::StyleStack::kLanguagesBytes + (32 * bn::epub::DocumentBlocks::kLevelBytes);
 
-// A text style, as its parts separated by "; ", or "plain" for text that
-// nothing has styled.
+// Returns the parts of a text style, separated by "; ", or "plain" for the
+// default style.
 std::string StyleText(const bn::epub::TextStyle& text, const bn::epub::StyleStack& stack) {
   std::string out;
   const auto add = [&out](const std::string& part) { out += (out.empty() ? "" : "; ") + part; };
@@ -713,8 +680,8 @@ std::string StyleText(const bn::epub::TextStyle& text, const bn::epub::StyleStac
   return out.empty() ? "plain" : out;
 }
 
-// Walks a document alongside its parser, queries the cascade for each
-// element, and writes down the blocks that the document becomes.
+// Handles the parser's calls for a document, and prints the blocks that
+// DocumentBlocks makes from it.
 class Blocker final : public bn::epub::XmlHandler {
  public:
   Blocker(bn::epub::CssCascade& cascade, Lines& lines, bn::epub::DocumentBlocks& finder)
@@ -736,10 +703,10 @@ class Blocker final : public bn::epub::XmlHandler {
     Tell(blocks_.Close(), 0, 0, 0);
   }
   void OnText(std::string_view text) noexcept override { Tell(blocks_.Text(text), 'T', 0, text.size()); }
-  // An entity counts as one character, whichever character it is.
+  // Counts every entity as one character.
   void OnEntity(std::string_view /*name*/) noexcept override { Tell(blocks_.Text("&"), 'T', 0, 1); }
 
-  // The counts, as words for the document's summary line.
+  // Returns the counts for the document's summary line.
   std::string Counts() const {
     std::string out = " blocks=" + std::to_string(blocks);
     constexpr std::array<const char*, bn::epub::kBlockKinds> kKinds = {"paragraphs", "headings", "list_items", "rules",
@@ -770,15 +737,15 @@ class Blocker final : public bn::epub::XmlHandler {
   std::uint32_t floatedLetters = 0;
   std::uint32_t beginFloated = 0;
   std::uint32_t floated = 0;
-  std::uint32_t notes = 0;  // Blocks that are a note's text.
+  std::uint32_t notes = 0;  // Blocks with the text of a note.
   std::uint32_t centred = 0;
-  std::uint32_t inCells = 0;  // Blocks begun inside a table's cell.
+  std::uint32_t inCells = 0;  // Blocks inside a table cell.
   std::uint32_t mostWork = 0;
-  std::uint32_t workOver = 0;  // Calls that did more work than their bound allows.
+  std::uint32_t workOver = 0;  // Calls that did more work than MostWorkFor() allows.
 
  private:
-  // Writes down what a call did to the blocks. `content` is T for text, P
-  // for a picture, and 0 for an element.
+  // Prints the effect of a call on the blocks. `content` is 'T' for text, 'P' for
+  // a picture, and 0 for an element.
   void Tell(const bn::epub::BlockChange& change, char content, std::size_t attributes, std::size_t textBytes) {
     mostWork = std::max(mostWork, blocks_.Work());
     workOver += blocks_.Work() > bn::epub::DocumentBlocks::MostWorkFor(attributes, textBytes, blocks_.Levels()) ? 1 : 0;
@@ -786,7 +753,7 @@ class Blocker final : public bn::epub::XmlHandler {
       lines_.Add("E");
     }
     if (change.empty) {
-      // A block of one empty line, for an item with nothing in it.
+      // An empty list item becomes a block with one empty line.
       Begins(blocks_.Record());
       lines_.Add("L");
       lines_.Add("E");
@@ -818,8 +785,8 @@ class Blocker final : public bn::epub::XmlHandler {
     }
   }
 
-  // A block begins: writes its kind, and a line for each field of its
-  // record that differs from the field of a block with no style.
+  // Prints a new block: its kind, and a line for each value of its record that is
+  // not the default.
   void Begins(const bn::epub::BlockRecord& record) {
     using bn::epub::StyleLineHeight;
     ++blocks;
@@ -924,16 +891,15 @@ class Blocker final : public bn::epub::XmlHandler {
   bn::epub::CssCascade& cascade_;
   Lines& lines_;
   bn::epub::DocumentBlocks& blocks_;
-  bool styled_ = false;  // A style has been written since the block began.
+  bool styled_ = false;  // Whether Tell() has printed a text style for the current block.
   bn::epub::TextStyle style_;
 };
 
-// Walks through a document, which `source` reads from its start, for its
-// blocks, which `blocker` writes down. DocumentBlocks numbers the items of a
-// reversed list with no `start` only on a second walk through the document
-// (DocumentBlocks::NeedsAgain()). So a first walk writes down nothing, and the
-// second, through what `open` returns, begins DocumentBlocks again or afresh.
-// The cascade begins with `sheets` for each walk.
+// Parses a document twice, and passes its blocks to `blocker` on the second
+// walk. Only a second walk can number a reversed list without a `start`
+// (DocumentBlocks::NeedsAgain()). `source` reads the document for the first
+// walk, and `open` returns a source for the second. The caller must begin
+// `cascade` with `sheets` before the call.
 template <typename Open>
 bn::epub::XmlStatus WalkForBlocks(bn::epub::XmlParser& parser, bn::core::ByteSource& source, Open open,
                                   bn::epub::CssCascade& cascade, std::span<const std::uint8_t> sheets,
@@ -955,7 +921,8 @@ bn::epub::XmlStatus WalkForBlocks(bn::epub::XmlParser& parser, bn::core::ByteSou
   return parser.Parse(*again, blocker);
 }
 
-// What `cascade` and `document` print about a document.
+// Selects what `cascade` and `document` print: the values from the rules, the
+// computed styles, or the blocks.
 enum class Show : std::uint8_t { kRules, kStyles, kBlocks };
 
 std::uint32_t DroppedInAll(const CssReader& reader) {
@@ -1002,8 +969,8 @@ const char* HowName(bn::epub::CssFamilyHow how) {
   return "?";
 }
 
-// The family class of each name in a font-family value, and the family
-// class that the value resolves to.
+// Prints the family class of each name in a font-family value, and then the
+// class of the value.
 int Family(std::string_view text) {
   std::array<char, bn::epub::kCssMostFamilyName> name{};
   std::string_view rest = text;
@@ -1020,7 +987,7 @@ int Family(std::string_view text) {
   return 0;
 }
 
-// Every known name, with its family class.
+// Prints every known name with its family class.
 int FamilyNames() {
   for (const bn::epub::CssKnownFamily& known : bn::epub::CssKnownFamilies()) {
     const std::string name(known.name);
@@ -1044,12 +1011,12 @@ int Book(const std::string& path, bool printDropped) {
   }
 
   Writer writer(false);
-  // Every sheet's rules also go into one table, as large as a table can
-  // be, to measure the memory that keeping them requires.
+  // Also puts the rules of every sheet into one table of the largest size, to
+  // measure how much memory they need.
   std::vector<std::uint8_t> tableMemory(bn::epub::CssRules::kMaxBytes);
   bn::epub::CssRules table(tableMemory);
   Both both(writer, table);
-  std::uint32_t unnumbered = 0;  // Sheets beyond the most that a table numbers.
+  std::uint32_t unnumbered = 0;  // Sheets after the table ran out of numbers.
   CssReader reader;
   bn::epub::ZipArchive::Cursor cursor;
   std::uint32_t sheets = 0;
@@ -1131,18 +1098,18 @@ int Book(const std::string& path, bool printDropped) {
   return failed == 0 ? 0 : 1;
 }
 
-// What `cascade` reads from: files on the computer, or the entries of one
-// ZIP file.
+// Opens the files for `cascade`: files on the computer, or entries of one ZIP
+// file.
 class Reading {
  public:
   explicit Reading(const std::string& book) : inBook_(!book.empty()), zip_(book) {}
 
-  // Opens the book, if there is one. If it cannot, it reports why and returns
-  // false.
+  // Opens the ZIP file, if there is one. Reports an error and returns false if it
+  // cannot.
   bool Start() { return !inBook_ || zip_.Open(); }
 
-  // Returns the source for the file at `name`, or null if it cannot be
-  // read. The source stays valid until the next call.
+  // Returns a source for a file, or null if it cannot open the file. The source
+  // is valid until the next call.
   bn::core::ByteSource* Open(const std::string& name) {
     if (inBook_) {
       const std::expected<bn::epub::ZipEntry, ZipStatus> entry = zip_.archive.Find(name);
@@ -1160,7 +1127,7 @@ class Reading {
     return &*fileBlock_;
   }
 
-  // Whether the file opened last was read without a fault in the ZIP file.
+  // Returns false if the ZIP reader has failed in the last file from Open().
   bool Sound() const { return !inBook_ || zip_.reader.Status() == ZipStatus::kOk; }
 
  private:
@@ -1178,7 +1145,7 @@ int Cascade(const std::string& book, bool sum, Show show, const std::string& doc
     return 1;
   }
 
-  // The rules of every sheet, in a table as large as a table can be.
+  // A table of the largest size, for the rules of every sheet.
   std::vector<std::uint8_t> tableMemory(bn::epub::CssRules::kMaxBytes);
   bn::epub::CssRules table(tableMemory);
   std::vector<std::uint8_t> numbers;
@@ -1246,27 +1213,25 @@ int Cascade(const std::string& book, bool sum, Show show, const std::string& doc
   return 0;
 }
 
-// A book, opened so that its documents and sheets can be read: the ZIP
-// file, and its entries as a book's files.
+// An open EPUB or other ZIP file.
 class OpenBook {
  public:
   explicit OpenBook(const std::string& path) : zip_(path) {}
 
-  // Opens the ZIP file. If it cannot, it reports why and returns false.
+  // Opens the ZIP file. Reports an error and returns false if it cannot.
   bool Start() { return zip_.Open(); }
 
   bn::epub::ZipBookFiles& Files() { return files_; }
-  // The objects that the book is read through, for code that reads its
-  // package.
+  // For code that reads the book's package.
   bn::epub::ZipArchive& Archive() { return zip_.archive; }
   bn::core::BlockFile& Entries() { return zip_.entries; }
   bn::epub::ZipEntryReader& Reader() { return zip_.reader; }
-  // The number of reads of the file so far, and the bytes they returned.
+  // The number of reads of the file so far, and the number of bytes read.
   std::uint32_t Reads() const { return zip_.storage.Reads(); }
   std::uint64_t ReadBytes() const { return zip_.storage.ReadBytes(); }
 
-  // Adds the names of its documents to `names`, in the ZIP file's order.
-  // Returns false if its directory cannot be read.
+  // Adds the names of the documents to `names`, in the order of the ZIP file's
+  // directory. Returns false if it cannot read the directory.
   bool Documents(std::vector<std::string>& names) {
     bn::epub::ZipArchive::Cursor cursor;
     for (;;) {
@@ -1291,8 +1256,8 @@ class OpenBook {
   bn::epub::ZipBookFiles files_{zip_.archive, zip_.entries, zip_.reader};
 };
 
-// What finding a document's sheets needs besides the book, and the
-// listener that receives what was left out.
+// Finds the style sheets of a book's documents. Holds everything that
+// DocumentSheets needs except the book, and keeps the items that it leaves out.
 class Finder final : public bn::epub::SheetsListener {
  public:
   explicit Finder(bn::epub::BookFiles& files) : sheets(files, parser, reader, table, names_, style_) {
@@ -1306,7 +1271,7 @@ class Finder final : public bn::epub::SheetsListener {
     leftOut.push_back(std::string("X ") + bn::epub::SheetLeftOutName(what) + ": " + Escaped(text));
   }
 
-  // The lines for the document's sheets, in the order of its list.
+  // Returns a line for each of the document's sheets, in the order of the list.
   std::vector<std::string> SheetLines() const {
     std::vector<std::string> lines;
     const std::span<const std::uint8_t> list = sheets.Sheets();
@@ -1336,7 +1301,7 @@ class Finder final : public bn::epub::SheetsListener {
   CssReader reader;
   bn::epub::CssRules table{tableMemory_};
   bn::epub::DocumentSheets sheets;
-  // What was left out for the current document, a line for each.
+  // A line for each item that DocumentSheets left out for the current document.
   std::vector<std::string> leftOut;
 };
 
@@ -1347,11 +1312,11 @@ void PrintLines(const std::vector<std::string>& lines) {
   }
 }
 
-// Which documents `sheets` visits, and how it reaches each one.
+// The documents that `sheets` visits, and how it opens them.
 enum class Through : std::uint8_t {
-  kNames,        // Every file with a document's name, in the ZIP file's order, each found by its name.
-  kSpine,        // The spine in reading order, each opened from where the package states it is.
-  kSpineByName,  // The spine in reading order, each found by its name.
+  kNames,        // Every entry with the ending of a document, in the ZIP file's order, by name.
+  kSpine,        // The documents of the spine, in reading order, at the positions from the package.
+  kSpineByName,  // The documents of the spine, in reading order, by name.
 };
 
 int Sheets(const std::string& path, bool printDropped, Through through) {
@@ -1361,7 +1326,7 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
   }
   Finder finder(book.Files());
 
-  // The documents: their names, or, for a spine, where each one is.
+  // The documents, by name, or by position for the spine.
   std::vector<std::string> documents;
   std::vector<std::uint32_t> places;
   std::uint32_t absent = 0;
@@ -1382,13 +1347,13 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       if (item.present) {
         places.push_back(item.record);
       } else {
-        ++absent;  // The package names a document that the book does not have.
+        ++absent;  // The package names a document that is not in the book.
       }
     }
-    // Then compute the package's checksum and read the book's table of
-    // contents, as the book check does before it finds any sheets. The file's
-    // buffers then hold the same bytes when the finding begins as they do in
-    // the book check, and the reads that follow are the same.
+    // Compute the package's checksum and read the table of contents, because the
+    // book check does both before it finds the sheets. The file's buffers then
+    // have the same content as in the book check, so the counts of reads below
+    // are the same.
     if (!bn::epub::PackageChecksum(package, book.Archive())) {
       std::fprintf(stderr, "error: cannot read %s\n", path.c_str());
       return 1;
@@ -1398,13 +1363,12 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
     static_cast<void>(toc.Read(package, book.Entries(), book.Reader(), finder.parser, contents));
   }
 
-  // What follows is the finding itself, whose reads the tool counts
-  // separately.
+  // Count only the reads from here on, which find the sheets.
   const std::uint32_t readsBefore = book.Reads();
   const std::uint64_t readBytesBefore = book.ReadBytes();
   bn::epub::SheetsDigest digest;
-  // A name longer than a book's path may be cannot name a readable
-  // document, so as much of the name as fits stands for it.
+  // This holds as much of a document's name as fits. A longer name cannot be a
+  // valid path.
   std::vector<char> name(bn::epub::kMaxBookPath);
   const std::size_t count = through == Through::kNames ? documents.size() : places.size();
   for (std::size_t index = 0; index < count; ++index) {
@@ -1419,8 +1383,8 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       if (!place) {
         opened = false;
       } else if (through == Through::kSpine) {
-        // Open the document from its place, as the book check does, and
-        // read its name where its reading begins.
+        // Open the document at its position and read its name there, as the book
+        // check does.
         std::size_t length = 0;
         bn::core::ByteSource* const source = book.Files().OpenAt(*place, name, length);
         document = std::string(name.data(), length);
@@ -1429,8 +1393,8 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
           static_cast<void>(finder.sheets.Find(document, *source));
         }
       } else {
-        // Read its name from its place, and then find the document by that
-        // name.
+        // Read the name at the document's position, and then open the document by
+        // that name.
         const std::expected<std::size_t, ZipStatus> length = bn::epub::ReadZipEntryName(book.Entries(), *place, name);
         opened = length && *length <= name.size();
         document = length ? std::string(name.data(), std::min(*length, name.size())) : std::string();
@@ -1453,8 +1417,8 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       PrintLines(finder.leftOut);
     }
   }
-  // Without the current document's own rules, the table holds what the
-  // book's sheets occupy.
+  // Remove the last document's own rules, so that the table holds only the rules
+  // of the book's sheets.
   finder.sheets.Begin({});
   std::printf(
       "sheets_documents=%u sheets_unopened=%u sheets_given=%llu sheets_read=%zu sheets_names_bytes=%zu "
@@ -1465,8 +1429,7 @@ int Sheets(const std::string& path, bool printDropped, Through through) {
       static_cast<unsigned>(absent), static_cast<unsigned>(digest.Checksum()));
   std::printf("sheets_reads=%u sheets_read_bytes=%llu\n", static_cast<unsigned>(book.Reads() - readsBefore),
               static_cast<unsigned long long>(book.ReadBytes() - readBytesBefore));
-  // Each kind of thing that was left out, with its count; no kinds if
-  // nothing was left out.
+  // Print each kind of item that DocumentSheets left out, with its count.
   std::string kinds = "left_out";
   for (std::size_t kind = 0; kind < bn::epub::kSheetLeftOutKinds; ++kind) {
     const auto what = static_cast<bn::epub::SheetLeftOut>(kind);
@@ -1502,7 +1465,7 @@ int Document(const std::string& path, bool sum, Show show, const std::string& do
     PrintLines(finder.leftOut);
   }
 
-  // Read the document again from its start, with the sheets it was given.
+  // Parse the document from its start again, with its sheets.
   bn::core::ByteSource* source = book.Files().Open(document);
   if (source == nullptr) {
     std::fprintf(stderr, "error: cannot read %s\n", document.c_str());

@@ -13,37 +13,38 @@ namespace bn::epub {
 
 namespace {
 
-// The longest reference that the repairer holds while it decides what it is,
-// from its "&": the longest name that HTML defines has 31 characters.
+// The longest reference that the repairer holds. The longest name in HTML has
+// 31 characters.
 constexpr std::size_t kMostReferenceBytes = 40;
-// The most white space that it holds after an empty element's ">".
+// The most bytes that the repairer holds after an empty element: its ">" and
+// the white space that follows.
 constexpr std::size_t kMostHeldSpace = 48;
 
-// HTML's elements that never have content, which a page of HTML writes with no
-// end tag and no slash.
+// The elements that HTML defines as empty. A page of HTML writes them without
+// an end tag or a slash.
 constexpr std::array<std::string_view, 18> kEmptyElements = {"area",  "base",  "basefont", "bgsound", "br",    "col",
                                                              "embed", "frame", "hr",       "img",     "input", "keygen",
                                                              "link",  "meta",  "param",    "source",  "track", "wbr"};
 
 constexpr bool IsSpace(std::uint8_t byte) noexcept { return core::IsXmlSpace(static_cast<char>(byte)); }
 constexpr bool IsQuote(std::uint8_t byte) noexcept { return byte == '"' || byte == '\''; }
-// What may begin a name and continue one, read as XML's markup is: every byte
-// of a character beyond ASCII counts, and the parser judges those itself.
+// Return whether a byte can begin or continue a name. Every byte of a character
+// beyond ASCII counts, because expat checks those characters itself.
 constexpr bool IsNameStart(std::uint8_t byte) noexcept {
   return core::IsAsciiLetter(static_cast<char>(byte)) || byte == '_' || byte == ':' || byte >= 0x80;
 }
 constexpr bool IsNameByte(std::uint8_t byte) noexcept {
   return IsNameStart(byte) || core::IsAsciiDigit(static_cast<char>(byte)) || byte == '-' || byte == '.';
 }
-// Whether XML allows character `code` in a document.
+// Returns whether XML allows the character `code` in a document.
 constexpr bool IsXmlCharacter(std::uint32_t code) noexcept {
   return code == 0x9 || code == 0xA || code == 0xD || (code >= 0x20 && code <= 0xD7FF) ||
          (code >= 0xE000 && code <= 0xFFFD) || (code >= 0x10000 && code <= 0x10FFFF);
 }
 
-// The length of the character in UTF-8 that `bytes` begins with, where it ends
-// within `most` bytes and the repairer passes it unchanged: the rules of
-// TakeByte(), all at once. 0 for any other.
+// Returns the length of the UTF-8 character at the start of `bytes`. Returns 0
+// if the character does not end within `most` bytes, or if TakeByte() would not
+// pass it unchanged.
 std::size_t Utf8Character(const std::uint8_t* bytes, std::size_t most) noexcept {
   const std::uint8_t lead = bytes[0];
   std::size_t size = 0;
@@ -76,9 +77,8 @@ std::size_t Utf8Character(const std::uint8_t* bytes, std::size_t most) noexcept 
   return size;
 }
 
-// The bytes that may end a run of text or of a quoted value: markup, a
-// quotation mark, "]", a control character, and the bytes of characters beyond
-// ASCII, which PlainRun() examines one by one.
+// The bytes at which PlainRun() must look closer: markup, a quotation mark,
+// "]", a control character, and the bytes of characters beyond ASCII.
 constexpr std::array<bool, 256> kMayEndRun = [] {
   std::array<bool, 256> table{};
   for (std::size_t byte = 0; byte < table.size(); ++byte) {
@@ -88,9 +88,9 @@ constexpr std::array<bool, 256> kMayEndRun = [] {
   return table;
 }();
 
-// How many of `most` bytes pass unchanged in text, or in a quoted value: whole
-// characters that XML allows, up to the first `stop` (a "]" in text, the
-// quotation mark in a value), "<" or "&".
+// Returns how many of `most` bytes pass unchanged in text or in a quoted value:
+// whole characters that XML allows, before the first "<", "&", or `stop`.
+// `stop` is "]" in text, and the quotation mark in a value.
 std::size_t PlainRun(const std::uint8_t* bytes, std::size_t most, bool utf8, std::uint8_t stop) noexcept {
   std::size_t run = 0;
   for (;;) {
@@ -131,7 +131,8 @@ bool SameName(const std::uint8_t* name, std::size_t length, std::string_view low
 void XmlRepairer::Begin(std::span<std::uint8_t> memory) noexcept {
   *this = XmlRepairer();
   if (memory.size() < kMemoryBytes) {
-    // No room: the repairer offers none, and writes an empty document.
+    // Without memory, the repairer accepts no input, and writes an empty
+    // document.
     ended_ = true;
     finished_ = true;
     return;
@@ -147,8 +148,8 @@ std::span<std::uint8_t> XmlRepairer::Room() noexcept {
   if (input_ == nullptr || ended_) {
     return {};
   }
-  // What is left of the input moves to its front, so that the next piece
-  // fills it up and a step can write as much as one without repairs.
+  // Move the rest of the input to the front. With a full input, a step can give
+  // expat as many bytes as a step without repairs.
   if (inAt_ > 0) {
     std::memmove(input_, input_ + inAt_, inSize_ - inAt_);
     inSize_ -= inAt_;
@@ -175,7 +176,7 @@ std::size_t XmlRepairer::Write(std::span<std::uint8_t> out) noexcept {
   outSize_ = out.size();
   outAt_ = 0;
   for (;;) {
-    // What it has decided to write and could not comes first.
+    // Write the output that did not fit before.
     if (pendingAt_ < pendingSize_) {
       const std::size_t count = std::min(pendingSize_ - pendingAt_, outSize_ - outAt_);
       std::memcpy(out_ + outAt_, pending_ + pendingAt_, count);
@@ -196,9 +197,8 @@ std::size_t XmlRepairer::Write(std::span<std::uint8_t> out) noexcept {
       continue;
     }
     if (inAt_ < inSize_) {
-      // A run of bytes that pass unchanged goes straight to the output: all of
-      // a document in UTF-16, and text or a quoted value without markup,
-      // references or characters that XML does not allow.
+      // Copy a run of bytes that pass unchanged: any bytes of a UTF-16
+      // document, and plain text or a plain quoted value.
       std::size_t run = 0;
       const std::size_t most = std::min(inSize_ - inAt_, outSize_ - outAt_);
       if (state_ == State::kWhole) {
@@ -263,7 +263,7 @@ bool XmlRepairer::TakeRun(std::size_t most) noexcept {
       }
       break;
     case State::kEndTag:
-      // The name of an end tag, which it holds.
+      // The name of an end tag goes into hold_, not to the output.
       if (nameLength_ == 0) {
         return false;
       }
@@ -290,9 +290,9 @@ void XmlRepairer::Take(std::uint8_t byte) noexcept {
     return;
   }
   if (seen_ < 2) {
-    // The document's first two bytes show whether it is UTF-16, as they do to
-    // the parser: a byte order mark, or a zero byte of a "<" written in two
-    // bytes. The repairer holds the first until the second arrives.
+    // The first two bytes show whether the document is UTF-16, as they do for
+    // expat: they are a byte order mark, or one of them is the zero byte of a
+    // "<". The repairer keeps the first byte until the second arrives.
     if (seen_ == 0) {
       firstByte_ = byte;
       seen_ = 1;
@@ -312,9 +312,9 @@ void XmlRepairer::Take(std::uint8_t byte) noexcept {
 
 void XmlRepairer::TakeByte(std::uint8_t byte) noexcept {
   if (sequenceNeeds_ != 0) {
-    // The rest of a character in UTF-8, which the bytes after the first
-    // restrict as the parser does: no form longer than needed, no surrogate,
-    // nothing past U+10FFFF.
+    // The second byte of a character has a smaller range after some first
+    // bytes, so that there are no overlong forms, no surrogates, and nothing
+    // above U+10FFFF.
     bool continues = (byte & 0xC0U) == 0x80U;
     if (continues && sequenceSize_ == 1) {
       const std::uint8_t lead = sequence_[0];
@@ -339,21 +339,21 @@ void XmlRepairer::TakeByte(std::uint8_t byte) noexcept {
       }
       return;
     }
-    // The character ends early, and the byte begins something else.
+    // The character is incomplete, and `byte` begins something else.
     sequenceNeeds_ = 0;
     sequenceSize_ = 0;
     Replacement();
   }
   if (byte < 0x80) {
     if (byte < 0x20 && byte != '\t' && byte != '\n' && byte != '\r') {
-      Repaired();  // A control character, which XML does not allow: dropped.
+      Repaired();  // Drop a control character that XML forbids.
       return;
     }
     Token(byte);
     return;
   }
   if (!utf8_) {
-    Token(byte);  // ISO-8859-1, where every byte from 0x80 up is a character.
+    Token(byte);  // In ISO-8859-1, every byte from 0x80 is a character.
     return;
   }
   std::uint8_t needs = 0;
@@ -380,8 +380,8 @@ void XmlRepairer::Replacement() noexcept {
 }
 
 void XmlRepairer::Token(std::uint8_t byte) noexcept {
-  // Each time a rule passes the byte on, the repairer is in another state, and
-  // no byte passes more than a few times.
+  // Each time that TokenStep() returns false, the state has changed. No byte
+  // passes through more than a few states.
   for (int attempt = 0; attempt < 8 && !TokenStep(byte); ++attempt) {
   }
 }
@@ -443,7 +443,7 @@ bool XmlRepairer::TokenStep(std::uint8_t byte) noexcept {
 
 bool XmlRepairer::InText(std::uint8_t byte) noexcept {
   if (where_ == Where::kJunk) {
-    return true;  // Dropped.
+    return true;  // Drop the rest of the document.
   }
   if (byte == '<') {
     Hold(byte);
@@ -452,7 +452,7 @@ bool XmlRepairer::InText(std::uint8_t byte) noexcept {
   }
   if (where_ == Where::kContent) {
     if (byte == '&') {
-      run_ = 0;  // "]]" and a reference after it make no "]]>".
+      run_ = 0;  // The "]]" of "]]&gt;" is not the start of "]]>".
       Hold(byte);
       resume_ = State::kText;
       state_ = State::kReference;
@@ -464,7 +464,7 @@ bool XmlRepairer::InText(std::uint8_t byte) noexcept {
       return true;
     }
     if (byte == '>' && run_ >= 2) {
-      Repaired();  // "]]>", which text may not have.
+      Repaired();  // XML forbids "]]>" in text.
       Emit("&gt;");
       run_ = 0;
       return true;
@@ -474,7 +474,7 @@ bool XmlRepairer::InText(std::uint8_t byte) noexcept {
     return true;
   }
   if (where_ == Where::kEpilog && !IsSpace(byte)) {
-    Repaired();  // Text after the root element: it and all that follows are dropped.
+    Repaired();  // Drop text after the root element, and the rest of the document.
     where_ = Where::kJunk;
     return true;
   }
@@ -489,16 +489,15 @@ bool XmlRepairer::InOpen(std::uint8_t byte) noexcept {
     nameLength_ = 0;
     return true;
   }
-  // Anything but an end tag after an empty element's ">": the element has no
-  // end tag.
+  // Anything but an end tag shows that the empty element has no end tag.
   if (emptyHeld_) {
     CloseEmpty();
   }
   holdSize_ = 0;
   run_ = 0;
   if (byte == '!' || byte == '?') {
-    // A comment or a processing instruction, which may follow the root; or the
-    // XML declaration, whose encoding the repairer reads.
+    // A comment and a processing instruction may follow the root element. The
+    // first token may be the XML declaration, which has the encoding.
     declaration_ = byte == '?' && firstToken_;
     firstToken_ = false;
     Emit('<');
@@ -508,7 +507,7 @@ bool XmlRepairer::InOpen(std::uint8_t byte) noexcept {
   }
   if (IsNameStart(byte)) {
     if (where_ == Where::kEpilog) {
-      Repaired();  // A second root element: dropped, with all that follows.
+      Repaired();  // Drop a second root element, and the rest of the document.
       where_ = Where::kJunk;
       state_ = State::kText;
       return true;
@@ -527,7 +526,7 @@ bool XmlRepairer::InOpen(std::uint8_t byte) noexcept {
     nameLength_ = 1;
     return true;
   }
-  // A "<" that begins nothing.
+  // The "<" begins no tag.
   Repaired();
   state_ = State::kText;
   if (where_ == Where::kEpilog) {
@@ -548,7 +547,8 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
         state_ = State::kCdataStart;
         run_ = 0;
       } else {
-        // A DOCTYPE, before the root, or another declaration.
+        // This is a DOCTYPE, if it is before the root element, or another
+        // declaration.
         doctypePart_ = 0;
         inDoctype_ = byte == 'D' && where_ == Where::kProlog;
         quote_ = 0;
@@ -588,7 +588,7 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
           state_ = State::kText;
           return true;
         }
-        Repaired();  // Two dashes, which a comment may not have: a space goes between them.
+        Repaired();  // XML forbids two dashes in a comment, so put a space between them.
         Emit(" -");
         dash_ = true;
         return false;
@@ -615,16 +615,15 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
 
     case State::kInstruction:
       Emit(byte);
-      // The repairer examines the declaration a field at a time, without its
-      // white space, so that the encoding has the whole hold even after a
-      // version longer than the hold. It writes the declaration as it is.
+      // Write the declaration unchanged, but examine one field at a time in
+      // hold_, without its white space. The encoding then fits in hold_ even
+      // after a very long version.
       if (declaration_) {
         if (quote_ == 0 && IsQuote(byte)) {
           quote_ = byte;
         } else if (quote_ != 0 && byte == quote_) {
-          // Of the encodings that the parser reads, only ISO-8859-1 writes
-          // characters beyond ASCII in single bytes. A document in UTF-16
-          // never reaches here.
+          // Of the encodings that expat reads, only ISO-8859-1 has single bytes
+          // for characters beyond ASCII. A UTF-16 document does not get here.
           if (SameName(hold_, holdSize_, "encoding=iso-8859-1")) {
             utf8_ = false;
           }
@@ -654,8 +653,9 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
         return true;
       }
       if (inDoctype_ && !inSubset_) {
-        // `<!DOCTYPE name`, then an external identifier, which begins with
-        // SYSTEM or PUBLIC, or an internal subset, or neither.
+        // The name of the DOCTYPE comes first. Then comes an external
+        // identifier, which begins with SYSTEM or PUBLIC, or an internal
+        // subset, or nothing.
         if (doctypePart_ == 0 && IsSpace(byte)) {
           doctypePart_ = 1;
         } else if (doctypePart_ == 1 && !IsSpace(byte)) {
@@ -674,7 +674,7 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
         }
       }
       if (byte == '>') {
-        // A declaration inside the internal subset returns to it.
+        // After a declaration in the internal subset, the subset continues.
         state_ = inSubset_ ? State::kSubset : State::kText;
         if (!inSubset_) {
           inDoctype_ = false;
@@ -692,9 +692,8 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
       return true;
 
     case State::kSubset:
-      // Between the declarations of the internal subset: a comment, which can
-      // hold anything; a declaration, with its strings; a processing
-      // instruction; or the "]" that ends the subset.
+      // Between its declarations, the internal subset has comments and
+      // processing instructions, which may contain anything. A "]" ends it.
       Emit(byte);
       if (subsetComment_) {
         if (byte == '>' && run_ >= 2) {
@@ -710,7 +709,7 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
         run_ = byte == '?' ? std::uint8_t{1} : std::uint8_t{0};
         return true;
       }
-      // "<!--" so far: 0 nothing, 1 "<", 2 "<!", 3 "<!-".
+      // subsetOpen_ counts the bytes of "<!--" that have arrived.
       if (subsetOpen_ == 3 && byte == '-') {
         subsetOpen_ = 0;
         subsetComment_ = true;
@@ -732,7 +731,7 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
         return true;
       }
       if (subsetOpen_ >= 2) {
-        // A declaration of the subset, which ends at its ">".
+        // This declaration of the subset ends at its ">".
         subsetOpen_ = 0;
         inSubset_ = true;
         quote_ = IsQuote(byte) ? byte : std::uint8_t{0};
@@ -741,7 +740,7 @@ bool XmlRepairer::InMarkup(std::uint8_t byte) noexcept {
       }
       subsetOpen_ = byte == '<' ? 1 : 0;
       if (byte == ']') {
-        // The subset ends, and the DOCTYPE ends at its ">".
+        // The subset ends here, and the DOCTYPE ends at its ">".
         inSubset_ = false;
         state_ = State::kDeclaration;
       }
@@ -765,7 +764,7 @@ bool XmlRepairer::InTag(std::uint8_t byte) noexcept {
         return true;
       }
       if (byte == '/') {
-        state_ = State::kStartSlash;  // Held until the ">".
+        state_ = State::kStartSlash;  // Not written until the next byte arrives.
         return true;
       }
       Emit(byte);
@@ -802,7 +801,7 @@ bool XmlRepairer::InTag(std::uint8_t byte) noexcept {
         EndStartTag(true);
         return true;
       }
-      Repaired();  // A "/" that does not end the tag: dropped.
+      Repaired();  // Drop a "/" that does not end the tag.
       state_ = State::kStartSpace;
       return false;
 
@@ -818,7 +817,7 @@ bool XmlRepairer::InTag(std::uint8_t byte) noexcept {
         return true;
       }
       if (byte == '>' || byte == '/') {
-        Repaired();  // An attribute with no value: an empty one.
+        Repaired();  // Give the attribute an empty value.
         Emit("=\"\"");
         state_ = State::kStartSpace;
         return false;
@@ -836,7 +835,7 @@ bool XmlRepairer::InTag(std::uint8_t byte) noexcept {
         state_ = State::kAfterEquals;
         return true;
       }
-      // An attribute with no value: an empty one, and a space before the next.
+      // Give the attribute an empty value, and put a space before the next one.
       Repaired();
       Emit(IsNameStart(byte) ? "=\"\" " : "=\"\"");
       state_ = State::kStartSpace;
@@ -853,7 +852,7 @@ bool XmlRepairer::InTag(std::uint8_t byte) noexcept {
         state_ = State::kValue;
         return true;
       }
-      Repaired();  // A value without quotation marks: they are added.
+      Repaired();  // Add the quotation marks.
       if (byte == '>') {
         Emit("\"\"");
         state_ = State::kStartSpace;
@@ -887,7 +886,7 @@ bool XmlRepairer::InTag(std::uint8_t byte) noexcept {
     case State::kAfterValue:
       state_ = State::kStartSpace;
       if (!IsSpace(byte) && byte != '>' && byte != '/') {
-        Repaired();  // No space before the next attribute.
+        Repaired();  // Add the space before the next attribute.
         Emit(' ');
       }
       return false;
@@ -898,7 +897,7 @@ bool XmlRepairer::InTag(std::uint8_t byte) noexcept {
         EndStartTag(true);
         return true;
       }
-      Emit('/');  // Part of the value, as in a file's path.
+      Emit('/');  // The "/" is part of the value, as in a path.
       state_ = State::kUnquoted;
       return false;
 
@@ -938,8 +937,8 @@ void XmlRepairer::EndStartTag(bool empty) noexcept {
   state_ = State::kText;
   run_ = 0;
   if (empty) {
-    // `<name/>`, written whole. A root element written so is the whole
-    // document.
+    // The output already has the whole `<name/>`. If this is the root element,
+    // only the epilog can follow.
     if (where_ == Where::kProlog) {
       where_ = Where::kEpilog;
     }
@@ -954,8 +953,8 @@ void XmlRepairer::EndStartTag(bool empty) noexcept {
   ++depth_;
   where_ = Where::kContent;
   if (keep && IsEmptyElement()) {
-    // HTML's empty element: the repairer holds the ">" until it sees whether
-    // an end tag follows.
+    // HTML defines this element as empty. Hold the ">" until the next token
+    // shows whether the element has an end tag.
     emptyHeld_ = true;
     holdSize_ = 0;
     Hold('>');
@@ -979,7 +978,7 @@ void XmlRepairer::CloseEmpty() noexcept {
     Emit(hold_[at]);
   }
   Pop();
-  // Whatever the repairer holds after the white space stays held.
+  // Keep what the repairer holds after the white space.
   std::memmove(hold_, hold_ + emptyTail_, holdSize_ - emptyTail_);
   holdSize_ -= emptyTail_;
   emptyHeld_ = false;
@@ -990,8 +989,8 @@ bool XmlRepairer::InEndTag(std::uint8_t byte) noexcept {
   if (state_ == State::kEndTagPassed) {
     Emit(byte);
     if (byte == '>') {
-      // An end tag too long to compare with the open elements' names: it
-      // passes, and closes the innermost.
+      // The end tag was too long to hold, so the repairer could not always
+      // compare its name. Assume that it closes the innermost element.
       Pop();
       state_ = State::kText;
       run_ = 0;
@@ -1025,16 +1024,15 @@ bool XmlRepairer::InEndTag(std::uint8_t byte) noexcept {
   }
   if (IsSpace(byte)) {
     if (holdSize_ + 1 >= kHoldBytes) {
-      // The name is whole. The empty element's own end tag passes with the
-      // element, and its ">" closes the element.
+      // The name is complete. If it is the empty element's own end tag, the tag
+      // passes and closes the element.
       if (emptyHeld_ && !EndsTopElement()) {
         CloseEmpty();
       }
-      // An end tag that does not close the innermost element is resolved at
-      // its ">", as a shorter one is: for example, one after a `<br>` that the
-      // repairer closed because the white space after it filled the hold.
-      // The repairer keeps the name, and drops the white space that has no
-      // room.
+      // If the end tag does not close the innermost element, ResolveEndTag()
+      // must decide at the ">". So keep the name, and drop the white space that
+      // does not fit. This happens, for example, after a `<br>` that
+      // CloseEmpty() closed because the white space after it filled hold_.
       if (depth_ == kept_ && (kept_ == 0 || !EndsTopElement())) {
         state_ = State::kEndTagSpace;
         return true;
@@ -1060,7 +1058,7 @@ bool XmlRepairer::InEndTag(std::uint8_t byte) noexcept {
 }
 
 void XmlRepairer::NotEndTag() noexcept {
-  // "</" and what follows is no end tag: it is text.
+  // The "</" begins no end tag, so it is text.
   if (emptyHeld_) {
     CloseEmpty();
   }
@@ -1086,7 +1084,7 @@ void XmlRepairer::ResolveEndTag() noexcept {
   run_ = 0;
   if (emptyHeld_) {
     if (EndsTopElement()) {
-      // The empty element's own end tag: written whole, as it was.
+      // This is the empty element's own end tag, so write both unchanged.
       EmitHeld(0);
       holdSize_ = 0;
       emptyHeld_ = false;
@@ -1098,7 +1096,7 @@ void XmlRepairer::ResolveEndTag() noexcept {
   }
   const std::uint8_t* const name = hold_ + 2;
   if (where_ != Where::kContent || depth_ == 0) {
-    Repaired();  // An end tag outside the root element: dropped.
+    Repaired();  // Drop an end tag outside the root element.
     if (where_ == Where::kEpilog) {
       where_ = Where::kJunk;
     }
@@ -1106,7 +1104,8 @@ void XmlRepairer::ResolveEndTag() noexcept {
     return;
   }
   if (depth_ > kept_) {
-    // The innermost element's name was not kept: the end tag passes.
+    // The repairer does not have the name of the innermost element, so the end
+    // tag passes.
     EmitHeld(0);
     holdSize_ = 0;
     Pop();
@@ -1118,9 +1117,9 @@ void XmlRepairer::ResolveEndTag() noexcept {
     Pop();
     return;
   }
-  // Closed out of turn: the nearest open element of that name, written as it
-  // is, or else in other cases of its letters, closes with the elements inside
-  // it. With none, the end tag is dropped.
+  // The end tag does not match the innermost element. Find the nearest open
+  // element with that name, first in the same case and then in any, and close
+  // it with the elements inside it. If there is none, drop the end tag.
   holdSize_ = 0;
   Repaired();
   for (const bool anyCase : {false, true}) {
@@ -1136,7 +1135,7 @@ void XmlRepairer::ResolveEndTag() noexcept {
 }
 
 bool XmlRepairer::InReference(std::uint8_t byte) noexcept {
-  // `hold_` holds "&" and what follows it so far.
+  // hold_ has the "&" and what follows it.
   if (holdSize_ == 1) {
     if (byte == '#' || IsNameStart(byte)) {
       Hold(byte);
@@ -1159,11 +1158,10 @@ bool XmlRepairer::InReference(std::uint8_t byte) noexcept {
     const auto digit = static_cast<char>(byte);
     if (hex ? core::IsAsciiHexDigit(digit) : core::IsAsciiDigit(digit)) {
       if (holdSize_ == kMostReferenceBytes) {
-        // Only leading zeros make a number this long a character's. The
-        // repairer writes them in batches and holds the digits after them,
-        // which EndNumber() checks. Once those fill the hold, the number is
-        // too big for any character, and the repairer drops the digits that
-        // follow.
+        // A number this long can be a character only if it begins with zeros.
+        // Write the zeros, and hold the digits after them, which EndNumber()
+        // checks. If those digits are also too many, the number is too big for
+        // any character, so drop the digits that follow.
         if (hold_[first] != '0') {
           return true;
         }
@@ -1192,8 +1190,7 @@ bool XmlRepairer::InReference(std::uint8_t byte) noexcept {
     const std::string_view name = core::TextOf({hold_ + 1, holdSize_ - 1});
     const bool known = name == "amp" || name == "lt" || name == "gt" || name == "quot" || name == "apos";
     if (known || external_ || subset_) {
-      // The parser reads it: a name that every document has, or one that a
-      // DTD may define.
+      // Leave the name to expat: XML defines it, or a DTD may.
       EmitHeld(0);
       Emit(';');
     } else if (const std::uint32_t code = HtmlEntity(name); code != 0) {
@@ -1205,7 +1202,7 @@ bool XmlRepairer::InReference(std::uint8_t byte) noexcept {
       }
       Emit(';');
     } else {
-      Repaired();  // A name that HTML does not define: written as text.
+      Repaired();  // HTML does not define this name, so it becomes text.
       Emit("&amp;");
       EmitHeld(1);
       Emit(';');
@@ -1220,9 +1217,8 @@ bool XmlRepairer::InReference(std::uint8_t byte) noexcept {
       return true;
     }
     if (external_ || subset_) {
-      // A DTD can declare a name longer than any of HTML's: the repairer
-      // writes what it holds, and the rest of the name and its ";" pass as
-      // text.
+      // A DTD can declare a name that is longer than any of HTML's. Write what
+      // hold_ has, and pass the rest of the name as text.
       EmitHeld(0);
       holdSize_ = 0;
       state_ = resume_;
@@ -1251,7 +1247,7 @@ void XmlRepairer::EndNumber() noexcept {
   } else {
     if (state_ != State::kLongNumber) {
       if (hex && hold_[2] == 'X') {
-        Repaired();  // XML writes the x in lowercase.
+        Repaired();  // XML requires a lowercase x.
       }
       Emit(hex ? "&#x" : "&#");
     }
@@ -1264,14 +1260,14 @@ void XmlRepairer::EndNumber() noexcept {
 
 void XmlRepairer::NotReference() noexcept {
   Repaired();
-  // The repairer adds the ";" that a number with a digit lacks. EndNumber()
-  // checks the value, even after the repairer has written leading zeros.
+  // If a number lacks only its ";", EndNumber() checks the number and adds the
+  // ";", even after the repairer has written leading zeros.
   const std::size_t first = holdSize_ > 2 && (hold_[2] == 'x' || hold_[2] == 'X') ? 3U : 2U;
   if (holdSize_ > first && hold_[1] == '#') {
     EndNumber();
     return;
   }
-  // A bare "&#" or "&#x" stays text, as does a name without its ";".
+  // A bare "&#" or "&#x", or a name without its ";", becomes text.
   Emit("&amp;");
   EmitHeld(1);
   holdSize_ = 0;
@@ -1285,14 +1281,14 @@ void XmlRepairer::EndOfDocument() noexcept {
   }
   if (seen_ == 1) {
     seen_ = 2;
-    TakeByte(firstByte_);  // A document of one byte.
+    TakeByte(firstByte_);  // The document has only one byte.
   }
   if (sequenceNeeds_ != 0) {
     sequenceNeeds_ = 0;
     sequenceSize_ = 0;
     Replacement();
   }
-  // What the document left unfinished at its end.
+  // Complete what the document left unfinished.
   switch (state_) {
     case State::kOpen:
       if (emptyHeld_) {
@@ -1304,7 +1300,7 @@ void XmlRepairer::EndOfDocument() noexcept {
         Repaired();
         Emit("&lt;");
       } else if (where_ == Where::kProlog) {
-        Emit('<');  // Nothing that the repairer can mend.
+        Emit('<');  // The repairer cannot repair this, so expat reports the error.
       }
       break;
     case State::kEndTag:
@@ -1340,7 +1336,7 @@ void XmlRepairer::EndOfDocument() noexcept {
     default:
       break;
   }
-  // The elements still open, where the repairer kept all of their names.
+  // Close the open elements, if the repairer has all of their names.
   if (state_ == State::kText && where_ == Where::kContent && depth_ == kept_) {
     repairs_ += static_cast<std::uint32_t>(depth_);
     closings_ = depth_;
@@ -1375,7 +1371,7 @@ void XmlRepairer::CloseTop() noexcept {
 }
 
 void XmlRepairer::Emit(std::uint8_t byte) noexcept {
-  // Nothing waits, so the byte goes where the caller reads it.
+  // With no earlier output waiting, write straight into the caller's buffer.
   if (pendingSize_ == 0 && outAt_ < outSize_) {
     out_[outAt_] = byte;
     ++outAt_;

@@ -30,7 +30,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 Bytes BytesOf(std::string_view text) { return {text.begin(), text.end()}; }
 
-// A ZIP file on a started storage, opened twice to serve as a book's files.
+// A ZIP file on a started storage, opened twice as a book's files need it.
 struct BookFixture {
   explicit BookFixture(const Bytes& zip) {
     storage.Put("/book.epub", zip);
@@ -40,12 +40,11 @@ struct BookFixture {
     EXPECT_EQ(archive.Open(directory), ZipStatus::kOk);
   }
 
-  // Returns everything the file at `path` holds, or "(none)" if it cannot be
-  // opened. If reading fails part way, returns what was read followed by
-  // "(failed)".
+  // Returns the contents of the file at `path`, or "(none)" if it cannot be
+  // opened. If reading fails, the result ends in "(failed)".
   std::string Read(std::string_view path) { return ReadFrom(files.Open(path)); }
 
-  // Returns the entry of that name, as the directory records it.
+  // Returns the directory's record of the entry with the name `name`.
   bn::epub::ZipEntry EntryOf(std::string_view name) {
     const std::expected<bn::epub::ZipEntry, ZipStatus> entry = archive.Find(name);
     EXPECT_TRUE(entry.has_value()) << name;
@@ -91,7 +90,7 @@ TEST(ZipBookFiles, OpensTheEntriesOfAZipFileByTheirPaths) {
 
   EXPECT_EQ(book.Read("OEBPS/text/one.xhtml"), chapter);
   EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
-  // Files open in any order, one after another, through one ZipEntryReader.
+  // One ZipEntryReader can open files in any order.
   EXPECT_EQ(book.Read("mimetype"), "application/epub+zip");
   EXPECT_EQ(book.Read("OEBPS/css/book.css"), "p { margin: 0 }");
   EXPECT_EQ(book.Read("OEBPS/text/one.xhtml"), chapter);
@@ -103,8 +102,7 @@ TEST(ZipBookFiles, ReportsNotFoundForAMissingFile) {
   BookFixture book(zip.Finish());
   EXPECT_EQ(book.Read("b.css"), "(none)");
   EXPECT_EQ(book.files.Status(), ZipStatus::kNotFound);
-  // A name must match the entry's name byte for byte, but for the case of
-  // ASCII letters.
+  // Only the case of ASCII letters may differ.
   EXPECT_EQ(book.Read("A.CSS"), "p { margin: 0 }");
   EXPECT_EQ(book.Read("/a.css"), "(none)");
   EXPECT_EQ(book.Read("a.css "), "(none)");
@@ -116,7 +114,7 @@ TEST(ZipBookFiles, EndsADamagedEntryInTheSourcesError) {
   bn::test::ZipBuilder zip;
   zip.Add("a.css", BytesOf("p { margin: 0 } h1 { margin: 0 }"));
   Bytes bytes = zip.Finish();
-  // Changes one byte of the entry's data, so that its checksum fails.
+  // Change one byte of the entry's data, so that its checksum is wrong.
   const std::string text = "h1 { margin";
   const auto at = std::ranges::search(bytes, text).begin();
   ASSERT_NE(at, bytes.end());
@@ -142,8 +140,7 @@ TEST(ZipBookFiles, OpensAFileFromItsPlaceAndReadsItsPath) {
   EXPECT_EQ(std::string_view(path.data(), length), "OEBPS/text/one.xhtml");
   EXPECT_EQ(BookFixture::ReadFrom(source), chapter);
   EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
-  // Files open from their places in any order, and with files found by
-  // their names in between.
+  // OpenAt() works in any order, and between files that Open() finds by name.
   source = book.files.OpenAt(sheet, path, length);
   EXPECT_EQ(std::string_view(path.data(), length), "OEBPS/css/book.css");
   EXPECT_EQ(BookFixture::ReadFrom(source), "p { margin: 0 }");
@@ -152,9 +149,8 @@ TEST(ZipBookFiles, OpensAFileFromItsPlaceAndReadsItsPath) {
 }
 
 TEST(ZipBookFiles, OpensAFileFromItsPlaceWithoutReadingTheDirectory) {
-  // A directory of several blocks, and its last entry. Finding that entry by
-  // its name, with a search that starts at the first entry, reads the whole
-  // directory. Opening it from its place reads none of the directory.
+  // In a directory of several blocks, finding the last entry by name reads the
+  // whole directory. OpenAt() reads none of it.
   bn::test::ZipBuilder zip;
   for (int number = 0; number < 300; ++number) {
     zip.Add("OEBPS/text/a-chapter-with-quite-a-long-name-" + std::to_string(number) + ".xhtml", BytesOf("<html/>"));
@@ -162,20 +158,18 @@ TEST(ZipBookFiles, OpensAFileFromItsPlaceWithoutReadingTheDirectory) {
   const std::string last = "OEBPS/text/a-chapter-with-quite-a-long-name-299.xhtml";
   BookFixture book(zip.Finish());
   const bn::epub::ZipEntry entry = book.EntryOf(last);
-  // A search for a name that is not there goes all the way around the
-  // directory, and leaves the search back at the start.
+  // A search for a missing name goes around the whole directory, and leaves the
+  // next search to start at the first entry again.
   EXPECT_EQ(book.archive.Find("no such file"), std::unexpected(ZipStatus::kNotFound));
 
   const std::size_t before = book.storage.reads.size();
   EXPECT_EQ(book.Read(last), "<html/>");
   const std::size_t byName = book.storage.reads.size() - before;
   EXPECT_EQ(book.archive.Find("no such file"), std::unexpected(ZipStatus::kNotFound));
-  // Reading another entry evicts what reading the entry itself left in the
-  // entries' buffer, so that opening it again has to read it again.
+  // Reading another entry replaces the block in the entries' buffer.
   EXPECT_EQ(book.Read("OEBPS/text/a-chapter-with-quite-a-long-name-0.xhtml"), "<html/>");
   EXPECT_EQ(book.archive.Find("no such file"), std::unexpected(ZipStatus::kNotFound));
-  // With the directory's file closed, any read of the directory fails, and
-  // opening the entry from its place still succeeds.
+  // With this file closed, any read of the directory fails.
   book.directory.Close();
   const std::size_t between = book.storage.reads.size();
   std::array<char, bn::epub::kMaxBookPath> path{};
@@ -194,27 +188,23 @@ TEST(ZipBookFiles, ReportsAFileItCannotOpenFromItsPlaceAndWhichFileItIs) {
   zip.Add("locked.xhtml", BytesOf("<html/>"), {.flags = 1});
   BookFixture book(zip.Finish());
 
-  // For a path longer than there is room for, OpenAt() writes as much as
-  // fits and opens no file.
+  // If the path does not fit, OpenAt() writes its start and opens no file.
   std::array<char, 10> little{};
   std::size_t length = 99;
   EXPECT_EQ(book.files.OpenAt(book.EntryOf("a-name-of-twenty-two.x"), little, length), nullptr);
   EXPECT_EQ(std::string_view(little.data(), length), "a-name-of-");
   EXPECT_EQ(book.files.Status(), ZipStatus::kUnsupported);
-  // Exactly enough room for the path is enough.
   std::array<char, 22> exact{};
   EXPECT_NE(book.files.OpenAt(book.EntryOf("a-name-of-twenty-two.x"), exact, length), nullptr);
   EXPECT_EQ(length, 22U);
 
-  // OpenAt() cannot open an entry that is marked as encrypted, but it still
-  // reads the entry's path.
+  // OpenAt() cannot open an encrypted entry, but still reads its path.
   std::array<char, bn::epub::kMaxBookPath> path{};
   EXPECT_EQ(book.files.OpenAt(book.EntryOf("locked.xhtml"), path, length), nullptr);
   EXPECT_EQ(std::string_view(path.data(), length), "locked.xhtml");
   EXPECT_EQ(book.files.Status(), ZipStatus::kUnsupported);
 
-  // At a place where no entry starts, OpenAt() opens no file and reads
-  // no path.
+  // No entry begins at this offset.
   bn::epub::ZipEntry nowhere = book.EntryOf("locked.xhtml");
   nowhere.headerOffset += 3;
   length = 99;
@@ -224,7 +214,7 @@ TEST(ZipBookFiles, ReportsAFileItCannotOpenFromItsPlaceAndWhichFileItIs) {
   nowhere.headerOffset = 0x7FFFFFFF;
   EXPECT_EQ(book.files.OpenAt(nowhere, path, length), nullptr);
   EXPECT_EQ(length, 0U);
-  // And the files still open as before.
+  // The book's files still open.
   EXPECT_EQ(book.Read("a-name-of-twenty-two.x"), "p { margin: 0 }");
 }
 
@@ -247,9 +237,8 @@ TEST(ZipBookFiles, OpensTheSheetsOfADocumentItOpenedFromItsPlace) {
   Bytes style(bn::epub::DocumentSheets::kStyleBytes);
   bn::epub::DocumentSheets sheets(book.files, parser, reader, rules, names, style);
   sheets.BeginBook();
-  // The document comes from the same ZipEntryReader that then opens its
-  // sheets: DocumentSheets has read the document's head by the time it
-  // opens the first sheet.
+  // DocumentSheets reads the document's head before it opens the first sheet,
+  // so the document and its sheets can use the same ZipEntryReader.
   std::array<char, bn::epub::kMaxBookPath> path{};
   std::size_t length = 0;
   bn::core::ByteSource* const document = book.files.OpenAt(one, path, length);
@@ -291,9 +280,9 @@ TEST(ZipBookFiles, OpensADocumentAndItsSheetsByTheirPaths) {
   EXPECT_EQ(sheets.LeftOut(bn::epub::SheetLeftOut::kLinkNotInBook), 1U);
 }
 
-// A ZIP file of 3,000 pictures between a sheet and the document that links it,
-// so that a search for either from the other's place examines most of the
-// directory.
+// Returns a ZIP file with a sheet, 3,000 pictures, and the document that links
+// the sheet, in that order. A search for the document that begins at the sheet
+// examines nearly the whole directory.
 bn::test::ZipBuilder BookOfManyFiles() {
   bn::test::ZipBuilder zip;
   zip.Add("OEBPS/css/book.css", BytesOf("p { text-indent: 1em }"), {.deflate = true});
@@ -309,9 +298,9 @@ bn::test::ZipBuilder BookOfManyFiles() {
 
 TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
   BookFixture book(BookOfManyFiles().Finish());
-  // Opens the file at `path` a step at a time, and checks every step against
-  // its bound: three reads of storage for the directory, and two for the
-  // entry. Returns the steps it took.
+  // Opens the file at `path` in steps, and checks each step against its bound:
+  // three reads of storage in the directory, and two in the entry. Returns the
+  // number of steps.
   const auto open = [&](std::string_view path, bn::core::ByteSource*& source) {
     book.files.BeginOpen(path);
     EXPECT_EQ(book.files.Status(), ZipStatus::kMore);
@@ -330,32 +319,31 @@ TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
   };
 
   bn::core::ByteSource* source = nullptr;
-  // The last file, from the start of the directory: 3,001 records away.
+  // The last file is 3,001 records after the start of the directory.
   EXPECT_GE(open("OEBPS/text/one.xhtml", source), 3'000 / 16);
   ASSERT_NE(source, nullptr);
   EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
   EXPECT_EQ(BookFixture::ReadFrom(source).substr(0, 12), "<html><head>");
-  // The first file is the next record: the search wraps around to it.
+  // The search wraps around to the first file, which is the next record.
   EXPECT_LE(open("OEBPS/css/book.css", source), 2);
   EXPECT_EQ(BookFixture::ReadFrom(source), "p { text-indent: 1em }");
-  // A file that the book does not have costs a search of the whole directory.
+  // The search for a missing file examines the whole directory.
   EXPECT_GE(open("OEBPS/css/gone.css", source), 3'000 / 16);
   EXPECT_EQ(source, nullptr);
   EXPECT_EQ(book.files.Status(), ZipStatus::kNotFound);
 
-  // With no opening in progress, a step does nothing.
   const std::size_t reads = book.storage.reads.size();
   EXPECT_FALSE(book.files.StepOpen(source));
   EXPECT_EQ(source, nullptr);
   EXPECT_EQ(book.storage.reads.size(), reads);
 
-  // BeginOpen() drops an opening that is still in progress. The file found
-  // last is the furthest away for the next search.
+  // BeginOpen() stops the opening in progress. The file found last is the
+  // furthest away for the next search.
   book.files.BeginOpen("OEBPS/css/gone.css");
   ASSERT_TRUE(book.files.StepOpen(source));
   EXPECT_GE(open("OEBPS/css/book.css", source), 3'000 / 16);
   EXPECT_EQ(BookFixture::ReadFrom(source), "p { text-indent: 1em }");
-  // Open() does the same in one call.
+  // Open() runs the same steps.
   EXPECT_EQ(book.Read("OEBPS/css/book.css"), "p { text-indent: 1em }");
   EXPECT_EQ(book.Read("OEBPS/css/gone.css"), "(none)");
 }
@@ -371,9 +359,9 @@ TEST(ZipBookFiles, KeepsEachStepOfFindingADocumentsSheetsWithinTheBound) {
   Bytes style(bn::epub::DocumentSheets::kStyleBytes);
   bn::epub::DocumentSheets sheets(book.files, parser, reader, rules, names, style);
   sheets.BeginBook();
-  // The document, then a sheet that lies before it in the directory, then a
-  // sheet that the book does not have: three searches of most of the
-  // directory, of which no step reads more than five blocks from storage.
+  // The document is at the end of the directory, its first sheet is at the
+  // start, and its second sheet is missing. The searches for the document and
+  // for the second sheet each examine the whole directory.
   sheets.Begin("OEBPS/text/one.xhtml");
   int steps = 0;
   bool more = true;

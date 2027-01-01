@@ -21,17 +21,6 @@ core/include/core/region_heap.h
 core/include/core/slot_file.h
 
 # Reading an EPUB:
-epub/include/epub/character_set.h
-epub/include/epub/css.h
-epub/include/epub/css_rules.h
-epub/include/epub/document_blocks.h
-epub/include/epub/document_sheets.h
-epub/include/epub/package.h
-epub/include/epub/package_digest.h
-epub/include/epub/style_stack.h
-epub/include/epub/xml.h
-epub/include/epub/xml_repair.h
-epub/include/epub/xml_token_limit.h
 
 # Importing a book:
 docs/chapter-import.md

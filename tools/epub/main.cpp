@@ -1,7 +1,5 @@
-// bn-epub: prints what a book records about itself, read with the code
-// that the firmware uses to read it: its title and author, its documents in
-// reading order, where its cover and its tables of contents are, and the
-// entries of a table of contents.
+// bn-epub: prints what the firmware reads from a book's package and its table
+// of contents (docs/package.md, docs/toc.md).
 
 #include <array>
 #include <cstddef>
@@ -36,12 +34,12 @@ using bn::epub::TocStatus;
 using bn::epub::ZipStatus;
 using bn::tools::Printable;
 
-// More than any book needs, so that the memory a book uses is the memory it
-// needs. Where BN_DEVICE names a device, the default is instead what that
-// device's importer provides the package reader: its budget, and the memory
-// that the importer lends it. --memory sets the amount, in one block.
+// The package reader's memory if neither --memory nor BN_DEVICE sets it: more
+// than any book needs. If BN_DEVICE names a device, the package reader has the
+// same two blocks as the importer provides on that device. --memory sets the
+// size of a single block.
 constexpr std::size_t kDefaultMemoryBytes = 256UL * 1024UL;
-// The memory the XML parser receives: what a device without PSRAM provides it.
+// The XML parser's memory, as on a device without PSRAM.
 constexpr std::size_t kXmlMemoryBytes = bn::epub::kBudgetWithoutPsram.xmlBytes;
 
 void PrintUsage(const char* program) {
@@ -94,13 +92,13 @@ void PrintUsage(const char* program) {
                program, program, program, kDefaultMemoryBytes);
 }
 
-// How much memory the package reader has: its own block, and one lent to it.
+// The sizes of the package reader's own block and of the lent block.
 struct PackageMemory {
   std::size_t own = 0;
   std::size_t lent = 0;
 };
 
-// The path of an entry, read back from the file.
+// Returns the path of an entry, read from the ZIP file.
 std::string PathOf(bn::core::BlockFile& file, const bn::epub::ZipEntry& entry) {
   std::vector<char> name(65536);
   const std::expected<std::size_t, ZipStatus> length = bn::epub::ReadZipEntryName(file, entry, name);
@@ -110,7 +108,7 @@ std::string PathOf(bn::core::BlockFile& file, const bn::epub::ZipEntry& entry) {
   return Printable(std::string_view(name.data(), *length));
 }
 
-// The line that says which file the book's cover is.
+// Prints the line for the cover.
 void PrintCover(const bn::epub::Package& package, bn::core::BlockFile& file) {
   if (package.Cover() != nullptr) {
     std::printf("cover: %s %s\n", bn::epub::MediaTypeName(package.CoverType()), PathOf(file, *package.Cover()).c_str());
@@ -119,21 +117,20 @@ void PrintCover(const bn::epub::Package& package, bn::core::BlockFile& file) {
   }
 }
 
-// A book opened as the firmware opens one, with its package read.
+// An open book and its package.
 struct Book {
   Book(const std::string& path, const PackageMemory& bytes)
       : zip(path), memory(bytes.own), lent(bytes.lent), package(memory, lent) {}
 
-  // Opens the file and reads its package. If either fails, reports why and
-  // returns false.
+  // Opens the file and reads its package. If either fails, prints the reason
+  // and returns false.
   bool Open() {
     if (!zip.Open()) {
       return false;
     }
     const PackageStatus status = package.Read(zip.archive, zip.entries, zip.reader, xml);
-    // Record what reading the package cost before printing anything:
-    // printing a path reads it back from the file, which costs a read that
-    // is not part of reading the package.
+    // Record the counters before the tool prints a path, which needs another
+    // read of the file.
     bn::core::DefaultMetrics().FormatLine(cost);
     if (status != PackageStatus::kOk) {
       std::fprintf(stderr, "error: %s: %s\n", zip.path.c_str(), bn::epub::PackageStatusName(status));
@@ -151,12 +148,12 @@ struct Book {
   std::array<char, 1024> cost{};
 };
 
-// A field that the book leaves empty is shown as "-", as is a file that the
-// book does not have.
+// Returns `text` in printable form, or "-" if it is empty.
 std::string Said(std::string_view text) { return text.empty() ? std::string("-") : Printable(text); }
 
-// Reads the title and the author alone, with one buffer for the directory and
-// for the entries, and no memory for the book's files.
+// Prints the title, the author, and the cover. As in the library, one BlockFile
+// serves the directory and the entries, and the package reader has no memory
+// for the book's files.
 int Names(const std::string& path) {
   Book book(path, {});
   if (!book.zip.Open()) {
@@ -187,7 +184,7 @@ int Info(const std::string& path, const PackageMemory& bytes) {
   }
   const bn::epub::Package& package = book.package;
   bn::core::BlockFile& entries = book.zip.entries;
-  // The entries of its documents, which the package leaves in the directory.
+  // Package does not store the entries of the documents.
   std::vector<bn::epub::ZipEntry> documents(package.Spine().size());
   for (std::size_t i = 0; i < documents.size(); ++i) {
     if (!package.Spine()[i].present) {
@@ -231,9 +228,8 @@ int Info(const std::string& path, const PackageMemory& bytes) {
   return 0;
 }
 
-// Keeps a line for each entry of a table of contents, to print once the
-// tool knows that the table could be read, and computes the checksum of all
-// the entries.
+// Collects a line for each entry of a table of contents, and the checksum of
+// the entries. The tool prints them only if the whole read succeeds.
 class EntryLines final : public bn::epub::TocHandler {
  public:
   bool OnEntry(const bn::epub::TocEntry& entry) noexcept override {

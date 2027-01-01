@@ -1,10 +1,6 @@
-// bn-zip: lists, checks and extracts the entries of a ZIP file, such as an
-// EPUB, with the code that the firmware uses to read one: the same ZIP
-// reader, through the same kind of file object with the same 4 KB buffer.
-//
-// It opens the file twice, once for the directory and once for the entries.
-// With one file object for both, every move from an entry back to the
-// directory would read a block of the file again.
+// bn-zip: lists, checks, and extracts the entries of a ZIP file, such as an
+// EPUB, with the firmware's code (docs/zip.md). Like the firmware, it opens the
+// file twice, once for the directory and once for the entries.
 
 #include <array>
 #include <chrono>
@@ -118,9 +114,9 @@ int Check(OpenZip& zip) {
       status = zip.reader.Status();
       bytesIn += entry.compressedSize;
     }
-    // The other way to reach an entry: by its name. The lookup must find the
-    // same entry, unless another entry has the same name in some case of its
-    // ASCII letters (ZipArchive::Find()).
+    // Also look the entry up by its name. The search must find the same entry,
+    // unless another entry has the same name, except for the case of ASCII
+    // letters.
     if (status == ZipStatus::kOk) {
       const std::expected<ZipEntry, ZipStatus> found = zip.archive.Find(name);
       if (!found) {

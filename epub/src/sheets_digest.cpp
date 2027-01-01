@@ -12,12 +12,12 @@ namespace bn::epub {
 
 namespace {
 
-// `checksum` updated with `text`.
+// Returns `checksum` updated with `text`.
 std::uint32_t With(std::uint32_t checksum, std::string_view text) noexcept {
   return core::Crc32(core::BytesOf(text), checksum);
 }
 
-// `checksum` updated with a number, written in decimal.
+// Returns `checksum` updated with a number in decimal.
 std::uint32_t WithNumber(std::uint32_t checksum, std::uint32_t value) noexcept {
   return With(checksum, core::DecimalText(value).View());
 }
@@ -58,7 +58,6 @@ void SheetsDigest::Add(std::string_view path, const DocumentSheets& sheets) noex
   }
   given_ += list.size();
   withOwnStyle_ += sheets.HasOwnStyle() ? 1 : 0;
-  // What was left out for it, kind by kind.
   for (std::size_t kind = 0; kind < leftOut_.size(); ++kind) {
     const auto what = static_cast<SheetLeftOut>(kind);
     const std::uint32_t now = sheets.LeftOut(what);

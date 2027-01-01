@@ -4,21 +4,19 @@
 #include <cstdint>
 #include <string_view>
 
-// The characters that HTML's names stand for.
-//
-// A document of a book may write a character by its HTML name: `&nbsp;`,
-// `&mdash;`, `&eacute;`. XML defines five of these names. The parser
-// reports the others by name (xml.h), and HtmlEntity() returns the
-// character that each name stands for.
+// The characters that HTML names represent. A book's document can write a
+// character by its HTML name, such as `&nbsp;`, `&mdash;`, or `&eacute;`. XML
+// defines only five names, so the XML parser reports the others to its handler
+// (epub/xml.h), which finds the character with HtmlEntity().
 
 namespace bn::epub {
 
-// How many names HtmlEntity() knows: the 252 of HTML 4.01, and `apos`.
+// How many names HtmlEntity() knows: the 252 names of HTML 4.01, and `apos`.
 inline constexpr std::size_t kHtmlEntities = 253;
 
-// The character that the name stands for in HTML: `nbsp` is U+00A0. The
-// name comes without its `&` and its `;`, and must match exactly: `Aacute`
-// and `aacute` are two characters. Returns 0 for any other name.
+// Returns the character that `name` represents, or 0 if HTML does not define
+// the name: `nbsp` is U+00A0. Pass the name without its `&` and `;`. The case
+// matters: `Aacute` and `aacute` are different characters.
 std::uint32_t HtmlEntity(std::string_view name) noexcept;
 
 }  // namespace bn::epub

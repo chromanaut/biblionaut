@@ -29,14 +29,11 @@ std::string LinkTo(const std::string& href, const std::string& more = "") {
   return "<link rel='stylesheet' href='" + href + "' " + more + "/>";
 }
 
-// The checksum of lines written out by hand.
 std::uint32_t ChecksumOf(const std::string& lines) {
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): reads the characters as bytes.
   return bn::core::Crc32({reinterpret_cast<const std::uint8_t*>(lines.data()), lines.size()});
 }
 
-// A book, the DocumentSheets that finds its documents' sheets, and the digest
-// of the sheets that each document was given.
 struct Fixture {
   Fixture() { sheets.BeginBook(); }
 
@@ -57,9 +54,8 @@ struct Fixture {
   SheetsDigest digest;
 };
 
-// A book of three documents: the first with two sheets, one of them
-// imported, and its own rules; the second with things left out; the third
-// with nothing.
+// Adds three documents: one with two sheets and its own rules, one with things
+// left out, and one without sheets.
 void PutBook(FakeBook& book) {
   book.Put("text/one.xhtml", Page(LinkTo("../css/book.css") + "<style>p { margin-left: 0 }</style>"));
   book.Put("text/two.xhtml", Page(LinkTo("../css/book.css") + LinkTo("gone.css") +
@@ -77,8 +73,8 @@ TEST(SheetsDigest, RepresentsEachDocumentAsLinesAndChecksumsThem) {
   EXPECT_EQ(f.digest.Checksum(), ChecksumOf("D text/one.xhtml\nS css/fonts.css\nS css/book.css\nS <style>\n"));
   f.Find("text/two.xhtml");
   f.Find("text/three.xhtml");
-  // What was left out is a line for each kind with its count, in the order of
-  // the kinds, not in the order in which DocumentSheets met them.
+  // The X lines are in the order of SheetLeftOut, and not in the order of the
+  // links.
   EXPECT_EQ(f.digest.Checksum(), ChecksumOf("D text/one.xhtml\nS css/fonts.css\nS css/book.css\nS <style>\n"
                                             "D text/two.xhtml\nS css/fonts.css\nS css/book.css\n"
                                             "X link for another medium 1\nX link to a file not in the book 2\n"
@@ -118,8 +114,6 @@ TEST(SheetsDigest, RepresentsADocumentThatCouldNotBeOpenedAsItsDLineAndAnNLine) 
 }
 
 TEST(SheetsDigest, ReturnsDifferentChecksumsForDifferentFindings) {
-  // The same documents in another order; one more sheet; the same sheets in
-  // another order; one more thing left out.
   const auto checksum = [](const std::vector<std::string>& order, const std::string& headOfOne) {
     Fixture f;
     f.book.Put("one.xhtml", Page(headOfOne));
@@ -149,8 +143,6 @@ TEST(SheetsDigest, ResetsToZeroForAnotherBook) {
   const std::uint32_t once = f.digest.Checksum();
   EXPECT_EQ(once, ChecksumOf("D a.xhtml\nS a.css\nX link to a file not in the book 1\n"));
 
-  // The book again: its counts start over, and so does the digest's record of
-  // them.
   f.sheets.BeginBook();
   f.digest.Reset();
   EXPECT_EQ(f.digest.Checksum(), 0U);

@@ -6,21 +6,22 @@
 #include "core/text.h"
 #include "epub/xml.h"
 
-// Helpers for the names and the lists of words in a book's XML, used only by
-// this part's own sources.
+// Helpers for the names and the lists of words in a book's XML. Only this
+// part's own sources use them.
 
 namespace bn::epub {
 
-// Names compared regardless of the case of their ASCII letters (core/text.h).
+// These compare without regard to the case of ASCII letters.
 using core::AsciiLower;
 using core::SameButForCase;
 
-// Whether an attribute is a `type` with a prefix, as `epub:type` is. A `type`
-// with none is something else: the kind of file a link leads to, or how an
+// Returns whether an attribute is a `type` with a prefix, such as `epub:type`.
+// A `type` without a prefix has another meaning: a link's media type, or how an
 // `ol` numbers its items.
 inline bool IsPrefixedType(std::string_view name) noexcept { return name.size() > 4 && XmlLocalName(name) == "type"; }
 
-// Whether `word` is one of the space-separated words in `list`.
+// Returns whether `word` is one of the words in `list`, which white space
+// separates.
 inline bool HasWord(std::string_view list, std::string_view word) noexcept {
   std::size_t start = 0;
   for (std::size_t i = 0; i <= list.size(); ++i) {

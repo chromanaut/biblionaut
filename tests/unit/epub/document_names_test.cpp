@@ -24,7 +24,8 @@ std::span<const std::uint8_t> Bytes(std::string_view text) {
   return {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()};
 }
 
-// The names of one document, in memory that holds something else first.
+// The names of one document. The memory is not zero at first, so a test fails if
+// Clear() does not clear it.
 struct Names {
   explicit Names(std::string_view document, std::size_t bytes = DocumentNames::kBytes) : memory(bytes, 0xEE) {
     names.Clear();
@@ -34,7 +35,7 @@ struct Names {
     status = parser.Parse(source, names);
   }
 
-  // Whether the document may match the first selector of `selector`.
+  // Returns whether `selector`, which must be a single selector, may match.
   bool MayMatch(const std::string& selector) const {
     class Asks final : public bn::epub::CssHandler {
      public:
@@ -88,14 +89,13 @@ TEST(DocumentNames, NeedsEveryNameOfASelectorWhereverItStands) {
   EXPECT_FALSE(f.MayMatch("div.b > p"));
   EXPECT_FALSE(f.MayMatch("p.a.b"));
   EXPECT_FALSE(f.MayMatch("div > p.a + i#y"));
-  // It looks at neither the attributes that a selector tests nor the places of
-  // the elements, so it says that these may match.
+  // MayMatch() ignores attributes and the positions of the elements.
   EXPECT_TRUE(f.MayMatch("p[title='nothing']"));
   EXPECT_TRUE(f.MayMatch("i > div"));
 }
 
 TEST(DocumentNames, KnowsAnElementByItsNameWithItsPrefix) {
-  // As the cascade does: a sheet for `svg` does not style an `svg:svg`.
+  // In the cascade too, a rule for `svg` does not apply to an `svg:svg`.
   const Names f("<o:x xmlns:o='urn:o'><y/></o:x>");
   ASSERT_EQ(f.status, XmlStatus::kOk);
   EXPECT_FALSE(f.MayMatch("x"));
@@ -134,7 +134,8 @@ TEST(DocumentNames, MissesNoNameAndTakesFewOthersForTheDocuments) {
     mistaken += f.MayMatch(".i" + std::to_string(i)) ? 1 : 0;
     mistaken += f.MayMatch("#c" + std::to_string(i)) ? 1 : 0;
   }
-  // With 2,000 names, about one in 1,500 is expected.
+  // For a document of 2,000 names, the filter should mistake about one name in
+  // 1,500.
   EXPECT_LE(mistaken, 12);
 }
 

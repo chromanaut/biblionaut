@@ -8,44 +8,38 @@
 #include "core/byte_source.h"
 #include "epub/zip.h"
 
-// The files of a book, reached by their paths.
-//
-// Code that reads a book's documents and the files they name uses this
-// interface, and never sees that a book is a ZIP file: a test can supply
-// files held in memory instead.
+// Access to a book's files by their paths. Code that reads a book's documents
+// uses the interface BookFiles, so that a test can supply files from memory
+// instead of from a ZIP file.
 
 namespace bn::epub {
 
-// A book's files, one open at a time.
+// A book's files, with one open at a time.
 //
-// Opening a file takes steps, because a book decides how many files it has,
-// and finding one among tens of thousands takes a long time: call
-// BeginOpen(), then StepOpen() until it returns false. The book does not
-// decide how long a step takes.
+// Opening a file takes steps, because a search among the tens of thousands of
+// files that a book can have takes a long time. Call BeginOpen(), and then
+// StepOpen() until it returns false. Each step does a bounded amount of work.
 class BookFiles {
  public:
-  // Begins opening the file at `path`: a path from the top of the book with
-  // no '/' in front, as ResolveBookPath() returns it and as the ZIP file
-  // names its entries, in any case of its ASCII letters (PathHash(),
-  // epub/book_path.h). BeginOpen() ends the use of whatever file was open
-  // before, and drops an opening that is still in progress. It reads nothing.
-  // `path` must stay valid and unchanged until the opening ends.
+  // Begins to open the file at `path`, which is relative to the top of the
+  // book, without a leading '/', as ResolveBookPath() returns it. The case of
+  // ASCII letters does not matter (PathHash(), epub/book_path.h). BeginOpen()
+  // closes the file that was open, or stops an opening that has not ended. It
+  // reads nothing. `path` must stay valid until the opening ends.
   virtual void BeginOpen(std::string_view path) noexcept = 0;
 
-  // Does the next step of the opening. Returns true if there is more to do.
-  // Returns false once the opening has ended: `source` is then the file, to
-  // be read from its start, or null if the book has no such file or the file
-  // cannot be opened. With no opening in progress, StepOpen() returns false
-  // and null.
+  // Does the next step of the opening, and returns whether there is more to do.
+  // When it returns false, `source` is the file at its start, or null if the
+  // book does not have the file or it cannot be opened. If no opening is in
+  // progress, StepOpen() returns false, and `source` is null.
   //
-  // The source is valid until the next BeginOpen(). A damaged file ends in
-  // the source's kError, at the latest when its last byte has been read, so
-  // a file has been read whole only once the source has returned its end.
+  // The source is valid until the next BeginOpen(). If the file is damaged, the
+  // source returns kError, possibly only after its last byte. So the caller
+  // knows that a file is sound only after the source has returned its end.
   [[nodiscard]] virtual bool StepOpen(core::ByteSource*& source) noexcept = 0;
 
-  // Opens the file at `path` in one call: BeginOpen(), then StepOpen() until
-  // it returns false. The book decides how long this takes, so code that
-  // works in steps does not call it.
+  // Opens the file at `path` in one call, which can take a long time. Code that
+  // works in steps must call BeginOpen() and StepOpen() instead.
   [[nodiscard]] core::ByteSource* Open(std::string_view path) noexcept {
     core::ByteSource* source = nullptr;
     BeginOpen(path);
@@ -58,50 +52,40 @@ class BookFiles {
   ~BookFiles() = default;  // Never destroyed through the interface.
 };
 
-// The entries of a ZIP file as a book's files.
+// The entries of a ZIP file as a book's files. It reads them through the
+// ZipEntryReader that the caller provides.
 //
-// ZipBookFiles finds each entry with ZipArchive::FindStep(), one call for
-// each step of an opening. ZipArchive's header states the cost of the whole
-// search: almost nothing for entries requested in the file's order, and a
-// read of the whole directory for one that does not exist. The step that
-// finds the entry also opens it (ZipEntryReader::Open()). So where the file
-// is read 4 KB at a time and the path is no longer than kMaxBookPath, a step
-// makes at most three reads of storage for the directory and two for the
-// entry. ZipBookFiles reads through the ZipEntryReader that it receives, one
-// entry at a time.
+// Each StepOpen() calls ZipArchive::FindStep() once, and the step that finds
+// the entry also opens it. With a 4 KB file buffer and a path of at most
+// kMaxBookPath bytes, a step makes at most five reads of storage: three in the
+// directory, and two in the entry. docs/zip.md explains what a whole search
+// costs.
 class ZipBookFiles final : public BookFiles {
  public:
-  // `archive` must be open, and `entries` must be a BlockFile open on the
-  // same ZIP file, for the entries' own bytes (ZipArchive explains why it
-  // should not be the directory's). All three must stay alive for as long
-  // as the ZipBookFiles is in use, and nothing else may use them while a
-  // file is being read.
+  // `archive` must be open. `entries` must be open on the same ZIP file, and
+  // should not be the BlockFile that `archive` reads through (docs/zip.md). All
+  // three must outlast this object, and nothing else may use them while the
+  // caller reads a file.
   ZipBookFiles(ZipArchive& archive, core::BlockFile& entries, ZipEntryReader& reader) noexcept
       : archive_(archive), entries_(entries), reader_(reader) {}
 
   void BeginOpen(std::string_view path) noexcept override;
   [[nodiscard]] bool StepOpen(core::ByteSource*& source) noexcept override;
 
-  // Opens the file whose place in the ZIP file the caller already has, from
-  // the directory or from a book's package, without finding the file by its
-  // name. OpenAt() reads the file's path from the entry's own header into
-  // `path`: this leads back from a place to the name that the file's links
-  // are relative to. `length` is how much of `path` the name fills.
+  // Opens the file of `entry`, which the caller has from the directory, the
+  // book's package, or its bundle, without a search for its name. The importer
+  // opens a chapter's document this way.
   //
-  // Returns null if the entry cannot be opened, if its path cannot be read,
-  // or if the path is longer than `path` has room for (kUnsupported). Even
-  // then, `path` holds as much of the path as fits, to identify the file,
-  // or none of it if the path could not be read.
-  //
-  // Code opens a document of a book's spine this way to pass it to
-  // DocumentSheets::Begin(): the package has the place of its record in the
-  // directory (SpineItem::record), so no search of the directory for its name
-  // is needed.
+  // OpenAt() also reads the file's path, which the links in the file are
+  // relative to, from the entry's own header. It writes as much of the path as
+  // fits into `path`, and the number of characters written into `length` (0 if
+  // it cannot read the path). It returns null if it cannot open the entry or
+  // read its path, or if the path does not fit (kUnsupported).
   [[nodiscard]] core::ByteSource* OpenAt(const ZipEntry& entry, std::span<char> path, std::size_t& length) noexcept;
 
-  // How finding or opening the last requested file ended: kOk if it opened,
-  // kNotFound if the book has no file of that name, or what went wrong.
-  // kMore while an opening is in progress.
+  // The result of the last search or opening: kOk if the file opened, kNotFound
+  // if the book does not have it, kMore while an opening is in progress, or
+  // what failed.
   ZipStatus Status() const noexcept { return status_; }
 
  private:
@@ -109,7 +93,7 @@ class ZipBookFiles final : public BookFiles {
   core::BlockFile& entries_;
   ZipEntryReader& reader_;
   ZipStatus status_ = ZipStatus::kNotOpen;
-  // The opening in progress: the path, and how far the search for it has gone.
+  // The opening in progress: the path, and the progress of the search for it.
   std::string_view path_;
   ZipArchive::Search search_;
   bool opening_ = false;

@@ -19,8 +19,8 @@ namespace {
 
 static_assert(DocumentNames::kBytes * 8 == 65536, "16 bits of a hash are the place of one bit");
 
-// The places of the three bits that stand for a name: 16 bits each of its
-// 48-bit hash, changed by what kind of name it is.
+// Returns the positions of the three bits for a name. Each is 16 bits of the
+// name's 48-bit hash, combined with a constant for the kind of name.
 std::array<std::uint32_t, 3> Places(std::uint8_t kind, std::uint64_t hash) noexcept {
   constexpr std::array<std::uint32_t, 3> kKinds = {0x0000, 0x5A5A, 0xA5A5};
   const std::uint32_t change = kKinds[kind];
@@ -67,8 +67,8 @@ bool DocumentNames::MayMatch(const CssSelector& selector) const noexcept {
 }
 
 void DocumentNames::OnStartElement(std::string_view name, const XmlAttributes& attributes) noexcept {
-  // PathHash() reads ASCII capitals as small letters, as the cascade does in
-  // an element's name.
+  // PathHash() ignores the case of ASCII letters, as the cascade does for an
+  // element's name.
   Add(Kind::kElement, PathHash(name));
   std::string_view value;
   if (attributes.Find("id", value)) {
@@ -77,8 +77,8 @@ void DocumentNames::OnStartElement(std::string_view name, const XmlAttributes& a
   if (!attributes.Find("class", value)) {
     return;
   }
-  // All of the element's classes, although the cascade reads only the first
-  // of them (CssCascade::kMaxClasses).
+  // Add all of the classes, although the cascade reads only the first
+  // CssCascade::kMaxClasses.
   std::size_t start = 0;
   for (std::size_t i = 0; i <= value.size(); ++i) {
     if (i != value.size() && !core::IsAsciiSpace(value[i])) {

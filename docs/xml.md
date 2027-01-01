@@ -1,161 +1,194 @@
 # XML
 
-`epub/xml.h` reads XML: the files that describe an EPUB, and its chapters.
-[expat](https://libexpat.github.io) does the parsing behind `XmlParser`, and the rest of the code never sees expat itself.
+`XmlParser` (`epub/xml.h`) reads the XML in an EPUB: the files that describe the book, and its chapters.
+[expat](https://libexpat.github.io) does the parsing, and only `epub/src/xml.cpp` uses expat directly.
+`XmlParser` adds what a small device needs:
 
-- The parser reads a document from a `ByteSource`, 1 KB at each `Step()`, and never holds the whole document, so it can parse a chapter as the chapter comes out of the ZIP file and the inflater.
-  It reports each thing to an `XmlHandler` as soon as it finds it, or at the end of the step (Batches, below): the start of an element with its attributes, the end of an element, text, and an entity that it did not expand.
-  A step reports what is in its own kilobyte, plus the one tag, comment, or declaration that an earlier kilobyte began and this one finishes.
-  So a step starts at most 342 elements (`<a>` is three bytes).
-  By default, when an item is too long to finish in one piece, expat waits: it does not parse again until twice as much input has arrived, and then reports all of it in one step.
-  The parser turns that deferral off.
-  Instead, it scans an unfinished item again at each step until the item ends, and a step scans no more than the parser's memory holds.
-  `Begin(source, handler, tagsPerStep)` can limit the number of tags that one step reports, counting each start tag and each end tag.
-  When a step reaches the limit, the parser pauses expat at that tag.
-  The next step resumes expat on the rest of the same piece and reads nothing from the source, so each step either reads a new piece or finishes one it already holds, never both.
-  With enough memory, the handler receives the same calls, with the same text in each, whatever the limit.
-  Each time expat returns, at the end of a piece or at a pause, it copies the names of the open elements into memory that it allocates.
-  Pauses therefore change when expat allocates, so when a document needs nearly all of the parser's memory, a limit can change whether and where the parser runs out.
-  Up to that place, the handler receives the same calls.
-  Expat reports an empty-element tag such as `<br/>` as a start and an end together, so a step that pauses at its start reports one tag more than the limit.
-  The importer sets a limit of 16 tags ([Importing a chapter](chapter-import.md)), and the table of contents reader sets one that depends on the number of files in the book ([The table of contents](toc.md)).
-  No other caller sets one.
-  A handler can also end the step itself, after the tag that it is receiving (`PauseAfterTag()`): the parser then pauses there as it does at the limit.
-  The importer does so when the styles of the step's elements have taken as much work as a step may do.
-- **Batches**: a caller can lend the parser memory in which it keeps what a step finds, until expat has finished with the step (`Begin()`, `epub/xml_batch.h`).
-  The parser then reports all of it to the handler: the same calls in the same order, each with the `ByteOffset()` that it has without batches.
-  On an X4, the cache holds 16 KB, less than the code of expat and of the importer together.
-  Without batches the two take turns at every tag, and each pushes the other out of the cache; with them, each runs once in a step.
-  An import spends between 6% and 22% less processor time that way, and the more tags a chapter has, the more it saves (calculated for four chapters, with a simulation of the X4's processor and cache).
-  Only the importer lends the parser memory for batches: 4,096 bytes ([Importing a chapter](chapter-import.md)).
-  When a handler asks for a pause in the middle of a batch, the step ends there.
-  The next step reports the rest of the batch and reads nothing.
-  With split delivery the step can also end as soon as it fills a batch.
-  A deadline allows delivery to yield between events.
-  For [chapter imports on two cores](book-importer.md#parsing-chapter-text-on-the-second-core), `CaptureBatch()` records events without calling the handler.
-  The application delivers the earlier batch while the worker reads the next.
-  If an event needs a direct call, the worker requests a serial replay of the chapter.
-  The parser pauses expat early where the batch has less room left than one more token can take (`XmlBatch::MostTokenBytesFor()`, 2,112 bytes).
-  So only a tag longer than the whole batch can find no room, and such a tag is always the first of its step: the parser reports it at once, as it does without batches.
-  With less than 3,168 bytes (`kLeastBatchBytes`), the parser does not use batches.
-  Nor does it for a document whose type declares a value for an attribute, because each of its short tags can then have attributes of any length.
-- **Memory**: the caller provides the parser with a block of memory when it creates the parser, and expat allocates everything it needs from that block, through a small heap, written for this project, that lives inside the block (`core/region_heap.h`).
-  Neither the parser nor expat allocates anything from the general heap.
-  After a document ends or fails, `ScratchAfterDocument()` can free expat and lend the caller one allocation until the next `Begin()` or the parser's destruction.
-  This resets the heap's per-document counters and preserves the parser's status, line, and byte offset.
-  The [book importer](book-importer.md) uses this space to read picture sizes when the book's paths fill the usual space.
-  That heap checks every piece that expat frees or resizes by walking its own records to that piece.
-  So if the library makes a mistake with a pointer (frees one twice, frees one kept from an earlier document, or frees one that points into the middle of a piece), the heap rejects the pointer and counts the rejection, and the mistake cannot make the heap hand out memory outside the block.
-  The heap also keeps each piece's size in two places, in the piece's own record and in the record of the piece after it, and follows a size only where both agree.
-  So if the library writes past the end of a piece and changes one of the two sizes, the heap treats the piece of that size as in use, and never hands it out, until the parser begins the next document.
-  A check walks past 17 pieces on average.
-  Expat frees or resizes a piece, at a cost of one check, about once in every 12 to 25 things the parser reports.
-  On the desktop, the checks cost under 1% of the parser's time.
-  The parser rejects a document that needs more than the block (`kNoMemory`).
-  In practice, such a document has elements nested hundreds deep, or a name longer than the block.
-  Text can be any length.
-- **Long tokens**: expat must hold a whole tag, comment, or processing instruction before it reports the token.
-  It keeps an unfinished token in a buffer that must also have room for the next kilobyte of the document.
-  It doubles the buffer when the two do not fit, and holds the old buffer and the new one while it copies.
-  It copies the values of a tag's attributes into a second block, which grows in the same way.
-  So a token that fits a buffer of some size can need three times that size, and one long `alt` text could end a chapter with `kNoMemory`.
-  The parser therefore shortens a token that is too long for its memory before expat reads it (`XmlTokenLimiter`, `epub/xml_token_limit.h`).
-  It allows expat a buffer of a sixth of its memory, rounded down to a power of two (`XmlParser::MostTokenBytesFor()`).
-  With the 24,576 bytes that a device without PSRAM gives the parser, the buffer is 4,096 bytes, and holds a token of 2,976 bytes and the next kilobyte.
-  A comment or a processing instruction longer than that loses its end; the parser reports nothing of either at any length.
-  An attribute's value longer than a third of that, 992 bytes, loses its end, so that a tag with three long values still has room for its other attributes.
-  A tag that reaches the limit loses the attributes and the white space that follow, and remains an empty-element tag if it was one.
-  The parser cuts a value between two characters, and never inside a reference such as `&amp;`.
-  The handler receives the same elements and the same text as it would from the whole document.
-  `TokensShortened()` reports how many tokens of the current document the parser shortened.
-  `Line()` and `ByteOffset()` do not count the bytes that it removed.
-  The parser does not shorten an element's name or an attribute's name, the declarations of a DOCTYPE, the XML declaration, or anything in a UTF-16 document.
-  Where a DOCTYPE declares a default for an attribute, an element whose attribute the parser dropped gets the default.
-  On the desktop, finding where the tokens end takes about a tenth of the parser's time (measured over the chapters of the books in `corpus/`).
-- **Tables of names**: expat keeps the names of a document's elements and attributes in hash tables, and mixes a salt into each hash.
-  Someone who knows the salt can write a book whose names all collide, so that expat compares each tag's name with every other name.
-  Such a document took about five times as long to parse with 24,576 bytes of memory, and up to ten times with 65,536 (measured on the desktop); the parser's memory limits the number of names.
-  So the firmware sets a random salt at each start, for every parser (`XmlParser::SetSalt()`).
-  The desktop programs and the tests keep a fixed salt, so that each run does the same work.
-  The handler receives the same calls with any salt.
-- **Speed**: on an X4, the parser read about 960 KB a second, with every event counted and checksummed (measured on the device).
-  Book by book, the rate ranged from 640 KB a second, for a book dense with markup, to 1,890 KB a second, for Chinese prose with few tags, with a median of 940 KB a second.
-- **Bad input**: the parser does not trust the document.
-  Whatever bytes the document holds, parsing ends with a status.
-  The parser rejects a document that is not XML, with expat's error number and the line the error is on, unless it repaired the mistake (below).
-  By then the parser has already reported everything it found before the error.
-  If a read fails, `ByteOffset()` counts the bytes passed to expat before that read, after shortening long tokens.
-- **The parser does not expand entities.**
-  The five entities that every XML document has (`&amp;` and the rest) and numeric character references (`&#160;`) come out as text.
-  If the document names a DTD, as XHTML with a `PUBLIC` doctype does, the parser reports an HTML entity such as `&nbsp;` to the handler by name.
-  In a document that names no DTD, such an entity is an error under XML's rules, and parsing stops there, unless the parser repairs the document (below).
-  An entity that a document declares for itself comes out as text, exactly as the reference was written.
-  So no document can make the parser expand anything without end.
-  The parser passes an attribute's value whole, so it has no way to report a reference inside the value by name.
-  It drops an undeclared reference from the value and does not report that it did (`alt="caf&eacute;"` arrives as `caf`).
-- **Stopping, and what a handler may do**: a handler may stop the parser from inside one of its own calls.
-  The parser then reports nothing more to it, not even the end of an element written as one tag (`<br/>`) whose start it was reporting.
-  Parsing ends as `kStopped`, whatever else was wrong with the document at that point.
-  The parser counts these requests in `xml_stops`.
-  For example, the stylesheet reader stops when it reaches the body.
-  `xml_failures` counts parser and source errors.
-  The caller reports its own errors separately.
-  A handler must not begin or step the parser that is calling it.
-  `Begin()` and `Parse()` called from a handler return `kInUse`, `Step()` called from a handler does nothing and returns false, and the document in progress continues.
-- **Names** come out as written, prefix and all (`dc:title`).
-  The parser does not resolve namespaces, which also means it can still read a book that uses a prefix that the book never declares.
-- **Encodings**: the parser accepts UTF-8, UTF-16, ISO-8859-1, and US-ASCII, and outputs everything as UTF-8.
-  It rejects any other encoding (`kUnsupportedEncoding`).
+- It works in [steps](#steps) of bounded work.
+- It uses a fixed amount of [memory](#memory), and [shortens tags](#long-tokens) that are too long for it.
+- It can [repair](#repairs) the mistakes that books commonly make in a chapter.
+
+## Steps
+
+The parser reads a document from a `ByteSource`, `kChunkBytes` at each `Step()`, and never holds the whole document.
+So it can parse a chapter while the ZIP reader inflates it.
+It reports each start tag, end tag, piece of text, and entity that it did not expand to an `XmlHandler`.
+
+Expat reads a document as *tokens*, such as a tag, a comment, or a declaration.
+A step reports the content of its own piece of the document, which can include the end of one token that an earlier piece began.
+To keep this bound, the parser turns off expat's *reparse deferral*.
+With deferral, expat waits for twice as much input before it parses an unfinished token again, and one step could then report several pieces.
+Without deferral, expat scans an unfinished token again at each step, but the parser's memory limits the length of that token.
+
+The shortest start tag has three bytes, so one step can start more than 300 elements.
+For a handler that does much work for each tag, two limits end a step earlier:
+
+- `Begin()` accepts the number of tags that a step may report.
+  The [importer](chapter-import.md) and the reader of the [table of contents](toc.md) set it.
+- A handler can call `PauseAfterTag()`.
+  The importer does so when it has done as much work on the styles of the step's elements as a step may do.
+
+In both cases, the parser pauses expat at that tag, and the next step resumes expat on the rest of the same piece.
+The handler receives the same calls with any limit, unless the document needs nearly all of the parser's memory.
+Each time expat returns, it copies the names of the open elements into memory that it allocates, so pauses can change whether and where the parser runs out of memory.
+
+## Batches
+
+The X4's processor has a cache of 16 KB, which is less than the code of expat and of the importer together.
+If the two alternated at every tag, each would push the other out of the cache.
+So the importer lends the parser memory for a *batch* (`epub/xml_batch.h`).
+The parser stores what expat finds in a step, and reports it to the handler when expat has finished.
+The handler receives the same calls in the same order, each with the same `ByteOffset()`.
+In a simulation of the X4's processor and cache, batches save up to about a fifth of an import's processor time.
+They save the most in chapters with many tags.
+
+The parser pauses expat when the batch may have too little room for the next token of a piece (`XmlBatch::MostTokenBytesFor()`).
+Only a tag that is longer than the whole batch can then fail to fit, and the parser reports that tag directly.
+The parser does not use batches for a document whose DOCTYPE declares a value for an attribute.
+Expat adds such an attribute to each tag of its element that lacks it, so the length of a tag does not limit the size of its event.
+
+If the handler calls `PauseAfterTag()` in the middle of a batch, the next step reports the rest of the batch and reads nothing.
+A caller can also make a step end before it reports its batch, or between two events once a deadline has passed.
+
+Batches also let a [second core](book-importer.md#parsing-chapter-text-on-the-second-core) parse a chapter.
+`CaptureBatch()` stores the events of a step without calling the handler.
+`XmlJobs` (`epub/xml_jobs.h`) runs it on the worker while the application passes the previous batch to the handler.
+If the parser cannot store an event in the batch, `CaptureBatch()` returns `kReplay`, and the importer parses the chapter again without the worker.
+
+## Memory
+
+The caller provides one block of memory when it creates the parser.
+Expat allocates from that block through a small heap (`core/region_heap.h`), and the parser does not use the general heap.
+The small heap checks each pointer that expat frees or resizes, so a mistake in expat cannot make the small heap allocate memory outside the block.
+
+A document needs more memory if it has longer tags, more different names, or more deeply nested elements.
+If it needs more than the block, parsing ends with `kNoMemory`.
+In practice, such a document has elements nested hundreds deep, or a name longer than the block.
+Text can be any length.
+
+After a document, `ScratchAfterDocument()` frees expat and lends the caller memory from the block until the next `Begin()`.
+The [book importer](book-importer.md) reads the sizes of pictures in this memory when the book's paths fill the space that it usually uses.
+
+## Long tokens
+
+Expat must hold a whole tag, comment, or processing instruction before it reports it.
+It keeps the unfinished token in a buffer that also needs room for the next piece of the document.
+It doubles the buffer when the two do not fit, and holds both buffers while it copies.
+It also copies the values of a tag's attributes into a second block, which grows in the same way.
+A token can therefore need three times the size of its buffer, and one long `alt` text could end a chapter with `kNoMemory`.
+
+So `XmlTokenLimiter` (`epub/xml_token_limit.h`) shortens long tokens before expat reads them.
+The parser derives the limit from its memory (`XmlParser::MostTokenBytesFor()`): with the [budget](memory-budgets.md) of a device without PSRAM, a token can have almost 3 KB.
+
+- A comment or a processing instruction loses its end.
+  The handler never receives either of them.
+- An attribute's value loses its end if it is longer than a third of the limit, so that a tag with a long value still has room for its other attributes.
+- A tag that reaches the limit loses the attributes that follow.
+  It remains an empty-element tag if it was one.
+
+The limiter cuts a value between two characters, and never inside a reference such as `&amp;`.
+The handler receives the same elements and the same text as it would without the limiter.
+If a DOCTYPE declares a value for an attribute that the limiter dropped, the element gets that value.
+
+The limiter does not shorten the names of elements and attributes, the declarations in a DOCTYPE, the XML declaration, or anything in a UTF-16 document.
+
+## Entities
+
+The parser does not expand entities, so a small document cannot expand into an enormous amount of text.
+
+- The five entities of XML (`&amp;` and the others) and numeric references (`&#160;`) become text.
+- An entity that the document does not declare, such as `&nbsp;`, goes to the handler by its name if the document names an external DTD, as XHTML with a `PUBLIC` DOCTYPE does.
+  The handler can find the character with `HtmlEntity()` (`epub/html_entities.h`).
+  In a document that names no DTD, XML makes this reference an error, which ends the document unless the parser [repairs](#repairs) it.
+- A reference to an entity that the document declares arrives as text, exactly as the document wrote it (`&me;`).
+
+The parser passes an attribute's value as a whole, so it cannot report the name of an entity inside it.
+Where it would report the name in text, it drops the reference from the value without notice: `alt="caf&eacute;"` arrives as `caf`.
+
+## Names and encodings
+
+The parser passes names as the document writes them, with the prefix (`dc:title`).
+It does not resolve namespaces, so it can read a book that uses a prefix without declaring it.
+It reads UTF-8, UTF-16, ISO-8859-1, and US-ASCII, and passes everything as UTF-8.
+Any other encoding ends the document with `kUnsupportedEncoding`.
+
+## Untrusted documents
+
+Parsing any sequence of bytes ends with a status.
+If a document is not well-formed, the handler has received everything before the error, and the parser reports expat's error number and the line.
+
+Expat keeps the names of elements and attributes in hash tables, and mixes a salt into each hash.
+Someone who knows the salt can write a book whose names all collide, so that expat compares each name with every other.
+On the desktop, such a document takes up to ten times as long to parse.
+So the firmware sets a random salt at each start (`XmlParser::SetSalt()`).
+The desktop programs and the tests keep a fixed salt, so that each run does the same work.
 
 ## Repairs
 
-A browser reads a page of HTML with a mistake in it to its end, and a book's XHTML has the same mistakes; XML's rules would end the chapter at the first.
-So the importer has the parser repair a chapter's mistakes before expat reads them (`XmlRepairs::kHtml`, `epub/xml_repair.h`), in each pass over the chapter and in the pass over its head for its style sheets ([Importing a chapter](chapter-import.md), [A document's style sheets](document-sheets.md)).
-The parser reads a package, a table of contents, and every other document as XML's rules say: an EPUB 3 package's `<meta>` has text in it, which the repairs below would move.
+Books make the same mistakes in XHTML as web pages make in HTML.
+A browser reads past them, but XML's rules end the chapter at the first one.
+So the parser can repair a document before expat reads it (`XmlRepairs::kHtml`, `epub/xml_repair.h`).
+The importer requests this when it reads a [chapter](chapter-import.md) or its head for the [style sheets](document-sheets.md).
+For every other document, XML's rules apply.
+An EPUB 3 package, for example, has text in `<meta>`, which the repairs would move.
 
-- **What the repairer repairs**:
-  - an end tag that closes an element other than the innermost open one: where an element further out has that name, the repairer closes the elements inside it first, as a browser does with a tag closed out of turn (`<b><i>x</b></i>`); where none has, it drops the end tag; a name in other cases of its letters matches (`<P>x</p>`);
-  - an element still open at the document's end, which it closes there;
-  - an element that HTML defines as empty, such as `<br>`, `<img>`, or `<link>`, written without its slash: the repairer makes it an empty element, unless the element's own end tag follows with nothing but white space before it;
-  - a reference to a character by an HTML name, such as `&nbsp;`, in a document that names no DTD and declares no entities: the repairer writes the character's number (`&#160;`), or `&amp;name;` for a name that HTML does not define; in a document that names a DTD the parser reports the name by itself (above);
-  - an `&` that begins no reference, or a name with no `;` after it (`AT&T`, `?x=1&y=2`), which becomes `&amp;`;
-  - a missing `;` after a numeric reference with at least one digit (`&#65` becomes `&#65;`), and a number outside XML's allowed characters (`&#0;` or `&#x110000;`), which becomes U+FFFD however many leading zeros it has;
-  - a `<` that begins no tag (`a < b`), in text or in an attribute's value, which becomes `&lt;`; and `]]>` in text, whose `>` becomes `&gt;`;
-  - an attribute's value without quotation marks (in `<img src=images/cover.png/>` the first slash belongs to the path and the last closes the tag), an attribute with no value (`nowrap`), and two attributes with no space between them;
-  - two dashes inside a comment, which XML forbids: a space goes between them;
-  - anything after the root element but white space, comments, and processing instructions, which the repairer drops;
-  - a character that XML forbids (a control character other than a tab, a line feed, and a carriage return), which it drops; and, in a document in UTF-8, a byte that is not UTF-8, or U+FFFE or U+FFFF, which becomes U+FFFD;
-  - a comment, a CDATA section, or a processing instruction left open at the end, which it closes.
-- **What it does not repair**: a name that is not a name, a mistake in a DOCTYPE or in the XML declaration, an attribute written twice, an encoding that the parser does not read, and a document in UTF-16, which passes unchanged.
-  The parser still ends the document at such a mistake.
-- **A document that is XML passes unchanged**, byte for byte, and the parser reports the same things for it with repairs and without.
-  The exception is an element that HTML defines as empty with something in it, such as text inside `<br>` and `</br>`, or inside `<hr>` and `</hr>`.
-  The repairer puts that content after the element, as a browser does.
-  It keeps up to 47 bytes of white space between those tags in place.
-  Longer runs move after the element, just as text does.
-  White space inside the closing tag, before its `>`, has no such limit.
-- **Positions**: `Line()` and `ByteOffset()` count the bytes that a repair adds or removes, as they leave out the bytes that the limiter removes.
-  A document with no mistake has the positions it has without repairs.
-  A repaired document is at most six times as long as the document, and 576 bytes longer for the end tags that close what is open at its end (`XmlRepairer::MostWrittenFor()`).
-- **Memory**: the repairer takes 1,696 bytes of the parser's memory for each document it repairs (`XmlRepairer::kMemoryBytes`): a kilobyte of the document, the names of the open elements, and what it holds while it decides what some bytes are.
-  It keeps the names of the 64 outermost open elements, up to 384 bytes of them, none longer than 64 bytes; past those it closes no element whose name it did not keep, and passes each end tag there as it is.
-  Over the 945 documents of `corpus/`, the most memory that the parser used with 24,576 bytes was 17,192 bytes without repairs and 18,904 with them (measured on the desktop).
-  An `XmlParser` takes 272 bytes, of which its repairer takes 112 and its batch 28; the repairer's code takes 11,476 bytes of the firmware's flash, and the parser's own 520 bytes more (measured with the firmware compiler).
-- **Work**: the repairer reads each byte once.
-  It passes runs of text, of quoted values, and of the names in tags straight through, and examines the rest byte by byte.
-  A step of the parser reads at most one piece of the document into the repairer, and gives expat at most a kilobyte of the repaired document, as it would without repairs.
-  Each step fills up the repairer's input, so what expat has read never trails the document by more than the repairer holds.
-  Where a piece ends inside an end tag or a reference, which the repairer holds until it has the rest, that step gives expat those few bytes fewer, and expat's later pieces begin that much earlier than without repairs.
-  So a chapter with a limit on its tags in a step (as the importer sets) can take a step more or fewer.
-- **Speed**: over the documents of `corpus/`, `bn-xml book` read 73 MB a second without repairs and 63 MB a second with them, a sixth slower (`host-release`, measured on the desktop).
-  The repairer by itself spends about 0.5 ns on each byte of text and 7 ns on each byte of markup there.
-  These figures come from the desktop only.
-- `Repairs()` counts the mistakes that the parser repaired in the current document.
+`XmlRepairer` makes these repairs:
 
-expat is not in this repository.
-CMake downloads the release named in `third_party/expat/CMakeLists.txt`, checks its hash, and compiles it with the settings in `third_party/expat/expat_config.h`, the same for the desktop and the device.
-Those settings leave out what an EPUB does not need: entity expansion, parameter entities, and external DTDs, and namespace processing.
-In the firmware, expat occupies 71 KB of flash once any code there uses it.
+- **Elements**
+  - An end tag that does not match the innermost open element closes the nearest open element with that name, and the elements inside it (`<b><i>x</b></i>`).
+    The case of the letters may differ.
+    If no open element has the name, the repairer drops the end tag.
+  - The repairer closes the elements that are open at the document's end.
+  - An element that HTML defines as empty, such as `<br>` or `<img>`, becomes an empty-element tag.
+    The exception is an element whose own end tag follows, with at most a short run of white space in between.
+  - XML allows only white space, comments, and processing instructions after the root element.
+    If anything else follows, the repairer drops the rest of the document from there.
+- **Attributes**
+  - A value without quotation marks gets them.
+    In `<img src=images/cover.png/>`, the first slash belongs to the path, and the last one closes the tag.
+  - An attribute without a value (`nowrap`) gets an empty value.
+  - Two attributes without white space between them get a space.
+- **References and markup characters**
+  - An HTML name such as `&nbsp;` becomes the character's number (`&#160;`), and a name that HTML does not define becomes text (`&amp;name;`).
+    If the document's DOCTYPE names an external DTD or has an internal subset, the repairer leaves the name to the parser.
+  - An `&` that begins no reference, or a name without its `;`, becomes text: `AT&T` becomes `AT&amp;T`.
+  - A numeric reference without its `;` gets one.
+    A number that XML does not allow (`&#0;`) becomes U+FFFD.
+  - A `<` that begins no tag becomes `&lt;`, and the `>` of `]]>` in text becomes `&gt;`.
+- **Characters and comments**
+  - The repairer drops the control characters that XML forbids.
+    In a UTF-8 document, bytes that are not UTF-8, and U+FFFE and U+FFFF, become U+FFFD.
+  - Two dashes inside a comment get a space between them.
+  - The repairer closes a comment, a CDATA section, or a processing instruction that is open at the document's end.
+
+It does not repair an invalid name, an attribute that is written twice, a mistake in a DOCTYPE or an XML declaration, or anything in a UTF-16 document.
+The parser ends the document at such a mistake.
+
+A well-formed document passes byte for byte, with one exception.
+If an element that HTML defines as empty has content (`<br>text</br>`), the repairer puts the content after the element, as a browser does.
+
+`Repairs()` returns how many mistakes the parser repaired in the document.
+`Line()` and `ByteOffset()` are positions in the document that expat reads, after the repairs and after the limiter shortened long tokens.
+
+### The repairer's costs
+
+The repairer uses `XmlRepairer::kMemoryBytes` of the parser's block.
+This memory holds a piece of the document, the names of the open elements, and the bytes that the repairer cannot identify yet.
+It keeps the names of a limited number of open elements (`kMostOpen`, `kNameBytes`, `kMostName`).
+Inside elements that are nested deeper, it closes no element, and passes each end tag unchanged.
+
+A step still reads at most one piece of the document, and gives expat at most one piece.
+The repairer can hold back a few bytes at the end of a piece.
+Expat's pieces then begin at different places than without repairs, so a chapter can take a step more or less.
+On the desktop, repairs make parsing about a sixth slower.
+
+## Expat
+
+The repository does not contain expat.
+CMake downloads the release that `third_party/expat/CMakeLists.txt` names, checks its hash, and compiles it with the settings in `third_party/expat/expat_config.h`, which are the same for the desktop and the device.
+The settings leave out entity expansion, parameter entities, external DTDs, and namespaces.
+
+## The tool and the tests
 
 `bn-xml` runs the same code on the desktop:
 
@@ -165,19 +198,19 @@ In the firmware, expat occupies 71 KB of flash once any code there uses it.
 ./build/host/tools/xml/bn-xml book book.epub --memory 16384
 ```
 
-`events` prints what the parser finds in one file, one event to a line.
-With `--repair`, either command repairs a document as the importer repairs a chapter (for `book`, each file whose name ends in `.xhtml`, `.html`, or `.htm`), and reports on standard error how many mistakes it repaired.
-`book` parses every XML file in an EPUB as it reads the file out of the ZIP archive.
-For each file it prints how parsing ended, a checksum of the file's events, and the most memory the parser used.
-At the end it prints the count and the combined checksum of all the files' events (`epub/xml_digest.h`), and how many bytes the parser was given, which end in each file where the parser stopped.
-The firmware's book check reports the same figures for a book ([Reading the books on a card](book-check.md#the-desktop-tools-that-match-it)).
-A file that `bn-xml` cannot open in the EPUB is not one of the documents, and the last line counts it by itself (`not opened: 1`).
-`--memory` limits the parser to that many bytes, as a device would.
-Without it, `bn-xml` gives the parser 8 MB, with which the parser shortens no token of a megabyte or less.
-When the parser shortens tokens of a document, `bn-xml` reports on standard error how many, and to what length, and the last line of `book` counts those of all the files (`tokens shortened: 1`).
+- `events` prints what the parser finds in one file, one event per line.
+- `book` parses every XML file in an EPUB.
+  For each file, it prints the status, a checksum of the events (`epub/xml_digest.h`), the number of events, and the most memory that the parser used.
+  The last line has the totals, including the number of bytes that the parser read.
+  If the tool cannot open a file in the EPUB, it does not count the file as a document, and the last line reports it (`not opened: 1`).
+  The firmware's [book check](book-check.md#the-desktop-tools-that-match-it) reports the same figures.
+- `--memory` limits the parser's memory, as on a device.
+  Without it, the parser has so much memory that it shortens only tokens longer than about a megabyte, and attribute values longer than a third of that.
+- `--repair` repairs a document as the importer repairs a chapter.
+  With `book`, it applies to the files whose names end in `.xhtml`, `.html`, or `.htm`.
 
-The unit tests check what the parser reports for documents written for them, and for one of those documents with each of its bits flipped in turn, cut short at every length, and with a byte inserted or removed at every position.
-They parse documents whose tokens are far longer than the parser's memory, and tokens of exactly the limit, with each of several amounts of memory, and check that the parser's memory refuses no allocation.
-The limiter's own tests check what it keeps of documents written for them.
-They also shorten random well-formed documents, and check that each still parses, with the same elements and text and the start of each attribute's value, and that the limiter keeps the same bytes however the document is divided into pieces.
-An end-to-end test (`tests/e2e/xml_tool.py`) compares `bn-xml` with the expat that Python ships, which is a different build and a different version, driven by different code (`tests/e2e/reference/xml_events.py`): every event of every document must agree.
+Both commands report shortened tokens and repaired mistakes on standard error, and the last line of `book` also counts the shortened tokens (`tokens shortened: 1`).
+
+The unit tests are `xml_test.cpp`, `xml_repair_test.cpp`, `xml_token_limit_test.cpp`, `xml_batch_test.cpp`, and `xml_jobs_test.cpp` in `tests/unit/epub/`.
+They also parse one document with each bit flipped, cut off at every length, and with a byte inserted or removed at every position.
+`tests/e2e/xml_tool.py` compares every event of `bn-xml` with Python's own expat, which is another version in another build.

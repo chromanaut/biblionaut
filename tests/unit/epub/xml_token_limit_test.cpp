@@ -23,13 +23,14 @@ using bn::epub::XmlParser;
 using bn::epub::XmlStatus;
 using bn::epub::XmlTokenLimiter;
 
-// What a limiter keeps of a document, and how many tokens it shortened.
+// The bytes that a limiter keeps of a document, and how many tokens it
+// shortened.
 struct Kept {
   std::string document;
   std::uint32_t shortened = 0;
 };
 
-// Passes `document` through a limiter, `pieceBytes` at a time.
+// Passes `document` through a limiter, in pieces of `pieceBytes` bytes.
 Kept Shorten(std::string_view document, std::size_t mostTokenBytes, std::size_t pieceBytes = 1024) {
   XmlTokenLimiter limiter;
   limiter.Begin(mostTokenBytes);
@@ -46,15 +47,15 @@ Kept Shorten(std::string_view document, std::size_t mostTokenBytes, std::size_t 
   return kept;
 }
 
-// One thing that the parser reports.
+// One event from the parser.
 struct Event {
   char kind = ' ';  // '(' a start tag, ')' an end tag, '&' an entity.
   std::string name;
   std::vector<std::pair<std::string, std::string>> attributes;
 };
 
-// What the parser reports for a document: its tags and entities in order, and
-// all of its text joined together.
+// The events for a document: its tags and entities in order, and all of its
+// text, joined.
 struct Report {
   XmlStatus status = XmlStatus::kNotStarted;
   std::vector<Event> events;
@@ -81,8 +82,8 @@ class Reporter final : public bn::epub::XmlHandler {
   Report report;
 };
 
-// Parses `document` with a megabyte of memory, in which the parser itself
-// shortens nothing of these documents.
+// Parses `document` with a megabyte of memory, so that the parser itself
+// shortens no token of it.
 Report Parse(std::string_view document) {
   static std::vector<std::uint8_t> memory(1'048'576);
   XmlParser parser(memory);
@@ -94,10 +95,9 @@ Report Parse(std::string_view document) {
   return std::move(reporter.report);
 }
 
-// Checks that the shortened document is the original with nothing changed but
-// what the limiter promises: the same tags and the same text, with each
-// attribute's value the start of the original's, and no attributes but the
-// first ones of each tag.
+// Checks that the shortened document has the same tags and the same text, that
+// each tag has only the first of its attributes, and that each value is the
+// start of the original value.
 void ExpectSameButShorter(const Report& whole, const Report& shortened, const std::string& what) {
   ASSERT_EQ(whole.status, XmlStatus::kOk) << what;
   ASSERT_EQ(shortened.status, XmlStatus::kOk) << what;
@@ -141,13 +141,13 @@ TEST(XmlTokenLimiter, EndsALongCommentAtTheLimit) {
   EXPECT_EQ(kept.document, "<a><!--" + std::string(60, 'c') + "--><b/></a>");
   EXPECT_EQ(kept.shortened, 1u);
 
-  // A "-" that is the last byte before the limit becomes the first of the
-  // two that end the comment, since a comment cannot hold "--".
+  // A comment may not contain "--". So if a "-" is the last byte before the
+  // limit, it becomes the first "-" of the comment's end.
   const std::string dash = "<a><!--" + std::string(59, 'c') + "-" + std::string(500, 'd') + "--><b/></a>";
   EXPECT_EQ(Shorten(dash, 64).document, "<a><!--" + std::string(59, 'c') + "--><b/></a>");
 
-  // A comment of single "-" and other characters in turn, which never gives
-  // the limiter two bytes in a row to remove.
+  // Single "-" bytes between other characters never let the limiter drop two
+  // bytes in a row.
   std::string dashes = "<a><!--";
   for (int i = 0; i < 500; ++i) {
     dashes += "- ";
@@ -157,7 +157,7 @@ TEST(XmlTokenLimiter, EndsALongCommentAtTheLimit) {
   EXPECT_LE(few.document.size(), 64 + XmlTokenLimiter::kMostBytesOver + 7);
   EXPECT_EQ(Parse(few.document).status, XmlStatus::kOk) << few.document;
 
-  // A comment that ends exactly at the limit is whole.
+  // This comment ends exactly at the limit.
   const std::string exact = "<a><!--" + std::string(57, 'c') + "--></a>";
   EXPECT_EQ(Shorten(exact, 64).document, exact);
   EXPECT_EQ(Shorten(exact, 64).shortened, 0u);
@@ -169,11 +169,11 @@ TEST(XmlTokenLimiter, EndsALongProcessingInstructionAtTheLimit) {
   EXPECT_EQ(kept.document, "<a><?note " + std::string(57, 'c') + "?><b/></a>");
   EXPECT_EQ(kept.shortened, 1u);
 
-  // A "?" that is the last byte before the limit ends the instruction.
+  // A "?" that is the last byte before the limit begins the instruction's end.
   const std::string mark = "<a><?note " + std::string(56, 'c') + "?" + std::string(500, 'd') + "?><b/></a>";
   EXPECT_EQ(Shorten(mark, 64).document, "<a><?note " + std::string(56, 'c') + "?><b/></a>");
 
-  // An instruction of nothing but "?".
+  // An instruction that is all "?".
   const std::string marks = "<a><?note " + std::string(500, '?') + "?></a>";
   const Kept few = Shorten(marks, 64);
   EXPECT_LE(few.document.size(), 64 + XmlTokenLimiter::kMostBytesOver + 7);
@@ -181,8 +181,8 @@ TEST(XmlTokenLimiter, EndsALongProcessingInstructionAtTheLimit) {
 }
 
 TEST(XmlTokenLimiter, LeavesTheXmlDeclarationWhole) {
-  // The parser rejects a declaration cut short, so the document's first
-  // token passes whole if it is a processing instruction.
+  // The parser rejects an XML declaration without its end. So the limiter does
+  // not shorten a processing instruction that is the document's first token.
   const std::string declaration = "<?xml version=\"1.0\"" + std::string(200, ' ') + "encoding=\"utf-8\"?>";
   const std::string instruction = "<?note " + std::string(500, 'c') + "?>";
   const std::string rest = declaration + instruction + "<a/>";
@@ -196,7 +196,7 @@ TEST(XmlTokenLimiter, LeavesTheXmlDeclarationWhole) {
 }
 
 TEST(XmlTokenLimiter, CutsALongValueAndKeepsTheAttributesAfterIt) {
-  // With a limit of 300 bytes for a tag, a value has 100.
+  // If a tag may have 300 bytes, a value may have 100.
   const std::string document = "<p><img alt=\"" + std::string(500, 'a') + "\" title='" + std::string(500, 't') +
                                "' src=\"picture.jpg\"/>text</p>";
   const Kept kept = Shorten(document, 300);
@@ -204,15 +204,14 @@ TEST(XmlTokenLimiter, CutsALongValueAndKeepsTheAttributesAfterIt) {
                                "' src=\"picture.jpg\"/>text</p>");
   EXPECT_EQ(kept.shortened, 1u);
 
-  // The other kind of quotation mark, and a ">" or a "<", do not end a value.
+  // The other kind of quotation mark, a ">", and a "<" do not end a value.
   const std::string marks = "<p a=\"" + std::string(98, 'a') + "'>" + std::string(500, '<') + "\" b='x'>text</p>";
   EXPECT_EQ(Shorten(marks, 300).document, "<p a=\"" + std::string(98, 'a') + "'>\" b='x'>text</p>");
 }
 
 TEST(XmlTokenLimiter, CountsATagThatLosesOnlyWhiteSpace) {
-  // The limiter keeps a name at any length, and the byte that ends it. The
-  // rest of the white space after a name that reaches the limit is all that
-  // the tag loses.
+  // The limiter keeps the whole name and the byte after it. This tag then loses
+  // only the rest of the white space.
   const std::string name(70, 'n');
   for (const std::string_view end : {">", "/>"}) {
     const Kept kept = Shorten("<" + name + " \r\n\t" + std::string(end) + "<a  />", 64);
@@ -226,7 +225,7 @@ TEST(XmlTokenLimiter, DropsTheAttributesThatFollowATagsLimit) {
   for (int i = 0; i < 40; ++i) {
     attributes += " a" + std::to_string(i) + "=\"" + std::string(20, 'v') + "\"";
   }
-  // Ten attributes of 26 bytes, and thirty of 27.
+  // Ten attributes have 26 bytes, and thirty have 27.
   const std::string kept = attributes.substr(0, 1070 - (29 * 27));
   ASSERT_TRUE(kept.ends_with(" a10=\"" + std::string(20, 'v') + "\""));
   const std::string empty = Shorten("<a><img" + attributes + " />text</a>", 290).document;
@@ -235,19 +234,20 @@ TEST(XmlTokenLimiter, DropsTheAttributesThatFollowATagsLimit) {
   EXPECT_EQ(open, "<a><div" + kept + ">text</div></a>");
   EXPECT_EQ(Shorten("<a><div" + attributes + ">text</div></a>", 290).shortened, 1u);
 
-  // Quotation marks, "/" and ">" in the values of the dropped attributes end
-  // nothing. The tag is 81 bytes long at the end of `e`, and its limit is 90.
+  // In the values of dropped attributes, quotation marks, "/", and ">" have no
+  // meaning. The tag has 81 bytes at the end of `e`, and its limit is 90.
   const std::string start = "<a><b c=\"" + std::string(30, 'c') + "\" d=\"" + std::string(30, 'd') + "\" e=\"e>'/\"";
   const std::string rest = " f='\"/>' h=\"'/>\"/>text</a>";
   EXPECT_EQ(Shorten(start + " g=\"1234\"" + rest, 90).document, start + " g=\"1234\"/>text</a>");
-  // White space that the limit follows stays.
+  // The limiter keeps white space before the limit.
   EXPECT_EQ(Shorten(start + " g=\"123\"" + rest, 90).document, start + " g=\"123\" />text</a>");
-  // An attribute whose name the limit falls in keeps its name, with no value.
+  // If the limit is inside an attribute's name, the attribute keeps its name
+  // and has an empty value.
   EXPECT_EQ(Shorten(start + " g=\"12\"" + rest, 90).document, start + " g=\"12\" f=''/>text</a>");
 }
 
 TEST(XmlTokenLimiter, NeverCutsInsideACharacterOrAReference) {
-  // The limit of 100 bytes for a value falls inside each of these in turn.
+  // The value's limit of 100 bytes is inside each of these items.
   for (const std::string_view item :
        {"\xC3\xA9", "\xE2\x80\x94", "\xF0\x9F\x98\x80", "&amp;", "&#x1F600;", "&eacute;"}) {
     for (std::size_t before = 100 - item.size(); before <= 100; ++before) {
@@ -261,15 +261,15 @@ TEST(XmlTokenLimiter, NeverCutsInsideACharacterOrAReference) {
           << item << " after " << before;
     }
   }
-  // The same in a comment, whose limit is the token's.
+  // A comment has the limit of a token.
   const std::string comment = "<a><!--" + std::string(59, 'c') + "\xE2\x80\x94" + std::string(300, 'z') + "--></a>";
   EXPECT_EQ(Shorten(comment, 64).document, "<a><!--" + std::string(59, 'c') + "\xE2\x80\x94--></a>");
 
-  // Bytes that continue no character, as in ISO-8859-1: the limiter keeps at
-  // most three of them past the limit.
+  // In ISO-8859-1, these bytes are whole characters. The limiter keeps at most
+  // three of them after the limit.
   const std::string latin = "<a><!--" + std::string(500, '\xA9') + "--></a>";
   EXPECT_EQ(Shorten(latin, 64).document, "<a><!--" + std::string(63, '\xA9') + "--></a>");
-  // Something after "&" that is too long to be a reference.
+  // This text after an "&" is too long for a reference.
   const std::string endless = "<p a=\"" + std::string(99, 'a') + "&" + std::string(500, 'n') + "\">text</p>";
   EXPECT_LE(Shorten(endless, 300).document.size(), 6 + 100 + XmlTokenLimiter::kMostBytesOver + 10);
 }
@@ -285,9 +285,9 @@ TEST(XmlTokenLimiter, LeavesTextAndCdataOfAnyLength) {
 }
 
 TEST(XmlTokenLimiter, FindsTheTokensAfterADoctypeWithASubset) {
-  // Quotation marks, "<", ">" and "]" in the subset's strings and comments do
-  // not hide the comment after it, and the limiter shortens a comment and an
-  // instruction inside the subset too.
+  // Quotation marks, "<", ">", and "]" in the subset's strings and comments
+  // must not hide the comment after the DOCTYPE. The limiter also shortens a
+  // comment and an instruction in the subset.
   const std::string subset = "<!DOCTYPE a SYSTEM \"a>.dtd\" [\n<!-- it's \" [ a ]> subset " + std::string(200, 's') +
                              " -->\n<!ENTITY b \"]><!-- '\">\n<!ENTITY c '\"]]>'>\n<?note " + std::string(200, 'n') +
                              "?>\n]  >\n";
@@ -302,8 +302,8 @@ TEST(XmlTokenLimiter, FindsTheTokensAfterADoctypeWithASubset) {
 
 TEST(XmlTokenLimiter, PassesAUtf16DocumentUnchanged) {
   const std::string ascii = "<a><!--" + std::string(500, 'c') + "--></a>";
-  std::string low;   // The low byte of each character first.
-  std::string high;  // The high byte first.
+  std::string low;   // UTF-16 with the low byte first.
+  std::string high;  // UTF-16 with the high byte first.
   for (const char ch : ascii) {
     low += ch;
     low += '\0';
@@ -317,7 +317,8 @@ TEST(XmlTokenLimiter, PassesAUtf16DocumentUnchanged) {
       EXPECT_EQ(kept.shortened, 0u);
     }
   }
-  // UTF-8's byte order mark is not UTF-16's.
+  // The limiter still shortens a document that begins with UTF-8's byte order
+  // mark.
   EXPECT_EQ(Shorten("\xEF\xBB\xBF" + ascii, 64).shortened, 1u);
 }
 
@@ -332,7 +333,7 @@ TEST(XmlTokenLimiter, RaisesALimitThatIsTooLow) {
 
 std::size_t Draw(std::mt19937& random, std::size_t below) { return static_cast<std::size_t>(random()) % below; }
 
-// Text of `length` bytes drawn from `pieces`.
+// Returns `length` or more bytes of text, drawn from `pieces`.
 std::string Drawn(std::mt19937& random, std::size_t length, std::span<const std::string_view> pieces) {
   std::string text;
   while (text.size() < length) {
@@ -341,7 +342,8 @@ std::string Drawn(std::mt19937& random, std::size_t length, std::span<const std:
   return text;
 }
 
-// A well-formed document with tokens of every kind, some of them long.
+// Returns a random well-formed document with every kind of token, some of them
+// long.
 std::string DrawnDocument(std::mt19937& random) {
   static constexpr std::string_view kValue[] = {
       "a",   "b c", "\xC3\xA9", "\xE2\x80\x94", "\xF0\x9F\x98\x80", "&amp;", "&#65;", "&lt;", ">", "/", "--", "?>",
@@ -397,7 +399,8 @@ TEST(XmlTokenLimiter, KeepsADocumentWellFormedWithTheSameTagsAndText) {
       const Kept kept = Shorten(document, most);
       ExpectSameButShorter(whole, Parse(kept.document), what);
       shortened += kept.shortened;
-      // The bytes kept do not depend on how the document arrives.
+      // The limiter keeps the same bytes however the document is divided into
+      // pieces.
       for (const std::size_t pieceBytes : std::initializer_list<std::size_t>{1, 5, 333}) {
         const Kept pieces = Shorten(document, most, pieceBytes);
         ASSERT_EQ(pieces.document, kept.document) << what << ", in pieces of " << pieceBytes;
@@ -411,8 +414,8 @@ TEST(XmlTokenLimiter, KeepsADocumentWellFormedWithTheSameTagsAndText) {
   EXPECT_GT(shortened, 1'000u);
 }
 
-// The longest token in a document that the limiter has shortened: from each
-// "<" outside a comment, an instruction or a value to its ">".
+// Returns the length of the longest tag, comment, or instruction in a shortened
+// document.
 std::size_t LongestTagOrComment(std::string_view document) {
   std::size_t longest = 0;
   std::size_t at = 0;
@@ -448,13 +451,14 @@ TEST(XmlTokenLimiter, KeepsEveryShortenedTokenNearTheLimit) {
   std::mt19937 random(8);  // NOLINT(bugprone-random-generator-seed): the same run every time.
   for (int round = 0; round < 200; ++round) {
     std::string document = DrawnDocument(random);
-    // Without the DOCTYPE, whose declarations the limiter does not shorten.
+    // Skip the DOCTYPE, whose declarations the limiter does not shorten.
     if (const std::size_t subset = document.find("]>\n<r>"); subset != std::string::npos) {
       document.erase(0, subset + 3);
     }
     for (const std::size_t most : std::initializer_list<std::size_t>{64, 100, 300}) {
       const std::string kept = Shorten(document, most).document;
-      // An attribute's name and its "=" may follow the limit: "\n  a7=" here.
+      // An attribute's name and its "=" may follow the limit. Here, they have
+      // at most six bytes with the white space before them, as in "\n  a7=".
       ASSERT_LE(LongestTagOrComment(kept), most + XmlTokenLimiter::kMostBytesOver + 6)
           << "round " << round << ", limit " << most << ":\n"
           << kept;

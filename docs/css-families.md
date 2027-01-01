@@ -1,59 +1,69 @@
 # Font family classes
 
-The family class describes the kind of face a book requests.
-The reader can use the class to preserve contrast even when the book's font is unavailable.
-`epub/css.h` defines the family class as `CssFamilyClass`, and every `font-family` value resolves to one of these five values:
+A book can name any typeface in `font-family`, and the device has only a few.
+The family class tells the book viewer what kind of face the book requests.
+So the viewer can keep the book's contrasts, such as a sans-serif passage in serif text, without the book's typefaces.
 
-| Class | What it is |
+`epub/css.h` defines the class as `CssFamilyClass`, and `CssReader` reports one of five classes for every `font-family` value that names a family ([Style sheets](css.md)):
+
+| Class | Typefaces |
 |---|---|
-| `serif` | A face with serifs |
-| `sans` | A face without serifs |
-| `mono` | A face whose letters all have the same width |
-| `script` | Handwriting, or a face drawn to imitate it |
-| `other` | The value names something, but nothing known about it places it in one of the other classes: a picture face, a display face, or an unknown name |
+| `serif` | Faces with serifs |
+| `sans` | Faces without serifs |
+| `mono` | Faces whose letters all have the same width |
+| `script` | Handwriting, and faces that imitate it |
+| `other` | Every other face: symbols, display faces, and unknown names |
 
-The type's sixth value, `kUnset`, means that no family was named.
+The enum's sixth value, `kUnset`, means that the book names no family.
 
-With the family class, the device keeps a book's typographic distinctions even though it cannot keep the book's typefaces: a passage that the book puts in a different class of face from the surrounding text still stands apart.
-The face setting, which lays out a book's text in the faces of a fonts image, chooses a face by family class ([The face setting](face-setting.md)).
+The viewer chooses a built-in face by this class ([The face setting](face-setting.md)).
+For text that the book sets apart, such as a heading, it can also use [a font of the book](fonts.md#the-font-for-each-word), which it finds by the family key (below).
 
-**A value's class is the class of the first of its names that has one**, just as a reading system uses the first face in the list that it has.
-`"Courier New", serif` is `mono`.
-The classifier skips a name that has no class and tries the next, and a value in which no name has a class is `other`.
+## The class of a value
 
-**A name has a class in one of two ways.**
+A value has the class of its first name that has one, because a reading system uses the first font in the list that is available to it.
+`"Courier New", serif` is therefore `mono`.
+If no name has a class, the value is `other`.
 
-- It is one of CSS's generic family keywords: `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy` (which is `other`), and the newer `ui-serif`, `ui-sans-serif`, `ui-monospace`, `system-ui`, and `math`.
-- It contains a known name.
-  Books write one face's name in many ways (`Palatino`, `"Palatino LT Std"`, `PalatinoLTStd-Medium`).
-  So the classifier lowercases a name and ignores the spaces, digits, and punctuation between its letters, and a known name matches wherever it appears among those letters: `garamond` matches `AGaramondPro-Italic-0855`.
-  The words for a class match the same way (`sans` in `DejaVuSans`, `mono` in `FreeFontMono`).
+A name has a class in one of two cases:
 
-Three rules keep that matching from going wrong:
+- **It is a generic family keyword of CSS**: `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy` (which is `other`), `ui-serif`, `ui-sans-serif`, `ui-monospace`, `system-ui`, or `math`.
+- **It contains a known name.**
+  The known names are the faces that books name most often, and the faces that a computer or a reading device is likely to have.
+  They also include the words for each class, such as `sans` and `mono`.
 
-- **The longest name found wins**, and of two names of equal length, the one found later in the name wins.
-  So `Ubuntu` is `sans` and `Ubuntu Mono` is `mono`, `Century Schoolbook` is `serif` and `Century Gothic` is `sans`, and `Sans Serif` is `sans`.
-- **A short name matches only as a whole word.**
-  `arial` matches `Arial`, `Arial-R`, and `Arial Narrow`, but not `Aerial` or `Material Icons`.
-- **A foundry's name has no class, and hides any known name inside it.**
-  The classifier does not match `mono` in `Monotype Corsiva`, which is `script` because of `corsiva`, and `Monotype Sorts` has no class at all.
+Books write the name of one face in many ways, such as `Palatino`, `"Palatino LT Std"`, and `PalatinoLTStd-Medium`.
+So `CssNextFamily()` converts each name to lowercase, and `CssClassOfFamily()` ignores the spaces, digits, and punctuation between the letters.
+A known name matches anywhere among the letters: `garamond` matches `AGaramondPro-Italic-0855`.
 
-**The known names** number 229: the faces that books name most often, the faces that a computer or a reading device is likely to have, and the words for each class.
-A name that is not among them has no class, and nothing else happens: the value gets its class from its other names, or is `other`.
+Three rules prevent wrong matches:
 
-**The classifier reads** the first 128 bytes of each name, the first 64 letters among those bytes, and, for whole-word matches, the first 16 words.
-Only Latin letters count as letters, so a name in another alphabet has no class.
-The work for a value is proportional to its length times the number of known names, and a declaration in a sheet is at most 512 bytes.
+- **The longest known name wins.**
+  Of two with equal lengths, the one that is later in the book's name wins.
+  So `Ubuntu` is `sans` and `Ubuntu Mono` is `mono`, and `Century Schoolbook` is `serif` and `Century Gothic` is `sans`.
+- **Some short names match only as a whole word.**
+  `arial` matches `Arial`, `Arial-R`, and `Arial Narrow`, but not `Material Icons`.
+- **The name of a foundry, a company that makes typefaces, has no class, and hides any known name inside it.**
+  `Monotype Corsiva` is `script` because of `corsiva`, and not `mono`.
+  `Monotype Sorts` has no class.
 
-**Where the class is stored.**
-The CSS reader reports a `font-family` declaration with its names and its family class.
-The table stores the class in one byte.
-When the first family is a name shorter than 128 bytes, `CssFamilyKey` also stores a four-byte key derived from the normalized name.
-Generic families use key zero and take no extra space.
-The key is a matching hint within a book and two names can collide.
-The cascade returns the class and key for an element, whether they come from a rule or from the element's own `style` attribute ([The rules table and the cascade](css-cascade.md)).
+## Limits
 
-`bn-css family` prints the class of a value, name by name:
+`CssClassOfFamilies()` reads the first `kCssMostFamilyName` bytes of each name, and the first `kCssMostFamilyLetters` letters among them.
+It finds a whole-word name only among the first 16 words.
+It recognizes only ASCII letters, so a name in another alphabet has no class.
+The time for a value is proportional to its length times the number of known names.
+
+## The class and the key in the table
+
+The [rules table](css-cascade.md) stores the class of a value in one byte, and does not store the names.
+It also stores the family key (`CssFamilyKey()`), a hash of the first name in four bytes, by which the viewer finds a font of the book.
+Two names can have the same key.
+The key is 0, and needs no space, if the first name is `serif`, `sans-serif`, `monospace`, `cursive`, `fantasy`, or `system-ui`, or has 128 bytes or more.
+
+## Looking at the classes
+
+`bn-css family` prints the class of each name in a value, and then the class of the value:
 
 ```
 ./build/host/tools/css/bn-css family '"Shift Light", "Courier New", serif'
@@ -66,11 +76,10 @@ N serif: serif keyword
 class mono
 ```
 
-Each name line (`N`) shows the name's class and what decided it, `keyword` or `name`, or `-` if nothing did.
-The last line shows the value's class.
+An `N` line shows the name's class and what decided it, `keyword` or `name`, or `-` for an unknown name.
+
 `bn-css family --names` prints every known name after its class.
-It prints `word` after a name that matches only as a whole word, and `nothing` as the class of a foundry's name.
-The list begins:
+It prints `word` after a name that matches only as a whole word, and `nothing` as the class of a foundry's name:
 
 ```
 serif academyengraved
@@ -86,12 +95,12 @@ sans antonio
 serif archer
 sans arial word
 sans arialmt
+...
 ```
 
-`bn-css book` counts the `font-family` values in a book's sheets.
-It reports how many there are, how many a keyword classified, how many a known name classified, how many nothing classified, and how many have each class.
-With `--dropped`, it also names each value that nothing classified.
-This is its output for the IDPF sample `israelsailing.epub`, which is in `corpus/`, without the three lines about what `CssReader` skipped:
+`bn-css book` counts the `font-family` values in a book's sheets, by what decided their class and by class.
+With `--dropped`, it also prints each value in which no name has a class.
+For the IDPF sample `israelsailing.epub`, which is in `corpus/`, it prints this (without the lines for what `CssReader` skipped):
 
 ```
 ok cc2dddb0     36    108      9 OEBPS/default.css
@@ -101,7 +110,7 @@ css_table_bytes=1549 css_table_names=36 css_table_nodes=0 css_table_rules=36 css
 unclassed 1 family: time new romans
 ```
 
-`tools/check-books.py --css-report` totals those counts over a folder of books, and lists the values that nothing classified.
+`tools/check-books.py --css-report` adds up those counts over a folder of books, and lists the values in which no name has a class.
 For `corpus/`:
 
 ```
@@ -112,10 +121,14 @@ Family classes: 61 font-family values in the sheets of 20 books:
            1  in    1 books  time new romans
 ```
 
-**How it is tested.**
-The unit tests check the class of names written in every way that books write them, and check that every known name is found on its own.
-An end-to-end test (`tests/e2e/css_tool.py`) compares them with a second computation of the classes, in Python, by a different method (`tests/e2e/reference/css.py`).
-That computation reads the known names from the tool, which are a list of facts, and shares nothing else with the tool.
-The two must agree on 1,500 random values built from known names, from unknown names, and from strings that are not names at all, and on the counts of a book's values.
-`tools/check-books.py` compares the two on the sheets of real books.
-The CSS reader's fuzz target classifies each value one name at a time, and checks that `CssReader` reports the class of the first name that has one.
+## Tests
+
+```
+./build/host/tests/epub_tests --gtest_filter='CssFamilyClass.*'
+ctest --preset host -R e2e.CssTool
+```
+
+The unit tests (`tests/unit/epub/css_families_test.cpp`) classify names in the many forms that books use, and each known name by itself.
+`tests/e2e/css_tool.py` compares `bn-css` with a second classifier in Python (`tests/e2e/reference/css.py`), which shares only the list of known names with it.
+`tools/check-books.py` makes the same comparison for the sheets of real books.
+The fuzz target `css` checks that `CssReader` reports the class of the first name that has one.

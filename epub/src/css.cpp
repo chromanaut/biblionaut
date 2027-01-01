@@ -1978,11 +1978,8 @@ std::uint32_t CssFamilyKey(std::string_view families) noexcept {
       name == "cursive" || name == "fantasy" || name == "system-ui") {
     return 0;
   }
-  std::uint32_t key = 2166136261U;
-  for (const char ch : name) {
-    key = (key ^ static_cast<std::uint8_t>(ch)) * 16777619U;
-  }
-  return key & 0x7fffffffU;
+  const std::uint64_t hash = core::TextHash(name);
+  return static_cast<std::uint32_t>(hash ^ (hash >> 32U)) & 0x7FFFFFFFU;
 }
 
 std::string_view CssNextFamily(std::string_view& rest, std::span<char> name) noexcept {

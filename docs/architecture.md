@@ -118,7 +118,7 @@ Their tests are one program, `reader_tests`.
 `core` also holds the small helpers that the other parts share, so that each is written once:
 
 - UTF-8 that is read a character at a time, cut between two characters, and written, and which code points text can hold (`core/utf8.h`);
-- ASCII's classes of characters, its case, its hexadecimal digits, and its white space, the parts of a text, and text seen as bytes (`core/text.h`);
+- ASCII's classes of characters, its case, its hexadecimal digits, and its white space, the parts of a text, a hash of a text, and text seen as bytes (`core/text.h`);
 - a search for one text in another, whose time stays proportional to their length for any input (`core/text_search.h`);
 - numbers written as decimal or hexadecimal digits (`core/number_text.h`), and a line of log text built piece by piece (`core/log_line.h`);
 - little-endian and big-endian integers in buffers (`core/endian.h`);

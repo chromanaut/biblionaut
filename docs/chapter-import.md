@@ -423,7 +423,6 @@ The chapter's record holds one count, which stops at 65,535, of everything that 
 A bundle's header page records which import rules built it (`kImportTextRules`, `kImportVersion`).
 A change that can move text within a paragraph, or change which paragraphs there are, raises the first.
 A change that improves importing without moving any text raises the second.
-The text rules are at version 17 and the importer is at version 19.
 `epub/chapter_import.h` lists the change that raised each.
 The book viewer rebuilds a bundle that records another value of either, with none of its chapters imported, when the book is next chosen ([The book shelf](book-shelf.md)).
 So a change that raises either one has every book on every card imported again, each chapter as the reader reaches it, and the book opens where it was left ([Where a book was left](place-file.md)).

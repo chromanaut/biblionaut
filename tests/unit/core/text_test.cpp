@@ -69,6 +69,20 @@ TEST(Text, SplitsTextAtACountOfBytesAndHoldsTheCountToItsLength) {
   EXPECT_EQ(bn::core::After("", 3), "");
 }
 
+// Published FNV-1a test vectors. Files on the card depend on these values.
+TEST(Text, MatchesThePublishedFnv1aHashes) {
+  EXPECT_EQ(bn::core::TextHash(""), 0xCBF29CE484222325U);
+  EXPECT_EQ(bn::core::TextHash("a"), 0xAF63DC4C8601EC8CU);
+  EXPECT_EQ(bn::core::TextHash("foobar"), 0x85944171F73967E8U);
+}
+
+TEST(Text, IgnoresAsciiCaseInAHashOnlyWhenAsked) {
+  EXPECT_NE(bn::core::TextHash("FooBar"), bn::core::TextHash("foobar"));
+  EXPECT_EQ(bn::core::TextHash("FooBar", true), bn::core::TextHash("foobar"));
+  EXPECT_NE(bn::core::TextHash("\xC3\x89", true), bn::core::TextHash("\xC3\xA9", true)) << "non-ASCII letters";
+  EXPECT_NE(bn::core::TextHash("@[", true), bn::core::TextHash("`{", true)) << "not letters";
+}
+
 TEST(Text, TakesAPartOfTextAndViewsTextAsBytes) {
   EXPECT_EQ(bn::core::Part("abcdef", 1, 4), "bcd");
   EXPECT_EQ(bn::core::Part("abc", 3, 3), "");

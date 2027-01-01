@@ -96,14 +96,6 @@ PictureSize PictureSize::FittedTo(PictureSize box) const noexcept {
           .height = static_cast<std::uint32_t>(std::max<std::uint64_t>(fitHeight, 1))};
 }
 
-std::uint64_t PictureKey::PathHash(std::string_view path) noexcept {
-  std::uint64_t hash = 0xCBF29CE484222325ULL;
-  for (const char c : path) {
-    hash = (hash ^ static_cast<std::uint8_t>(c)) * 0x100000001B3ULL;
-  }
-  return hash;
-}
-
 void PictureCache::Use(std::string_view path, std::uint32_t pictures, std::uint64_t owner) noexcept {
   End();
   const std::uint32_t lists = ListsFor(pictures);

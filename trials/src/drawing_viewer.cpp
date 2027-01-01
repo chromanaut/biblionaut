@@ -766,7 +766,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
     const std::expected<core::FileInfo, core::StorageStatus> found = storage_.Stat(path);
     known_ = found.has_value();
     const core::FileInfo info = found.value_or(core::FileInfo{});
-    const std::uint64_t source = draw::PictureKey::PathHash(path);
+    const std::uint64_t source = core::TextHash(path);
     key_ = {.source = source,
             .sourceSize = info.size,
             .sourceModified = info.modified,

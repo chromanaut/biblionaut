@@ -1113,6 +1113,63 @@ TEST_F(FaceMeasureTest, FindsAStylesHyphenAndWhatItJoinsAgainWhenAFaceIsSet) {
   EXPECT_EQ(measure_.JoinMarks(0), std::uint64_t{1} << f.index);
 }
 
+// Supplies only line metrics, and counts the requests. The advance of the
+// space, in quarter pixels, equals the size of the face in pixels.
+class SpaceSource final : public bn::layout::RunFaceSource {
+ public:
+  bool ready = true;
+  unsigned asked = 0;
+
+  bn::draw::LineMetrics Metrics(bn::draw::FaceId, std::uint16_t pixels) noexcept override {
+    ++asked;
+    return ready ? bn::draw::LineMetrics{.height = pixels, .spaceAdvance = pixels} : bn::draw::LineMetrics{};
+  }
+  bn::layout::BodyRange BodySizes(bn::draw::FamilyId) const noexcept override { return {}; }
+  std::uint32_t LayoutChecksum(std::uint32_t) const noexcept override { return 0; }
+  std::uint32_t Unavailable() const noexcept override { return 0; }
+  bn::layout::BodyRange RunSizes() const noexcept override { return {}; }
+  bn::draw::FaceId Resolve(bn::draw::FaceId id) const noexcept override { return id; }
+  bool Placeholder(bn::draw::FaceId, std::uint16_t, Glyph&) noexcept override { return false; }
+  void Prefetch(bn::draw::FaceId, std::uint16_t, std::string_view, bn::draw::LetterForms) noexcept override {}
+  bn::draw::Face ForRun(bn::draw::FaceId, std::uint16_t, std::string_view, bn::draw::LetterForms,
+                        bn::draw::Face*) noexcept override {
+    return {};
+  }
+};
+
+TEST_F(FaceMeasureTest, AsksOnceForTheSpaceOfEachRunFace) {
+  SpaceSource source;
+  measure_.UseRunFaces(source);
+  measure_.SetRunFace(0, {{FaceRole::kSerif}}, 28);
+  measure_.SetRunFace(1, {{FaceRole::kSerif}}, 40);
+  for (int i = 0; i < 3; ++i) {
+    EXPECT_EQ(measure_.SpaceWidth(0), 4 * 7);
+    EXPECT_EQ(measure_.SpaceWidth(1), 4 * 10);
+  }
+  EXPECT_EQ(source.asked, 2U);
+  measure_.SetLetterSpacing(0, 3);
+  EXPECT_EQ(measure_.SpaceWidth(0), 4 * (7 + 3));
+  measure_.SetRunFace(0, {{FaceRole::kSerif}}, 32);
+  EXPECT_EQ(measure_.SpaceWidth(0), 4 * (8 + 3));
+  EXPECT_EQ(measure_.SpaceWidth(1), 4 * 10);
+  EXPECT_EQ(source.asked, 3U);
+  // An installed face supplies its own space, so the source gets no request.
+  measure_.SetFace(0, fonts_.Find(FaceRole::kSerif, 0, 20));
+  EXPECT_EQ(measure_.SpaceWidth(0), 4 * (5 + 3));
+  EXPECT_EQ(source.asked, 3U);
+}
+
+TEST_F(FaceMeasureTest, AsksAgainForASpaceThatTheSourceCouldNotSupply) {
+  SpaceSource source;
+  source.ready = false;
+  measure_.UseRunFaces(source);
+  measure_.SetRunFace(0, {{FaceRole::kSerif}}, 28);
+  EXPECT_EQ(measure_.SpaceWidth(0), 4 * 5);
+  source.ready = true;
+  EXPECT_EQ(measure_.SpaceWidth(0), 4 * 7);
+  EXPECT_EQ(source.asked, 2U);
+}
+
 TEST_F(FaceMeasureTest, MeasuresAWordWithItsLettersJoined) {
   // In pixels an o is 14, the glyph for two f's and an i 28, a c and an e
   // 11 each.

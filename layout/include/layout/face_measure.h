@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -390,6 +391,8 @@ class RunFaceSource {
   std::array<std::uint32_t, FaceMeasure::kMostStyles> families_{};
   std::array<draw::FaceId, FaceMeasure::kMostStyles> ids_{};
   std::array<std::uint16_t, FaceMeasure::kMostStyles> pixels_{};
+  // Caches the advance of each style's space. SetRunFace() clears its entry.
+  std::array<std::optional<std::uint16_t>, FaceMeasure::kMostStyles> spaces_{};
   FaceMeasure scratch_;
 };
 

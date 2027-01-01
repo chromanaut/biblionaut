@@ -114,6 +114,7 @@ bn_add_unit_test(draw_tests
     unit/draw/dither_test.cpp
     unit/draw/divide_test.cpp
     unit/draw/drawing_maker_test.cpp
+    unit/draw/face_plan_test.cpp
     unit/draw/fill_test.cpp
     unit/draw/fixed_test.cpp
     unit/draw/flatten_test.cpp

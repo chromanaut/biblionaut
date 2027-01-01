@@ -23,3 +23,5 @@ def make() -> None:
     seed("aliases", 160, (32, 160), (0, 3, 3), b"")
     seed("ligatures", 102, (102, 105), (0, 17, 19, 30, 31), struct.pack("<8H", 1, 1, 2, 3, 1, 1, 0, 4))
     seed("unordered", 106, (106, 105), (0, 17, 19), b"")
+    ascii = (0, 13, *range(32, 127), 160)
+    seed("ascii", 65, ascii, tuple(range(len(ascii) + 1)), b"")

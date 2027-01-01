@@ -47,6 +47,9 @@ bool FacePlan::BindChecked(std::span<const std::uint8_t> font, std::span<const s
     if (code > 0x10FFFF || (i > 1 && code <= plan.Character(i - 1))) {
       return false;
     }
+    if (code == ' ') {
+      plan.space_ = i;
+    }
   }
   std::uint32_t largest = 0;
   for (std::uint32_t i = 0; i < glyphs; ++i) {
@@ -84,6 +87,15 @@ bool FacePlan::BindChecked(std::span<const std::uint8_t> font, std::span<const s
 }
 
 std::uint32_t FacePlan::Index(std::uint32_t code) const noexcept {
+  // Most fonts have all of printable ASCII, in code order after the space. Try
+  // that position first: it takes one read of flash, and the binary search
+  // below takes about a dozen.
+  if (code >= ' ' && code <= '~') {
+    const auto guess = space_ + (code - ' ');
+    if (Character(guess) == code) {
+      return guess;
+    }
+  }
   std::size_t low = 0;
   std::size_t high = characters_.size() / 4;
   while (low < high) {

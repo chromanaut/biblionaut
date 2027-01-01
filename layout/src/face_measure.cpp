@@ -68,6 +68,7 @@ void FaceMeasure::SetRunFace(std::uint16_t style, draw::FaceId id, std::uint16_t
     source_->families_[style] = family;
     source_->ids_[style] = id;
     source_->pixels_[style] = pixels;
+    source_->spaces_[style].reset();
   }
 }
 
@@ -501,9 +502,15 @@ std::uint16_t FaceMeasure::SpaceStep(std::uint16_t style) const noexcept {
         return space.pixels;
       }
     }
-    const auto metrics = source_->Metrics(source_->ids_[style], source_->pixels_[style]);
-    if (metrics.height != 0) {
-      glyph.advance = metrics.spaceAdvance;
+    auto& space = source_->spaces_[style];
+    if (!space) {
+      const auto metrics = source_->Metrics(source_->ids_[style], source_->pixels_[style]);
+      if (metrics.height != 0) {
+        space = metrics.spaceAdvance;
+      }
+    }
+    if (space) {
+      glyph.advance = *space;
       return PenStep(style, glyph);
     }
   }

@@ -95,12 +95,46 @@ bool RuntimeSelection::Select(const draw::FacePlan& plan, std::string_view sampl
   plan_ = &plan;
   count_ = static_cast<std::uint8_t>(selected.size());
   id_ = id;
+  const auto note = [&plan](CommonSet& set, std::uint32_t index) {
+    if (const auto bit = CommonBit(plan.Character(index)); bit != kCommon) {
+      set[bit] = true;
+    }
+  };
+  for (const auto index : Indices()) {
+    note(held_, index);
+  }
+  for (std::size_t i = 0; i < plan.Ligatures(); ++i) {
+    const auto row = plan.LigatureAt(i);
+    note(joinFirst_, row.first);
+    note(joinSecond_, row.second);
+  }
   return true;
 }
 
 bool RuntimeSelection::Covers(std::string_view text, draw::LetterForms forms) const noexcept {
+  if (plan_ == nullptr || text.empty()) {
+    return false;
+  }
+  // Check each character against the sets. At a character that has no bit, or a
+  // pair that could begin a ligature, stop and let CollectParagraph() check the
+  // whole text. This loop does not check the four glyphs that every selection
+  // contains: the missing glyph, the space, the x, and the hyphen.
+  bool joins = false;
+  std::size_t at = 0;
+  while (at < text.size()) {
+    const auto character = core::CharacterAt(text, at);
+    const auto bit = CommonBit(forms.Code(character.codePoint));
+    if (bit == kCommon || (joins && joinSecond_[bit])) {
+      break;
+    }
+    if (!held_[bit]) {
+      return false;
+    }
+    joins = joinFirst_[bit];
+    at += character.bytes;
+  }
   const auto selected = [this](std::uint32_t index) { return std::ranges::contains(Indices(), index); };
-  return plan_ != nullptr && !text.empty() && CollectParagraph(*plan_, text, selected, true, forms);
+  return at == text.size() || CollectParagraph(*plan_, text, selected, true, forms);
 }
 
 std::uint32_t RuntimeSelection::SeedChecksum(std::span<const std::uint8_t> tables) const noexcept {

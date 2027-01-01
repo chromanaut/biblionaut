@@ -11,7 +11,9 @@
 #include <fstream>
 #include <ios>
 #include <memory>
+#include <random>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -24,6 +26,7 @@
 #include "draw/glyph_store.h"
 #include "fonts/glyph.h"
 #include "fonts/metric_cache.h"
+#include "fonts/paragraph_selection.h"
 #include "fonts/runtime_face.h"
 #include "trials/font_sizes.h"
 
@@ -402,6 +405,80 @@ TEST_F(BuiltinPack, MapsEveryCharacterInEachTrueTypeFile) {
     }
     EXPECT_GT(count, id.family.kind == FaceRole::kFallback ? 100U : 2900U);
   }
+}
+
+TEST_F(BuiltinPack, CoversAWordOnlyWithItsLigaturesQuotesAndFigures) {
+  core::MemoryByteMap map(bytes_);
+  constexpr draw::FaceId kSerif{{FaceRole::kSerif}};
+  BuiltinFace builtin;
+  ASSERT_TRUE(builtin.Open(map, kSerif));
+  // The sample has every letter of "office", but not its ligature.
+  bn::fonts::RuntimeSelection selection;
+  ASSERT_TRUE(selection.Select(builtin.Plan(), "‘of ice’", kSerif));
+  for (const auto* word : {"of", "if", "foe", "‘ice’", "ice\u2010foe", "fo\u00ADe"}) {
+    EXPECT_TRUE(selection.Covers(word)) << word;
+  }
+  for (const auto* word : {"", "office", "fie", "oz", "ice-foe", "“ice”", "icé", "of\xE2\x80"}) {
+    EXPECT_FALSE(selection.Covers(word)) << word;
+  }
+  constexpr draw::LetterForms kOldstyle{.oldstyleFigures = true};
+  bn::fonts::RuntimeSelection figures;
+  ASSERT_TRUE(figures.Select(builtin.Plan(), "in 1914", kSerif, nullptr, 40, kOldstyle));
+  EXPECT_TRUE(figures.Covers("1914", kOldstyle));
+  EXPECT_FALSE(figures.Covers("1914"));
+  EXPECT_TRUE(figures.Covers("in"));
+}
+
+// Returns a random word of up to `most` parts. Four in five are lowercase
+// letters. The others are letters that form a ligature, capitals, digits,
+// punctuation, uncommon characters, and invalid UTF-8.
+std::string Word(std::mt19937& random, std::size_t most) {
+  constexpr std::string_view kLetters = "eeettaaooiinnsshhrrddllucmfwyp";
+  constexpr std::array<std::string_view, 20> kOthers{"fi", "fl", "ff",     "ffi", "A", "x",       "7",
+                                                     "-",  " ",  "~",      "’",   "“", "—",       "\u202F",
+                                                     "‰",  "é",  "\u00AD", "\n",  "→", "\xE2\x80"};
+  const auto below = [&random](std::size_t end) { return static_cast<std::size_t>(random()) % end; };
+  std::string word;
+  const auto parts = 1 + below(most);
+  for (std::size_t part = 0; part < parts; ++part) {
+    if (below(5) == 0) {
+      word += kOthers[below(kOthers.size())];
+    } else {
+      word += kLetters[below(kLetters.size())];
+    }
+  }
+  return word;
+}
+
+TEST_F(BuiltinPack, CoversAWordExactlyWhenItHoldsEveryGlyphThatTheWordNeeds) {
+  core::MemoryByteMap map(bytes_);
+  std::mt19937 random(20261231);  // NOLINT(bugprone-random-generator-seed)
+  std::size_t asked = 0;
+  std::size_t covered = 0;
+  for (const auto id : BuiltinFace::kFiles) {
+    BuiltinFace builtin;
+    ASSERT_TRUE(builtin.Open(map, id));
+    const auto& plan = builtin.Plan();
+    for (int turn = 0; turn < 60; ++turn) {
+      const draw::LetterForms forms{.smallCapitals = turn % 3 == 1, .oldstyleFigures = turn % 3 == 2};
+      bn::fonts::RuntimeSelection first;
+      ASSERT_TRUE(first.Select(plan, Word(random, 20), id, nullptr, 40, forms));
+      bn::fonts::RuntimeSelection grown;
+      const bool grew = grown.Select(plan, Word(random, 6), id, &first, 40, forms);
+      const auto& selection = grew ? grown : first;
+      const auto held = [&](std::uint32_t index) { return std::ranges::contains(selection.Indices(), index); };
+      for (int i = 0; i < 40; ++i) {
+        const auto word = Word(random, 5);
+        const bool expected = bn::fonts::CollectParagraph(plan, word, held, true, forms);
+        EXPECT_EQ(selection.Covers(word, forms), expected) << testing::PrintToString(word);
+        ++asked;
+        covered += expected ? 1 : 0;
+      }
+    }
+  }
+  // Check that at least a tenth of the words get each answer.
+  EXPECT_GT(covered, asked / 10);
+  EXPECT_LT(covered, asked - asked / 10);
 }
 
 TEST_F(BuiltinPack, RendersEveryFaceFromItsFileAndReusesOnlyItsOwnFlashRecords) {

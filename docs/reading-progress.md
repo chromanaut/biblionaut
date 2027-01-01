@@ -1,39 +1,40 @@
 # Saving reading progress
 
-The [book viewer](book-viewer.md#where-a-book-was-left) tells `reader::ReadingProgress` when a page has reached the panel.
-A tour leaves the reader's place and settings alone.
+`reader::ReadingProgress` (`reader/reading_progress.h`) decides when the [book viewer](book-viewer.md#where-a-book-was-left) saves the reader's place and settings.
+It waits for `kSaveAfterUs` after a page reaches the panel, so that a reader who turns several pages quickly causes only one write to the card.
+On a [tour](book-tour.md), the viewer saves nothing.
 
 ## Keeping a place
 
-The [displayed page](displayed-page.md) supplies the chapter and its first line.
-The drawer supplies the position in the source.
-Only a page of text in an open bundle with a known source can replace a pending place.
-A note or a page whose first block the drawer could not read leaves the previous place and deadline alone.
+When a page has reached the panel, the viewer calls `Keep()`.
+The [displayed page](displayed-page.md) supplies the chapter and the page's first line, and the [page drawer](page-drawer.md) supplies the position in the source.
+The [shelf](book-shelf.md) keeps this place in memory, and `Keep()` sets a new deadline for the save.
 
-The [shelf](book-shelf.md) keeps that position in memory.
-Each eligible page sets a new deadline half a second ahead.
-Until then a pending save keeps the device awake without requiring the viewer to run continuously.
+`Keep()` ignores a note, and a page whose source position the drawer does not know.
+The previous place and its deadline then stay.
+
+The device sleeps lightly only after the save.
 
 ## Saving
 
-The viewer checks the deadline while a page or the menu is up, while it [imports a chapter at a press](foreground-import.md), and while it waits for [panel recovery](panel-recovery.md).
-It saves once the deadline has passed and the panel is at rest or has failed.
-While the importer commits a chapter, the viewer writes nothing else to the card, and saves after the commit.
-Changing books, leaving for the library, and going to sleep can force a save before the deadline.
-A forced save also checks for changes to the [settings](settings.md) when there is no pending place.
-A save that the card fails clears the deadline, so the device may rest, and the shelf keeps the place for the next forced save, a stated number of times ([The book shelf](book-shelf.md)).
+The viewer checks the deadline while it shows a page, a footnote, or the menu, while it [imports a chapter that the reader is waiting for](foreground-import.md), and during [panel recovery](panel-recovery.md).
+It saves once the deadline has passed and the panel is idle or has failed.
+While the importer commits a chapter, the viewer waits, because nothing else may write to the card.
 
-The viewer checks for a [statistics save](reading-stats.md#saving-totals) after the reading position and settings.
+The viewer does not wait for the deadline before it opens another book, shows the library, or sleeps.
+It then also saves [settings](settings.md) that changed without a page turn.
 
-The shelf saves the reading position first.
-Reading progress passes the book path, layout, family name, and available sizes to `SettingsSession::SaveBook()`.
-The session maps the displayed size to a step, preserves any temporary overrides separately, and collects the device choices.
-The session saves the family name only after the reader has chosen a typeface, and otherwise keeps the saved role and name.
-So it preserves a preference for a family that the fonts image lacks, and does not save the image's default family as a choice.
-The shelf and settings keeper each decide whether to write.
-When the reader retries the card, the viewer discards the old deadline along with the old card state in the shelf and settings session.
+`Save()` works in this order:
 
-## Checks
+1. The shelf saves the place, if it has changed.
+2. [`SettingsSession::SaveBook()`](settings.md#when-the-viewer-reads-and-saves-them) saves the open book and the reader's settings, if any have changed.
 
-The `BookViewer` place and settings tests exercise delayed and forced saves, saves while the menu is open and during an import, tours, and card failures.
-The panel failure test checks both files after the next page fails to appear and checks that the same save does not repeat.
+The viewer then saves the [reading statistics](reading-stats.md#saving-totals) if they are due.
+
+If the card fails to save the place, `Save()` still clears the deadline, so that the device can sleep lightly.
+The shelf keeps the place, and tries again at the next save, up to `kMostPlaceTries` times.
+When the reader retries the card, the viewer discards the deadline and the place, because they belong to the previous card.
+
+## Tests
+
+The `BookViewer` tests in `tests/unit/reader/book_viewer_places_test.cpp` and `tests/unit/reader/book_viewer_settings_test.cpp` check when the viewer saves, and what it does if the card fails.

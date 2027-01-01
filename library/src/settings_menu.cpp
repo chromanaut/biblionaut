@@ -74,7 +74,7 @@ void SettingsMenu::AddShown(core::LogLine& line) const noexcept {
 }
 
 void SettingsMenu::SyncLight() noexcept {
-  // Only the first list and the light's page say where the light is.
+  // Only the first list and the light's page show the state of the light.
   const bool says = menu_.PageOpen() ? device_.LightOpen() : menu_.Lists().TheMenu().List() == DeviceMenu::kSettings;
   if (says && device_.SyncLight()) {
     menu_.NoteChange();
@@ -161,7 +161,7 @@ std::string_view SettingsMenu::MenuVerb(std::uint16_t list) const {
   if (LibraryStats::Has(list)) {
     return stats_.ItemAt(list, mark).kind == ui::MenuItem::Kind::kList ? "Open" : "Done";
   }
-  // Nothing in a license text is chosen.
+  // A license text has nothing to choose.
   return license_.Has(list) ? std::string_view{} : device_.Verb(list, mark);
 }
 
@@ -176,8 +176,9 @@ ui::MenuAfter SettingsMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   }
   const ui::MenuAfter after = device_.Choose(list, DeviceIndex(list, index));
   choiceMade_ = true;
-  // In a book, switching the light returns to the page. Here it returns to the
-  // list, whose row then says what the light does next.
+  // After DeviceMenu switches the light, it returns kClose, which closes the
+  // book's menu. This menu stays open, and the row then offers to switch the
+  // light back.
   return after == ui::MenuAfter::kClose ? ui::MenuAfter::kStay : after;
 }
 

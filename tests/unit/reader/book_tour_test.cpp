@@ -16,7 +16,7 @@ namespace {
 using bn::reader::BookTour;
 using Asked = BookTour::Asked;
 
-// What the tour requests in one book, where each request leads to a page.
+// Returns the requests of one book, if each of them leads to a page.
 std::vector<Asked> RequestsInOneBook(BookTour& tour) {
   std::vector<Asked> requests;
   while (requests.empty() || requests.back() != Asked::kBook) {
@@ -32,7 +32,7 @@ std::vector<Asked> RequestsInOneBook(BookTour& tour) {
 TEST(BookTour, ShowsSixPagesForwardAndTwoBackInEachBook) {
   BookTour tour;
   tour.Begin();
-  // The first page of a book is on the panel before the tour requests one.
+  // The viewer shows the first page of a book without a request.
   const std::vector<Asked> expected{Asked::kNextPage, Asked::kNextPage,     Asked::kNextPage,     Asked::kNextPage,
                                     Asked::kNextPage, Asked::kPreviousPage, Asked::kPreviousPage, Asked::kBook};
   EXPECT_EQ(RequestsInOneBook(tour), expected);

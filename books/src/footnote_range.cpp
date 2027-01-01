@@ -8,9 +8,9 @@ namespace {
 
 using epub::SegmentStatus;
 
-// Some publishers put a numbered anchor on the first paragraph of each
-// endnote without marking a container. Require another note in the same
-// chapter before treating unmarked paragraphs as part of that collection.
+// Returns whether an id has a common form for notes. Some publishers give the
+// first paragraph of each endnote such an id, and do not mark the note. One
+// such id is not enough: the chapter must have another.
 bool NamedNote(std::string_view id) noexcept {
   return id.starts_with("endnote") || id.starts_with("footnote") || id.starts_with("fn-") ||
          (id.starts_with("fn") && id.size() > 2 && core::IsAsciiDigit(id[2]));
@@ -24,6 +24,7 @@ void FootnoteRange::Begin(std::uint32_t first, std::string_view id, const epub::
   end_ = first;
   named_ = NamedNote(id);
   if (first >= reader.IndexedBlocks()) {
+    // The block index ends before the note, so only the anchors are left.
     end_ = first + 1;
     stage_ = Stage::kAnchors;
   }
@@ -48,8 +49,8 @@ epub::SegmentStatus FootnoteRange::Step(epub::SegmentReader& reader) noexcept {
       if (!block.found || block.atEnd) {
         return SegmentStatus::kDamaged;
       }
-      // A marked note ends when its container ends. A long paragraph
-      // that the importer split across blocks still belongs together.
+      // A marked note ends with its element. An unmarked note is one paragraph,
+      // which the importer may have cut into several blocks.
       do {
         const bool note = (block.breaking & epub::kBreakNote) != 0;
         if (end_ == first_) {
@@ -67,8 +68,8 @@ epub::SegmentStatus FootnoteRange::Step(epub::SegmentReader& reader) noexcept {
           return SegmentStatus::kMore;
         }
       } while (true);
-      // IDs within a marked container are ordinary anchors. Only
-      // unmarked note collections need the anchor scan.
+      // Ids inside a marked note do not start other notes. Only an unmarked
+      // list of notes needs the anchors.
       if (marked_ || !named_) {
         return SegmentStatus::kOk;
       }

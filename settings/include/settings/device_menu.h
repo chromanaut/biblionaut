@@ -14,86 +14,85 @@
 
 namespace bn::reader {
 
-// The device's settings (settings/device_settings.h) as a screen's menu offers
-// them:
+// Provides the rows and the lists of the device's settings for the menu of any
+// screen, and applies the reader's choices (docs/settings.md, The device's
+// settings in a menu):
 //
-//   Sleep screen      the book's cover, a band over the page, a plain page
-//   Light             on a device with a front light: a page with a slider for
-//                     its brightness, and one for its warmth where the light has
-//                     two colors
-//   Turn light on     on such a device: switches the light, on or off
-//   Vibration         on a device with a vibration motor: on, off
-//   Date and time     on a device with a clock: the local time to set
+//   Sleep screen      a list of the three sleep screens
+//   Light             if the device has a front light: a page with a slider for
+//                     its brightness, and a second slider for its warmth if
+//                     it has two colors
+//   Turn light on     if the device has a front light: switches it on or off
+//   Vibration         if the device has a vibration motor: a list of on and off
+//   Date and time     if the device has a clock: a list to set the local time
 //
-// It says what the rows, the lists under them and the light's page hold, and
-// what choosing does, so that every screen that offers these settings names them
-// alike and sets them in the same way. The screen has the menu itself. From its
-// own MenuSource, it passes on each question about a list that is one of these
-// (Has()). It may show the rows of kSettings as a list, or among its own rows.
-//
-// The light's page opens in the screen's page of controls. The screen passes it
-// what a press or an event did there (SetLight()), and calls SyncLight() where a
-// key may have switched the light.
+// The screen has the menu. Its ui::MenuSource forwards each call about a list
+// for which Has() is true. The screen can show the rows of kSettings as a list,
+// or among its own rows. The light's page opens in the screen's page of
+// controls, and the screen passes each change there to SetLight(). The screen
+// also calls SyncLight(), because a key can switch the light at any time.
 class DeviceMenu final {
  public:
-  // The lists. Those of the screen itself have smaller numbers.
+  // The lists. The screen must give its own lists smaller numbers.
+  // ClockMenu::List has the lists of Date and time.
   enum List : std::uint16_t {
     kSettings = 0x100,  // A row for each setting that the device has.
     kSleepScreens,
     kVibration,
   };
   static constexpr bool Has(std::uint16_t list) noexcept { return list >= kSettings; }
-  // The light's page of controls, whose number is likewise larger than those of
-  // the screen's own pages; and its title.
+  // The number and the title of the light's page of controls. The screen must
+  // give its own pages smaller numbers.
   static constexpr std::uint16_t kLightPage = 0x100;
   static constexpr std::string_view kLightTitle = "Light";
 
-  // The settings, the page of controls and the stream outlast it.
+  // The settings, the page of controls, and the stream must outlast this
+  // object.
   DeviceMenu(DeviceSettings& settings, ui::ControlSession& controls, core::TraceStream& stream) noexcept
       : settings_(settings), controls_(controls), stream_(stream) {}
 
-  // Tell the settings when the menu opens and when it enters a child list.
+  // Call these when the menu opens, and when the reader enters a list.
   void Open() noexcept { clockSet_ = false; }
   void Entered(std::uint16_t list) noexcept;
 
-  // What the lists hold (MenuSource). The screen gives kSettings a title itself.
-  // Every row has one line, with what is in force at its right
-  // (MenuSource::MenuSingleLine()).
+  // Return the contents of the lists, for the same functions of MenuSource. The
+  // screen must provide the title of kSettings. Every row has a single line,
+  // with the current value at its right (MenuSource::MenuSingleLine()).
   std::string Title(std::uint16_t list) const;
   std::size_t Count(std::uint16_t list) const noexcept;
   ui::MenuItem ItemAt(std::uint16_t list, std::size_t index) const noexcept;
   ui::MenuText TextAt(std::uint16_t list, std::size_t index) const;
-  // Whether kSettings has Date and time, which is then its last row. A screen
-  // that shows the settings among its own rows may put that one elsewhere.
+  // Returns whether kSettings has Date and time, which is then its last row. A
+  // screen that adds the rows to its own list can put that row elsewhere.
   bool HasClock() const noexcept { return Offers(Setting::kClock); }
-  // What select does with the mark on the item `mark`, for the hint over its
-  // button.
+  // Returns the hint over the select button while the mark is on item `mark`.
   std::string_view Verb(std::uint16_t list, std::size_t mark) const noexcept;
   // Applies a choice. Light opens its page. Only Set clock writes the time.
   ui::MenuAfter Choose(std::uint16_t list, std::size_t index) noexcept;
 
-  // Whether the page of controls open is the light's; and the text of its rows,
-  // and the light's position and warmth, while it is.
+  // Returns whether the light's page is open. The next three functions apply
+  // only while it is: they return the text of a row, and the positions of the
+  // sliders.
   bool LightOpen() const noexcept { return controls_.Shows(kLightPage); }
   ui::MenuText LightText(std::size_t row) const;
   std::uint8_t LightAt() const noexcept { return static_cast<std::uint8_t>(controls_.ValueAt(kBrightnessRow)); }
   std::uint8_t WarmthAt() const noexcept { return static_cast<std::uint8_t>(controls_.ValueAt(kWarmthRow)); }
-  // Adds to `line` what the light's page shows.
+  // Adds the values on the light's page to `line`, for the log.
   void AddLight(core::LogLine& line) const noexcept;
-  // Sets the light as its page says after `done`: at once, and for good where
-  // the reader has left the control there, which it logs.
+  // Applies `done`, a change on the light's page, to the light. If the change
+  // is settled, also keeps it in the settings, and logs it.
   void SetLight(const ui::ControlSession::Done& done) noexcept;
 
-  // Reads the light's level again, which a key may have changed, and moves the
-  // slider of its page if that is open. Returns whether what the rows or the
-  // page say has changed since. A screen calls it as it opens its menu, and
-  // while either is shown.
+  // Reads the light's level, which a key may have changed, and moves the slider
+  // if the light's page is open. Returns whether the screen must draw the rows
+  // or the page again. Call this when the menu opens, and while it shows
+  // either.
   bool SyncLight() noexcept;
 
  private:
   enum class Setting : std::uint8_t { kSleepScreen, kLight, kToggleLight, kVibration, kClock };
   enum LightRow : std::uint8_t { kBrightnessRow, kWarmthRow, kLightRows };
-  // The setting at `index` of those that the device has.
+  // Counts only the settings that the device has.
   Setting SettingAt(std::size_t index) const noexcept;
   bool Offers(Setting setting) const noexcept;
   void OpenLight() noexcept;
@@ -102,9 +101,8 @@ class DeviceMenu final {
   ui::ControlSession& controls_;
   core::TraceStream& stream_;
   ClockMenu clock_;
-  bool clockSet_ = false;
-  // The light's level, as the rows and the page say it.
-  std::uint16_t lightLevel_ = 0;
+  bool clockSet_ = false;         // Whether the reader has set the clock since the menu opened.
+  std::uint16_t lightLevel_ = 0;  // The light's level that the rows and the page show.
 };
 
 }  // namespace bn::reader

@@ -41,7 +41,7 @@ TEST(LicensePage, MakesTheRowOfEachIncludedProjectOpenItsListAndLeavesTheOthersA
       const bn::ui::MenuItem item = page.AboutItemAt(device, index);
       const bn::ui::MenuText plainText = bn::reader::AboutTextAt(device, index);
       const bn::ui::MenuText text = page.AboutTextAt(device, index);
-      // Its lines, its heading and its words are the plain row's.
+      // The rest of the row is the same as the plain row.
       EXPECT_EQ(item.second, plain.second) << index;
       EXPECT_EQ(item.third, plain.third) << index;
       EXPECT_EQ(item.heading, plain.heading) << index;
@@ -71,12 +71,12 @@ TEST(LicensePage, ShowsTheTextOfTheListThatAPressEnteredUntilTheMenuShowsAnother
   EXPECT_EQ(page.Title(), "");
   EXPECT_EQ(page.Lines(), 0U);
   EXPECT_EQ(page.LineAt(0), "");
-  // The first credit's list, and then a press that leaves the menu on it.
+  // A press enters the list of the first credit, and another stays in it.
   page.Follow(kFirst, true);
   EXPECT_EQ(page.Title(), Acknowledgements()[0].name);
   page.Follow(kFirst, false);
   EXPECT_EQ(page.Title(), Acknowledgements()[0].name);
-  // No lines until a screen has it break the text for a page.
+  // The text has no lines before Prepare().
   EXPECT_EQ(page.Lines(), 0U);
   EXPECT_FALSE(page.Cut());
   page.Follow(std::uint16_t{kFirst + 1}, true);
@@ -87,7 +87,7 @@ TEST(LicensePage, ShowsTheTextOfTheListThatAPressEnteredUntilTheMenuShowsAnother
   page.Follow(kFirst, true);
   page.Follow(std::nullopt, false);
   EXPECT_EQ(page.Title(), "");
-  // A list of its own that no press entered shows nothing.
+  // No press entered this list, so it shows nothing.
   page.Follow(kFirst, false);
   EXPECT_EQ(page.Title(), "");
 }

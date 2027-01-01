@@ -17,21 +17,22 @@
 
 namespace bn::reader {
 
-// The Settings and Stats tabs share a screen beside the library: the device's
-// settings, which are the same for every book, with About, and the reading
-// statistics. It has the panel while it shows, and draws at the screen
-// switcher's desk (docs/screens.md).
+// The screen of the Settings and Stats tabs. docs/screens.md (The settings
+// beside the library) describes it.
 //
-// Stats saves each change before reporting success. Settings writes the choice
-// while the panel refreshes to show it. A slider can take many values
-// on the light's page, so it writes those once the reader has left that page. The
-// switcher saves whatever is not saved yet before the device sleeps.
+// The screen switcher creates this object when the reader opens one of the
+// tabs. It calls Enter() once, and then Tick() in each turn of the loop until
+// Done().
 //
-// The switcher makes one each time the reader comes here, and deletes it
-// afterward.
+// The screen saves a setting while the panel refreshes to show it. It saves the
+// light's sliders only when the reader leaves their page, because the reader
+// can move them many times. Before the device sleeps, the switcher saves any
+// setting that the screen has not saved.
+// LibraryStats saves its own changes.
 class SettingsScreen final {
  public:
-  // All of them, and what `about` points to, outlast it. The desk has started.
+  // All of these, and everything that `about` points to, must outlast this
+  // object. The desk must have started.
   SettingsScreen(ui::Desk& desk, SettingsSession& settings, const AboutDevice& about, core::Clock& clock,
                  core::TraceStream& stream) noexcept
       : desk_(desk),
@@ -44,7 +45,7 @@ class SettingsScreen final {
   SettingsScreen& operator=(const SettingsScreen&) = delete;
   ~SettingsScreen() = default;
 
-  // Call once, when the desk is free. The mark begins on the first setting.
+  // Call this once, when the desk is free. The mark begins on the first row.
   void Enter(std::uint16_t margin, bool hints, LibraryTab tab = LibraryTab::kSettings,
              LibraryStats stats = {}) noexcept;
   void OnInput(const core::InputEvent& event) noexcept;
@@ -55,19 +56,22 @@ class SettingsScreen final {
   bool Idle() const noexcept;
   bool WorkWaiting() const noexcept;
 
-  // Once Done(), the desk is free, and the switcher changes tabs.
+  // Returns whether the reader has left the screen. The desk is then free.
   bool Done() const noexcept { return done_; }
+  // Returns the tab that the reader chose, or kLibrary if the menu closed.
   LibraryTab TabAsked() const noexcept { return tabAsked_; }
-  // Presses after the one that left belong to the next tab.
+  // Returns the next press that came after the reader left, for the next
+  // screen.
   std::optional<core::InputEvent> NextInput() noexcept { return input_.NextInput(); }
   const ui::ControlMenu& Menu() const noexcept { return menu_.Shown(); }
 
  private:
-  // Whether a choice is to be written to the card.
+  // Returns whether the screen must save a choice now. It waits while the
+  // light's page is open.
   bool SaveDue() const noexcept { return menu_.ChoiceMade() && !menu_.Shown().PageOpen(); }
   void Save() noexcept;
   void Draw() noexcept;
-  // Acts on the presses that wait, and draws the menu once for all of them.
+  // Acts on the presses in the queue, and draws the menu once for all of them.
   void TakePresses() noexcept;
 
   ui::Desk& desk_;

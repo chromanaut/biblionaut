@@ -59,13 +59,13 @@ using bn::reader::ListedBook;
 using bn::ui::RowPicture;
 using bn::ui::RowPictureSize;
 
-// A panel in place of the fixture's own, which has room for a few rows.
+// The viewer's fixture with a panel of another size.
 struct SizedDevice : bn::test::viewer::Fixture {
   explicit SizedDevice(bn::core::DisplaySize size) { display.Resize(size); }
 };
 
 constexpr bn::core::DisplaySize kSmallPanel{.width = 240, .height = 400};
-// An X4's, which has room for the open book and several others.
+// The X4's panel, on which the open book and several others fit.
 constexpr bn::core::DisplaySize kTallPanel{.width = 480, .height = 800};
 
 struct Library {
@@ -77,8 +77,8 @@ struct Library {
 
   void Put(const std::string& book) { device.storage.Put("/books/" + book, {1}); }
 
-  // Books on the card, whose names come in no order, up to `count` with the
-  // two that the card has already; returns the names of all, in order.
+  // Adds books with random names until the card has `count` books. Returns all
+  // the names, sorted.
   std::vector<std::string> PutMany(std::size_t count) {
     // NOLINTNEXTLINE(bugprone-random-generator-seed): the same books every run, so that a failure can be found again.
     std::mt19937 random(20261218);
@@ -100,8 +100,8 @@ struct Library {
     screen.OnInput({.button = button, .kind = InputEventKind::kRelease});
   }
 
-  // Runs a turn, with the panel's refresh done. Where nothing is waiting to be
-  // done, the application pauses after it.
+  // Finishes the panel's refresh, and then runs a turn. If no work is waiting,
+  // the clock advances by the application's pause.
   void Turn() {
     device.display.busy = false;
     screen.Tick();
@@ -110,8 +110,7 @@ struct Library {
     }
   }
 
-  // Runs turns until the library has nothing to do. Each turn lists at most
-  // sixteen entries of the folder.
+  // Runs turns until the library is idle, done, or asleep.
   void Settle() {
     for (int turn = 0; turn < 50000; ++turn) {
       Turn();
@@ -123,7 +122,7 @@ struct Library {
     FAIL() << "library did not settle";
   }
 
-  // The labels of the rows on the page shown.
+  // Returns the labels of the rows on the page shown.
   std::vector<std::string> Rows() const {
     std::vector<std::string> rows;
     const bn::ui::Menu::Page page = screen.List().ShownPage();
@@ -141,7 +140,7 @@ struct Library {
   std::vector<std::string> books{"Emma.epub", "Persuasion.EPUB"};
 };
 
-// The labels of the books `names` from `first`, `count` of them.
+// Returns the labels of `count` books of `names`, from `first`.
 std::vector<std::string> Labels(const std::vector<std::string>& names, std::size_t first, std::size_t count) {
   std::vector<std::string> labels;
   for (std::size_t index = first; index < first + count && index < names.size(); ++index) {
@@ -150,8 +149,8 @@ std::vector<std::string> Labels(const std::vector<std::string>& names, std::size
   return labels;
 }
 
-// How many lines of black ink run across the whole page: the line under the
-// title and, where a row is marked, the top and the bottom of its outline.
+// Returns how many black lines are as wide as the page: the line under the
+// title and, if a row has the mark, the top and the bottom of its outline.
 std::size_t WideLines(const Library& library) {
   std::size_t wide = 0;
   for (const bn::ui::GlyphPanel::Placed& placed : library.desk.panel.Glyphs()) {
@@ -186,7 +185,7 @@ TEST(LibraryScreen, ShowsTheTitleAuthorAndShareOfABookThatHasBeenOpened) {
   Library library;
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
   static_cast<void>(library.shelf.BeginOpen("Persuasion.EPUB"));
-  // Its bundle was made on a computer, which recorded a time of its own.
+  // The bundle was made on a computer, so its time differs from the listing's.
   library.screen.Index().SetOpen({.name = "Persuasion.EPUB",
                                   .epub = {.bytes = 1, .modified = 1000},
                                   .row = {.known = true,
@@ -210,7 +209,7 @@ TEST(LibraryScreen, ShowsTheTitleAuthorAndShareOfABookThatHasBeenOpened) {
   EXPECT_EQ(row(1).percent, std::nullopt);
   EXPECT_FALSE(library.screen.Index().SaveDue());
 
-  // A library that enters later, without the book open, reads it from the card.
+  // At a later visit without an open book, the row comes from the card.
   library.screen.Index().ForgetOpen();
   library.screen.Enter(false, 8, true);
   library.Settle();
@@ -244,8 +243,8 @@ TEST(LibraryScreen, GivesOnlyTheOpenBooksRowRoomForItsPartAndABarWhateverIsKnown
   }
 }
 
-// The headings of the first `count` rows, each with its detail, and nothing for
-// a row without one.
+// Returns the heading and its detail for each of the first `count` rows, or an
+// empty text for a row without a heading.
 std::vector<std::string> Headings(const Library& library, std::size_t count) {
   std::vector<std::string> headings;
   const bn::ui::MenuSource& list = library.screen.List().Source();
@@ -263,26 +262,26 @@ TEST(LibraryScreen, PutsTheOpenBookUnderAHeadingOfItsOwn) {
   static_cast<void>(library.shelf.BeginOpen("Persuasion.EPUB"));
   library.screen.Enter(true, 8, true);
   library.Settle();
-  // The row of the open book is higher than the others, so this small page has
-  // no room for the third.
+  // The open book's row is higher than the others, so the third row does not
+  // fit on this small page.
   EXPECT_EQ(library.Rows(), (std::vector<std::string>{"Persuasion", "Emma"}));
   EXPECT_EQ(Headings(library, 3), (std::vector<std::string>{"Continue: 3 books", "All books: Recent first", ""}));
   EXPECT_TRUE(library.screen.List().Source().MenuItemAt(0, 0).current);
   EXPECT_FALSE(library.screen.List().Source().MenuItemAt(0, 1).current);
 
-  // Without an open book, there is nothing to go on with.
+  // Without an open book, the list has no headings.
   library.screen.Enter(false, 8, true);
   library.Settle();
   EXPECT_EQ(library.Rows(), (std::vector<std::string>{"Emma", "Persuasion", "Zuleika"}));
   EXPECT_EQ(Headings(library, 3), (std::vector<std::string>{"", "", ""}));
 
-  // Nor where its EPUB has gone.
+  // The list also has no headings if the open book's EPUB is gone.
   ASSERT_EQ(library.device.storage.Remove("/books/Persuasion.EPUB"), bn::core::StorageStatus::kOk);
   library.screen.Enter(true, 8, true);
   library.Settle();
   EXPECT_EQ(Headings(library, 2), (std::vector<std::string>{"", ""}));
 
-  // A card of one book has no others.
+  // With only one book on the card, there is no second heading.
   ASSERT_EQ(library.device.storage.Remove("/books/Emma.epub"), bn::core::StorageStatus::kOk);
   static_cast<void>(library.shelf.BeginOpen("Zuleika.epub"));
   library.screen.Enter(true, 8, true);
@@ -306,13 +305,14 @@ TEST(LibraryScreen, ShowsTheBookReadLastAsTheOpenBookWhereTheShelfHasNoneOpen) {
     library.Press(button);
     library.Settle();
     ASSERT_TRUE(library.screen.Done());
-    // Back names no book: the switcher knows which one it leads to.
+    // For Back, Chosen() returns nothing, and the screen switcher opens the
+    // last book.
     EXPECT_EQ(library.screen.Chosen(),
               button == Button::kConfirm ? std::optional<std::string_view>("Zuleika.epub") : std::nullopt);
   }
 }
 
-// Leaves `book` for the library, which records it as the one read last.
+// Simulates a reader who leaves `book` for the library.
 void ReadAndLeave(Library& library, const std::string& book) {
   static_cast<void>(library.shelf.BeginOpen(book));
   library.screen.Index().SetOpen({.name = book,
@@ -328,7 +328,7 @@ TEST(LibraryScreen, ListsTheBooksReadLastBeforeTheOthersOnEveryPage) {
   Library library;
   const std::vector<std::string> names = library.PutMany(100);
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
-  // More of them than a listing keeps, and the first of them again.
+  // Read more books than a listing holds, and then the first of them again.
   std::vector<std::string> order;
   for (std::size_t read = 0; read < 41; ++read) {
     const std::string& book = names[((read % 40) * 7) % names.size()];
@@ -345,7 +345,7 @@ TEST(LibraryScreen, ListsTheBooksReadLastBeforeTheOthersOnEveryPage) {
     }
   }
 
-  // Forward through every page, and back.
+  // Turn forward through every page, and then back.
   const std::size_t pages = library.screen.List().ShownPage().pages;
   ASSERT_GT(pages, 4U);
   for (const Button button : {Button::kRight, Button::kLeft}) {
@@ -362,7 +362,7 @@ TEST(LibraryScreen, ListsTheBooksReadLastBeforeTheOthersOnEveryPage) {
   }
   EXPECT_LE(library.screen.Listings(), 2 * pages);
 
-  // Without an open book, the one read last still comes first.
+  // Without an open book, the book read last is still first.
   library.screen.Index().ForgetOpen();
   library.screen.Enter(false, 8, false);
   library.Settle();
@@ -391,7 +391,8 @@ TEST(LibraryScreen, DrawsItsFirstPageAfterOnePassOverTheIndexAndAReadForEachOthe
   }
   const std::size_t rows = library.Rows().size();
   EXPECT_EQ(library.Rows().front(), Labels(names, 39, 1).front());
-  // Five reads of eight records, and one for each row but the open book's.
+  // The pass takes five reads of eight records, and each row except the open
+  // book's takes one.
   EXPECT_EQ(library.device.storage.reads.size(), 5 + rows - 1);
 }
 
@@ -442,7 +443,7 @@ TEST(LibraryScreen, ShowsTheTitlesOfBooksNeverOpenedInItsFirstDrawing) {
   EXPECT_TRUE(library.device.Said("library: read 2 titles in"));
   EXPECT_EQ(library.device.storage.OpenCount(), 0);
 
-  // The index has both, so another visit opens neither book.
+  // The index now has both books, so another visit opens no EPUB.
   library.screen.Index().ForgetOpen();
   library.device.storage.reads.clear();
   library.screen.Enter(false, 8, true);
@@ -470,7 +471,7 @@ TEST(LibraryScreen, ReadsTheTitleAgainWhereAnotherEpubHasTakenABooksPlace) {
   ASSERT_EQ(row(0).label, "Emma");
   ASSERT_EQ(row(1).label, "Persuasion") << "its file is no EPUB";
 
-  // The second was a damaged copy.
+  // Until now, the second file was damaged.
   storage.Put("/books/Emma.epub", bn::test::EpubNamed("Emma, Annotated", "Another Editor"));
   storage.Put("/books/Persuasion.EPUB", bn::test::EpubNamed("Persuasion, a Novel", "Jane Austen"));
   const std::size_t refreshes = library.device.display.Count(Op::kRefresh);
@@ -489,8 +490,7 @@ TEST(LibraryScreen, ReadsTheTitleAgainWhereAnotherEpubHasTakenABooksPlace) {
                                   [](const auto& read) { return read.path == bn::reader::LibraryIndex::kPath; }));
 }
 
-// A library of 40 books that each name a title, on a card where every read
-// takes `readUs`.
+// A card with 40 books that have titles. Each read takes `readUs`.
 struct TitledLibrary : Library {
   explicit TitledLibrary(std::uint64_t readUs, bn::core::DisplaySize panel = kSmallPanel)
       : Library(panel), names(PutMany(40)) {
@@ -515,7 +515,7 @@ TEST(LibraryScreen, DrawsThePageOnceMoreWhereItsTitlesTakeLong) {
   TitledLibrary library(70'000);
   library.screen.Enter(false, 8, true);
   auto& display = library.device.display;
-  // Until the first page is on the panel.
+  // Run until the library begins to show its first page.
   for (int turn = 0; turn < 1000 && display.Count(Op::kRefresh) == 0; ++turn) {
     library.screen.Tick();
   }
@@ -525,15 +525,16 @@ TEST(LibraryScreen, DrawsThePageOnceMoreWhereItsTitlesTakeLong) {
   EXPECT_EQ(first.front(), library.Titles(0, 1).front()) << "it waited for some";
   EXPECT_EQ(first.back(), Labels(library.names, rows - 1, 1).front()) << "and not for all";
 
-  // It reads the others while the panel refreshes, and draws them together.
+  // The library reads the other titles while the panel refreshes, and draws
+  // them together.
   for (int turn = 0; turn < 1000 && library.Rows() != library.Titles(0, rows); ++turn) {
     library.screen.Tick();
   }
   EXPECT_EQ(library.Rows(), library.Titles(0, rows));
   EXPECT_EQ(display.Count(Op::kRefresh), 1U);
 
-  // The page does not wait for the titles of the books that it does not show, nor
-  // for the pause that covers wait for.
+  // The second drawing does not wait for the titles of books on other pages, or
+  // for kCoverPauseUs.
   const std::uint64_t known = library.device.clock.now;
   for (int turn = 0; turn < 1000 && display.Count(Op::kRefresh) == 1; ++turn) {
     display.busy = false;
@@ -575,8 +576,8 @@ TEST(LibraryScreen, DrawsThePageBeforeReadingAheadAndYieldsBetweenBackgroundBook
     }
   };
   library.screen.Enter(false, 8, true);
-  // Stop when the library has drawn the rows. While the panel refreshes
-  // them, a turn can already read ahead.
+  // Stop as soon as the library has drawn the rows, because it can read ahead
+  // while the panel refreshes.
   for (int turn = 0; turn < 100 && library.screen.Spots().parts.rows[0].bottom == 0; ++turn) {
     library.Turn();
   }
@@ -647,8 +648,8 @@ TEST(LibraryScreen, CanSleepBetweenASlowLastReadAndSavingTheTitle) {
   for (const bool sleep : {false, true}) {
     Library library;
     auto& storage = library.device.storage;
-    // A damaged archive ends the title search on its first read. The library
-    // normally saves an empty title so that it need not try again.
+    // TitleReader rejects a damaged EPUB after its first read. The library then
+    // normally saves an empty title, so that it does not try again.
     storage.Put("/books/Emma.epub", std::vector<std::uint8_t>(512));
     ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
     library.screen.Enter(false, 8, true);
@@ -698,8 +699,9 @@ TEST(LibraryScreen, TakesAPressAndSleepBeforeItReadsMoreTitles) {
   }
 }
 
-// A card of forty books with titles, and the open book, whose EPUB has a cover
-// `width` by `height`. Each read of an EPUB takes `readUs`.
+// A card with 40 books that have titles, and an open book. If `cover` is true,
+// the open book has a cover of `width` by `height` pixels. Each read of an EPUB
+// takes `readUs`.
 struct CoverLibrary : TitledLibrary {
   explicit CoverLibrary(std::uint64_t readUs, bool cover = true, std::uint32_t width = 200, std::uint32_t height = 300,
                         bn::core::DisplaySize panel = kSmallPanel)
@@ -722,7 +724,7 @@ struct CoverLibrary : TitledLibrary {
       }
     };
   }
-  // Comes to the library from the open book, as the screen switcher does.
+  // Enters the library from the open book, as the screen switcher does.
   void Visit() { Visit(pictures); }
   void Visit(bn::reader::PagePictures& with) {
     opened.clear();
@@ -733,8 +735,8 @@ struct CoverLibrary : TitledLibrary {
     screen.Covers().UseOpen(bundle, kOpen);
     screen.Enter(true, 8, true);
   }
-  // Gives the first `count` of the other books a cover and a bundle, and has the
-  // library record each as opened.
+  // Gives the first `count` of the other books a cover, a bundle, and a record
+  // that the reader has opened them.
   void OpenedBefore(std::size_t count) {
     const std::vector<bn::test::PictureFile> files = {
         {.name = "OEBPS/cover.png", .bytes = bn::test::viewer::LevelsPng(200, 300), .cover = true}};
@@ -754,8 +756,8 @@ struct CoverLibrary : TitledLibrary {
     }
     ASSERT_FALSE(screen.Index().SaveDue());
   }
-  // Runs turns, each refresh of the panel done at once, until the library has
-  // begun `count` refreshes.
+  // Runs turns until the library has begun `count` refreshes. Each refresh ends
+  // before the next turn.
   void UntilRefreshes(std::size_t count) {
     for (int turn = 0; turn < 10'000 && device.display.Count(bn::test::FakeDisplay::Op::kRefresh) < count; ++turn) {
       Turn();
@@ -763,8 +765,8 @@ struct CoverLibrary : TitledLibrary {
     EXPECT_EQ(device.display.Count(bn::test::FakeDisplay::Op::kRefresh), count);
   }
   std::size_t Refreshes() const { return device.display.Count(bn::test::FakeDisplay::Op::kRefresh); }
-  // Runs turns, each refresh of the panel done at once, until the application would
-  // pause: nothing is to be done but wait.
+  // Runs turns until no work is waiting, so that the application would pause.
+  // Each refresh ends before the next turn.
   void UntilRest() {
     for (int turn = 0; turn < 10'000; ++turn) {
       device.display.busy = false;
@@ -775,13 +777,16 @@ struct CoverLibrary : TitledLibrary {
     }
     FAIL() << "never at rest";
   }
-  // The size of the open book's cover, once it is ready, or empty.
+  // Returns the size of the open book's cover, or an empty size if it is not
+  // ready.
   RowPictureSize Size() const { return screen.Covers().Picture(0).value_or(RowPicture{}).size; }
-  // The picture in a row, of the whole list, as it was last drawn.
+  // Returns the picture of a row in the last drawing. `row` counts from the
+  // start of the list.
   std::optional<RowPicture> Shown(std::size_t row = 0) const {
     return screen.List().Source().MenuTextAt(0, row).picture;
   }
-  // How many rows show a cover, and how many an empty frame, as last drawn.
+  // These return how many rows had a cover, or an empty frame, in the last
+  // drawing.
   std::size_t CoversShown() const {
     return CountShown([](const RowPicture& picture) { return !picture.size.Empty(); });
   }
@@ -809,14 +814,14 @@ struct CoverLibrary : TitledLibrary {
   std::vector<std::string> opened;  // The EPUBs read, one after another.
 };
 
-// The same on a panel with room for several books, of which the first `count` after
-// the open one have been opened.
+// A CoverLibrary with an X4's panel. The reader has opened the first `count` of
+// the other books.
 struct CoversLibrary : CoverLibrary {
   explicit CoversLibrary(std::size_t count) : CoverLibrary(0, true, 200, 300, kTallPanel) { OpenedBefore(count); }
 };
 
-// The same where the first `count` of the other books have a cover and have never
-// been opened, with no book open.
+// A CoverLibrary with an X4's panel. The first `count` of the other books have
+// a cover, and the reader has never opened them.
 struct NewCoversLibrary : CoverLibrary {
   explicit NewCoversLibrary(std::size_t count) : CoverLibrary(0, true, 200, 300, kTallPanel) {
     const std::vector<bn::test::PictureFile> files = {
@@ -835,7 +840,7 @@ constexpr std::optional<RowPicture> kFrame = RowPicture{};
 
 TEST(LibraryScreen, ShowsTheCoversOfBooksNeverOpenedOnEachPage) {
   using Op = bn::test::FakeDisplay::Op;
-  constexpr std::size_t kCovers = 22;  // Those of two pages and part of the third.
+  constexpr std::size_t kCovers = 22;  // Enough for two pages and part of the third.
   NewCoversLibrary library(kCovers);
   for (int visit = 0; visit < 2; ++visit) {
     SCOPED_TRACE(visit);
@@ -916,7 +921,8 @@ TEST(LibraryScreen, YieldsWhileTheCoverWorkerIsBusyAndCanCancelOrCollectIt) {
       library.Turn();
     }
     ASSERT_TRUE(covers.Searching());
-    // Give the open row enough room to cross the worker's pixel threshold.
+    // DitherJobs rejects a small picture, so make the open book's cover large
+    // enough.
     covers.Begin({.books = library.shelf.Listed(),
                   .rows = library.screen.Index().Rows(),
                   .openFirst = true,
@@ -974,8 +980,8 @@ TEST(LibraryScreen, ShowsAFrameUntilTheOpenBooksCoverIsMadeAndDrawsThePageOnceMo
   EXPECT_EQ(display.Count(Op::kRefresh), 2U);
   EXPECT_FALSE(library.screen.Index().SaveDue());
 
-  // The next visit finds it on the card. The frame comes first again, because the
-  // panel showed something else in the cover's place.
+  // At the next visit, the cover is in the cache, but the first drawing still
+  // has an empty frame.
   library.Visit();
   library.UntilRefreshes(3);
   EXPECT_EQ(library.Shown(), kFrame);
@@ -1030,7 +1036,7 @@ TEST(LibraryScreen, DrawsTheFrameBeforeTheCoverWhereverThePanelShowedSomethingEl
   ASSERT_FALSE(cover.size.Empty());
   ASSERT_EQ(library.Shown(), cover);
 
-  // Over the rows of another page.
+  // The panel showed the rows of another page.
   library.Press(Button::kRight);
   library.Settle();
   std::size_t before = refreshes();
@@ -1041,7 +1047,8 @@ TEST(LibraryScreen, DrawsTheFrameBeforeTheCoverWhereverThePanelShowedSomethingEl
   EXPECT_EQ(library.Shown(), cover);
   EXPECT_EQ(refreshes(), before + 2);
 
-  // A press that comes before the second drawing brings the cover itself.
+  // If a press moves the mark before the second drawing, the library draws the
+  // cover together with the moved mark.
   library.Press(Button::kRight);
   library.Settle();
   before = refreshes();
@@ -1054,14 +1061,14 @@ TEST(LibraryScreen, DrawsTheFrameBeforeTheCoverWhereverThePanelShowedSomethingEl
   library.Settle();
   EXPECT_EQ(refreshes(), before + 2);
 
-  // The mark moves on a page that has the cover, which stays.
+  // If the mark moves on a page that shows the cover, the cover stays.
   library.Press(Button::kUp);
   library.UntilRefreshes(before + 3);
   EXPECT_EQ(library.Shown(), cover);
   library.Settle();
   EXPECT_EQ(refreshes(), before + 3);
 
-  // A panel that starts again.
+  // The panel has failed and started again.
   library.device.display.failWrites = true;
   library.Press(Button::kDown);
   for (int turn = 0; turn < 1000 && !library.device.Said("library: the panel failed"); ++turn) {
@@ -1087,7 +1094,7 @@ TEST(LibraryScreen, DrawsThePageBeforeItMakesACoverThatTheCacheHasLost) {
     library.Settle();
     const RowPictureSize size = library.Size();
     ASSERT_FALSE(size.Empty());
-    // Page pictures have taken the cover's place, and the device has started again.
+    // The cache is lost, and the device has restarted.
     std::erase_if(library.device.storage.entries, [](const auto& entry) { return entry.first.starts_with("/cache/"); });
     bn::reader::PagePictures fresh(library.device.storage, library.device.clock, "/cache", 4, 240);
     fresh.Book(library.bundle, CoverLibrary::kOpen);
@@ -1111,7 +1118,7 @@ TEST(LibraryScreen, DrawsTheFramesFirstWhereTheCoversAreReadyBeforeThePanelIs) {
   library.Visit();
   library.Settle();
   std::size_t before = library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh);
-  // The panel still draws the menu as the library enters again.
+  // The library enters while the panel still refreshes to show a menu.
   library.desk.drawer.DrawBand("The menu", library.desk.panel, 8);
   library.desk.panel.Show(bn::ui::GlyphPanel::Change::kTurn);
   ++before;
@@ -1140,7 +1147,7 @@ TEST(LibraryScreen, MakesTheCoverAfterThePanelFailedAndStartedAgain) {
   library.Visit();
   library.UntilRefreshes(1);
   ASSERT_EQ(library.Shown(), kFrame);
-  // The panel fails as the page is drawn again for a press.
+  // The panel fails at the drawing for a press.
   library.device.display.failWrites = true;
   library.Press(Button::kDown);
   for (int turn = 0; turn < 1000 && !library.device.Said("library: the panel failed"); ++turn) {
@@ -1179,7 +1186,8 @@ TEST(LibraryScreen, GivesUpACoverForAPressOrSleepAndMakesItWhenItNextShowsTheRow
     EXPECT_FALSE(library.screen.Covers().Working());
     EXPECT_FALSE(library.pictures.Any());
     EXPECT_EQ(library.device.storage.OpenCount(), 1) << "the bundle alone";
-    // The mark's move leaves the page as it is, so its cover goes on.
+    // Moving the mark does not change the page, so the library still makes the
+    // cover.
     EXPECT_EQ(library.device.Said("library: made 1 cover"), then == Then::kMark);
     EXPECT_EQ(library.screen.Resting(), then == Then::kSleep);
     EXPECT_EQ(library.screen.Done(), then == Then::kChoose);
@@ -1189,7 +1197,7 @@ TEST(LibraryScreen, GivesUpACoverForAPressOrSleepAndMakesItWhenItNextShowsTheRow
       EXPECT_TRUE(library.device.Said("library: made 1 cover"));
       const RowPictureSize size = library.Size();
       EXPECT_EQ(library.Shown(), (RowPicture{.at = 0, .size = size}));
-      // Once it is made, turning the pages finds it on the card.
+      // At later visits to the page, the cover is in the cache.
       library.opened.clear();
       library.device.storage.reads.clear();
       library.Press(Button::kRight);
@@ -1216,7 +1224,8 @@ TEST(LibraryScreen, ShowsTheCoversOfThePagesOpenedBooksTogether) {
         library.screen.Enter(false, 8, true);
       }
     };
-    // Made at the first visit, and found on the card at the second.
+    // The library makes the covers at the first visit, and finds them in the
+    // cache at the second.
     const std::size_t covers = open ? 3 : 2;
     for (int time = 0; time < 2; ++time) {
       SCOPED_TRACE(time);
@@ -1231,7 +1240,7 @@ TEST(LibraryScreen, ShowsTheCoversOfThePagesOpenedBooksTogether) {
       EXPECT_EQ(library.FramesShown(), 0U);
       EXPECT_EQ(library.Rows(), rows);
       EXPECT_EQ(library.device.display.Count(Op::kRefresh), before + 2) << "one refresh brings them all";
-      // The last row's book is new, and keeps the room.
+      // The book in the last row is new, so the row has only a blank space.
       EXPECT_EQ(library.Shown(library.screen.List().ShownPage().count - 1), (RowPicture{.blank = true}));
     }
     EXPECT_EQ(library.device.storage.OpenCount(), 1) << "the open book's bundle";
@@ -1244,8 +1253,8 @@ TEST(LibraryScreen, ShowsEachPagesCoversInItsOwnRowsAfterTheirFrames) {
   CoversLibrary library(kOpened);
   library.Visit();
   library.Settle();
-  // Forward to the third page, where only some of the books have been opened, and
-  // back.
+  // Turn forward to the third page, where the reader has opened only some of
+  // the books, and then back.
   for (const Button button : {Button::kRight, Button::kRight, Button::kLeft, Button::kLeft}) {
     const std::size_t before = library.device.display.Count(Op::kRefresh);
     library.Press(button);
@@ -1266,7 +1275,7 @@ TEST(LibraryScreen, ShowsEachPagesCoversInItsOwnRowsAfterTheirFrames) {
 }
 
 TEST(LibraryScreen, ShowsTheCoversThatAreReadyWhileOthersTakeLong) {
-  // How long each cover takes to make, at least: both are longer than the pause.
+  // The least time to make a cover. Both values are longer than kCoverPauseUs.
   for (const std::uint64_t each : {2'000'000U, 1'000'000U}) {
     SCOPED_TRACE(each);
     CoversLibrary library(6);
@@ -1294,8 +1303,8 @@ TEST(LibraryScreen, ShowsTheCoversThatAreReadyWhileOthersTakeLong) {
     }
     const std::size_t covers = library.CoversShown();
     ASSERT_EQ(covers, 7U) << library.device.AllLines();
-    // The frames first; then more covers each time, those of about three seconds
-    // together, and not each by itself.
+    // The first drawing has only frames. Each later drawing adds all the covers
+    // made in about kCoverShowUs, not one cover at a time.
     ASSERT_GE(shown.size(), 3U);
     EXPECT_LE(shown.size(), 2 + ((covers * each) / LibraryScreen::kCoverShowUs));
     EXPECT_EQ(shown.front(), 0U);
@@ -1304,8 +1313,8 @@ TEST(LibraryScreen, ShowsTheCoversThatAreReadyWhileOthersTakeLong) {
   }
 }
 
-// Longer than the few turns that a press takes here, whose clock advances a little
-// each time it is read.
+// Longer than the few turns that the library needs to handle a press. The test
+// clock advances a little at each reading.
 constexpr std::uint64_t kFewTurnsUs = 50'000;
 
 TEST(LibraryScreen, DrawsTheCoversOnlyOnceThePageHasBeenShownForAWhile) {
@@ -1376,7 +1385,7 @@ TEST(LibraryScreen, ActsAtOnceOnAPressOrSleepThatComesBeforeTheCovers) {
                     : then == Then::kChoose ? Button::kConfirm
                                             : Button::kBack);
     }
-    // The time for the covers comes before the library has acted on it.
+    // kCoverPauseUs ends before the library has acted on the press.
     library.device.clock.now += kFewTurnsUs;
     const std::uint64_t pressed = library.device.clock.now;
     if (then == Then::kChoose || then == Then::kBack) {
@@ -1409,7 +1418,8 @@ TEST(LibraryScreen, TurnsQuicklyThroughPagesOfCoversWithARefreshForEach) {
   CoversLibrary library(40);
   library.Visit();
   library.Settle();
-  // A press each time the panel has shown a page for a little less than the pause.
+  // Press a button each time the panel has shown a page for a little less than
+  // kCoverPauseUs.
   const std::size_t before = library.Refreshes();
   const std::size_t rows = library.screen.List().ShownPage().count;
   std::size_t pages = 0;
@@ -1433,7 +1443,8 @@ TEST(LibraryScreen, ShowsCoversWithFastRefreshesThatDoNotHastenAHalfOne) {
   CoversLibrary library(40);
   library.Visit();
   library.Settle();
-  // Each page and then its covers.
+  // For each page, the library refreshes the panel twice: for the page, and for
+  // its covers.
   std::size_t from = library.device.display.calls.size();
   std::vector<bool> halves;
   for (std::uint32_t page = 0; page < 2 * bn::ui::GlyphPanel::kHalfEvery; ++page) {
@@ -1464,7 +1475,8 @@ TEST(LibraryScreen, KeepsTheTextOfEachPageOnOneLineWhetherItsBooksHaveCoversOrNo
   for (std::size_t row = 2; row < rows; ++row) {
     EXPECT_EQ(library.Shown(row), (RowPicture{.blank = true})) << row;
   }
-  // No book of the next page has been opened, so its rows keep no room.
+  // No book on the next page has been opened, so its rows have no space for a
+  // cover.
   library.Press(Button::kRight);
   library.Settle();
   const bn::ui::Menu::Page page = library.screen.List().ShownPage();
@@ -1475,7 +1487,7 @@ TEST(LibraryScreen, KeepsTheTextOfEachPageOnOneLineWhetherItsBooksHaveCoversOrNo
 }
 
 TEST(LibraryScreen, GivesUpTheCoversOfAPageForTheNextAtAnyStep) {
-  // A press of the button for the next page, after each number of turns.
+  // Turn the page after each possible number of turns.
   CoversLibrary library(3);
   bool settled = false;
   for (int turns = 0; !settled; ++turns) {
@@ -1506,7 +1518,8 @@ TEST(LibraryScreen, DrawsTheNoteOnceWhereTheNextPageOfCoversCannotBeListed) {
   library.Visit();
   library.Settle();
   ASSERT_EQ(library.CoversShown(), 4U);
-  // The last page is past the names that the library holds.
+  // The library does not hold the names on the last page, so it must list the
+  // folder.
   library.device.storage.failListing = true;
   const std::size_t before = library.device.display.Count(bn::test::FakeDisplay::Op::kRefresh);
   library.Press(Button::kLeft);
@@ -1559,7 +1572,7 @@ TEST(LibraryScreen, SaysThatABookIsFinishedOnlyWhereItsShareIsExact) {
   EXPECT_EQ(list.MenuTextAt(0, 1).value, "~100%");
   EXPECT_EQ(list.MenuTextAt(0, 2).value, "0%");
   EXPECT_EQ(list.MenuTextAt(0, 3).value, "");
-  EXPECT_EQ(list.MenuTextAt(0, 3).label, "d");  // Without a title, the file's name.
+  EXPECT_EQ(list.MenuTextAt(0, 3).label, "d");  // The name of a file without a title.
 }
 
 TEST(LibraryScreen, DoesNotCallABookNewWhereItCouldNotReadTheIndex) {
@@ -1657,7 +1670,8 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
 }
 
 TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
-  // From the tabs with a button, on a list of several pages; and at a tap.
+  // With buttons, the reader first moves the mark to the tabs. With touch, a
+  // tap on the tab is enough.
   for (const bool touch : {false, true}) {
     Library library;
     library.PutMany(40);
@@ -1686,7 +1700,7 @@ TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
     EXPECT_TRUE(library.desk.panel.Glyphs().empty());
     EXPECT_EQ(library.desk.fonts.Held(), 0U);
 
-    // The next time it enters, it asks for nothing.
+    // Enter() resets TabAsked().
     library.screen.Enter(true, 8, !touch);
     library.Settle();
     EXPECT_FALSE(library.screen.Done());
@@ -1712,7 +1726,7 @@ TEST(LibraryScreen, LooksForBooksAgainOnlyWhereItFoundNoneAndTheReaderAsks) {
     library.Settle();
   };
   enter(false);
-  // Nothing goes back to a book that this card does not have.
+  // There is no Back action, because this card does not have the open book.
   for (const Button button : {Button::kBack, Button::kUp, Button::kDown}) {
     library.Press(button);
     library.Settle();
@@ -1724,7 +1738,8 @@ TEST(LibraryScreen, LooksForBooksAgainOnlyWhereItFoundNoneAndTheReaderAsks) {
   EXPECT_TRUE(library.screen.Empty());
   EXPECT_EQ(library.screen.TabAsked(), LibraryTab::kLibrary);
 
-  // A tap anywhere looks again, and there is a row that says so.
+  // A tap on the "Look again" row, or anywhere else outside the tabs, looks for
+  // books again.
   for (const bool onRow : {true, false}) {
     enter(true);
     const auto& rows = library.screen.Spots().parts;
@@ -1737,7 +1752,7 @@ TEST(LibraryScreen, LooksForBooksAgainOnlyWhereItFoundNoneAndTheReaderAsks) {
     EXPECT_TRUE(library.screen.Empty());
   }
 
-  // The settings are there all the same.
+  // The tabs still work.
   enter(true);
   touch(500, 5, 500);
   ASSERT_TRUE(library.screen.Done());
@@ -1970,7 +1985,8 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
   ASSERT_GT(pages, 10U);
   EXPECT_EQ(library.screen.Listings(), 1U);
 
-  // Forward through every page and on to the first again, as Right turns them.
+  // Turn forward with Right through every page, and then to the first page
+  // again.
   for (std::size_t turn = 1; turn <= pages; ++turn) {
     const bn::ui::Menu::Page page = library.screen.List().ShownPage();
     EXPECT_EQ(page.number, turn - 1);
@@ -1981,8 +1997,8 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
   }
   EXPECT_EQ(library.screen.List().ShownPage().number, 0U);
 
-  // Back to the last book with Up, past the tabs, and back through every page with
-  // Left.
+  // Move to the last book with Up, past the tabs, and then turn back through
+  // every page with Left.
   library.Press(Button::kUp);
   library.Settle();
   EXPECT_EQ(library.screen.List().Mark(), 0U);
@@ -1997,8 +2013,8 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
     library.Settle();
   }
 
-  // Down from the last row of the last page shows the first page again, with the
-  // mark on the tabs, and then on the first row.
+  // Down from the last row of the last page shows the first page again, with
+  // the mark on the tabs, and then on the first row.
   const bn::ui::Menu::Page last = library.screen.List().ShownPage();
   ASSERT_EQ(last.number, pages - 1);
   for (std::size_t row = library.screen.List().Mark() - last.first; row < last.count; ++row) {
@@ -2031,7 +2047,8 @@ TEST(LibraryScreen, OpensWithTheMarkOnTheOpenBookWhateverItsNameIs) {
   library.Settle();
   EXPECT_EQ(library.screen.Chosen(), open);
 
-  // Where the open book has gone, the first of the others has the mark.
+  // If the open book's file is gone, the mark is on the first of the other
+  // books.
   ASSERT_EQ(library.device.storage.Remove("/books/" + open), bn::core::StorageStatus::kOk);
   library.screen.Enter(true, 8, false);
   library.Settle();
@@ -2050,7 +2067,7 @@ TEST(LibraryScreen, FindsTheOpenBookWhenOnlyTheCaseOfItsNameHasChanged) {
   library.Settle();
   EXPECT_EQ(library.Rows().front(), "Zebra");
   EXPECT_TRUE(library.screen.List().Source().MenuItemAt(0, 0).current);
-  // It stays the open book on the pages that are listed without it.
+  // The list still has an open book after a listing that does not include it.
   while (library.screen.Listings() == 1) {
     library.Press(Button::kRight);
     library.Settle();

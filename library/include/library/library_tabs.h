@@ -9,12 +9,12 @@
 
 namespace bn::reader {
 
-// The screens beside the library that the tabs at the top of each lead to
-// (docs/screens.md), in the order that the tabs have them.
+// The tabs at the top of the library, Settings, and Stats, in the order in
+// which they appear (docs/screens.md, The tabs).
 enum class LibraryTab : std::uint8_t { kLibrary, kSettings, kStats };
 inline constexpr std::array<std::string_view, 3> kLibraryTabs = {"Library", "Settings", "Stats"};
 
-// The tabs over the screen of `shown`.
+// Returns the tabs for the top of a page, with `shown` as the active one.
 constexpr ui::PageTabs TabsOver(LibraryTab shown) noexcept {
   return {.names = kLibraryTabs, .shown = std::to_underlying(shown)};
 }

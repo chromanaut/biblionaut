@@ -13,6 +13,7 @@ namespace bn::reader {
 
 namespace {
 
+// The offsets in a book's file (docs/reading-stats.md, Files on the card).
 constexpr std::size_t kAtFinished = 6;
 constexpr std::size_t kAtBytes = 12;
 constexpr std::size_t kAtDirectory = 16;
@@ -31,21 +32,23 @@ std::string StatsPath(std::string_view name) {
   return path;
 }
 
+// The offsets in the daily file.
 constexpr std::size_t kAtGoal = 6;
-// Keep the week at its original offset for cards shared with older firmware.
 constexpr std::size_t kAtHistoryLength = 7;
+// The last seven days, for older firmware that shares the card.
 constexpr std::size_t kAtWeek = 12;
 constexpr std::size_t kDayBytes = 10;
 constexpr std::size_t kAtLast = kAtWeek + ReadingCalendar::kWeekDays * kDayBytes;
 constexpr std::size_t kAtLength = kAtLast + 2;
 constexpr std::size_t kAtLongest = kAtLength + 2;
-// Shared by all three formats. Older files belong to generation zero.
+// The same in all three files. Files from older firmware have generation 0.
 constexpr std::size_t kAtGeneration = 88;
 constexpr std::size_t kAtHistory = kAtGeneration + 4;
 static_assert(kAtHistory + ReadingCalendar::kDays * kDayBytes <= core::kSlotAtChecksum);
 static_assert(kAtRecentCharacters + 8 <= kAtGeneration);
 static_assert(kAtLongest + 2 <= kAtGeneration && kAtGeneration + 4 <= core::kSlotAtChecksum);
 
+// The offsets in the lifetime file.
 constexpr std::size_t kLifetimeTime = 12;
 constexpr std::size_t kLifetimePages = 20;
 constexpr std::size_t kLifetimeFinished = 28;
@@ -53,6 +56,8 @@ constexpr std::size_t kLifetimeFinished = 28;
 constexpr core::SlotKind kDailyKind{.magic = {'B', 'N', 'R', 'D'}, .version = 1};
 constexpr core::SlotKind kLifetimeKind{.magic = {'B', 'N', 'R', 'L'}, .version = 1};
 constexpr core::SlotKind kBookKind{.magic = {'B', 'N', 'R', 'S'}, .version = 1};
+// The book that a lifetime record counted as finished, also in the lifetime
+// file.
 constexpr std::size_t kFinishBytes = 36;
 constexpr std::size_t kFinishDirectory = 40;
 constexpr std::size_t kFinishLength = 44;
@@ -79,7 +84,7 @@ bool StatsStore::Commit(const core::SlotKind& kind, std::string_view path) noexc
 
 bool StatsStore::Load(ReadingStats& stats, std::string_view name) noexcept {
   if (!LoadLifetime(stats)) {
-    return false;  // Only the lifetime file tells us which generation to use.
+    return false;  // Only the lifetime file has the current generation.
   }
   const bool book = !stats.open_ || LoadBook(stats, name);
   const bool daily = LoadDaily(stats);
@@ -94,8 +99,9 @@ bool StatsStore::Save(ReadingStats& stats, std::string_view name, bool force, st
   if (!LoadLifetime(stats)) {
     return false;
   }
-  // Read the old finish flag before committing a new count. Daily reading
-  // can still be saved when a book write fails.
+  // LoadBook() must come before SaveLifetime(), because the book's flag decides
+  // whether the lifetime file counts the book. The daily file does not depend
+  // on either, so this saves it even if they fail.
   const bool saved = !due || ((!stats.open_ || LoadBook(stats, name)) && SaveLifetime(stats, name, force, now) &&
                               SaveBook(stats, name, force, now));
   const bool daily = !stats.HasCalendar() || SaveDaily(stats);
@@ -129,7 +135,8 @@ bool StatsStore::LoadLifetime(ReadingStats& stats) noexcept {
     if (!RepairFinish(generation)) {
       return false;
     }
-    // During a retry the session already includes this checkpoint.
+    // If the totals are already loaded, this call only repairs the flag. The
+    // session already includes what the last save added to the file.
     if (!stats.lifetimeLoaded_) {
       stats.generation_ = generation;
       stats.lifetime_ = totals;
@@ -141,8 +148,9 @@ bool StatsStore::LoadLifetime(ReadingStats& stats) noexcept {
   return true;
 }
 
-// The lifetime slot commits a finish and identifies the flag to set. Finish
-// that write before another book can replace the slot, even after a restart.
+// Sets the finished flag in the file of the book that the lifetime record in
+// slot_ counted, if the flag is missing. This must happen before the next write
+// of the lifetime file, which may omit that book.
 bool StatsStore::RepairFinish(std::uint32_t generation) noexcept {
   const auto length = slot_[kFinishLength];
   if (length == 0) {
@@ -181,9 +189,11 @@ bool StatsStore::SaveLifetime(ReadingStats& stats, std::string_view name, bool f
   if (!finish && totals.timeUs == stats.savedLifetimeUs_) {
     return true;
   }
-  // Throttle retries even if this write fails before the book save.
+  // Set this before the write, so that after a failure the next attempt waits
+  // for the next checkpoint.
   book.attemptedUs = book.totals.timeUs;
-  // Never commit another cached book's unconfirmed finish.
+  // Another book in memory may also be kPending. This record can name only one
+  // book, so it counts only the open book.
   totals.finished = stats.lifetime_.finished + (finish ? 1 : 0);
   if (!WriteLifetime(totals, stats.generation_, finish ? name : std::string_view{}, book.bytes, book.directory)) {
     return false;
@@ -198,15 +208,16 @@ bool StatsStore::SaveLifetime(ReadingStats& stats, std::string_view name, bool f
 }
 
 bool StatsStore::ResetLifetime(ReadingStats& stats) noexcept {
-  // Commit one slot before dropping anything in memory. Older book and
-  // daily slots no longer match, even on a card with thousands of books.
+  // This write is the reset: the records of all books and the days have an
+  // older generation from here on. Clear the figures in memory only if it
+  // succeeds.
   if (stats.generation_ == UINT32_MAX || !WriteLifetime({}, stats.generation_ + 1)) {
     return false;
   }
   ++stats.generation_;
   stats.ClearHistory();
-  // The first sync committed the reset. Report success only once either
-  // slot can recover it, even if the other sector is later damaged.
+  // Write the other slot too. Otherwise, damage to the first would bring the
+  // old record back.
   return WriteLifetime({}, stats.generation_);
 }
 
@@ -245,11 +256,11 @@ bool StatsStore::LoadDaily(ReadingStats& stats) noexcept {
   if (!calendar.goalChanged_ && std::ranges::find(ReadingCalendar::kGoals, goal) != ReadingCalendar::kGoals.end()) {
     calendar.goalMinutes_ = goal;
   }
-  // The goal is a preference and survives a history reset.
+  // Clearing all history does not change the goal.
   if (core::LoadLe32(slot_, kAtGeneration) != stats.generation_) {
     return true;
   }
-  // Read exactly one copy. Older slots use the day number modulo seven.
+  // A record has the 30 days, or only the seven if older firmware wrote it.
   const bool extended = slot_[kAtHistoryLength] == ReadingCalendar::kDays;
   const auto count = extended ? ReadingCalendar::kDays : ReadingCalendar::kWeekDays;
   const auto base = extended ? kAtHistory : kAtWeek;
@@ -261,8 +272,8 @@ bool StatsStore::LoadDaily(ReadingStats& stats) noexcept {
     if (number == 0 || number > ReadingCalendar::kLastDay || number % count != i || timeUs > ReadingCalendar::kDayUs) {
       continue;
     }
-    // Merge reading since a failed read only once. Two old records a
-    // multiple of 30 days apart can now compete for the same slot.
+    // Adds the reading since startup, if an earlier read failed. Two of the
+    // seven days can have the same index here. This keeps the later day.
     const auto index = number % ReadingCalendar::kDays;
     auto& day = calendar.days_[index];
     if (day.number == number) {
@@ -277,8 +288,8 @@ bool StatsStore::LoadDaily(ReadingStats& stats) noexcept {
   return true;
 }
 
-// The library may have no open book and no later checkpoint. Only show
-// the new goal once the daily record has been committed.
+// Writes the goal immediately. Without an open book, the library has no later
+// save that would write it.
 bool StatsStore::SetGoal(ReadingStats& stats, std::uint8_t minutes) noexcept {
   if (!stats.HasCalendar() || std::ranges::find(ReadingCalendar::kGoals, minutes) == ReadingCalendar::kGoals.end() ||
       !LoadLifetime(stats) || !LoadDaily(stats)) {
@@ -343,14 +354,16 @@ bool StatsStore::LoadBook(ReadingStats& stats, std::string_view name) noexcept {
     return true;
   }
 
-  // A failed read at open can leave a few visits in memory by the time
-  // the card works again. Add the old totals exactly once, only to the book.
+  // The book can already have visits, if an earlier read failed. This adds the
+  // totals from the card to them once. The lifetime totals already include the
+  // totals from the card.
   const ReadingStats::Totals saved{.timeUs = core::LoadLe64(slot_, kAtTime),
                                    .pages = core::LoadLe64(slot_, kAtPages),
                                    .characters = core::LoadLe64(slot_, kAtCharacters),
                                    .paceTimeUs = core::LoadLe64(slot_, kAtPaceTime),
                                    .paceCharacters = core::LoadLe64(slot_, kAtPaceCharacters)};
-  // An empty reset record can still remember a lifetime finish.
+  // Ignores a record with impossible totals. A record without pages is valid: a
+  // reset writes one, and it can have the finished flag.
   if ((saved.pages == 0 ? saved.timeUs != 0 || saved.characters != 0
                         : saved.timeUs / saved.pages < ReadingStats::kMinimumUs ||
                               saved.timeUs / saved.pages > ReadingStats::kMaximumUs) ||
@@ -377,8 +390,8 @@ bool StatsStore::SaveBook(ReadingStats& stats, std::string_view name, bool force
     return true;
   }
   auto& book = stats.books_.front();
-  // The library can return to the same visit. Save a snapshot without
-  // adding the paused page to the running totals a second time.
+  // A forced save includes the visit that is still open, but must not add it to
+  // the totals in memory: the visit may continue after the library closes.
   const ReadingStats::Totals totals = force ? stats.Read(now).book : book.totals;
   if (totals.timeUs == book.savedUs && book.unsavedSamples == 0 && book.finish != ReadingStats::Finish::kCounted) {
     return true;

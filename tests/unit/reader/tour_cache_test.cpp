@@ -100,7 +100,7 @@ TEST(TourCache, RejectsBadTargetsAndReportsErrorsWithoutClaimingAColdRun) {
   ASSERT_NE(held, bn::core::kNoFile);
   EXPECT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kFailed);
   storage.Close(held);
-  // Nothing here reads the EPUB, which is not a ZIP file.
+  // ClearTourCache() does not read the EPUB, which is not a ZIP file here.
   EXPECT_EQ(ClearTourCache(storage, "ALL"), StorageStatus::kOk);
   EXPECT_FALSE(storage.Has(Bundle(path)));
   EXPECT_EQ(storage.OpenCount(), 0);

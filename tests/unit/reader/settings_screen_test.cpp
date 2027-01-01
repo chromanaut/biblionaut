@@ -44,8 +44,8 @@ using bn::reader::SettingsScreen;
 using bn::reader::SleepScreen;
 using Op = bn::test::FakeDisplay::Op;
 
-// The settings' screen of a device with a light and a vibration motor, at a desk of
-// its own, over a card without settings.
+// The settings screen of a device with a light and a vibration motor. The card
+// has no settings file.
 struct Settings {
   Settings() {
     EXPECT_TRUE(desk.Start(device.stream, "settings"));
@@ -75,12 +75,13 @@ struct Settings {
     Finger(InputEventKind::kTouchLift, across, down);
     Settle();
   }
-  // How far down the middle of the row `row` of the list shown is, in thousandths.
+  // Returns the middle of the row `row`, in thousandths of the page's height.
   std::uint16_t RowAt(std::size_t row) const {
     const bn::ui::PartSpots::Row& spot = Lists().Spots().parts.rows.at(row);
     return static_cast<std::uint16_t>((spot.top + spot.bottom) * 500 / desk.panel.PageHeight());
   }
-  // Runs turns, with each refresh done at once, until the screen has nothing to do.
+  // Runs turns until the screen is idle, done, or asleep. Each refresh ends
+  // before the next turn.
   void Settle() {
     for (int turn = 0; turn < 5000; ++turn) {
       device.display.busy = false;
@@ -94,7 +95,7 @@ struct Settings {
     }
     FAIL() << "the settings did not settle";
   }
-  // Runs turns until the panel begins a refresh, which goes on until the test
+  // Runs turns until the panel begins a refresh, which lasts until the test
   // clears `display.busy`.
   void TurnUntilRefreshing() {
     const std::size_t refreshes = device.display.Count(Op::kRefresh);
@@ -108,7 +109,8 @@ struct Settings {
   }
 
   const bn::ui::MenuSession& Lists() const { return screen.Menu().Lists(); }
-  // The rows shown, each its label and, after slashes, its second line and value.
+  // Returns the text of each row: its label, and then its second line and its
+  // value, with slashes between them.
   std::vector<std::string> Rows() const {
     std::vector<std::string> rows;
     for (std::size_t row = 0; row < screen.Menu().Count(); ++row) {
@@ -121,7 +123,7 @@ struct Settings {
     }
     return rows;
   }
-  // The settings on the card.
+  // Reads the settings from the card.
   std::expected<ReaderSettings, bn::core::SlotStatus> OnCard() {
     bn::reader::SettingsFile file(device.storage);
     return file.Read(bn::reader::kSettingsPath);
@@ -132,7 +134,7 @@ struct Settings {
   bn::ui::Desk desk{device.planes, device.clock, map};
   bn::test::FakeLight light;
   bn::test::FakeHaptics haptics;
-  bool savedBefore = false;  // Whether the card had settings as the last refresh began.
+  bool savedBefore = false;  // Whether the card had settings when the last refresh began.
   bn::reader::SettingsSession session{device.storage, device.clock, device.stream};
   AboutDevice about{.name = "Xteink X4", .serialNumber = "00:00:5E:00:53:01", .fonts = &desk.fonts};
   SettingsScreen screen{desk, session, about, device.clock, device.stream};
@@ -162,7 +164,7 @@ TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
   EXPECT_FALSE(at.device.storage.Has(std::string(bn::reader::kSettingsPath))) << "the reader has chosen nothing";
 }
 
-// A clock that keeps the time it is given.
+// A clock that keeps the time that Set() gives it.
 class KeptClock final : public bn::core::WallClock {
  public:
   bn::core::DateTime now{.year = 2028, .month = 2, .day = 29, .hour = 23, .minute = 59, .second = 31};
@@ -185,7 +187,8 @@ TEST(SettingsScreen, HasDateAndTimeLastAfterAboutAsTheBooksMenuDoes) {
   EXPECT_EQ(at.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Turn light off",
                                                  "Vibration / On", "About", "Date and time"}));
 
-  // One press of Up reaches it, and setting the clock returns to it.
+  // One press of Up moves the mark to Date and time. After the reader sets the
+  // clock, the mark is on that row again.
   at.Go(Button::kUp);
   at.Go(Button::kConfirm);
   ASSERT_EQ(at.screen.Menu().Title(), "Date and time");
@@ -216,8 +219,8 @@ TEST(SettingsScreen, OpensAboutFromTheLastRowWithoutAClockAndWritesNothing) {
   EXPECT_TRUE(at.Lists().ListFrame().title);
   EXPECT_TRUE(at.Lists().ListFrame().tabs.names.empty());
 
-  // The list is the one in the book's menu: its rows, its headings and how they
-  // look, and the license texts that the included projects' rows open.
+  // The book's menu has the same list: the rows, the headings and their
+  // appearance, and the license texts that the projects' rows open.
   const bn::ui::MenuSource& source = at.Lists().TheMenu().Source();
   const std::uint16_t list = at.Lists().TheMenu().List();
   ASSERT_EQ(at.screen.Menu().Count(), bn::reader::AboutCount(at.about));
@@ -247,7 +250,8 @@ TEST(SettingsScreen, OpensAboutFromTheLastRowWithoutAClockAndWritesNothing) {
   EXPECT_FALSE(source.MenuRepeatsHeadings(DeviceMenu::kSettings));
   EXPECT_FALSE(source.MenuInvertsHeadings(DeviceMenu::kSettings));
 
-  // Select does nothing on the version's row, and Back returns to About's.
+  // Select does nothing on the version's row, and Back returns to the About
+  // row.
   at.Go(Button::kConfirm);
   EXPECT_EQ(at.screen.Menu().Title(), "About");
   at.Go(Button::kBack);
@@ -263,7 +267,7 @@ TEST(SettingsScreen, OpensALicenseTextFromAboutAndTurnsItsPages) {
   at.Go(Button::kUp);
   at.Go(Button::kConfirm);
   ASSERT_EQ(at.screen.Menu().Title(), "About");
-  // The first credit, after the rows about the build and the device.
+  // The projects' rows come after the rows about the build and the device.
   const std::size_t first = bn::reader::AboutCount(at.about) - bn::reader::Acknowledgements().size();
   const bn::ui::MenuSource& source = at.Lists().TheMenu().Source();
   const std::uint16_t about = at.Lists().TheMenu().List();
@@ -282,7 +286,7 @@ TEST(SettingsScreen, OpensALicenseTextFromAboutAndTurnsItsPages) {
   const std::string shown = "settings: the license of ESP-IDF, " + std::to_string(lines) + " lines, from line ";
   EXPECT_TRUE(at.device.Said(shown + "1"));
 
-  // Both pairs of buttons turn its pages, and select does nothing.
+  // Down and Right both turn the page, and select does nothing.
   at.Go(Button::kDown);
   const std::size_t second = at.screen.Menu().Mark();
   EXPECT_GT(second, 10U);
@@ -293,7 +297,7 @@ TEST(SettingsScreen, OpensALicenseTextFromAboutAndTurnsItsPages) {
   EXPECT_EQ(at.screen.Menu().Mark(), 2 * second);
   EXPECT_EQ(at.screen.Menu().Title(), "ESP-IDF");
 
-  // Back returns to the project's row, and then to About's.
+  // Back returns to the project's row, and then to the About row.
   at.Go(Button::kBack);
   EXPECT_EQ(at.screen.Menu().Title(), "About");
   EXPECT_EQ(at.screen.Menu().Mark(), first);
@@ -320,7 +324,7 @@ TEST(SettingsScreen, OpensALicenseTextAtATapOnItsRowAndTurnsItsPagesAtItsFoot) {
   EXPECT_EQ(at.Lists().Spots().parts.count, 0U) << "a line of the text is nothing to tap";
   at.Tap(500, 500);
   EXPECT_EQ(at.screen.Menu().Mark(), 0U);
-  // The right of the foot turns the page.
+  // A tap at the right of the footer turns the page.
   at.Tap(950, 990);
   EXPECT_GT(at.screen.Menu().Mark(), 10U);
   EXPECT_EQ(at.screen.Menu().Title(), "ESP-IDF");
@@ -341,7 +345,7 @@ TEST(SettingsScreen, WritesAChoiceToTheCardWhileThePanelShowsIt) {
   EXPECT_FALSE(at.savedBefore) << "the refresh does not wait for the card";
   ASSERT_TRUE(at.OnCard());
   EXPECT_EQ(at.OnCard()->sleepScreen, SleepScreen::kBand);
-  // The rest of the record is what a start without settings has.
+  // The other settings have the values of a device without a settings file.
   EXPECT_EQ(at.OnCard()->Book(), "");
   EXPECT_FALSE(at.OnCard()->bodySize.Valid());
   EXPECT_FALSE(at.OnCard()->light);
@@ -349,7 +353,7 @@ TEST(SettingsScreen, WritesAChoiceToTheCardWhileThePanelShowsIt) {
   at.Settle();
   EXPECT_EQ(at.device.LinesThatBegin("book: its settings are saved").size(), 1U);
 
-  // Choosing it again writes nothing.
+  // If the reader chooses the same setting again, the screen writes nothing.
   at.Go(Button::kConfirm);
   at.Go(Button::kConfirm);
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
@@ -379,7 +383,8 @@ TEST(SettingsScreen, FollowsTheLightsKey) {
   at.Settle();
   EXPECT_EQ(at.Rows()[2], "Turn light on");
   EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
-  // A list that does not say where the light is stays as it is.
+  // The screen does not draw a list again if it does not show the light's
+  // state.
   at.Go(Button::kConfirm);
   at.session.Device().LightSwitched(at.light.Toggle());
   at.Settle();
@@ -402,7 +407,7 @@ TEST(SettingsScreen, MovesASliderWhileThePanelRefreshesAndSavesItOnceItsPageClos
   EXPECT_EQ(at.Rows(), std::vector<std::string>{"Brightness / 55"});
   EXPECT_FALSE(at.device.storage.Has(std::string(bn::reader::kSettingsPath)));
 
-  // A finger moves the slider too, and lets it go.
+  // A finger also moves the slider.
   const std::uint16_t row = [&at] {
     const bn::ui::PartSpots::Row& spot = at.screen.Menu().Page().Spots().rows[0];
     return static_cast<std::uint16_t>((spot.top + spot.bottom) * 500 / at.desk.panel.PageHeight());
@@ -434,7 +439,8 @@ TEST(SettingsScreen, LeavesForTheRequestedTabOrBackToTheLibrary) {
     EXPECT_FALSE(at.screen.WorkWaiting());
     EXPECT_EQ(at.screen.TabAsked(),
               button == Button::kRight ? bn::reader::LibraryTab::kStats : bn::reader::LibraryTab::kLibrary);
-    // The desk is free, and the press after that one belongs to the next tab.
+    // The desk is free, and the next tab receives the press that came after the
+    // reader left.
     EXPECT_TRUE(at.desk.panel.Glyphs().empty());
     EXPECT_EQ(at.desk.fonts.Held(), 0U);
     const std::optional<bn::core::InputEvent> next = at.screen.NextInput();
@@ -470,7 +476,7 @@ TEST(SettingsScreen, GoesBackFromAListToTheSettingsAndHasBackThereForAFinger) {
   at.Tap(500, at.RowAt(3));
   EXPECT_EQ(at.screen.Menu().Title(), "Vibration");
   ASSERT_TRUE(at.Lists().Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
-  // The buttons that go from tab to tab do nothing here but show the mark.
+  // In this list, the buttons that change tabs only show the mark.
   at.Go(Button::kLeft);
   at.Go(Button::kLeft);
   EXPECT_FALSE(at.screen.Done());
@@ -527,7 +533,7 @@ TEST(SettingsScreen, KeepsATouchForTheListThatAPressBeforeItOpens) {
 TEST(SettingsScreen, SleepsUnderABandAndTakesNoMorePresses) {
   Settings at;
   at.Enter();
-  // On the light's page, whose buttons would act at once.
+  // Open the light's page, where a press normally acts immediately.
   at.Go(Button::kDown);
   at.Go(Button::kConfirm);
   const std::size_t refreshes = at.device.display.Count(Op::kRefresh);
@@ -556,7 +562,8 @@ TEST(SettingsScreen, DrawsItsPageAgainAtThePressAfterThePanelFailed) {
   }
   ASSERT_TRUE(at.device.Said("settings: the panel failed, press a button to try again"));
   EXPECT_FALSE(at.screen.WorkWaiting()) << "it waits for a press";
-  // A key changes what the page would say. That waits too.
+  // The light's key changes the text of a row, but the screen does not draw the
+  // change before a press.
   at.session.Device().LightSwitched(at.light.Toggle());
   at.screen.Tick();
   EXPECT_FALSE(at.screen.WorkWaiting());

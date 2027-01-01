@@ -5,22 +5,21 @@
 
 namespace bn::reader {
 
-// What tells one EPUB from another of the same name, as a listing of its folder
-// reports it, without a read of the file: its size, and when it was last
-// written (core::FileInfo::modified).
+// The facts that distinguish an EPUB from another EPUB of the same name. A
+// listing of the books folder reports them without reading the EPUB.
 struct EpubStamp {
   std::uint32_t bytes = 0;
-  std::uint32_t modified = 0;
+  std::uint32_t modified = 0;  // When the file was last written (core::FileInfo::modified).
 
   bool operator==(const EpubStamp& other) const noexcept = default;
 };
 
-// A book that a listing of the books folder keeps (books/book_shelf.h).
+// A book in a listing of the books folder (books/book_shelf.h).
 struct ListedBook {
   std::string name;  // The EPUB's file name.
   EpubStamp epub = {};
-  // How recently it was read, where the listing has an order for that
-  // (books/reading_order.h).
+  // The book's number in the reading order (ReadingOrder::ReadOf()), or 0 if
+  // the listing has no such order.
   std::uint32_t read = 0;
 };
 

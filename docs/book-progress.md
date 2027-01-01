@@ -1,48 +1,46 @@
 # Book progress
 
-The [line below a page](page-chrome.md) shows how far the current page takes the reader through the book.
-The [page drawer](page-drawer.md) supplies the character position at the end of the page.
-The last page of a chapter includes all of its characters, even when the last line ends before the chapter does.
-This measure follows the text through changes of face, size, and margins.
-It needs no page counts and makes no changes to the [saved place](place-file.md).
+The [line below a page](page-chrome.md) shows what percentage of the book the reader has read at the end of the page.
+`reader::BookProgress` (`books/book_progress.h`) calculates it from characters instead of pages.
+The percentage at a place in the text therefore stays the same when the reader changes the face, the size, or the margins, and the viewer does not have to count pages first.
 
 ## Calculation
 
-`reader::BookProgress` adds the characters in earlier chapters to the position within the current chapter.
-It divides that sum by the number of characters in the book and rounds the percentage down.
-For example, a page ending at character 150 in a chapter that follows 100 characters of a 1,000-character book shows 25%.
-The last page reaches 100%.
-For [time left](reading-stats.md#speed-and-time-left), the viewer also takes the difference between the same total and position, before rounding the percentage.
-The difference never falls below zero.
-The viewer omits the percentage if the book has no characters or a read fails.
+`BookProgress` adds the characters in the earlier chapters to the character position at the end of the page, and divides the sum by the characters in the book.
+The [page drawer](page-drawer.md) supplies the position, which on the last page of a chapter is the chapter's full length.
+`BookProgress` rounds the percentage down, so only the end of the book is 100%.
+For example, a page that ends at character 150 of a chapter shows 25% if the book has 1,000 characters and 100 of them are in earlier chapters.
+For the [time left](reading-stats.md#speed-and-time-left), `BookProgress` also returns the number of characters after the page.
+If the book has no characters, or if a read fails, the line shows no percentage.
 
-While chapters remain to import, the viewer prefixes the percentage with a tilde, such as "~25%".
-Each missing chapter, including one of which only [the start](chapter-import.md#the-start-of-a-chapter) is imported, contributes the uncompressed byte length of its XHTML document from the [bundle](bundle.md) spine, converted to characters at the aggregate rate of the imported documents.
-If those documents have no recorded bytes, each byte counts as one character.
-Earlier missing chapters contribute to both the position and the total.
-The estimate can move in either direction as the importer learns the actual lengths.
+Until every chapter is imported, the percentage is an estimate, and the line shows a tilde before it, such as "~25%".
+The [bundle](bundle.md) does not know the length of a chapter that is not imported, or of which only [the start](chapter-import.md#the-start-of-a-chapter) is imported.
+`BookProgress` estimates it from the size in bytes of the chapter's XHTML document, which is in the bundle's spine.
+It multiplies that size by the average number of characters per byte in the imported chapters, or by one if those have no recorded bytes.
+The estimate can therefore go up or down as the importer adds chapters.
 
-Once no chapter remains in the not-imported state, the percentage uses only the characters available in the bundle.
-A chapter that the importer cut short contributes the characters it kept.
-A refused chapter or a spine item without a document contributes none.
-The viewer discards a prepared drawing with an estimate after the last commit and leaves the displayed page alone until the reader turns or redraws it.
+After the last import, the percentage counts only the characters in the bundle.
+A chapter that the importer cut short counts with the characters that the importer kept.
+A chapter that the importer refused, and a spine item that is not a document, count as zero.
+If the viewer has already drawn the next page with an estimate, it discards that drawing.
+It does not refresh the page shown, which keeps its tilde until the viewer draws it again.
 
-## Work and storage
+## Reading the records
 
-The first estimate reads the chapter records and the corresponding document sizes in runs of up to 128 chapters.
-A calculation that starts with a complete book reads only the records before the current chapter.
-Each step reads at most 32 records.
-The viewer retains the totals and the sums before the current chapter in memory.
-Moving to another chapter adjusts the sums over only the intervening records.
-Turning pages within a chapter requires no further progress reads.
+`BookProgress` works in steps, and each step reads at most `kRecordsPerStep` records.
+It reads the chapter records of `kRunChapters` chapters, and then the spine records of the same chapters, because alternating between the two tables would cost more reads from the card.
 
-After each successful import the [shelf importer](shelf-importer.md) supplies the record and document size so the calculation can replace the estimate for that chapter.
-If the calculation misses a commit, the bundle sequence changes and the next request rebuilds the sums.
-Opening another book drops the old sums.
-Progress uses no extra files on the card.
+- For an estimate, it reads the records of the whole book.
+  If every chapter is imported, it reads only those before the current chapter.
+- It keeps the sums in memory.
+  When the reader turns to another chapter, it reads only the records between the two chapters, and within a chapter it reads nothing.
+- After each import, the [shelf importer](shelf-importer.md) passes the chapter's record and document size to `Imported()`, which replaces the estimate for that chapter without a read.
+  If `BookProgress` misses an import, the bundle's sequence number differs, and the next `Begin()` reads the records again.
+
+It writes nothing to the card.
 
 ## Tests
 
-Run `build/host/tests/reader_tests --gtest_filter='BookProgress.*:BookViewer.*Progress*:BookViewer.*Percentage*'` after a host build.
-The tests check exact and estimated shares, a chapter of which only the start is imported, forward and backward moves, read failures, work per step, and updates during import.
-The viewer tests read the glyphs at the right margin and check the change from an estimate to an exact percentage with and without memory on loan to the importer.
+```
+./build/host/tests/reader_tests --gtest_filter='BookProgress.*:BookViewer.*Progress*:BookViewer.*Percentage*'
+```

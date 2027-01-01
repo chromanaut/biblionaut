@@ -25,7 +25,7 @@ const ReaderSettings* SettingsKeeper::Read() noexcept {
   core::LogLine line;
   if (!read) {
     if (read.error() != core::SlotStatus::kStoreFailed) {
-      known_ = true;  // The card has no settings, so there are none to keep.
+      known_ = true;  // The card has no settings to protect.
       return nullptr;
     }
     line.Text("book: the viewer could not read its settings (")
@@ -83,7 +83,7 @@ void SettingsKeeper::Save(const ReaderSettings& now) noexcept {
   latest_ = now;
   retry_ = status != core::SlotStatus::kOk;
   if (retry_) {
-    folderMade_ = false;  // The next save makes the folder again, and then tries the file.
+    folderMade_ = false;  // The card may have changed, so the next save makes the folder again.
     line.Text("book: the viewer could not save its settings (")
         .Text(core::SlotStatusName(status))
         .Text(", ")

@@ -38,10 +38,10 @@ using bn::ui::RowPicture;
 using bn::ui::RowPictureSize;
 
 constexpr std::string_view kEpub = "/books/book.epub";
-// The room for a cover on an X4.
+// The space for a cover in the open book's row on an X4.
 constexpr RowPictureSize kRoom{.width = 67, .height = 101};
 
-// A PNG `width` by `height`, every pixel of it at `gray`.
+// Returns a PNG in which every pixel is `gray`.
 std::vector<std::uint8_t> PlainPng(std::uint32_t width, std::uint32_t height, std::uint8_t gray = 0) {
   bn::test::PngPicture picture;
   picture.width = width;
@@ -50,7 +50,7 @@ std::vector<std::uint8_t> PlainPng(std::uint32_t width, std::uint32_t height, st
   return bn::test::PngFor(picture, std::vector<std::uint8_t>(height, 0));
 }
 
-// A book's pictures: `others` that are not its cover, and then the cover.
+// Returns a book's pictures: `others` small ones, and then the cover.
 std::vector<PictureFile> CoverAfter(std::size_t others, std::vector<std::uint8_t> cover) {
   std::vector<PictureFile> files;
   files.reserve(others + 1);
@@ -61,7 +61,7 @@ std::vector<PictureFile> CoverAfter(std::size_t others, std::vector<std::uint8_t
   return files;
 }
 
-// A card with one book, whose bundle Open() opens; and its cover.
+// A card with one book. Open() writes the book and opens its bundle.
 struct Fixture {
   Fixture() { EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk); }
 
@@ -75,7 +75,7 @@ struct Fixture {
     cover.Use(bundle, pictures, bytes);
   }
 
-  // Runs the cover from its beginning to its end.
+  // Makes the cover, from Begin() to the last step.
   void Run(RowPictureSize room = kRoom) {
     storage.reads.clear();
     ASSERT_TRUE(cover.Due());
@@ -86,13 +86,14 @@ struct Fixture {
     }
     EXPECT_FALSE(cover.Working() || cover.Searching() || cover.Due());
   }
-  // The next visit to the library.
+  // Simulates the next visit to the library.
   void Again() { cover.Use(bundle, pictures, bytes); }
 
   bool ReadTheEpub() const {
     return std::ranges::any_of(storage.reads, [](const auto& read) { return read.path == kEpub; });
   }
-  // The ink of the cover's pixel at `x` and `y`, as a glyph's picture holds it.
+  // Returns the ink of the cover's pixel at `x` and `y`. A bitmap has two bits
+  // for each pixel, as a glyph has, and 3 is black.
   unsigned InkAt(std::size_t x, std::size_t y) const {
     const std::size_t pixel = (y * cover.Size().width) + x;
     return (std::uint32_t{bytes.at(pixel / 4)} >> (6 - ((pixel % 4) * 2))) & 3U;
@@ -118,7 +119,7 @@ TEST(CoverSearch, ReadsAStatedNumberOfRecordsAStepUntilItFindsTheCover) {
     files.push_back({.name = "OEBPS/last.png", .bytes = PlainPng(2, 2)});
     ASSERT_NO_FATAL_FAILURE(fixture.Open(files));
     CoverSearch search;
-    // Again from the first picture each time that it begins.
+    // Begin() starts again from the first picture.
     for (int time = 0; time < 2; ++time) {
       search.Begin();
       EXPECT_FALSE(search.Found());
@@ -178,10 +179,9 @@ TEST(LibraryCover, MakesTheCoverAsLargeAsFitsInItsRoom) {
     } else {
       ADD_FAILURE() << "the cover is ready";
     }
-    // Black from its first pixel to its last.
     EXPECT_EQ(fixture.InkAt(0, 0), 3U);
     EXPECT_EQ(fixture.InkAt(shape.made.width - 1U, shape.made.height - 1U), 3U);
-    // The library gets the memory back that the pictures were made in.
+    // LibraryCover has freed the memory of PagePictures.
     EXPECT_FALSE(fixture.pictures.Any());
     EXPECT_EQ(fixture.storage.OpenCount(), 1) << "the bundle alone";
   }
@@ -202,7 +202,7 @@ TEST(LibraryCover, FindsACoverThatTheCacheHasAndLeavesTheEpubClosed) {
   EXPECT_FALSE(fixture.ReadTheEpub());
   EXPECT_EQ(fixture.InkAt(0, 0), 3U);
 
-  // Another room has another size of it, and the cache then has both.
+  // The cache keeps the cover at both sizes.
   constexpr RowPictureSize kLarger{.width = 78, .height = 117};
   fixture.Again();
   ASSERT_NO_FATAL_FAILURE(fixture.Run(kLarger));
@@ -223,7 +223,8 @@ TEST(LibraryCover, MakesACoverAgainWhereTheCacheHasLostIt) {
   ASSERT_NO_FATAL_FAILURE(fixture.Run());
   const RowPictureSize size = fixture.cover.Size();
   std::erase_if(fixture.storage.entries, [](const auto& entry) { return entry.first.starts_with("/cache/"); });
-  // The cache knows what it holds until a device starts again.
+  // PictureCache remembers its files until the device restarts, so use a new
+  // fixture.
   Fixture next;
   next.storage.entries = fixture.storage.entries;
   ASSERT_NO_FATAL_FAILURE(next.Open(CoverAfter(0, PlainPng(200, 300))));
@@ -239,8 +240,8 @@ TEST(LibraryCover, ShowsEachBooksOwnCoverOneAfterAnother) {
   ASSERT_NO_FATAL_FAILURE(first.Open(CoverAfter(0, PlainPng(200, 300))));
   ASSERT_NO_FATAL_FAILURE(first.Run());
   EXPECT_EQ(first.cover.Size(), (RowPictureSize{.width = 67, .height = 100}));
-  // The second book's cover has another number, and another shape than its other
-  // pictures, which are square.
+  // The second book's cover has a different number from the first book's. Its
+  // shape differs from that of the book's other pictures, which are square.
   Fixture second;
   ASSERT_NO_FATAL_FAILURE(second.Open(CoverAfter(3, PlainPng(300, 150))));
   first.cover.Use(second.bundle, second.pictures, first.bytes);
@@ -256,7 +257,7 @@ TEST(LibraryCover, TakesThePlaceOfThePicturesOfTheViewersPage) {
   ASSERT_NO_FATAL_FAILURE(fixture.Open(files));
   ASSERT_NO_FATAL_FAILURE(fixture.Run());
   const RowPictureSize size = fixture.cover.Size();
-  // The page that the viewer showed had a small picture that cannot be made.
+  // The viewer's page had a small picture that PagePictures cannot make.
   fixture.pictures.Clear();
   std::span<std::uint8_t> room = fixture.bytes;
   std::uint32_t used = 0;
@@ -274,8 +275,8 @@ TEST(LibraryCover, GivesUpWhereTheCardDamagesEveryCopyInTheCache) {
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(fixture.Open(CoverAfter(0, PlainPng(200, 300))));
   ASSERT_NO_FATAL_FAILURE(fixture.Run());
-  // Each read of a file of the cache changes the last byte of the rows of each
-  // picture in it.
+  // At each read of the cache, damage the last byte of every picture in the
+  // file.
   fixture.storage.onRead = [&fixture](const auto& read) {
     if (read.path.starts_with("/cache/")) {
       auto& data = fixture.storage.entries[read.path].data;
@@ -285,7 +286,7 @@ TEST(LibraryCover, GivesUpWhereTheCardDamagesEveryCopyInTheCache) {
     }
   };
   fixture.Again();
-  // Run() fails if the cover is made again and again.
+  // Run() fails if PagePictures never stops making the cover again.
   ASSERT_NO_FATAL_FAILURE(fixture.Run());
   EXPECT_NE(fixture.cover.Why(), nullptr);
   EXPECT_EQ(fixture.cover.Picture(), RowPicture{}) << "the frame stays empty";
@@ -336,7 +337,7 @@ TEST(LibraryCover, HasNothingForABookWithoutACoverOrWithADrawingForOne) {
 }
 
 TEST(LibraryCover, IsDueAgainAfterItIsStoppedAtAnyStep) {
-  // Each number of steps from none to more than it takes.
+  // Stop after each possible number of steps.
   bool ended = false;
   for (int most = 0; !ended; ++most) {
     ASSERT_LT(most, 10'000);

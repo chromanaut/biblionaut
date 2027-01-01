@@ -12,12 +12,17 @@
 
 namespace bn::reader {
 
-// The device choices shared by the library and the book. Preview a drag
-// immediately, but remember its value only when the finger lifts. The
-// controls also keep choices for hardware this device lacks.
+// Controls the front light and the vibration motor, and keeps the reader's
+// choices for them and for the sleep screen (docs/settings.md). It keeps the
+// choices even for hardware that this device does not have, so that a save does
+// not remove them from the card.
+//
+// Pass the hardware before Restore(). A pointer may be null, and the hardware
+// must outlast this object. The Preview functions change the light while a
+// finger moves a slider, and the Choose functions keep the final value.
 class DeviceSettings {
  public:
-  // Both menus report the time the clock accepted, without reading it again.
+  // Receives the new time when the reader sets the clock in any menu.
   class ClockListener {
    public:
     virtual void ClockSet(const core::DateTime& local) noexcept = 0;
@@ -38,9 +43,14 @@ class DeviceSettings {
   void UseLight(core::Light* light) noexcept { frontLight_ = light; }
   void UseHaptics(core::Haptics* haptics) noexcept { haptics_ = haptics; }
 
+  // Applies the settings of a card.
   void Restore(const ReaderSettings& settings) noexcept;
+  // Discards the choices. Does not change the light or the motor.
   void ForgetCard() noexcept;
+  // Writes the choices into `settings`.
   void Collect(ReaderSettings& settings) const noexcept;
+  // Returns whether the reader made a choice since Restore() or ForgetCard().
+  // Switching the light does not count.
   bool Chosen() const noexcept { return chosen_; }
 
   SleepScreen SleepScreenChosen() const noexcept { return sleepScreen_; }
@@ -53,12 +63,18 @@ class DeviceSettings {
   bool HasWarmth() const noexcept { return HasLight() && frontLight_->HasWarmth(); }
   std::uint16_t Level() const noexcept { return HasLight() ? frontLight_->Level() : 0; }
   std::uint8_t Warmth() const noexcept { return HasWarmth() ? frontLight_->Warmth() : 0; }
+  // Returns the slider's position for `level`. Several positions can give the
+  // same level, and this prefers the one that the reader chose.
   std::uint8_t LightPosition(std::uint16_t level) const noexcept;
   void ToggleLight() noexcept;
-  // The application also reports successful changes from the physical key.
+  // Records that the light was switched to `level`. ToggleLight() calls this,
+  // and the application calls it after the light's key.
   void LightSwitched(std::uint16_t level) noexcept;
+  // Returns the new level.
   std::uint16_t PreviewLight(std::uint8_t position) noexcept;
   void PreviewWarmth(std::uint8_t warmth) noexcept;
+  // If the choices include whether the light is on, this also records it as off
+  // at position 0, and as on above it.
   void ChooseLight(std::uint8_t position) noexcept;
   void ChooseWarmth(std::uint8_t warmth) noexcept;
 

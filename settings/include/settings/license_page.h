@@ -15,71 +15,71 @@
 
 namespace bn::reader {
 
-// The license texts of the About list's credits (settings/about.h), as lists of
-// a screen's menu. A screen with the About list in its menu gives the texts a
-// range of its list numbers, and forwards to this object each question about
-// those lists and about the rows of About:
+// The license texts of the projects in the About list (settings/about.h), as
+// lists of a screen's menu (docs/book-menu.md, License texts).
 //
-//   - the row of a project that Biblionaut includes opens the project's list
-//     (AboutItemAt(), AboutTextAt(), AboutVerb());
-//   - that list is prose (ui::MenuSource::MenuProse()): its title is the
-//     project's name, and its items are the lines of the license text on the
-//     page that the menu is drawn on (Title(), Lines(), LineAt()).
+// A screen with the About list gives this object a range of its list numbers,
+// and forwards to it each ui::MenuSource call about those lists and about the
+// rows of About:
 //
-// The screen tells the object which list its menu shows after each press
-// (Follow()), and has it break the text into lines before it draws one
-// (Prepare()). A text has no lines until then.
+//   - The row of an included project opens the project's list (AboutItemAt(),
+//     AboutTextAt(), AboutVerb()).
+//   - That list is prose (ui::MenuSource::MenuProse()). Its title is the name
+//     of the project, and its items are the lines of the text (Title(),
+//     Lines(), LineAt()).
 //
-// The texts are in flash. The object keeps only where each line of the text
-// shown begins and ends (ui/prose_lines.h): about 2 KB of the heap for the
-// longest text on an X4, from the first drawing until the menu shows another
-// list.
+// The screen calls Follow() after each press, and Prepare() before it draws a
+// license text. A text has no lines before Prepare().
+//
+// The texts are in flash. The object allocates only the positions of the lines
+// (ui/prose_lines.h), and frees them when the menu shows another list.
 //
 // Used by one task.
 class LicensePage final {
  public:
-  // The list of a credit is `first` plus the credit's place in
-  // Acknowledgements(). The screen uses those numbers for nothing else.
+  // The list of a credit has the number `first` plus the credit's position in
+  // Acknowledgements(). The screen must not use these numbers for other lists.
   explicit LicensePage(std::uint16_t first) noexcept : first_(first) {}
 
-  // Whether `list` is the license text of a credit.
+  // Returns whether `list` is in the range of this object.
   bool Has(std::uint16_t list) const noexcept {
     return list >= first_ && std::size_t{list} - first_ < Acknowledgements().size();
   }
 
-  // The rows of About for a screen that shows the texts: settings/about.h's, but
-  // the row of an included project is an item that opens its list, with the
-  // mark of such an item at its right.
+  // Return the same rows as the functions in settings/about.h, except that the
+  // row of an included project opens its list, and has the mark for this at its
+  // right.
   ui::MenuItem AboutItemAt(const AboutDevice& device, std::size_t index) const noexcept;
   ui::MenuText AboutTextAt(const AboutDevice& device, std::size_t index) const;
-  // What select does while About's mark is on the row at `mark`: "License" on a
-  // row that opens a text, and nothing on any other.
+  // Returns the hint over the select button while the mark is on row `mark` of
+  // About: "License" if the row opens a text, and otherwise nothing.
   static std::string_view AboutVerb(const AboutDevice& device, std::size_t mark) noexcept;
 
-  // The menu shows `list`, or no list, after a press that entered that list
-  // or did not. Shows the text of a list of this object's that the press
-  // entered, keeps the lines of the text while the menu stays on it, and frees
-  // them once the menu shows anything else.
+  // Call this after each press, with the list that the menu now shows, or none
+  // if it is closed. `entered` is whether the press entered that list. Selects
+  // the text of a list in this object's range, and frees the lines of the text
+  // when the menu shows anything else.
   void Follow(std::optional<std::uint16_t> list, bool entered) noexcept;
 
-  // Breaks the text shown into the lines that `drawer` gives a list of prose
-  // on the page that `panel` holds, unless it has broken it for such a page
-  // already.
+  // Breaks the text into the lines that `drawer` can show in `frame` on a page
+  // of `panel`. Does nothing if the lines are already right for that page.
   void Prepare(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin,
                const ui::MenuDrawer::Frame& frame) noexcept;
 
-  // The credit's name, how many lines its text has on the page, and each line.
+  // Return the name of the project, the number of lines in its text, and a
+  // line.
   std::string_view Title() const noexcept { return text_.Title(); }
   std::size_t Lines() const noexcept { return lines_.Count(); }
   std::string LineAt(std::size_t index) const;
-  // Whether the heap had no room for every line, so that the text ends early.
+  // Returns whether the text ends early, because the heap had no memory for all
+  // of its lines.
   bool Cut() const noexcept { return lines_.Cut(); }
-  // Adds to `line` what the menu shows of the text: the project, how many lines
-  // the text has, and `first`, the first of them on the page.
+  // Adds the project, the number of lines, and `first`, the first line on the
+  // page, to `line`, for the log.
   void AddShown(core::LogLine& line, std::size_t first) const noexcept;
 
  private:
-  // What the lines depend on besides the text.
+  // The values that determine the lines, apart from the text.
   struct Page {
     std::int32_t width = 0;
     std::int32_t height = 0;
@@ -91,7 +91,7 @@ class LicensePage final {
     bool operator==(const Page&) const = default;
   };
 
-  // Shows no text, and frees the lines.
+  // Deselects the text, and frees the lines.
   void Close() noexcept;
 
   std::uint16_t first_;

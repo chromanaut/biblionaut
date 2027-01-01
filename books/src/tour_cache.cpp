@@ -15,7 +15,9 @@ namespace {
 
 using core::StorageStatus;
 
-// The part after the bundle name is a spine length and a layout key.
+// Returns whether `file` is a page index of the bundle (PageIndexPath()). After
+// the bundle's name, it has the length of the spine and a layout key, in
+// hexadecimal.
 bool IsIndex(std::string_view file, std::string_view bundle) noexcept {
   if (!file.starts_with(bundle)) {
     return false;
@@ -28,8 +30,8 @@ bool IsIndex(std::string_view file, std::string_view bundle) noexcept {
 }
 
 StorageStatus RemoveIndexes(core::Storage& storage, std::string_view bundle) noexcept {
-  // Restart after each removal. Storage does not promise a stable listing
-  // when its directory changes.
+  // Lists the folder again after each removal, because Storage does not
+  // guarantee a listing whose folder changes.
   for (;;) {
     const std::expected<core::DirectoryHandle, StorageStatus> opened = storage.OpenDirectory(kPageIndexFolder);
     if (!opened) {

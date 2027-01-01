@@ -6,10 +6,10 @@
 
 namespace bn::reader {
 
-// What a screen of the reader says while the device sleeps, or while it is off
-// because its battery was empty (App::SwitchOffIfLow()): a title, and after it
-// what the reader can do. The line has both; the plain page has the title above
-// the rest.
+// The text on the screen while the device sleeps, or while it is off because
+// the battery was empty (App::SwitchOffIfLow()). It has a title, and then tells
+// the reader how to start the device. The plain page shows the two parts
+// separately.
 inline constexpr std::string_view kAsleepLine = "Asleep. Hold the power button to wake.";
 inline constexpr std::string_view kBatteryEmptyLine =
     "Battery empty. Charge the device, then hold the power button to start.";
@@ -24,7 +24,7 @@ constexpr std::string_view AsleepLine(core::WakeGesture wake, bool batteryEmpty)
   return press ? "Asleep. Press the power button to wake." : kAsleepLine;
 }
 
-// The line without its title.
+// Returns AsleepLine() without its title.
 constexpr std::string_view AsleepInstruction(core::WakeGesture wake, bool batteryEmpty) noexcept {
   std::string_view line = AsleepLine(wake, batteryEmpty);
   line.remove_prefix(AsleepTitle(batteryEmpty).size() + std::string_view(". ").size());

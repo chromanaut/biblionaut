@@ -23,13 +23,14 @@ struct TitleReader::Window {
 };
 
 struct TitleReader::Work {
-  // One file, for the ZIP file's directory and for the entries.
+  // This file serves both the ZIP directory and the entries.
   std::array<std::uint8_t, 4096> block{};
   core::BlockFile file{block};
   epub::ZipArchive archive;
   epub::Package package{{}};
   epub::ZipDirectorySum sum;
-  // As much as the importer gives the parser, so that both read the same.
+  // Without PSRAM, the importer gives its parser the same amount, so both can
+  // parse the same package files.
   std::array<std::uint8_t, epub::kBudgetWithoutPsram.xmlBytes> xmlMemory{};
   epub::XmlParser xml{xmlMemory};
 };
@@ -110,7 +111,7 @@ bool TitleReader::Step() noexcept {
       if (!KeepCover()) {
         return End(Result::kRead);
       }
-      // The package is over with the window that its files were inflated in.
+      // The package reader no longer needs the ZIP window.
       work_->sum.Begin(work_->archive, work_->file, std::span(window_->bytes).first<sizeof(Work::block)>());
       stage_ = Stage::kSum;
       return true;
@@ -118,8 +119,8 @@ bool TitleReader::Step() noexcept {
       if (work_->sum.Step()) {
         return true;
       }
-      // The whole directory is in the file, or the archive would not have opened,
-      // so only the card can fail here.
+      // ZipArchive::Open() checked that the whole directory is in the file, so
+      // only the card can fail here.
       if (work_->sum.Status() != epub::ZipStatus::kOk) {
         return End(Result::kCardFailed);
       }

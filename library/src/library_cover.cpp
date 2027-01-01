@@ -59,12 +59,14 @@ bool LibraryCover::Step() noexcept {
         return Fail(pictures_->Note(index_));
       }
       made_ = pictures_->Made(index_);
-      // Neither side is longer than the room's, which is at most 255.
+      // The casts are safe: the cover fits in room_, whose sides are at most
+      // 255.
       return BeginRead({.width = static_cast<std::uint8_t>(pictures_->Width(index_)),
                         .height = static_cast<std::uint8_t>(pictures_->Height(index_))});
     }
     case Stage::kRead: {
-      // PagePictures makes a cover whose rows are damaged again at once.
+      // If the cover is damaged in the cache, PagePictures makes it again in
+      // this stage, and then sets bitmap.made.
       if (pictures_->Step()) {
         return true;
       }
@@ -129,7 +131,7 @@ bool LibraryCover::Fail(const char* why) noexcept {
 }
 
 bool LibraryCover::End(Stage stage) noexcept {
-  // The library reads titles in the same memory.
+  // TitleReader uses the same memory.
   pictures_->GiveBackMemory();
   stage_ = stage;
   return false;

@@ -12,7 +12,7 @@
 namespace bn::reader {
 
 struct LibraryCovers::OtherBook {
-  // `bytes` are kBundleBytes, from a multiple of four.
+  // `bytes` holds kBundleBytes, and its address is a multiple of four.
   explicit OtherBook(std::span<std::uint8_t> bytes) noexcept
       : file(bytes.subspan(epub::kBundlePageBytes)), bundle(bytes.first(epub::kBundlePageBytes)) {}
 
@@ -32,7 +32,7 @@ void LibraryCovers::Use(PagePictures& pictures, std::span<std::uint8_t> bytes) n
   room_ = bytes;
   if (bytes.size() > kBundleBytes) {
     const std::size_t end = bytes.size() - kBundleBytes;
-    // The bundle's page begins at a multiple of four.
+    // The address of the bundle's page must be a multiple of four.
     const std::size_t past = reinterpret_cast<std::uintptr_t>(bytes.subspan(end).data()) % 4;
     if (past < end) {
       room_ = bytes.first(end - past);
@@ -85,7 +85,7 @@ void LibraryCovers::AddRow(std::size_t row, const BookRow& known) noexcept {
   if (row >= count_) {
     return;
   }
-  // A row with a frame or a cover needs nothing more.
+  // If the row has a frame or a cover, its cover is already due or done.
   if (const std::optional<ui::RowPicture>& picture = rows_[row]; picture && !picture->blank) {
     return;
   }
@@ -97,8 +97,8 @@ void LibraryCovers::AddRow(std::size_t row, const BookRow& known) noexcept {
 }
 
 void LibraryCovers::Expect(std::size_t row, const BookRow& known) noexcept {
-  // A book that has been opened has a bundle, also where its title is to be read
-  // again.
+  // A book that has been opened has a bundle, even if the library must read its
+  // title again.
   const bool opened = known.known && !known.isNew;
   const bool isNew = known.isNew && known.cover && !known.NeedsTitle() && index_ != nullptr;
   if ((openFirst_ && row == 0) || (!opened && !isNew)) {

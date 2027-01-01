@@ -1,9 +1,9 @@
-# settings: what the library and the book viewer both show or save about the
-# device and the reader's choices: the settings file, the device's menu and the
-# clock's, About and its license texts, the battery's level, and the rows of
-# reading statistics.
+# settings: the code for the device and the reader's choices that both the
+# library and the book viewer need. It has the settings file, the menus of the
+# device and the clock, About and its license texts, the battery's level, and the
+# rows of the reading statistics.
 #
-# It links neither the library nor the reader, so nothing here can depend on
+# It does not link the library or the reader, so nothing here can depend on
 # either screen.
 add_library(bn_settings STATIC
   src/about.cpp
@@ -20,8 +20,8 @@ add_library(bn_settings STATIC
   src/stats_rows.cpp
   src/version.cpp)
 target_include_directories(bn_settings PUBLIC include)
-# Writes the license texts that the About list shows as the tables that
-# license_texts.cpp compiles in (third_party/licenses/texts.cmake). The build
+# Writes the license texts of the About list into the tables that
+# license_texts.cpp includes (third_party/licenses/texts.cmake). The build
 # looks for new texts each time it runs.
 set(bn_license_dir "${CMAKE_CURRENT_BINARY_DIR}/licenses")
 set(bn_license_texts "${BN_ROOT}/third_party/licenses/about")
@@ -40,9 +40,9 @@ add_custom_command(
   VERBATIM)
 target_sources(bn_settings PRIVATE ${bn_license_tables})
 set_source_files_properties(src/license_texts.cpp PROPERTIES INCLUDE_DIRECTORIES "${bn_license_dir}")
-# Writes the version header (settings/version.h). This target runs at every build,
-# but rewrites the header only when the version changes. Only version.cpp includes
-# it, so a new commit recompiles one file.
+# Writes the version to build_version.h. This target runs at every build, but
+# rewrites the header only when the version changes. Only version.cpp includes it,
+# so a new commit recompiles one file.
 set(bn_version_dir "${CMAKE_CURRENT_BINARY_DIR}/version")
 add_custom_target(bn_version
   COMMAND "${CMAKE_COMMAND}" "-DBN_ROOT=${BN_ROOT}" "-DBN_GIT=${GIT_EXECUTABLE}" "-DBN_RELEASE=${BN_VERSION_BASE}"

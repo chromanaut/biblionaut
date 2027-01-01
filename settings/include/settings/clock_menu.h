@@ -10,15 +10,19 @@
 
 namespace bn::reader {
 
-// A local time being edited. Only entering Date and time reads the clock.
-// Each field opens a list of numbers, generated as the drawer asks for them.
-// Leaving without choosing Set clock discards the edits on the next Open.
+// The lists of Date and time, in which the reader edits a copy of the local
+// time (docs/settings.md, The device's settings in a menu). DeviceMenu owns it.
+//
+// Open() copies the time from the clock, and discards earlier edits. Only Set
+// clock (kSave) writes the copy to the clock.
 class ClockMenu final {
  public:
   enum List : std::uint16_t { kSetup = 0x200, kYear, kMonth, kDay, kHour, kMinute };
   static constexpr bool Has(std::uint16_t list) noexcept { return list >= kSetup && list <= kMinute; }
+  // The row of kSetup that sets the clock. It follows the rows of the fields.
   static constexpr std::size_t kSave = kMinute - kSetup;
 
+  // Returns the edited time.
   core::DateTime Draft() const noexcept { return draft_; }
   void Open(core::WallClock& clock) noexcept;
   static std::string Title(std::uint16_t list);
@@ -28,13 +32,13 @@ class ClockMenu final {
   ui::MenuAfter Choose(core::WallClock& clock, std::uint16_t list, std::size_t index) noexcept;
 
  private:
-  // The first number and the selected number of a field's list.
+  // Return the first number and the selected number of a field's list.
   std::uint16_t First(std::uint16_t list) const noexcept;
   std::uint16_t Value(std::uint16_t list) const noexcept;
-  core::DateTime earliest_;
+  core::DateTime earliest_;  // The first whole minute that the clock accepts.
   core::DateTime draft_;
-  core::WallClockStatus status_ = core::WallClockStatus::kOk;
-  bool attempted_ = false;
+  core::WallClockStatus status_ = core::WallClockStatus::kOk;  // The result of the last read or write.
+  bool attempted_ = false;                                     // Whether Set clock ran after the last edit.
 };
 
 }  // namespace bn::reader

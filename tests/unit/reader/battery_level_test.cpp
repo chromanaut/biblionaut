@@ -10,8 +10,8 @@ namespace {
 using bn::reader::BatteryLevel;
 using Basis = bn::reader::BatteryLevel::Basis;
 
-// A battery of 1,000 mAh whose voltage falls 10 mV for each tenth of its
-// charge, from 4,100 mV full to 4,000 mV empty: easy to work out by hand.
+// A battery whose voltage falls 10 mV for each tenth of its charge, so that the
+// expected values are easy to calculate: 1 mV is 1%, and 10 mAh is 1%.
 constexpr bn::core::BatteryModel kModel = {
     .capacityMah = 1000,
     .millivoltsAtTenths = {4000, 4010, 4020, 4030, 4040, 4050, 4060, 4070, 4080, 4090, 4100},
@@ -31,7 +31,8 @@ TEST(BatteryLevel, ReadsTheTableBetweenItsPointsAndStopsAtItsEnds) {
   EXPECT_EQ(BatteryLevel::PercentAtVoltage(kModel, 4100), 100);
   EXPECT_EQ(BatteryLevel::PercentAtVoltage(kModel, 4200), 100);
 
-  // Rounded to the nearest percent within a step of a different size.
+  // The steps of this table differ in size. The level rounds to the nearest
+  // percent.
   constexpr bn::core::BatteryModel kUneven = {
       .capacityMah = 1000,
       .millivoltsAtTenths = {3400, 3480, 3540, 3580, 3600, 3640, 3700, 3780, 3860, 3960, 4100},
@@ -47,25 +48,25 @@ TEST(BatteryLevel, StartsFromTheVoltageAndCountsDownFromThere) {
   EXPECT_EQ(level.Percent(), std::nullopt);
   EXPECT_EQ(level.From(), Basis::kNone);
 
-  // 4,070 mV is 70%: 300 mAh used since full, whatever the gauge's count.
+  // 4,070 mV is 70%, so 300 mAh are used. The gauge's count does not matter
+  // yet.
   level.Update(OnBattery(500, 4070));
   EXPECT_EQ(level.From(), Basis::kVoltage);
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{70});
   EXPECT_EQ(level.UsedMah(), 300U);
 
-  // From then on the count decides, not the voltage.
+  // From here on, the level follows the count, not the voltage.
   level.Update(OnBattery(600, 4090));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{60});
   EXPECT_EQ(level.UsedMah(), 400U);
-  // No more than a quarter of the capacity between two readings, as a
-  // battery's current can move the count (a larger move is the gauge
-  // clearing it).
+  // Each step is at most a quarter of the capacity. A larger step would mean
+  // that the gauge has cleared its count.
   level.Update(OnBattery(850, 4040));
   level.Update(OnBattery(1100, 4010));
   level.Update(OnBattery(1195, 4000));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{1});  // 5 mAh of 1,000 left: 0.5%, rounded up.
   level.Update(OnBattery(1300, 4000));
-  EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{0});  // More used than the capacity: 0, not below.
+  EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{0});  // More than the capacity is used.
   EXPECT_EQ(level.UsedMah(), 1100U);
 }
 
@@ -74,13 +75,13 @@ TEST(BatteryLevel, IsFullWhenTheChargerReportsTheChargeDoneAndCountsFromThere) {
   level.Update(OnBattery(500, 4030));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{30});
 
-  // Charging raises the level by what the gauge counts back in.
+  // The gauge counts 200 mAh back in.
   level.Update({.countedOutMah = 300, .millivolts = 4150, .charging = true, .chargeDone = false});
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{50});
   EXPECT_EQ(level.From(), Basis::kVoltage);
 
-  // Done, with 120 mAh still counted out: the battery holds more than the
-  // start from the voltage assumed, and the level is 100% from that count.
+  // The charge is done at a count of 120, so the estimate from the voltage was
+  // wrong. The level is 100% from this count.
   level.Update({.countedOutMah = 120, .millivolts = 4180, .charging = true, .chargeDone = true});
   EXPECT_EQ(level.From(), Basis::kFull);
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{100});
@@ -109,7 +110,7 @@ TEST(BatteryLevel, CountsTheBatteryFullAgainWhenTheGaugeCountsLessOutThanAtFull)
   level.Update({.countedOutMah = 400, .millivolts = 4190, .charging = true, .chargeDone = true});
   level.Update(OnBattery(600, 4080));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{80});
-  // The gauge cleared its count: it counted the battery full by itself.
+  // The gauge considers the battery full, and clears its count.
   level.Update(OnBattery(0, 4100));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{100});
   level.Update(OnBattery(250, 4070));
@@ -117,69 +118,65 @@ TEST(BatteryLevel, CountsTheBatteryFullAgainWhenTheGaugeCountsLessOutThanAtFull)
 }
 
 TEST(BatteryLevel, CountsTheBatteryFullAgainWhenTheGaugeClearsACountBelowZero) {
-  // Full with the count below zero, as on a T5 whose gauge never counted its
-  // battery full, and then a quarter of the charge used.
+  // The battery is full at a count below zero, as on a T5, whose gauge never
+  // considers its battery full. Then a quarter of the charge is used.
   BatteryLevel level(&kModel);
   level.Update({.countedOutMah = -1724, .millivolts = 4190, .charging = true, .chargeDone = true});
   level.Update(OnBattery(-1474, 4070));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{75});
 
-  // Charging, the gauge counts the battery full by itself and clears its
-  // count, which moves it up by far more than charging could between two
-  // readings, before the charger reports the charge done.
+  // The gauge clears its count before the charger reports that the charge is
+  // done.
   level.Update({.countedOutMah = -1700, .millivolts = 4170, .charging = true, .chargeDone = false});
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{98});
   level.Update({.countedOutMah = 0, .millivolts = 4180, .charging = true, .chargeDone = false});
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{100});
   EXPECT_EQ(level.UsedMah(), 0U);
 
-  // A move of a quarter of the capacity, and no more, is current.
+  // A step of exactly a quarter of the capacity is current.
   level.Update(OnBattery(250, 4070));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{75});
   EXPECT_EQ(level.UsedMah(), 250U);
 }
 
 TEST(BatteryLevel, FollowsTheGaugesCountBelowZeroAndAcrossItsWraps) {
-  // Full with the count below zero, as on a T5 whose gauge never counted
-  // its battery full: the register read 63,812.
+  // The register of a T5 had 63,812, which is -1,724 as a signed number.
   BatteryLevel level(&kModel);
   level.Update({.countedOutMah = -1724, .millivolts = 4190, .charging = true, .chargeDone = true});
   level.Update(OnBattery(-1474, 4070));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{75});
 
-  // Full just below the top of the register: discharging wraps the count to
-  // the bottom.
+  // The battery is full just below the highest count, so the count wraps.
   BatteryLevel high(&kModel);
   high.Update({.countedOutMah = 32700, .millivolts = 4190, .charging = true, .chargeDone = true});
   high.Update(OnBattery(32767, 4090));
   EXPECT_EQ(high.Percent(), std::optional<std::uint8_t>{93});
   high.Update(OnBattery(-32768, 4090));
-  EXPECT_EQ(high.Percent(), std::optional<std::uint8_t>{93});  // 68 mAh out, not 65,468 back in.
+  EXPECT_EQ(high.Percent(), std::optional<std::uint8_t>{93});  // 68 mAh are used.
   high.Update(OnBattery(-32568, 4070));
   high.Update(OnBattery(-32368, 4050));
   EXPECT_EQ(high.Percent(), std::optional<std::uint8_t>{53});
   EXPECT_EQ(high.UsedMah(), 468U);
 
-  // Charging back across the wrap the other way.
+  // While the battery charges, the count wraps in the other direction.
   high.Update({.countedOutMah = -32618, .millivolts = 4150, .charging = true, .chargeDone = false});
   high.Update({.countedOutMah = 32750, .millivolts = 4150, .charging = true, .chargeDone = false});
   EXPECT_EQ(high.Percent(), std::optional<std::uint8_t>{95});
 }
 
 TEST(BatteryLevel, IsFullWhenTheGaugeClearsItsCountWhileItChargesBeforeAnyLevel) {
-  // A device whose port never reports the charge done: the gauge's own
-  // reckoning is the first sign of a full battery.
+  // The port of this device never reports that the charge is done.
   BatteryLevel level(&kModel);
   level.Update({.countedOutMah = 700, .millivolts = 4150, .charging = true, .chargeDone = false});
   level.Update({.countedOutMah = 450, .millivolts = 4170, .charging = true, .chargeDone = false});
-  EXPECT_EQ(level.Percent(), std::nullopt);  // A quarter of the capacity: current.
+  EXPECT_EQ(level.Percent(), std::nullopt);  // A quarter of the capacity is current.
   level.Update({.countedOutMah = 0, .millivolts = 4190, .charging = true, .chargeDone = false});
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{100});
   EXPECT_EQ(level.From(), Basis::kFull);
 }
 
 TEST(BatteryLevel, TakesACurrentIntoTheBatteryForCharging) {
-  // An X3's port cannot tell that USB power is present.
+  // The port of an X3 cannot detect USB power.
   const bn::core::BatteryReading voltage{
       .ok = true, .calibrated = true, .millivolts = 4090, .least = 4090, .most = 4090};
   bn::core::BatteryCurrent current{.ok = true, .milliamps = 340, .countedOutMah = 200};
@@ -187,19 +184,18 @@ TEST(BatteryLevel, TakesACurrentIntoTheBatteryForCharging) {
   level.Update(BatteryLevel::ReadingOf(voltage, current, std::nullopt, false, false));
   EXPECT_EQ(level.Percent(), std::nullopt);
 
-  // Unplugged: the level starts from the voltage.
+  // After the reader unplugs the device, the level starts from the voltage.
   current.milliamps = -20;
   level.Update(BatteryLevel::ReadingOf(voltage, current, std::nullopt, false, false));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{90});
   EXPECT_TRUE(level.Counts());
 
-  // USB power counts as charging whatever the current.
+  // USB power counts as charging, even if the current is negative.
   const BatteryLevel::Reading onUsb = BatteryLevel::ReadingOf(voltage, current, std::nullopt, true, true);
   EXPECT_TRUE(onUsb.charging);
   EXPECT_TRUE(onUsb.chargeDone);
   EXPECT_EQ(onUsb.countedOutMah, std::optional<std::int16_t>{200});
-  // A current that could not be read has no count, and says nothing of
-  // charging.
+  // If the port could not read the current, there is no count.
   const BatteryLevel::Reading unread = BatteryLevel::ReadingOf(voltage, {}, 40, false, false);
   EXPECT_EQ(unread.countedOutMah, std::nullopt);
   EXPECT_EQ(unread.gaugePercent, std::optional<std::uint8_t>{40});
@@ -207,7 +203,7 @@ TEST(BatteryLevel, TakesACurrentIntoTheBatteryForCharging) {
   EXPECT_FALSE(unread.charging);
 }
 
-// A reading of a device that has only the battery's voltage.
+// Returns a reading from a device without a gauge.
 BatteryLevel::Reading VoltageOnly(std::uint16_t millivolts) { return {.millivolts = millivolts}; }
 
 TEST(BatteryLevel, FollowsTheVoltageWhereNothingCountsTheCharge) {
@@ -218,7 +214,7 @@ TEST(BatteryLevel, FollowsTheVoltageWhereNothingCountsTheCharge) {
   EXPECT_FALSE(level.Counts());
   EXPECT_EQ(level.UsedMah(), 0U);
 
-  // It falls with the median of the last five readings.
+  // The level falls with the median of the last five readings.
   for (int i = 0; i < 2; ++i) {
     level.Update(VoltageOnly(4060));
   }
@@ -234,14 +230,14 @@ TEST(BatteryLevel, IgnoresAMomentOfHeavyLoadWhereItFollowsTheVoltage) {
   for (int i = 0; i < 3; ++i) {
     level.Update(VoltageOnly(4070));
   }
-  // Two of five readings under load leave the median where it was.
+  // Two of five readings under load do not change the median.
   level.Update(VoltageOnly(4020));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{70});
   level.Update(VoltageOnly(4020));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{70});
 
-  // A first reading under load gives a level that is too low, and the next
-  // reading corrects it.
+  // The first reading is under load, so the level is too low until the next
+  // one.
   BatteryLevel busy(&kModel);
   busy.Update(VoltageOnly(4020));
   EXPECT_EQ(busy.Percent(), std::optional<std::uint8_t>{20});
@@ -255,12 +251,12 @@ TEST(BatteryLevel, DoesNotRiseWithTheNoiseOfTheVoltage) {
     level.Update(VoltageOnly(4050));
   }
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{50});
-  // Up to 4 percent more is noise, or a lighter load.
+  // A rise of 4 percent can be noise, or a lighter load.
   for (int i = 0; i < 10; ++i) {
     level.Update(VoltageOnly(4054));
   }
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{50});
-  // 5 percent more is not.
+  // A rise of 5 percent counts.
   for (int i = 0; i < 3; ++i) {
     level.Update(VoltageOnly(4055));
   }
@@ -278,13 +274,14 @@ TEST(BatteryLevel, HasNoLevelFromAVoltageThatIsChargingAndIsFullOnceTheChargeIsD
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{100});
   EXPECT_EQ(level.From(), Basis::kFull);
 
-  // Unplugged: the voltages from before the charge no longer count.
+  // After the reader unplugs the device, the voltages from before the charge do
+  // not count.
   level.Update(VoltageOnly(4090));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{90});
   EXPECT_EQ(level.From(), Basis::kVoltageAlone);
 
-  // Unplugged before the charge is done, the level starts afresh, higher
-  // than before.
+  // The reader unplugs the device before the charge is done. The level starts
+  // again, even though it rises by less than 5 percent.
   level.Update({.millivolts = 4096, .charging = true});
   level.Update(VoltageOnly(4093));
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{93});
@@ -296,7 +293,7 @@ TEST(BatteryLevel, IsTheGaugesPercentageWhereTheGaugeWorksOneOut) {
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{64});
   EXPECT_EQ(level.From(), Basis::kGauge);
   EXPECT_FALSE(level.Counts());
-  // While the battery charges too, up and down as the gauge says.
+  // The level also follows the gauge while the battery charges.
   level.Update({.gaugePercent = 65, .millivolts = 4095, .charging = true});
   EXPECT_EQ(level.Percent(), std::optional<std::uint8_t>{65});
   level.Update({.gaugePercent = 250, .millivolts = 4095, .charging = true});

@@ -36,8 +36,8 @@ constexpr NotOpened kNotOpened[] = {
     NotOpened::kNothingToShow, NotOpened::kPageNotSet,  NotOpened::kPageNotRead,
 };
 
-// The words of the note `note` for each of its reasons, of the second of three
-// chapters of Dune.
+// Returns the words of `note` for each of its reasons, for the second of three
+// chapters.
 std::vector<NoteWords> EveryReason(BookNote note) {
   std::vector<NoteWords> words;
   const auto add = [&words, note](const NoteReason& reason) {

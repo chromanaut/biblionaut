@@ -15,8 +15,7 @@
 namespace bn::reader {
 namespace {
 
-// The tab shows no book, so it leaves out the open book's progress and speed, and
-// the action that resets one book.
+// The book's menu shows more rows, about the open book.
 constexpr std::array kLibraryTotals = {StatsTotal::kLifetimeTime, StatsTotal::kLifetimePages,
                                        StatsTotal::kLifetimeFinished, StatsTotal::kSessionTime,
                                        StatsTotal::kSessionPages};
@@ -27,9 +26,10 @@ constexpr std::size_t kDailyGoal = kLibraryTotals.size();
 
 LibraryStats::LibraryStats(ReadingStats& reading, std::uint64_t now, BookShelf* shelf) noexcept
     : reading_(&reading), shelf_(shelf), now_(now) {
-  // Keep the layout fixed until the tab reopens, so a reset can report
-  // success on the row that opened it. Daily records can outlive a lost
-  // lifetime file, and even one day of reading makes a streak.
+  // Choose the layout only once, so that the row that opens the reset is still
+  // there afterward to report the success. Also look for a streak, because the
+  // daily records can survive the loss of the file with the lifetime totals,
+  // and even one day of reading is a streak.
   const auto totals = reading.Read(now).lifetime;
   if (totals.timeUs != 0 || totals.pages != 0 || totals.finished != 0 ||
       (reading.HasCalendar() && reading.LastWeek(now).longest != 0)) {

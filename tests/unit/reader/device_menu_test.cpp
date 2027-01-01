@@ -32,8 +32,7 @@ using bn::ui::MenuAfter;
 using bn::ui::MenuItem;
 using bn::ui::MenuSession;
 
-// A screen with a list of the device's settings and nothing else, which is not
-// the book viewer's menu.
+// A screen whose menu has only the list of the device's settings.
 class SettingsScreen final : public bn::ui::MenuSource {
  public:
   std::string MenuTitle(std::uint16_t list) const override {
@@ -50,8 +49,8 @@ class SettingsScreen final : public bn::ui::MenuSource {
     static_cast<void>(settings.SyncLight());
     session.TheMenu().Open(DeviceMenu::kSettings);
   }
-  // Acts on `action` as a screen does: on the page of controls where one is
-  // open, and otherwise on the list.
+  // Passes `action` to the page of controls if it is open, and otherwise to the
+  // list, as a screen does.
   void Press(Action action) {
     if (!controls.IsOpen()) {
       static_cast<void>(session.Take({.action = action}));
@@ -63,8 +62,8 @@ class SettingsScreen final : public bn::ui::MenuSource {
       settings.SetLight(done);
     }
   }
-  // The rows of `list`, each its label and, after slashes, its second line and
-  // its value where it has them.
+  // Returns the rows of `list`, each as its label and, if it has them, its
+  // second line and its value, with slashes between them.
   std::vector<std::string> Rows(std::uint16_t list = DeviceMenu::kSettings) const {
     std::vector<std::string> rows;
     for (std::size_t index = 0; index < settings.Count(list); ++index) {
@@ -122,7 +121,6 @@ TEST(DeviceMenu, NumbersItsListsApartFromThoseOfAScreen) {
     ASSERT_EQ(item.kind, MenuItem::Kind::kList);
     EXPECT_TRUE(DeviceMenu::Has(item.list));
     EXPECT_NE(item.list, DeviceMenu::kSettings);
-    // A list's title is the label of the row that opens it.
     EXPECT_EQ(screen.settings.Title(item.list), screen.settings.TextAt(DeviceMenu::kSettings, index).label);
   }
   EXPECT_EQ(screen.settings.Count(DeviceMenu::kVibration + 1), 0U);
@@ -136,7 +134,7 @@ TEST(DeviceMenu, SetsTheSleepScreenAndTheVibrationFromAnyScreensMenu) {
   EXPECT_EQ(screen.session.TheMenu().List(), DeviceMenu::kSleepScreens);
   EXPECT_EQ(screen.Rows(DeviceMenu::kSleepScreens),
             (std::vector<std::string>{"The book's cover", "A band over the page", "A plain page"}));
-  // The list opens on the choice in force.
+  // The mark begins on the current value.
   EXPECT_EQ(screen.session.TheMenu().Mark(), 0U);
   screen.Press(Action::kNext);
   screen.Press(Action::kNext);
@@ -193,7 +191,6 @@ TEST(DeviceMenu, SetsTheLightFromAnyScreensPageOfControls) {
   EXPECT_FALSE(screen.settings.LightOpen());
   EXPECT_EQ(screen.settings.TextAt(DeviceMenu::kSettings, 1).value, "55");
 
-  // A light of one color has no Warmth.
   screen.light.warm = false;
   screen.Press(Action::kSelect);
   ASSERT_TRUE(screen.settings.LightOpen());
@@ -241,7 +238,7 @@ TEST(DeviceMenu, FollowsAKeyThatSwitchesTheLightInItsRowsAndOnItsPage) {
   EXPECT_EQ(screen.Rows()[1], "Light / 0");
   EXPECT_EQ(screen.Rows()[2], "Turn light on");
 
-  // Its row switches it too, and closes the menu.
+  // The row also switches the light, and closes the menu.
   EXPECT_EQ(screen.settings.Choose(DeviceMenu::kSettings, 2), MenuAfter::kClose);
   EXPECT_EQ(screen.light.level, LightAt(50));
   EXPECT_TRUE(screen.settings.SyncLight());
@@ -252,14 +249,14 @@ TEST(DeviceMenu, FollowsAKeyThatSwitchesTheLightInItsRowsAndOnItsPage) {
   EXPECT_TRUE(screen.settings.SyncLight());
   EXPECT_EQ(screen.settings.LightAt(), 0);
   screen.Press(Action::kBack);
-  // The page opens where the light is, even before the rows have followed it.
+  // The page opens with the light's level, even before SyncLight().
   static_cast<void>(screen.light.Toggle());
   ASSERT_EQ(screen.settings.Choose(DeviceMenu::kSettings, 1), MenuAfter::kStay);
   EXPECT_EQ(screen.settings.LightAt(), 50);
   EXPECT_FALSE(screen.settings.SyncLight());
   static_cast<void>(screen.light.Toggle());
   EXPECT_TRUE(screen.settings.SyncLight());
-  // What the page itself sets is not news to it.
+  // SyncLight() does not report a change that the page itself made.
   screen.Press(Action::kNextChapter);
   EXPECT_EQ(screen.light.level, LightAt(5));
   EXPECT_FALSE(screen.settings.SyncLight());

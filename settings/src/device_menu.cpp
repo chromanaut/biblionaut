@@ -20,8 +20,7 @@ namespace bn::reader {
 
 namespace {
 
-// The sleep screens, in the order that their list has them, and the label of
-// each.
+// The sleep screens and their labels, in the order of the list.
 constexpr std::array<SleepScreen, 3> kScreens = {SleepScreen::kCover, SleepScreen::kBand, SleepScreen::kPlain};
 
 const char* ScreenLabel(SleepScreen screen) noexcept {
@@ -36,12 +35,12 @@ const char* ScreenLabel(SleepScreen screen) noexcept {
   return "";
 }
 
-// The vibration's choices, in the order that its list has them: on, then off.
+// The choices for the vibration, in the order of the list.
 constexpr std::array<const char*, 2> kVibrationLabels = {"On", "Off"};
 
 const char* VibrationLabel(bool on) noexcept { return on ? kVibrationLabels[0] : kVibrationLabels[1]; }
 
-// What a button raises or lowers either of the light's sliders by.
+// The change of either slider at a press of a button.
 constexpr std::uint16_t kLightStep = 5;
 
 }  // namespace
@@ -179,7 +178,7 @@ ui::MenuText DeviceMenu::TextAt(std::uint16_t list, std::size_t index) const {
 
 std::string_view DeviceMenu::Verb(std::uint16_t list, std::size_t mark) const noexcept {
   if (list == ClockMenu::kSetup && mark == ClockMenu::kSave) {
-    // The row is only text while the date is not one that the clock can keep.
+    // Set clock is only text while the clock cannot accept the date.
     return ItemAt(list, mark).kind == ui::MenuItem::Kind::kText ? "" : "Set";
   }
   return list == kSettings || list == ClockMenu::kSetup ? "Open" : "Choose";
@@ -197,7 +196,7 @@ ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept
     }
     return after;
   }
-  // An index that the list does not have chooses what is in force.
+  // An index past the end of a list chooses the current value again.
   switch (list) {
     case kSettings:
       switch (SettingAt(index)) {
@@ -228,12 +227,12 @@ ui::MenuAfter DeviceMenu::Choose(std::uint16_t list, std::size_t index) noexcept
 }
 
 void DeviceMenu::OpenLight() noexcept {
-  // A key can switch the light off without moving its saved position.
+  // Use the level, not the saved position, because a key may have switched the
+  // light off.
   lightLevel_ = settings_.Level();
   const std::array<ui::Control, kLightRows> controls = {
       ui::Control{.value = settings_.LightPosition(lightLevel_), .most = core::kLightMost, .step = kLightStep},
       ui::Control{.value = settings_.Warmth(), .most = core::kWarmthMost, .step = kLightStep}};
-  // Warmth only where the light has two colors.
   controls_.Open(kLightPage, std::span(controls).first(settings_.HasWarmth() ? controls.size() : 1));
 }
 
@@ -261,8 +260,8 @@ void DeviceMenu::SetLight(const ui::ControlSession::Done& done) noexcept {
   if (!done.settled) {
     return;
   }
-  // The settings keep where the reader left the light, even over settings that
-  // could not be read.
+  // This is a choice, so it may replace settings that the session could not
+  // read.
   if (warmth) {
     settings_.ChooseWarmth(value);
   } else {

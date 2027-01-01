@@ -50,11 +50,11 @@ struct Card {
 
   bn::test::FakeStorage storage;
   LibraryIndex index{storage};
-  // The size and the time of each book's EPUB, where a test gives it some.
+  // The size and the time of each EPUB. Both are 0 unless a test sets them.
   std::map<std::string, EpubStamp> epubs;
   std::vector<ListedBook> books;
 
-  // Begins reading what is known of the books named, as a listing has them.
+  // Begins reading the rows of these books.
   void Begin(const std::vector<std::string>& names) {
     books.clear();
     for (const std::string& name : names) {
@@ -62,7 +62,8 @@ struct Card {
     }
     index.BeginRead(books);
   }
-  // Reads what is known of the books named. Returns how many steps it took.
+  // Reads the rows of these books and the rest of the file. Returns the number
+  // of steps.
   std::size_t Read(const std::vector<std::string>& names) {
     Begin(names);
     std::size_t steps = 1;
@@ -75,7 +76,7 @@ struct Card {
     Read({book});
     return index.Rows()[0];
   }
-  // Leaves a book for the library, which reads its first page and saves.
+  // Simulates a reader who leaves `book` for the library.
   StorageStatus Leave(const std::string& book, std::string_view title, std::optional<Share> share,
                       std::string_view author = "An Author") {
     index.SetOpen(
@@ -83,7 +84,7 @@ struct Card {
     Read({book});
     return index.Save();
   }
-  // A library that enters later, with no book open.
+  // Simulates a later visit to the library, with no book open.
   void Forget() {
     index.ForgetOpen();
     index.Release();
@@ -124,14 +125,14 @@ TEST(LibraryIndex, TellsTheOrderWhenEachBookWasRead) {
   card.Read({"new.epub"});
   ASSERT_EQ(card.index.Add({.name = "new.epub", .epub = {.bytes = 30}, .row = {.title = "New"}}), StorageStatus::kOk);
 
-  // A pass that has been made already does not keep the order from its books.
+  // BeginOrder() begins another pass, although one has already ended.
   EXPECT_EQ(read(), 1U);
   EXPECT_EQ(order.Count(), 2U) << "a book never opened is not among them";
   EXPECT_LT(order.ReadOf("a.epub", 10), order.ReadOf("b.epub", 20));
   EXPECT_GT(order.ReadOf("a.epub", 10), 0U);
   EXPECT_EQ(order.ReadOf("new.epub", 30), 0U);
 
-  // The rows then cost a read each, and leave the order as it is.
+  // After the pass, each row costs one read.
   card.index.ForgetOpen();
   read();
   card.storage.reads.clear();
@@ -176,7 +177,8 @@ TEST(LibraryIndex, ShowsWhichPartOfTheOpenBookTheReaderIsInUntilTheBookIsClosed)
   EXPECT_EQ(card.index.OpenPart(), "Loomings");
   card.Read({"emma.epub", "whale.epub"});
   EXPECT_EQ(card.index.OpenPart(), "Loomings");
-  // Its characters have two bytes each, and one more byte comes first.
+  // One byte, followed by characters of two bytes, puts the limit in the middle
+  // of a character.
   std::string title = "a";
   for (std::size_t at = 0; at < bn::reader::kLibraryPartBytes; at += 2) {
     title += "\xC3\xA9";
@@ -334,7 +336,7 @@ TEST(LibraryIndex, GivesTheRecordReadLongestAgoToANewBookOnceTheFileIsFull) {
   EXPECT_TRUE(card.Row("701.epub").known);
 }
 
-// The place and the number of the record of each book in the file.
+// Returns the name and the number of each record, in the order of the file.
 std::vector<std::pair<std::string, std::uint32_t>> Stored(const Card& card) {
   std::vector<std::pair<std::string, std::uint32_t>> stored;
   const Bytes& file = card.storage.Contents(kFile);
@@ -364,7 +366,6 @@ TEST(LibraryIndex, KeepsTheTitleOfABookNeverOpenedUntilTheBookIsOpened) {
   EXPECT_TRUE(card.index.Rows()[1].isNew);
   EXPECT_EQ(Stored(card), (std::vector<std::pair<std::string, std::uint32_t>>{{"a.epub", 1}, {"new.epub", 0}}));
 
-  // The next visit finds it, still new.
   card.Forget();
   BookRow row = card.Row("new.epub");
   EXPECT_TRUE(row.known);
@@ -372,8 +373,8 @@ TEST(LibraryIndex, KeepsTheTitleOfABookNeverOpenedUntilTheBookIsOpened) {
   EXPECT_EQ(row.title, "New Title");
   EXPECT_EQ(row.share, std::nullopt);
 
-  // Once the book has been opened, the same record says so, even where nothing
-  // else in it changes.
+  // Save() updates the same record once the reader has opened the book, even if
+  // nothing else in the record changes.
   ASSERT_EQ(card.Leave("new.epub", "New Title", std::nullopt, "Its Author"), StorageStatus::kOk);
   EXPECT_EQ(Stored(card), (std::vector<std::pair<std::string, std::uint32_t>>{{"a.epub", 1}, {"new.epub", 2}}));
   card.Forget();
@@ -382,8 +383,8 @@ TEST(LibraryIndex, KeepsTheTitleOfABookNeverOpenedUntilTheBookIsOpened) {
   EXPECT_FALSE(row.isNew);
 }
 
-// A cover that a row can show, in an EPUB of `epubBytes`, with `number` in each of
-// its other numbers.
+// Returns a cover that the library can show, in an EPUB of `epubBytes`.
+// Covers with different values of `number` differ in several fields.
 EpubCover CoverIn(std::uint32_t epubBytes, std::uint16_t number = 3) {
   EpubCover cover{.file = {.entry = {},
                            .kind = std::to_underlying(bn::epub::MediaType::kJpeg),
@@ -402,7 +403,7 @@ EpubCover CoverIn(std::uint32_t epubBytes, std::uint16_t number = 3) {
   return cover;
 }
 
-// Everything in a cover, in a form that a test can compare.
+// Returns the fields of a cover in a form that a test can compare.
 std::vector<std::uint32_t> NumbersOf(const std::optional<EpubCover>& cover) {
   if (!cover) {
     return {};
@@ -430,7 +431,7 @@ TEST(LibraryIndex, KeepsWhereTheCoverOfABookNeverOpenedIs) {
                 {"c.epub", {.bytes = 300, .modified = 3}}};
   const std::vector<std::string> names = {"a.epub", "b.epub", "c.epub"};
   card.Read(names);
-  // A picture that is not Shown() is no cover.
+  // The library cannot show an SVG file as a cover.
   EpubCover drawing = CoverIn(200);
   drawing.file.kind = std::to_underlying(bn::epub::MediaType::kSvg);
   const std::vector<EpubCover> covers = {CoverIn(100, 1), drawing, CoverIn(300, 2)};
@@ -442,7 +443,6 @@ TEST(LibraryIndex, KeepsWhereTheCoverOfABookNeverOpenedIs) {
             {.name = names[row], .epub = card.epubs[names[row]], .row = {.title = names[row]}, .cover = covers[row]}),
         StorageStatus::kOk);
   }
-  // At once, and at the next visit.
   for (const bool later : {false, true}) {
     if (later) {
       card.Forget();
@@ -463,7 +463,7 @@ TEST(LibraryIndex, KeepsWhereTheCoverOfABookNeverOpenedIs) {
     EXPECT_EQ(card.storage.OpenCount(), 0);
   }
 
-  // The open book has a bundle, so its record needs no cover.
+  // Save() stores no cover, because the open book's bundle records it.
   ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
   card.Forget();
   card.Read(names);
@@ -491,8 +491,7 @@ TEST(LibraryIndex, KnowsNoCoverOfAnEpubThatAnotherReplacedUntilItIsRead) {
   }
 }
 
-// Has the record at `at` in the file say that its cover was looked for under other
-// rules than the firmware's.
+// Changes the version of the cover rules in the record at position `at`.
 void UseOtherCoverRules(Card& card, std::size_t at, std::uint8_t rules) {
   constexpr bn::core::SlotKind kKind = {.magic = {'B', 'N', 'L', 'B'}, .version = bn::reader::kLibraryFormat};
   constexpr std::size_t kAtCoverRules = 15;
@@ -508,7 +507,8 @@ void UseOtherCoverRules(Card& card, std::size_t at, std::uint8_t rules) {
 }
 
 TEST(LibraryIndex, HasTheCoverLookedForAgainWhereARecordWithoutOneWasMadeUnderOtherRules) {
-  // A record that does not say which rules, and one of a newer firmware's.
+  // 0 is a record that does not state a version. The other value is from a
+  // newer firmware.
   for (const int rules : {0, bn::epub::kCoverRules + 1}) {
     SCOPED_TRACE(rules);
     Card card;
@@ -527,7 +527,7 @@ TEST(LibraryIndex, HasTheCoverLookedForAgainWhereARecordWithoutOneWasMadeUnderOt
                                 .cover = name == names[0] ? CoverIn(100, 1) : EpubCover{}}),
                 StorageStatus::kOk);
     }
-    // Under the firmware's own rules, no EPUB is read again.
+    // No row needs its EPUB read again under the current rules.
     card.Forget();
     card.Read(names);
     EXPECT_TRUE(std::ranges::none_of(card.index.Rows(), &BookRow::NeedsTitle));
@@ -537,7 +537,8 @@ TEST(LibraryIndex, HasTheCoverLookedForAgainWhereARecordWithoutOneWasMadeUnderOt
     }
 
     card.Read(names);
-    // A book that has a cover keeps it, and the others keep all that their rows show.
+    // Only the records without a cover need the EPUB again. Their rows keep
+    // their data.
     EXPECT_FALSE(card.index.Rows()[0].NeedsTitle());
     EXPECT_TRUE(card.index.Rows()[0].cover);
     for (std::size_t row = 1; row < names.size(); ++row) {
@@ -547,7 +548,7 @@ TEST(LibraryIndex, HasTheCoverLookedForAgainWhereARecordWithoutOneWasMadeUnderOt
     EXPECT_EQ(card.index.Rows()[1].title, "new.epub");
     EXPECT_TRUE(card.index.Rows()[1].isNew);
     EXPECT_EQ(card.index.Rows()[2].title, "Read");
-    // Two have a cover now, and the third still has none.
+    // The package reader now finds a cover in two books, but not in the third.
     for (std::size_t row = 1; row < names.size(); ++row) {
       const EpubStamp epub = card.epubs[names[row]];
       ASSERT_EQ(card.index.Add({.name = names[row],
@@ -556,7 +557,7 @@ TEST(LibraryIndex, HasTheCoverLookedForAgainWhereARecordWithoutOneWasMadeUnderOt
                                 .cover = row == 3 ? EpubCover{} : CoverIn(epub.bytes, 2)}),
                 StorageStatus::kOk);
     }
-    // At once, and at the next visit, after which none is looked for again.
+    // No row needs its EPUB read again, now or at the next visit.
     for (const bool later : {false, true}) {
       SCOPED_TRACE(later);
       if (later) {
@@ -578,7 +579,6 @@ TEST(LibraryIndex, HasTheCoverLookedForAgainWhereARecordWithoutOneWasMadeUnderOt
 }
 
 TEST(LibraryIndex, NeverReadsTheEpubOfTheOpenBookForItsCover) {
-  // Its bundle records the cover.
   Card card;
   ASSERT_EQ(card.Leave("a.epub", "A", Share{.percent = 5, .exact = true}), StorageStatus::kOk);
   ASSERT_NO_FATAL_FAILURE(UseOtherCoverRules(card, 0, 0));
@@ -604,7 +604,7 @@ TEST(LibraryIndex, HasNoCoverWhereTheCardFailsOrTheRecordIsNoLongerTheBooks) {
   EXPECT_EQ(card.index.ReadCover(1), std::nullopt);
   card.storage.failReads = false;
   EXPECT_NE(card.index.ReadCover(1), std::nullopt);
-  // The other book's record is in the place of this one's.
+  // Replace the book's record with another book's.
   const Bytes file = card.storage.Contents(kFile);
   Bytes other = file;
   std::copy(file.begin(), file.begin() + kRecord, other.begin() + kRecord);
@@ -651,7 +651,7 @@ TEST(LibraryIndex, ResumesALongLookupBeforeReadingAnotherSector) {
   EXPECT_EQ(card.index.Rows()[0].title, "Last");
   EXPECT_EQ(card.storage.reads.size(), 1U);
 
-  // Replacing a page discards the suspended search.
+  // Another page discards the unfinished lookup.
   card.Begin({"last.epub"});
   EXPECT_TRUE(card.index.ReadStep());
   EXPECT_EQ(card.Read({"absent.epub"}), 2U);
@@ -670,7 +670,7 @@ TEST(LibraryIndex, ReadsOnlyTheRecordsOfALaterPagesBooks) {
   }
   card.storage.Put(kFile, bytes);
 
-  // The first page's rows are there long before the end of the file.
+  // The first page's rows are complete long before the end of the file.
   card.Begin({"3.epub", "9.epub"});
   std::size_t steps = 1;
   while (card.index.ReadStep() && !card.index.RowsKnown()) {
@@ -681,15 +681,16 @@ TEST(LibraryIndex, ReadsOnlyTheRecordsOfALaterPagesBooks) {
   EXPECT_EQ(card.index.Rows()[1].title, "9.epub");
   EXPECT_FALSE(card.index.CanAdd()) << "a book further on might have a record";
 
-  // A page that comes before the pass has ended reads its own records from what
-  // the pass has read, and the pass goes on.
+  // If a page begins before the pass has ended, the index first looks for the
+  // page's books among the records that the pass has read. The pass then
+  // continues.
   EXPECT_EQ(card.Read({"5.epub", "150.epub", "none.epub"}), 1 + (kBooks - 16) / LibraryIndex::kRecordsPerStep);
   EXPECT_EQ(card.index.Rows()[0].title, "5.epub");
   EXPECT_EQ(card.index.Rows()[1].title, "150.epub");
   EXPECT_TRUE(card.index.Rows()[2].isNew);
   EXPECT_TRUE(card.index.CanAdd());
 
-  // After it, a page costs a sector for each of its books that has a record.
+  // After the pass, a page costs one sector for each book with a record.
   card.storage.reads.clear();
   card.Read({"0.epub", "77.epub", "199.epub", "none.epub"});
   EXPECT_EQ(card.index.Rows()[1].title, "77.epub");
@@ -701,7 +702,8 @@ TEST(LibraryIndex, ReadsOnlyTheRecordsOfALaterPagesBooks) {
 }
 
 TEST(LibraryIndex, DrawsNoRowBeforeItKnowsHowMuchOfTheOpenBookWasRead) {
-  // The viewer knew no percentage, and the file has one far on.
+  // The viewer does not know the percentage, and the record that holds it is
+  // late in the file.
   Card card;
   for (int i = 0; i < 20; ++i) {
     ASSERT_EQ(card.Leave(std::to_string(i) + ".epub", "A title", Share{.percent = 30, .exact = true}),
@@ -721,8 +723,7 @@ TEST(LibraryIndex, KeepsOnReadingAfterItSavesTheOpenBook) {
   Card card;
   ASSERT_EQ(card.Leave("a.epub", "A", std::nullopt), StorageStatus::kOk);
   ASSERT_EQ(card.Leave("b.epub", "B", std::nullopt), StorageStatus::kOk);
-  // Without another pass over the file, the rows, the open book's record and the
-  // place for the next book are as the two writes left them.
+  // The index needs no other pass: it has updated its results after each write.
   card.storage.reads.clear();
   card.Read({"a.epub", "b.epub"});
   EXPECT_EQ(card.index.Rows()[0].title, "A");
@@ -773,7 +774,7 @@ TEST(LibraryIndex, TakesAnEpubOfAnotherSizeForABookNeverOpened) {
   EXPECT_FALSE(card.index.Rows()[1].NeedsTitle());
   EXPECT_EQ(card.index.Rows()[1].title, "B");
 
-  // Its new title takes the place of the old record, and it is read last of all.
+  // Add() overwrites the old record, and the book counts as never opened.
   ASSERT_EQ(card.index.Add({.name = "a.epub", .epub = card.epubs["a.epub"], .row = {.title = "Another"}}),
             StorageStatus::kOk);
   EXPECT_EQ(row.title, "Another");
@@ -813,8 +814,8 @@ TEST(LibraryIndex, KeepsTheProgressOfAnEpubThatWasCopiedAgain) {
 }
 
 TEST(LibraryIndex, KeepsNoShareOfAnEpubThatTheOpenBookHasReplaced) {
-  // The viewer knew no percentage of the new book, and the file has the old
-  // one's.
+  // The viewer does not know the new book's percentage, and the record holds
+  // the old book's.
   for (const std::uint32_t bytes : {100U, 101U}) {
     Card card;
     card.epubs = {{"a.epub", {.bytes = 100, .modified = 1}}};
@@ -830,7 +831,7 @@ TEST(LibraryIndex, KeepsNoShareOfAnEpubThatTheOpenBookHasReplaced) {
 }
 
 TEST(LibraryIndex, UsesTheListingsTimeOfTheOpenBooksEpub) {
-  // A bundle made on a computer records the computer's time of the EPUB.
+  // The bundle was made on a computer, so its time differs from the listing's.
   Card card;
   card.epubs = {{"a.epub", {.bytes = 100, .modified = 7}}};
   const auto visit = [&card] {
@@ -856,7 +857,8 @@ TEST(LibraryIndex, ReplacesAChangedRecordInAFullFileUnlessTheOpenBookTookItsPlac
     Bytes bytes(LibraryIndex::kMostRecords * kRecord);
     for (std::size_t at = 0; at < LibraryIndex::kMostRecords; ++at) {
       const std::string name = std::to_string(at) + ".epub";
-      // The book at 5 was read longest ago, or the one at 6.
+      // Save() overwrites the record of the book read longest ago, which is at
+      // position 5 if `taken`, and otherwise at 6.
       const auto read = static_cast<std::uint32_t>(at == (taken ? 5U : 6U) ? 1 : at + 2);
       StoreLibraryRecord({.name = name, .row = {.known = true, .title = "A title"}}, read,
                          bn::core::Slot(std::span(bytes).subspan(at * kRecord, kRecord)));

@@ -15,13 +15,13 @@ namespace {
 
 using bn::reader::LicenseText;
 
-// The lines of a kept text (third_party/licenses/about).
+// Returns the lines of a file in third_party/licenses/about.
 std::vector<std::string> KeptLines(const std::filesystem::path& file) {
   std::vector<std::string> lines;
   std::ifstream in(file, std::ios::binary);
   for (std::string line; std::getline(in, line);) {
     if (line.ends_with('\r')) {
-      line.pop_back();  // A checkout on Windows may add them.
+      line.pop_back();  // Git on Windows can add it.
     }
     lines.push_back(line);
   }
@@ -42,7 +42,7 @@ TEST(LicenseText, HoldsEveryKeptTextParagraphForParagraph) {
     }
     EXPECT_EQ(text.ParagraphAt(kept.size()), "") << name;
   }
-  // And no other, in alphabetical order.
+  // The build has no other texts, and sorts the names.
   std::ranges::sort(names);
   ASSERT_EQ(LicenseText::Count(), names.size());
   for (std::size_t index = 0; index < names.size(); ++index) {
@@ -57,14 +57,15 @@ TEST(LicenseText, KeepsTextsInTheFormThatADeviceShows) {
     const std::string_view name = LicenseText::NameAt(at);
     const LicenseText text = LicenseText::Named(name);
     ASSERT_GT(text.Paragraphs(), 0U) << name;
-    // A text begins and ends with words, and has one empty line between two parts.
+    // A text begins and ends with words, and never has two empty lines
+    // together.
     EXPECT_FALSE(text.ParagraphAt(0).empty()) << name;
     EXPECT_FALSE(text.ParagraphAt(text.Paragraphs() - 1).empty()) << name;
     for (std::size_t index = 0; index < text.Paragraphs(); ++index) {
       const std::string_view paragraph = text.ParagraphAt(index);
       EXPECT_FALSE(paragraph.empty() && text.ParagraphAt(index + 1).empty()) << name << ", line " << index + 1;
-      // One space between two words, none around the paragraph, and no tab or
-      // other control character.
+      // A paragraph has single spaces between words, no spaces around them, and
+      // no control characters.
       EXPECT_FALSE(paragraph.starts_with(' ') || paragraph.ends_with(' ')) << name << ": " << paragraph;
       EXPECT_EQ(paragraph.find("  "), std::string_view::npos) << name << ": " << paragraph;
       EXPECT_TRUE(std::ranges::none_of(paragraph, [](char byte) { return byte >= 0 && byte < ' '; }))
@@ -74,7 +75,7 @@ TEST(LicenseText, KeepsTextsInTheFormThatADeviceShows) {
 }
 
 TEST(LicenseText, SharesTheParagraphsThatTwoTextsHaveAlike) {
-  // Both are the MIT License, under different copyright lines.
+  // Both are the MIT License, with different copyright lines.
   const LicenseText expat = LicenseText::Named("expat");
   const LicenseText freeink = LicenseText::Named("freeink");
   std::set<const char*> shared;

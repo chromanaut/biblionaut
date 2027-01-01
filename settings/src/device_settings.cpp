@@ -61,14 +61,14 @@ void DeviceSettings::SetLightAsKept() noexcept {
   if (frontLight_ == nullptr) {
     return;
   }
-  // The warmth first, so that the light comes on at the warmth kept.
+  // Set the warmth first, so that the light does not come on in another color.
   if (warmth_ && frontLight_->HasWarmth()) {
     frontLight_->SetWarmth(*warmth_);
   }
   const std::uint16_t level = light_ ? core::LightAt(*light_) : std::uint16_t{0};
   if (lightOn_ && !*lightOn_) {
-    // The reader left the light switched off: it stays off, or goes off
-    // where the device starts it on, and comes on again at the level kept.
+    // The reader left the light off. Some devices start with it on. The next
+    // switch turns it on at the saved level.
     if (frontLight_->Level() != 0) {
       frontLight_->Set(0);
     }
@@ -79,7 +79,6 @@ void DeviceSettings::SetLightAsKept() noexcept {
 }
 
 std::uint8_t DeviceSettings::LightPosition(std::uint16_t level) const noexcept {
-  // Several dim positions give the same current.
   return light_ && core::LightAt(*light_) == level ? *light_ : core::LightPosition(level);
 }
 
@@ -94,7 +93,8 @@ void DeviceSettings::ToggleLight() noexcept {
 }
 
 void DeviceSettings::LightSwitched(std::uint16_t level) noexcept {
-  // A shortcut alone cannot authorize replacing unreadable settings.
+  // This does not set chosen_: a press of the key must not replace settings
+  // that the session could not read.
   lightOn_ = level != 0;
   if (level != 0) {
     light_ = LightPosition(level);

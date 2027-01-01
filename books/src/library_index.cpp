@@ -15,8 +15,8 @@ namespace {
 
 constexpr core::SlotKind kKind = {.magic = {'B', 'N', 'L', 'B'}, .version = kLibraryFormat};
 
-// Where a slot holds each part of a record. The slot's sequence number says how
-// recently the book was read.
+// The offset of each field in a slot (docs/library-index.md, The file). The
+// slot's sequence number is how recently the book was read.
 constexpr std::size_t kAtPercent = 6;
 constexpr std::size_t kAtExact = 7;
 constexpr std::size_t kAtNameBytes = 12;
@@ -28,9 +28,7 @@ constexpr std::size_t kAtTitle = kAtName + kLibraryNameBytes;
 constexpr std::size_t kAtAuthor = kAtTitle + kLibraryTitleBytes;
 constexpr std::size_t kAtEpubBytes = kAtAuthor + kLibraryAuthorBytes;
 constexpr std::size_t kAtEpubModified = kAtEpubBytes + sizeof(std::uint32_t);
-// The cover of a book that has never been opened, or zeros: the record that a
-// bundle has of a picture, its number, how many pictures the book has, and the
-// checksum of the EPUB's directory.
+// The cover, or zeros if the record has none.
 constexpr std::size_t kAtCover = kAtEpubModified + sizeof(std::uint32_t);
 constexpr std::size_t kAtCoverNumber = kAtCover + epub::kBundleFileBytes;
 constexpr std::size_t kAtPictures = kAtCoverNumber + sizeof(std::uint16_t);
@@ -42,20 +40,21 @@ static_assert(kLibraryNameBytes <= std::numeric_limits<std::uint8_t>::max());
 constexpr std::uint8_t kMostPercent = 100;
 constexpr std::uint8_t kNoPercent = 0xFF;
 
-// How many books Add() has room for in a visit to the library, besides those
-// that have a record: the numbers of their names take twice as many bytes.
+// How many new books Add() has space for in one visit to the library. Each
+// takes two bytes of the heap for its tag.
 constexpr std::size_t kMostAdded = 512;
 
-// The number of the name in a record that is not whole.
+// The tag of a free position.
 constexpr std::uint16_t kNoTag = 0;
 
-// A number for a book's name, the same in any case of ASCII letters, that is
-// not kNoTag.
+// Returns a 16-bit hash of a book's name, which ignores the case of ASCII
+// letters and is never kNoTag.
 std::uint16_t TagOf(std::string_view name) noexcept {
   return static_cast<std::uint16_t>((epub::PathHash(name) % std::numeric_limits<std::uint16_t>::max()) + 1);
 }
 
-// As much of `text` as `most` bytes hold, cut at a character.
+// Returns the start of `text`, at most `most` bytes, cut at the end of a
+// character.
 std::string_view Cut(std::string_view text, std::size_t most) noexcept {
   return text.size() <= most ? text : core::Part(text, 0, core::WholeCharacterBytes(text, most));
 }
@@ -72,7 +71,7 @@ struct LibraryIndex::Memory {
   std::array<std::uint8_t, kRecordsPerStep * core::kSlotBytes> page{};
   std::array<Texts, kMostRows> texts{};
   std::array<BookRow, kMostRows> rows{};
-  // The open book: its name, empty where there is none, and what is known of it.
+  // The open book. Its name is empty if there is none.
   std::array<char, kLibraryNameBytes> openName{};
   std::size_t openNameBytes = 0;
   EpubStamp openEpub{};
@@ -204,7 +203,7 @@ void LibraryIndex::ForgetOpen() noexcept {
     memory_->openPartBytes = 0;
   }
   unsaved_ = false;
-  // The pass looks for the open book's record.
+  // The results of the pass include the position of the open book's record.
   ForgetPass();
 }
 
@@ -235,7 +234,8 @@ bool LibraryIndex::BeginPass() noexcept {
   oldestAt_ = 0;
   oldestRead_ = std::numeric_limits<std::uint32_t>::max();
   latestRead_ = 0;
-  // Before the first visit to the library, the card has no index.
+  // A card without an index is not an error: the library has not been shown
+  // yet.
   const core::StorageStatus opened = file_.Open(storage_, kPath, core::OpenMode::kRead);
   if (opened != core::StorageStatus::kOk && opened != core::StorageStatus::kNotFound) {
     return false;
@@ -279,8 +279,8 @@ void LibraryIndex::BeginRead(std::span<const ListedBook> books) noexcept {
       openEpub.modified = book.epub.modified;
     }
   }
-  // Without the numbers, nothing says which of the records that the pass has
-  // read are these books'.
+  // Without the tags, the index cannot find the records of these books, so it
+  // reads the whole file again.
   if ((!passBegun_ || !tags_) && !BeginPass()) {
     EndRead(false);
     return;
@@ -320,7 +320,7 @@ bool LibraryIndex::ReadStep() noexcept {
     from = *lookup;
     count = 1;
   } else if (!rowsKnown_ && lookAt_ < lookEnd_) {
-    return true;  // Resume the lookup before continuing the pass over the card.
+    return true;  // Finish the lookup before the pass continues.
   } else {
     at_ += count;
   }
@@ -362,13 +362,13 @@ void LibraryIndex::Look(std::size_t at, core::ConstSlot slot) noexcept {
     oldestRead_ = read;
     oldestAt_ = at;
   }
-  // No record has an empty name, so none is the open book's where there is none.
+  // No record has an empty name, so this is false if there is no open book.
   const bool open = core::SameButForCase(record.name, memory_->OpenName());
   if (open && !openAt_) {
     LookAtOpen(at, record, read);
   }
-  // Where two records name one book, the first is the one that Save() keeps up
-  // to date.
+  // If two records name the same book, the row uses the first, because Save()
+  // updates that record.
   for (std::size_t i = 0; !rowsKnown_ && i < books_.size(); ++i) {
     if (!core::SameButForCase(books_[i].name, record.name)) {
       continue;
@@ -385,7 +385,7 @@ void LibraryIndex::LookAtOpen(std::size_t at, const LibraryRecord& record, std::
   openAt_ = at;
   openRead_ = read;
   Texts& texts = memory_->open;
-  // How much was read of an EPUB of another size says nothing about this one.
+  // An EPUB of another size is another book, so its progress does not apply.
   if (!texts.hasShare && record.row.share && record.epub.bytes == memory_->openEpub.bytes) {
     texts.hasShare = true;
     texts.percent = record.row.share->percent;
@@ -432,7 +432,7 @@ void LibraryIndex::EndRead(bool whole) noexcept {
     ForgetPass();
     return;
   }
-  // A second visit without a page turned has nothing new to write.
+  // The record is up to date if the reader turned no page since the last visit.
   if (openAt_ && openSame_ && openRead_ != 0 && openRead_ == latestRead_) {
     unsaved_ = false;
   }
@@ -458,7 +458,7 @@ core::StorageStatus LibraryIndex::Write(std::size_t at, const LibraryRecord& rec
     file_.Close();
   }
   if (status != core::StorageStatus::kOk) {
-    // Nothing says what the file holds now.
+    // The write may have changed part of the file, so read it again.
     ForgetPass();
     return status;
   }
@@ -514,7 +514,7 @@ core::StorageStatus LibraryIndex::Add(const LibraryRecord& record) noexcept {
   row.isNew = true;
   row.share.reset();
   row.changed = false;
-  row.cover = false;  // Until the card has it.
+  row.cover = false;  // Set below, once the card has the record for ReadCover().
   std::optional<std::size_t> replaced;
   std::optional<std::size_t> shown;
   std::uint32_t read = 0;
@@ -528,7 +528,8 @@ core::StorageStatus LibraryIndex::Add(const LibraryRecord& record) noexcept {
       row.isNew = before.isNew;
       row.share = before.share;
       read = texts.read;
-      // In a full file, the open book may have taken the record's place since.
+      // If the file is full, Save() may have given the record's position to the
+      // open book.
       if (openAt_ != texts.at) {
         replaced = texts.at;
       }

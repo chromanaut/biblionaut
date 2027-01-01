@@ -23,69 +23,68 @@
 
 namespace bn::reader {
 
-// The menu of the Settings and Stats tabs beside the library, with the tabs over
-// the first list of each. Settings has the device's settings
-// (settings/device_menu.h) and About (settings/about.h), whose projects open
-// their license texts (settings/license_page.h). Date and time comes last,
-// after About, as in the book's menu (reader/book_menu.h). Stats
-// (library/library_stats.h) shows reading history and lets the reader set a
-// goal or clear the history.
-// The settings screen and the desktop preview both show these menus.
+// The menus of the Settings and Stats tabs, which SettingsScreen and the
+// desktop's preview show. docs/screens.md (The settings beside the library)
+// describes them.
 //
-// A setting applies at once. The menu stays open whatever the reader chooses:
-// only Back, or a tab, leaves it.
+// Settings has the device's settings (settings/device_menu.h) and About
+// (settings/about.h), from which the reader can open license texts
+// (settings/license_page.h). Stats has the rows of LibraryStats.
+//
+// A setting applies immediately, and the menu stays open. The menu closes if
+// the reader presses Back, chooses another tab, or selects a row of the Stats
+// tab that opens no list.
 class SettingsMenu final : private ui::ControlMenuSource {
  public:
-  // The settings, the stream and what `about` points to outlast it.
+  // `settings`, `stream`, and everything that `about` points to must outlast
+  // this object.
   SettingsMenu(DeviceSettings& settings, const AboutDevice& about, core::TraceStream& stream) noexcept
       : device_(settings, menu_.Page(), stream), about_(about) {}
 
-  // Opens the menu at its first row. `hints` is whether the device has a row of
-  // buttons.
+  // Opens the menu of `tab` at its first row. `hints` is whether the device has
+  // a row of buttons. The Stats tab shows `stats`.
   void Open(bool hints, LibraryTab tab = LibraryTab::kSettings, LibraryStats stats = {}) noexcept;
-  // The menu, to ask what it shows. Draw(), Take() and TakeEvent() draw it and
-  // act on presses and events.
+  // Returns the menu, for its state. To draw it or to pass it input, call
+  // Draw(), Take(), or TakeEvent() of this class instead.
   ui::ControlMenu& Shown() noexcept { return menu_; }
   const ui::ControlMenu& Shown() const noexcept { return menu_; }
 
-  // Acts on a press that waited for the panel, or on an event as it comes, as
-  // ui::ControlMenu does. Take() returns kMoved also where a touch only took the
-  // mark away.
+  // These act on a press from the queue, or on an event immediately, as
+  // ui::ControlMenu does. Take() also returns kMoved if a touch only hid the
+  // mark.
   ui::Menu::Result Take(const ui::ScreenPress& press) noexcept;
   void TakeEvent(const core::InputEvent& event) noexcept;
-  // Draws the list or the page of controls that is open into `panel` with
-  // `drawer`, `margin` in from each edge.
+  // Draws the open list or page of controls, `margin` pixels from each edge.
   void Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin) noexcept;
-  // Adds to `line` what Draw() drew: the title and the mark, or for a license text
-  // its lines.
+  // Adds a description of the drawing to `line`, for the log.
   void AddShown(core::LogLine& line) const noexcept;
-  // Records a change if a key has switched the light since the menu last said
-  // where it is. Call at each turn.
+  // Updates the menu if the light's key has switched the light. Call this in
+  // each turn.
   void SyncLight() noexcept;
-  // Device settings chosen since ChoiceSaved(), including opening the light's
-  // page. The Stats tab saves its own changes immediately.
+  // Returns whether the reader has chosen a device setting since ChoiceSaved(),
+  // so the settings may have to be saved. Opening the light's page counts too.
+  // The Stats tab saves its own changes.
   bool ChoiceMade() const noexcept { return choiceMade_; }
   void ChoiceSaved() noexcept { choiceMade_ = false; }
 
  private:
-  // The lists that are neither the device's (DeviceMenu::List) nor the reading
-  // statistics (LibraryStats): About, and the license texts of its credits
-  // (LicensePage).
+  // The numbers of About and of the first license text (LicensePage).
+  // DeviceMenu and LibraryStats number the other lists.
   static constexpr std::uint16_t kAbout = 0;
   static constexpr std::uint16_t kLicenses = 0x40;
   static_assert(!LibraryStats::Has(kAbout) && LibraryStats::kResetAll < kLicenses && kLicenses < DeviceMenu::kSettings);
-  // Where About is in the first list: after the device's settings, except for Date
-  // and time, the last of them, which comes after it.
+  // Returns the row of About: after the device's settings, but before Date and
+  // time, which is the last row on a device with a clock.
   std::size_t AboutRow() const noexcept { return device_.Count(DeviceMenu::kSettings) - (device_.HasClock() ? 1 : 0); }
   bool IsAbout(std::uint16_t list, std::size_t index) const noexcept {
     return list == DeviceMenu::kSettings && index == AboutRow();
   }
-  // Which item of the device's list the item `index`, which is not About, is.
+  // Converts the row `index`, which must not be About, to its index in
+  // DeviceMenu.
   std::size_t DeviceIndex(std::uint16_t list, std::size_t index) const noexcept {
     return list == DeviceMenu::kSettings && index > AboutRow() ? index - 1 : index;
   }
 
-  // The lists and the page of controls.
   std::string MenuTitle(std::uint16_t list) const override;
   std::size_t MenuCount(std::uint16_t list) const override;
   ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override;

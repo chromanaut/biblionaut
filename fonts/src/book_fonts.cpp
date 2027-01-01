@@ -62,6 +62,8 @@ std::uint16_t Script(std::uint32_t c) {
   if ((c >= 0x590 && c <= 0x5ff) || (c >= 0xfb1d && c <= 0xfb4f)) {
     return 1;
   }
+  // Exclude U+FEFF (zero width no-break space). Its Unicode block is Arabic,
+  // but books use it in Latin text to prevent line breaks.
   if ((c >= 0x600 && c <= 0x6ff) || (c >= 0x750 && c <= 0x77f) || (c >= 0x870 && c <= 0x8ff) ||
       (c >= 0xfb50 && c <= 0xfdff) || (c >= 0xfe70 && c <= 0xfefc)) {
     return 2;
@@ -77,10 +79,10 @@ std::uint16_t Script(std::uint32_t c) {
   return 0;
 }
 
-bool Complex(std::uint32_t c) {
-  return (c >= 0x530 && Script(c) != 0) || (c >= 0x590 && c <= 0xdff) || (c >= 0xfb1d && c <= 0xfdff) ||
-         (c >= 0xfe70 && c <= 0xfeff);
-}
+// Returns whether a character needs a font other than the reading face. The
+// range from Hebrew to Sinhala includes scripts without a built-in font, such
+// as Syriac, because a book can embed a font for them.
+bool Complex(std::uint32_t c) { return (c >= 0x530 && Script(c) != 0) || (c >= 0x590 && c <= 0xdff); }
 bool NeedsShaping(std::string_view text) {
   for (std::size_t at = 0; at < text.size();) {
     const auto ch = core::CharacterAt(text, at);

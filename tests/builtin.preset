@@ -1,6 +1,6 @@
 sizes 30
 ui-sizes 22 30
-characters U+0020-U+007E U+00A0 U+00A3 U+00AB U+00BB U+00E9 U+0141 U+2013-U+2014 U+2018-U+2019 U+201C-U+201D U+2026 U+20AC
+characters U+0020-U+007E U+00A0 U+00A3 U+00AB U+00BB U+00E9 U+0141 U+2013-U+2014 U+2018-U+2019 U+201C-U+201D U+2026 U+2039-U+203A U+20AC
 oldstyle-figures
 small-capitals
 serif regular noto/NotoSerif-Regular.ttf

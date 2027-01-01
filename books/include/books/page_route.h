@@ -27,11 +27,12 @@ class PageRoute final {
     kPreviousPage,
     kNextChapter,
     kPreviousChapter,
-    kMenu,    // Open the menu.
-    kBook,    // On a tour, open the next book.
-    kEntry,   // Show the page of the entry chosen in the table of contents.
-    kAgain,   // After the menu, lay out the page at the same place with the new choices.
-    kReturn,  // After the menu, show the same page again.
+    kMenu,     // Open the menu.
+    kLibrary,  // Leave the book for the library.
+    kBook,     // On a tour, open the next book.
+    kEntry,    // Show the page of the entry chosen in the table of contents.
+    kAgain,    // After the menu, lay out the page at the same place with the new choices.
+    kReturn,   // After the menu or the library, show the same page again.
   };
 
   // One request and its goal. The last leg leads to the pending page, and the

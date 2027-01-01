@@ -130,7 +130,8 @@ void ScreenSwitcher::EnterTab(LibraryTab tab) noexcept {
     EnterLibrary();
     return;
   }
-  settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, book_.DeviceNamed(), clock_, stream_));
+  device_.bodySizes = book_.BodySizes();
+  settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, device_, clock_, stream_));
   if (!settingsScreen_) {
     stream_.SendText("settings: cannot allocate memory for the screen");
     EnterLibrary();

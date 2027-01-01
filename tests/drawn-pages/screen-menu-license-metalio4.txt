@@ -1,8 +1,8 @@
 screen menu-license --device metalio4 --margin 8 --size 30
-image screen-menu-license-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 476, checksum 2a6fbbef
-text 20 35 131 sans bold 26 |ESP-IDF
-text 413 35 460 sans regular 22 |Back
-area 411 39 460 41 ink 3
+image screen-menu-license-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 477, checksum 38a699c6
+text 20 35 82 sans regular 22 |‹ Back
+text 184 35 295 sans bold 26 |ESP-IDF
+area 20 39 82 41 ink 3
 area 0 54 480 57 ink 3
 text 20 93 449 sans regular 22 |Apache License Version 2.0, January 2004
 text 22 123 360 sans regular 22 |http://www.apache.org/licenses/

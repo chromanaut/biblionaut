@@ -4,12 +4,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <string>
 #include <vector>
 
+#include "core/date_time.h"
 #include "core/light.h"
 #include "core/log_line.h"
 #include "core/trace_stream.h"
+#include "core/wall_clock.h"
 #include "haptics_fakes.h"
 #include "light_fakes.h"
 #include "settings/device_settings.h"
@@ -53,7 +56,9 @@ class SettingsScreen final : public bn::ui::MenuSource {
   // list, as a screen does.
   void Press(Action action) {
     if (!controls.IsOpen()) {
-      static_cast<void>(session.Take({.action = action}));
+      if (session.Take({.action = action}) == bn::ui::Menu::Result::kEntered) {
+        settings.Entered(session.TheMenu().List());
+      }
       return;
     }
     const bool lightOpen = settings.LightOpen();
@@ -62,6 +67,17 @@ class SettingsScreen final : public bn::ui::MenuSource {
       settings.SetLight(done);
     }
   }
+  // Presses next `times` times, and then select.
+  void Select(std::size_t times) {
+    for (std::size_t i = 0; i < times; ++i) {
+      Press(Action::kNext);
+    }
+    Press(Action::kSelect);
+  }
+  // Return the title, the number of rows, and the text of a row of the list shown.
+  std::string Title() const { return MenuTitle(session.TheMenu().List()); }
+  std::size_t Shown() const { return MenuCount(session.TheMenu().List()); }
+  bn::ui::MenuText Text(std::size_t index) const { return MenuTextAt(session.TheMenu().List(), index); }
   // Returns the rows of `list`, each as its label and, if it has them, its
   // second line and its value, with slashes between them.
   std::vector<std::string> Rows(std::uint16_t list = DeviceMenu::kSettings) const {
@@ -260,6 +276,128 @@ TEST(DeviceMenu, FollowsAKeyThatSwitchesTheLightInItsRowsAndOnItsPage) {
   screen.Press(Action::kNextChapter);
   EXPECT_EQ(screen.light.level, LightAt(5));
   EXPECT_FALSE(screen.settings.SyncLight());
+}
+
+class LocalClock final : public bn::core::WallClock {
+ public:
+  using Status = bn::core::WallClockStatus;
+  bn::core::DateTime earliest{.year = 2026, .month = 12, .day = 31, .hour = 23, .minute = 59, .second = 42};
+  std::expected<bn::core::DateTime, Status> now =
+      bn::core::DateTime{.year = 2028, .month = 2, .day = 29, .hour = 23, .minute = 59, .second = 31};
+  Status result = Status::kOk;
+  int reads = 0;
+  int writes = 0;
+
+  bn::core::DateTime Earliest() noexcept override { return earliest; }
+  std::expected<bn::core::DateTime, Status> Read() noexcept override {
+    ++reads;
+    return now;
+  }
+  Status Set(const bn::core::DateTime& time) noexcept override {
+    ++writes;
+    if (result == Status::kOk) {
+      now = time;
+    }
+    return result;
+  }
+};
+
+TEST(DeviceMenu, ReadsTheClockOnlyOnEntryAndDiscardsEditsOnBack) {
+  SettingsScreen screen;
+  LocalClock clock;
+  screen.device.UseWallClock(&clock);
+  screen.Open();
+  EXPECT_EQ(screen.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Date and time"}));
+  EXPECT_EQ(clock.reads, 0);
+  screen.Select(1);
+  EXPECT_EQ(screen.Title(), "Date and time");
+  EXPECT_EQ(screen.Text(5).value, "2028-02-29 23:59");
+  screen.Select(0);
+  EXPECT_EQ(screen.session.TheMenu().Mark(), 1U);
+  EXPECT_EQ(screen.Text(0).label, "2027");
+  EXPECT_EQ(screen.Text(screen.Shown() - 1).label, "2099");
+  screen.Select(1);  // 2029, no February 29.
+  EXPECT_EQ(screen.Text(5).value, "2029-02-28 23:59");
+  screen.Select(2);
+  EXPECT_EQ(screen.Shown(), 28U);
+  screen.Press(Action::kBack);
+  screen.Press(Action::kBack);
+  EXPECT_EQ(clock.reads, 1);
+  EXPECT_EQ(clock.writes, 0);
+  screen.Select(0);
+  EXPECT_EQ(screen.Text(5).value, "2028-02-29 23:59");
+  EXPECT_EQ(clock.reads, 2);
+}
+
+TEST(DeviceMenu, SetsAnUnsetClockOnlyOnConfirmationAndUsesTheFirstAllowedMinute) {
+  SettingsScreen screen;
+  LocalClock clock;
+  clock.now = std::unexpected(LocalClock::Status::kNotSet);
+  screen.device.UseWallClock(&clock);
+  screen.Open();
+  screen.Select(1);
+  EXPECT_EQ(screen.Rows(screen.session.TheMenu().List()),
+            (std::vector<std::string>{"Year / 2027", "Month / 01", "Day / 01", "Hour (24-hour) / 00", "Minute / 00",
+                                      "Set clock / Not set"}));
+  screen.Select(1);  // Month
+  EXPECT_EQ(screen.Shown(), 12U);
+  screen.Select(3);  // April
+  screen.Select(1);  // Day
+  EXPECT_EQ(screen.Shown(), 30U);
+  screen.Press(Action::kPrevious);
+  screen.Select(0);  // 30
+  screen.Select(1);  // Hour
+  EXPECT_EQ(screen.Shown(), 24U);
+  screen.Select(14);
+  screen.Select(1);  // Minute
+  EXPECT_EQ(screen.Shown(), 60U);
+  screen.Select(5);
+  EXPECT_EQ(screen.Rows(screen.session.TheMenu().List()),
+            (std::vector<std::string>{"Year / 2027", "Month / 04", "Day / 30", "Hour (24-hour) / 14", "Minute / 05",
+                                      "Set clock / Not set"}));
+  EXPECT_EQ(clock.writes, 0);
+  screen.Select(1);
+  EXPECT_EQ(clock.writes, 1);
+  ASSERT_TRUE(clock.now);
+  EXPECT_EQ(*clock.now, (bn::core::DateTime{.year = 2027, .month = 4, .day = 30, .hour = 14, .minute = 5}));
+  EXPECT_EQ(screen.Title(), "Settings");
+  EXPECT_EQ(screen.Text(1).value, "Clock set");
+  EXPECT_FALSE(screen.device.Chosen());
+}
+
+TEST(DeviceMenu, RejectsEarlierTimesAndKeepsTheDraftForRetry) {
+  SettingsScreen screen;
+  LocalClock clock;
+  clock.earliest = {.year = 2028, .month = 2, .day = 29, .hour = 23, .minute = 58, .second = 1};
+  screen.device.UseWallClock(&clock);
+  screen.Open();
+  screen.Select(1);
+  screen.Select(4);
+  EXPECT_EQ(screen.session.TheMenu().Mark(), 59U);
+  screen.Select(1);  // Wrap to minute zero.
+  screen.Select(1);  // Try to set 23:00.
+  EXPECT_EQ(clock.writes, 0);
+  EXPECT_EQ(screen.Text(5).value, "Earliest 2028-02-29 23:59");
+  screen.Press(Action::kPrevious);
+  screen.Select(0);
+  screen.Press(Action::kPrevious);
+  screen.Select(0);  // 23:59 again.
+  clock.result = LocalClock::Status::kBadTime;
+  screen.Select(1);
+  EXPECT_EQ(screen.Text(5).value, "Invalid time");
+  clock.result = LocalClock::Status::kNoAnswer;
+  screen.Select(0);
+  EXPECT_EQ(screen.Text(5).value, "No answer");
+  clock.result = LocalClock::Status::kNotSet;
+  screen.Select(0);
+  EXPECT_EQ(screen.Rows(screen.session.TheMenu().List()),
+            (std::vector<std::string>{"Year / 2028", "Month / 02", "Day / 29", "Hour (24-hour) / 23", "Minute / 59",
+                                      "Set clock / Save failed"}));
+  clock.result = LocalClock::Status::kOk;
+  screen.Select(0);
+  EXPECT_EQ(clock.writes, 4);
+  EXPECT_EQ(clock.reads, 1);
+  EXPECT_EQ(screen.Title(), "Settings");
 }
 
 }  // namespace

@@ -111,7 +111,7 @@ From the cover, press **Right** twice to reach “Down the Rabbit-Hole”.
 Use **Down / Up** for pages, **Right / Left** for chapters, **Return** for the menu, and **Esc** to go back.
 
 To try another book, copy its EPUB directly into `build/demo-card/books/` and restart the reader.
-The reader remembers your place, so choose **Books** from the menu to return to the library.
+The reader remembers your place, so press **Esc** on a page to return to the library.
 Keep `build/demo-card` if you clean out the build directory and want to save your books and reading positions.
 See [the book viewer](docs/book-viewer.md) for controls and troubleshooting.
 

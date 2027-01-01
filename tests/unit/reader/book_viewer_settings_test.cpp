@@ -45,7 +45,7 @@ TEST(BookViewer, StartsInTheBookSizeTypefaceAndAlignmentThatItKeptInItsSettings)
   fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   ASSERT_TRUE(fixture.ChooseText("Typeface", "Sans"));
   ASSERT_TRUE(fixture.ChooseText("Alignment", "Justified"));
@@ -174,7 +174,7 @@ TEST(BookViewer, ChangingMarginsReflowsTheCurrentPageAndPersistsAcrossBooksAndRe
   fixture.StartAgain();
   EXPECT_EQ(fixture.viewer->Margin(), 40);
   EXPECT_EQ(fixture.Where(), place);
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   EXPECT_EQ(fixture.viewer->Margin(), 40);
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 8+0");
@@ -365,7 +365,7 @@ TEST(BookViewer, KeepsTheAlignmentItIsGivenWhateverItsSettingsKeepButDoesNotSave
   EXPECT_EQ(fixture.viewer->Justification(), bn::layout::Justification::kAsTheBook);
   // The viewer saves another book in the settings, and keeps the alignment that
   // they have.
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   EXPECT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
   fixture.justification.reset();
@@ -397,7 +397,7 @@ TEST(BookViewer, OpensTheLibraryWhenTheSavedBookIsGone) {
   fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_EQ(fixture.storage.Remove(Fixture::EpubOf("b")), bn::core::StorageStatus::kOk);
   fixture.openFirst = false;
@@ -483,7 +483,7 @@ TEST(BookViewer, OpensTheSavedBookWithoutListingTheFolder) {
   fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
 
   // The viewer opens the saved book even if the card cannot list the folder.
@@ -507,7 +507,7 @@ TEST(BookViewer, ReadsItsSettingsOnceTheCardIsPutBackAfterAStartWithoutIt) {
   fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   ASSERT_TRUE(fixture.ChooseText("Typeface", "Sans"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
@@ -543,7 +543,7 @@ TEST(BookViewer, SavesNothingOverSettingsItCouldNotReadUntilTheReaderChoosesInTh
   fixture.Book("b", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   ASSERT_TRUE(fixture.ChooseText("Size", "Small"));
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
   ASSERT_TRUE(fixture.Said("book: its settings are saved")) << fixture.AllLines();
@@ -657,13 +657,11 @@ TEST(BookViewer, HasNoLightInItsMenuOnADeviceWithoutOne) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
-  for (std::size_t item = 0; item < 5; ++item) {
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+  for (std::size_t item = 0; item < 3; ++item) {
     EXPECT_FALSE(fixture.viewer->ShownMenuLabel(item).starts_with("Light"));
   }
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "About");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Books");
 }
 
 TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
@@ -675,11 +673,11 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 7U);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
   EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "50");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Turn light off");
-  EXPECT_EQ(fixture.viewer->ShownMenuLabel(6), "Books");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(4), "Reading statistics");
   fixture.Go(Button::kBack);
 
   OpenLight(fixture);
@@ -979,7 +977,7 @@ TEST(BookViewer, KeepsALightSwitchedOffWhileTheLibraryShowsWhenTheDeviceSleepsTh
   fixture.Go(Button::kDown);
   fixture.Go(Button::kBack);
   fixture.Go(Button::kBack);
-  ASSERT_TRUE(fixture.Choose({"Books"}, true)) << fixture.AllLines();
+  ASSERT_TRUE(fixture.Choose({"Library"}, true)) << fixture.AllLines();
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   fixture.switcher->LightSwitched(light.Toggle());
   fixture.switcher->Sleep();
@@ -1005,7 +1003,7 @@ TEST(BookViewer, RetriesASwitchThatFailedToSaveOnTheWayToTheLibrary) {
 
   fixture.switcher->LightSwitched(light.Toggle());
   fixture.storage.failWrites = bn::core::StorageStatus::kFailed;
-  ASSERT_TRUE(fixture.Choose({"Books"}, true));
+  ASSERT_TRUE(fixture.Choose({"Library"}, true));
   ASSERT_NE(fixture.switcher->Library(), nullptr);
   ASSERT_TRUE(fixture.Said("could not save its settings"));
   fixture.storage.failWrites = bn::core::StorageStatus::kOk;

@@ -75,6 +75,10 @@ class FakeSource final : public bn::ui::MenuSource {
     }
     return after;
   }
+  MenuAfter MenuChooseDetail(std::uint16_t list) override {
+    chosen.push_back("the detail of " + MenuTitle(list));
+    return after;
+  }
 
   bool singleLine = false;
   bool allSecond = false;
@@ -622,6 +626,24 @@ TEST(Menu, GoesBackUpAListAndClosesFromTheTopAtATapOnBack) {
   EXPECT_EQ(menu.List(), FakeSource::kTop);
   EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kBack)), Result::kClosed);
   EXPECT_FALSE(menu.IsOpen());
+}
+
+TEST(Menu, DoesWhatItsSourceReturnsForATapOnTheTitlesDetail) {
+  FakeSource source;
+  Menu menu(source);
+  menu.Open(FakeSource::kTop);
+  static_cast<void>(menu.Act(Action::kSelect));
+  source.after = MenuAfter::kStay;
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kTitleDetail)), Result::kChosen);
+  EXPECT_EQ(menu.List(), FakeSource::kFont);
+  source.after = MenuAfter::kUp;
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kTitleDetail)), Result::kChosen);
+  EXPECT_EQ(menu.List(), FakeSource::kTop);
+  source.after = MenuAfter::kClose;
+  EXPECT_EQ(menu.Tap(TapOn(menu, MenuTap::Kind::kTitleDetail)), Result::kClosed);
+  EXPECT_FALSE(menu.IsOpen());
+  EXPECT_EQ(source.chosen,
+            std::vector<std::string>({"the detail of list 1", "the detail of list 1", "the detail of list 0"}));
 }
 
 TEST(Menu, MovesTheMarkToTheWindowThatATapOnTheFootNames) {

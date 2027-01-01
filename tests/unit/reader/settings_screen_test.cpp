@@ -179,7 +179,7 @@ class KeptClock final : public bn::core::WallClock {
   }
 };
 
-TEST(SettingsScreen, HasDateAndTimeLastAfterAboutAsTheBooksMenuDoes) {
+TEST(SettingsScreen, HasDateAndTimeLastAfterAbout) {
   Settings at;
   KeptClock clock;
   at.session.Device().UseWallClock(&clock);
@@ -208,6 +208,29 @@ TEST(SettingsScreen, HasDateAndTimeLastAfterAboutAsTheBooksMenuDoes) {
   EXPECT_EQ(at.screen.Menu().Mark(), 4U);
 }
 
+TEST(SettingsScreen, SetsTheClockByTouchAlone) {
+  Settings at;
+  KeptClock clock;
+  at.session.Device().UseWallClock(&clock);
+  at.Enter(false);
+  at.Tap(500, at.RowAt(5));
+  ASSERT_EQ(at.screen.Menu().Title(), "Date and time");
+  at.Tap(500, at.RowAt(4));
+  ASSERT_EQ(at.screen.Menu().Title(), "Minute");
+  // The minute in force is 59. The list's first page has minute 3.
+  at.Tap(50, 990);
+  while (at.Lists().TheMenu().ShownPage().first > 0) {
+    at.Tap(50, 990);
+  }
+  at.Tap(500, at.RowAt(3));
+  ASSERT_EQ(at.screen.Menu().Title(), "Date and time");
+  EXPECT_EQ(clock.writes, 0);
+  at.Tap(500, at.RowAt(5));
+  EXPECT_EQ(clock.writes, 1);
+  EXPECT_EQ(clock.now.minute, 3);
+  EXPECT_EQ(at.screen.Menu().Title(), "Settings");
+}
+
 TEST(SettingsScreen, OpensAboutFromTheLastRowWithoutAClockAndWritesNothing) {
   Settings at;
   at.Enter();
@@ -219,8 +242,8 @@ TEST(SettingsScreen, OpensAboutFromTheLastRowWithoutAClockAndWritesNothing) {
   EXPECT_TRUE(at.Lists().ListFrame().title);
   EXPECT_TRUE(at.Lists().ListFrame().tabs.names.empty());
 
-  // The book's menu has the same list: the rows, the headings and their
-  // appearance, and the license texts that the projects' rows open.
+  // The rows, the headings and their appearance, and the license texts that the
+  // projects' rows open.
   const bn::ui::MenuSource& source = at.Lists().TheMenu().Source();
   const std::uint16_t list = at.Lists().TheMenu().List();
   ASSERT_EQ(at.screen.Menu().Count(), bn::reader::AboutCount(at.about));
@@ -232,6 +255,7 @@ TEST(SettingsScreen, OpensAboutFromTheLastRowWithoutAClockAndWritesNothing) {
     EXPECT_EQ(text.label, same.label);
     EXPECT_EQ(text.second, same.second);
     EXPECT_EQ(text.third, same.third);
+    EXPECT_TRUE(text.labelBold) << "a plain heading would look like the rows' names";
     const bool opens = bn::reader::AboutLicenseAt(at.about, row).has_value();
     EXPECT_EQ(source.MenuItemAt(list, row).kind, opens ? bn::ui::MenuItem::Kind::kList : bn::ui::MenuItem::Kind::kText);
     EXPECT_EQ(text.opens, opens) << text.label;
@@ -481,7 +505,7 @@ TEST(SettingsScreen, GoesBackFromAListToTheSettingsAndHasBackThereForAFinger) {
   at.Go(Button::kLeft);
   EXPECT_FALSE(at.screen.Done());
   EXPECT_EQ(at.screen.Menu().Title(), "Vibration");
-  at.Tap(995, 5);
+  at.Tap(5, 5);
   EXPECT_FALSE(at.screen.Done());
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
   at.Tap(500, at.RowAt(3));

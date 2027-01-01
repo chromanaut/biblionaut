@@ -6,7 +6,7 @@ It continues to count while the device is off, for as long as something powers i
 The application gets the clock through `reader::Services::wallClock`, which is null on a device without one.
 
 The [book viewer](reading-stats.md#daily-reading) uses the date for daily reading goals and history.
-Readers check and set the clock under [Date and time](book-menu.md#date-and-time).
+Readers check and set the clock in the library's settings ([Setting the clock](#setting-the-clock)).
 
 The clock that times the firmware's work is a different one (`core/clock.h`), which starts from zero at every start.
 
@@ -33,6 +33,29 @@ After `Set()` sets the clock, it reads the time back, and returns `kNotSet` if t
 
 Only one task may use the clock at a time.
 Other tasks can use other parts on the same bus, because ESP-IDF's driver acquires the bus for each transfer.
+
+## Setting the clock
+
+**Date and time**, the last row of the [settings beside the library](screens.md#the-settings-beside-the-library), sets the clock to the local time.
+The row is absent on an X4, which has no clock.
+
+The list has an item for the year, the month, the day, the hour (0 to 23), and the minute.
+Each item opens a list of numbers.
+A choice changes only a draft, which Back discards.
+If the draft's month is too short for its day, the day becomes the last of the month.
+**Set clock** writes the draft to the clock with the seconds at zero, so choose it at the start of a minute.
+
+The last item, **Set clock**, also shows a problem:
+
+| Text | Meaning |
+|---|---|
+| Not set | The clock has lost its time. The draft starts at the earliest minute that the firmware accepts |
+| Time too early | The draft is before that minute. The reader has to change it |
+| No answer | The clock did not respond |
+| Save failed | The clock responded, but did not keep the time. Try again |
+
+After it sets the clock, the menu returns to the settings, which show "Clock set".
+[Daily reading](book-menu.md#daily-reading) uses the new date immediately.
 
 ## The clock on each device
 
@@ -150,4 +173,5 @@ If the clock stopped but kept its registers, it is behind by the time that the d
 ## Tests
 
 `core_tests` compares the calendar with the C++ standard library's for every day from 2000 to 2099.
+`reader_tests` sets the clock in the library's settings with buttons and by touch, and `e2e.BookViewer` does so on a simulated X3.
 `hw_tests` runs both drivers against simulated chips (`tests/support/clock_chip.h`), and `e2e.ClockCheck` runs the script against a simulated device.

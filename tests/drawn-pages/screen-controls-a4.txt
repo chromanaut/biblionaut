@@ -1,8 +1,8 @@
 screen controls --device a4 --margin 8 --size 30 --justify justified
-image screen-controls-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 277, checksum 0c5fc103
-text 24 41 165 sans bold 30 |Controls
-text 470 41 526 sans regular 26 |Back
-area 467 45 526 47 ink 3
+image screen-controls-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 278, checksum 4ac25dbc
+text 27 41 100 sans regular 26 |‹ Back
+text 206 41 347 sans bold 30 |Controls
+area 26 45 100 47 ink 3
 area 0 64 552 67 ink 3
 text 25 109 84 sans regular 26 |Light
 text 516 109 529 sans regular 26 |0
@@ -68,7 +68,7 @@ text 10 591 545 serif regular 30 |that a single man in possession of a
 text 6 632 545 serif regular 30 |good fortune, must be in want of a
 text 9 673 544 serif regular 30 |wife. However little known the feel‐
 text 9 714 544 serif regular 30 |ings or views of such a man may be
-tap 276 0 552 67 back
+tap 0 0 276 67 back
 tap 0 67 78 166 row 0 nothing
 tap 78 67 475 166 row 0 slides
 tap 475 67 552 166 row 0 more

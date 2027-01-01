@@ -103,7 +103,7 @@ def main() -> int:
         # taps Warmth's plus, taps Back, and swipes right from the left edge,
         # which also means Back. The viewer has no page to go back to.
         presses = (f"1000:drag/500/{light}/1000/{light}:300,2000:drag/500/{light}/0/{light}:300,"
-                   f"3000:touch/900/{light},3600:touch/100/{light},4200:touch/900/{warmth},4800:touch/990/10,"
+                   f"3000:touch/900/{light},3600:touch/100/{light},4200:touch/900/{warmth},4800:touch/10/10,"
                    f"5400:drag/20/{warmth}/500/{warmth}:200")
         lines = run_viewer(app, bn_trace, image, work, "finger", "t5", presses, 7)
         set_lines = [line for line in lines if " set to " in line or "back, to nothing" in line]

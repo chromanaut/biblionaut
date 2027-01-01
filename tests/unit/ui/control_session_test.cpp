@@ -291,7 +291,7 @@ TEST(ControlSession, LeavesThePageAtBackAndAtASwipeOnlyWhereBackIsDrawn) {
 
   at.Open();
   at.Show();
-  done = at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 990, .down = 10});
+  done = at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 10, .down = 10});
   EXPECT_EQ(done.result, Result::kLeft);
   EXPECT_TRUE(done.redraw);
   EXPECT_FALSE(at.controls.IsOpen());

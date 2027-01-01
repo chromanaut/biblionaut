@@ -77,12 +77,14 @@ The trial therefore leaves out the debouncing of a button and the sampling of th
 | `forward` | Turn forward during an import, and wait for the importer to finish. |
 | `reverse` | Turn forward once before the trial, then return to the first text page. |
 | `burst` | Press Down twice and Up twice at 40 ms intervals, and end on the first text page. |
-| `switch` | Open the menu, select Books, and choose the second book. |
+| `switch` | Open the menu, go to the library, and choose the second book. |
 | `reflow` | Open Text in the menu, decrease the size, and return to the same text. |
 | `sleep` | Hold Power, and check the saved place at the next boot. |
 
 In `switch` and `reflow`, the delay applies to the first press.
 The firmware sends each later press when the screen is idle.
+In `switch`, it chooses Library in the menu.
+The menu of a touch screen has no row for the library, so there the firmware closes the menu with Back, and presses Back again on the page.
 
 ## Queued page turns
 
@@ -200,7 +202,6 @@ python tools/x4-responsiveness.py run COM7 --device papers3 --case idle advance 
 
 As on the T5, `books` and `both` enable only the fast refresh for a chosen book.
 Look for traces of the menu on the illustrated page, and compare the page with the baseline.
-To compare `switch` between the T5 and the PaperS3, use only the final choice, because the two devices need different numbers of presses to reach Books.
 The PaperS3 switches off the high voltages before it reports that the refresh is complete.
 
 ## Comparing jobs

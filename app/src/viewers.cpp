@@ -104,7 +104,7 @@ ScreenSwitcher* ViewBookSwitcher(App& app, bool tour, std::string_view justify, 
 #endif
   viewer->SetPowerControls(device.power.Controls());
   viewer->UseButtonRow(device.buttonRow);
-  viewer->NameDevice(device.deviceName, device.serialNumber);
+  switcher->NameDevice(device.deviceName, device.serialNumber);
   viewer->SleepAfter(sleepAfterUs.value_or(BookViewer::kSleepAfterUs));
   // Overrides the saved setting.
   if (!justify.empty()) {

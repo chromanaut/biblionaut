@@ -45,6 +45,7 @@
 #include "layout/face_measure.h"
 #include "layout/face_setting.h"
 #include "layout/hyphenator.h"
+#include "layout/reading_choices.h"
 #include "reader/book_menu.h"
 #include "reader/import_memory.h"
 #include "reader/page_chrome.h"
@@ -236,12 +237,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void UseFastChapters(bool allow) noexcept { fastChapters_ = allow; }
   // Sets whether the menu labels the buttons under the panel.
   void UseButtonRow(bool has) noexcept { menu_.UseButtonRow(has); }
-  // Sets the name and serial number that About shows.
-  void NameDevice(std::string_view name, std::string_view serialNumber) noexcept {
-    menu_.DescribeDevice({.name = name, .serialNumber = serialNumber, .fonts = &desk_.fonts});
-  }
-  // Returns what NameDevice() set, for the About list of the settings screen.
-  AboutDevice DeviceNamed() const noexcept { return menu_.DeviceDescribed(); }
+  // Returns the sizes that the reading families offer, for the About list
+  // (AboutDevice).
+  layout::BodyRange BodySizes() const noexcept { return setting_.BodySizes(); }
   void SetPowerControls(core::PowerControls controls) noexcept {
     menu_.OfferSleep(controls.key == core::PowerKey::kWakeOnly);
     desk_.wake = controls.wake;
@@ -364,8 +362,8 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void UseParagraphFace(layout::ParagraphFace& face) noexcept { setting_.UseParagraphFace(face); }
 
   const layout::FaceSetting& Setting() const noexcept { return setting_; }
-  // Returns whether the reader has chosen Books and the viewer is ready to
-  // leave. If so, the viewer has saved the place and released the desk. The
+  // Returns whether the reader has asked for the library and the viewer is ready
+  // to leave. If so, the viewer has saved the place and released the desk. The
   // switcher calls Resume() to return.
   bool LeaveForLibrary() noexcept;
   // Returns whether the viewer is still saving a page count. While the library
@@ -703,7 +701,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void MenuChooseMargin(std::uint16_t margin) noexcept override;
   bool MenuChooseFamily(draw::FamilyId family) noexcept override;
   void MenuChooseJustification(layout::Justification justification) noexcept override;
-  void MenuBooks() noexcept override;
+  void MenuLibrary() noexcept override;
   std::string MenuEntryLabel(std::size_t index) noexcept override { return contents_.Label(index); }
   std::size_t MenuEntryDepth(std::size_t index) noexcept override { return contents_.Depth(index); }
   bool MenuChooseEntry(std::size_t index) noexcept override;

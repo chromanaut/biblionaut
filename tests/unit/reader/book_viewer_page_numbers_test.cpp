@@ -1557,6 +1557,7 @@ TEST(BookViewer, PageIndexLetsAPressAndADuePlaceSaveGoFirst) {
 }
 
 void StartWithPendingCount(Fixture& fixture) {
+  fixture.buttonRow = true;
   fixture.Start();
   for (int i = 0; i < 2000 && !fixture.Said("10 pages, counted in"); ++i) {
     fixture.display.busy = false;
@@ -1566,7 +1567,9 @@ void StartWithPendingCount(Fixture& fixture) {
   ASSERT_EQ(Transfers(fixture.storage.written), 0U);
 }
 
-void AskForBooks(Fixture& fixture) {
+// Chooses Library in the menu, before the panel has shown the menu. The device
+// has a row of buttons (StartWithPendingCount()), so its menu has that row.
+void AskForLibrary(Fixture& fixture) {
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kUp);
   fixture.Press(Button::kConfirm);
@@ -1579,7 +1582,7 @@ TEST(BookViewer, PageIndexSavesUnderTheOriginalBookWhileOpeningAnotherAtTheSameC
   fixture.Book("a", {OneLineAPage(10)});
   fixture.Book("b", {OneLineAPage(3)});
   StartWithPendingCount(fixture);
-  AskForBooks(fixture);
+  AskForLibrary(fixture);
   fixture.Press(Button::kDown);
   fixture.Press(Button::kConfirm);
   fixture.TickUntilShown();
@@ -1593,7 +1596,7 @@ TEST(BookViewer, PageIndexSavesUnderTheOriginalBookWhileOpeningAnotherAtTheSameC
   fixture.TickUntilShown();
   EXPECT_EQ(reader.Read(fixture), "2/3");
   fixture.Settle();
-  ASSERT_TRUE(fixture.Choose({"Books", "a"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "a"}));
   EXPECT_TRUE(fixture.Said("restored 10 pages")) << fixture.AllLines();
 }
 
@@ -1611,7 +1614,7 @@ TEST(BookViewer, PageIndexReleasesTheBufferWhenThePreviousBooksSaveFails) {
   EXPECT_TRUE(fixture.Said("3 pages, counted in")) << fixture.AllLines();
   fixture.Stop();
   fixture.StartAgain();
-  ASSERT_TRUE(fixture.Choose({"Books", "b"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b"}));
   EXPECT_TRUE(fixture.Said("restored 3 pages")) << fixture.AllLines();
 }
 
@@ -1696,7 +1699,7 @@ TEST(BookViewer, PageIndexFinishesInTheLibraryAndItsSettingsBeforeSleep) {
     EnablePageIndex(fixture);
     fixture.Book("book", {OneLineAPage(10)});
     StartWithPendingCount(fixture);
-    AskForBooks(fixture);
+    AskForLibrary(fixture);
     if (settings) {
       fixture.Press(Button::kRight);
     }

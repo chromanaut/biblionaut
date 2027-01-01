@@ -323,13 +323,13 @@ The mark is the outline of the item that Select acts on ([Menus](menus.md)).
 | `menu-no-books` | The library on a card without books |
 | `menu-library-stats` | [Library statistics](screens.md#library-statistics), with daily reading on a device that has a clock |
 | `menu-settings` | The [settings beside the library](screens.md#the-settings-beside-the-library) |
-| `menu-clock` | The [date and time editor](book-menu.md#date-and-time), on a device that has a clock |
+| `menu-clock` | The [date and time editor](wall-clock.md#setting-the-clock), on a device that has a clock |
 | `menu-statistics`, `menu-lifetime` | The first and the last page of the [reading statistics](reading-stats.md) |
 | `menu-reset` | The confirmation before clearing all reading history |
 | `menu-daily`, `menu-streaks` | The first and the last page of [daily reading](book-menu.md#daily-reading) |
 | `menu-history` | The reading of the last 30 days |
 | `menu-about` | The About list, with the tool's own version |
-| `menu-license`, `menu-license-last` | The first and the last page of a [license text](book-menu.md#license-texts) |
+| `menu-license`, `menu-license-last` | The first and the last page of a [license text](about.md#license-texts) |
 | `menu-end` | The [end of a book](book-menu.md#the-end-of-a-book) with a long title |
 | `menu-light` | The front light's page, on a device that has one |
 | `list-first` | The first page of a made-up [list](menus.md), with plain rows |

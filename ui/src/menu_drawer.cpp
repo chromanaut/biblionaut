@@ -20,7 +20,7 @@ using Room = ScreenText::Room;
 
 // The label of Back in a title bar, and the hints that do not come from the
 // screen.
-constexpr std::string_view kBackLabel = "Back";
+constexpr std::string_view kBackLabel = "\xE2\x80\xB9 Back";
 constexpr std::string_view kEarlierPage = "\xE2\x80\xB9 Page";
 constexpr std::string_view kLaterPage = "Page \xE2\x80\xBA";
 constexpr std::string_view kEarlierTab = "\xE2\x80\xB9 Tab";
@@ -39,8 +39,8 @@ std::int32_t RowsTop(const PageLook& look, const MenuDrawer::Frame& frame) noexc
   return frame.title ? TitlePlaces::OfBar(look, top).bottom : top;
 }
 
-// Places the tabs and the title bar. If `back` is set, Back replaces the
-// title's detail. Returns where they end, which is RowsTop() unless the title
+// Places the tabs and the title bar. If `back` is set, Back is at the left of
+// the title. Returns where they end, which is RowsTop() unless the title
 // wraps.
 std::int32_t PlaceTop(PageParts& parts, const MenuDrawer::Frame& frame, PageTitle title, bool back,
                       PartSpots& spots) noexcept {
@@ -52,7 +52,7 @@ std::int32_t PlaceTop(PageParts& parts, const MenuDrawer::Frame& frame, PageTitl
     return parts.PlaceTitleLines(title.text, top, parts.Look().height / kWrappedTitleShare);
   }
   if (back) {
-    title.detail = {.text = kBackLabel, .part = PartSpots::Part::kBack};
+    title.before = {.text = kBackLabel, .part = PartSpots::Part::kBack};
   }
   return parts.PlaceTitleBar(title, top, spots);
 }
@@ -136,8 +136,11 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
   spots.back = frame.ForFinger() && frame.back;
   const std::string title = source.MenuTitle(list);
   const std::string detail = source.MenuDetail(list);
+  const PartSpots::Part detailPart =
+      frame.ForFinger() && source.MenuDetailActs(list) ? PartSpots::Part::kTitleDetail : PartSpots::Part::kNothing;
   std::int32_t top =
-      PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}, .wraps = source.MenuWrapsTitle(list)},
+      PlaceTop(parts, frame,
+               {.text = title, .detail = {.text = detail, .part = detailPart}, .wraps = source.MenuWrapsTitle(list)},
                spots.back, spots.parts);
 
   const bool inverted = source.MenuInvertsHeadings(list);
@@ -276,6 +279,9 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
       break;
     case PartSpots::Part::kBack:
       tap.kind = MenuTap::Kind::kBack;
+      break;
+    case PartSpots::Part::kTitleDetail:
+      tap.kind = MenuTap::Kind::kTitleDetail;
       break;
     case PartSpots::Part::kRow:
       tap.kind = MenuTap::Kind::kItem;

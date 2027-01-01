@@ -72,6 +72,7 @@ class ListSource final : public bn::ui::MenuSource {
   }
   MenuText MenuTextAt(std::uint16_t /*list*/, std::size_t index) const override { return texts_[index]; }
   std::string MenuDetail(std::uint16_t /*list*/) const override { return detail; }
+  bool MenuDetailActs(std::uint16_t /*list*/) const override { return detailActs; }
   MenuHeading MenuHeadingAt(std::uint16_t /*list*/, std::size_t index) const override { return headings.at(index); }
   bool MenuRepeatsHeadings(std::uint16_t /*list*/) const override { return repeatsHeadings; }
   bool MenuInvertsHeadings(std::uint16_t /*list*/) const override { return invertsHeadings; }
@@ -87,6 +88,7 @@ class ListSource final : public bn::ui::MenuSource {
   std::optional<std::size_t> progress;  // The item with room for three lines and a bar.
   std::optional<std::size_t> figure;    // The item that shows a figure.
   std::string detail;
+  bool detailActs = false;
   std::map<std::size_t, MenuHeading> headings;  // The key is the item under the heading.
   bool repeatsHeadings = false;
   bool invertsHeadings = false;
@@ -316,6 +318,7 @@ TEST(MenuDrawer, CutsThePageUnderABandHalfALineAboveItsText) {
 TEST(MenuDrawer, KeepsTheMiddleRowsAndTouchTargetsAtTheirUsualWidth) {
   Fixture fixture(Fixture::kHeight, 64);
   ListSource source("Menu", 30);
+  source.detail = "12 books";
   Menu menu(source);
   menu.Open(0);
   const auto spots = fixture.Draw(menu);
@@ -326,7 +329,7 @@ TEST(MenuDrawer, KeepsTheMiddleRowsAndTouchTargetsAtTheirUsualWidth) {
   EXPECT_EQ(RightmostOf(bar), Fixture::kWidth - inset);
   ASSERT_GT(spots.parts.count, 1U);
   EXPECT_EQ(LeftmostOf(fixture.TextOf(spots.parts, 1)), Fixture::kLeft);
-  EXPECT_EQ(spots.At(Fixture::kWidth - 1, 20).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(0, 20).kind, MenuTap::Kind::kBack);
   EXPECT_TRUE(fixture.InkAlong(0, 45, Fixture::kWidth));
 
   // The caption fits on one line between the margins, but not between the
@@ -492,7 +495,7 @@ TEST(MenuDrawer, DrawsATitleOverALineAndARowForEachItemUnderIt) {
   menu.Open(0);
   const MenuDrawer::Spots spots = fixture.Draw(menu);
   EXPECT_EQ(LeftmostOf(fixture.TextBetween(0, 45)), Fixture::kLeft);
-  EXPECT_EQ(fixture.TextBetween(0, 45).size(), 4U + 4U) << "the title and Back";
+  EXPECT_EQ(fixture.TextBetween(0, 45).size(), 5U + 4U) << "Back, its arrow, and the title";
   EXPECT_TRUE(fixture.InkAlong(0, 45, Fixture::kWidth));
   EXPECT_EQ(spots.room.whole, Fixture::kHeight - Fixture::kRowsTop);
   ASSERT_EQ(spots.parts.count, 3U);
@@ -900,31 +903,61 @@ TEST(MenuDrawer, FindsTheItemATapLandsOnAnywhereAcrossItsRow) {
   EXPECT_EQ(spots.At(399, Fixture::kRowsTop + Fixture::kRow - 1).index, 0U);
   EXPECT_EQ(spots.At(200, Fixture::kRowsTop + Fixture::kRow).index, 1U);
   EXPECT_EQ(spots.At(200, Fixture::kRowsTop + (4 * Fixture::kRow) - 1).index, 3U);
+  // A tap below the last item, or right of the title, lands on nothing.
   EXPECT_EQ(spots.At(200, Fixture::kRowsTop + (4 * Fixture::kRow)).kind, MenuTap::Kind::kNothing);
-  EXPECT_EQ(spots.At(10, 20).kind, MenuTap::Kind::kNothing);
+  EXPECT_EQ(spots.At(390, 20).kind, MenuTap::Kind::kNothing);
 }
 
-TEST(MenuDrawer, PutsBackAtTheRightOfTheTitleBarForAFingerAndCutsTheTitleShortBeforeIt) {
+TEST(MenuDrawer, PutsBackAtTheLeftOfTheTitleBarForAFingerAndCentersTheTitleWhereItFits) {
   Fixture fixture;
-  ListSource source(std::string(60, 'T'), 4);
+  ListSource source("Menu", 4);
   Menu menu(source);
   menu.Open(0);
   const MenuDrawer::Spots spots = fixture.Draw(menu);
+  // Back and its arrow are 5 glyphs, from 16 to 69, with a line under them; and
+  // the title is in the middle of the page.
+  constexpr std::int32_t kBackRight = Fixture::kLeft + 53;
   const std::vector<Placed> bar = fixture.TextBetween(0, 45);
-  // Back has 4 glyphs, from 346 to 384, and a line under them. The title ends a
-  // line's height before Back.
-  EXPECT_EQ(RightmostOf(bar), Fixture::kRight);
-  EXPECT_EQ(std::ranges::count_if(bar, [](const Placed& glyph) { return glyph.x >= 346; }), 4);
-  for (const Placed& glyph : bar) {
-    EXPECT_TRUE(glyph.x >= 346 || glyph.x + glyph.width <= 346 - 24) << glyph.x;
+  ASSERT_EQ(bar.size(), 9U);
+  EXPECT_EQ(LeftmostOf(bar), Fixture::kLeft);
+  EXPECT_EQ(RightmostOf({bar.begin(), bar.begin() + 5}), kBackRight);
+  EXPECT_TRUE(fixture.InkAlong(Fixture::kLeft, 12 + 17 + 2, 53));
+  EXPECT_FALSE(fixture.InkAlong(kBackRight, 12 + 17 + 2, 1));
+  EXPECT_EQ(LeftmostOf({bar.begin() + 5, bar.end()}), (Fixture::kWidth - 38) / 2);
+  // A tap on the left half of the bar is on Back; on the right half, on nothing.
+  EXPECT_EQ(spots.At(0, 0).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(199, Fixture::kRowsTop - 1).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(200, 20).kind, MenuTap::Kind::kNothing);
+
+  // A title too long for the middle begins a line's height after Back, and one too
+  // long for the bar is cut short at its right edge. Neither moves a row.
+  ListSource longer(std::string(60, 'T'), 4);
+  Menu wide(longer);
+  wide.Open(0);
+  EXPECT_EQ(fixture.Draw(wide).parts.rows[0].top, Fixture::kRowsTop);
+  const std::vector<Placed> full = fixture.TextBetween(0, 45);
+  const std::vector<Placed> title(full.begin() + 5, full.end());
+  EXPECT_EQ(LeftmostOf(title), kBackRight + 24);
+  EXPECT_LE(RightmostOf(title), Fixture::kRight);
+  EXPECT_GT(RightmostOf(title), Fixture::kRight - 10);
+}
+
+TEST(MenuDrawer, KeepsATitleBetweenBackAndADetail) {
+  Fixture fixture;
+  // The detail begins at 311, so the title has from 93 to 287, and between equal
+  // gaps from 113 to 287, where 17 letters fit and 18 do not.
+  for (const std::size_t letters : {std::size_t{17}, std::size_t{18}, std::size_t{30}}) {
+    ListSource source(std::string(letters, 'T'), 1);
+    source.detail = "12 books";
+    Menu menu(source);
+    menu.Open(0);
+    static_cast<void>(fixture.Draw(menu));
+    std::vector<Placed> title = fixture.TextBetween(0, 45);
+    std::erase_if(title, [](const Placed& glyph) { return glyph.height != Fixture::kBoldHeight; });
+    EXPECT_EQ(LeftmostOf(title), letters == 17 ? (Fixture::kWidth - 168) / 2 : 93) << letters;
+    EXPECT_LE(RightmostOf(title), 287) << letters;
+    EXPECT_EQ(title.size() == letters, letters < 30) << letters;
   }
-  EXPECT_TRUE(fixture.InkAlong(346, 12 + 17 + 2, 38));
-  // Back reacts to a tap in the right half of the title bar.
-  EXPECT_EQ(spots.At(300, 20).kind, MenuTap::Kind::kBack);
-  EXPECT_EQ(spots.At(200, Fixture::kRowsTop - 1).kind, MenuTap::Kind::kBack);
-  EXPECT_EQ(spots.At(100, 20).kind, MenuTap::Kind::kNothing);
-  // A long title does not move the rows.
-  EXPECT_EQ(spots.parts.rows[0].top, Fixture::kRowsTop);
 }
 
 TEST(MenuDrawer, GivesATitleTheLinesItNeedsWhereTheListAsksForThem) {
@@ -1193,7 +1226,7 @@ TEST(MenuDrawer, NamesAPagesScreensInTabsAcrossItsTopWithTheOneShownInverted) {
     EXPECT_EQ(spots.At(x, 0).kind, MenuTap::Kind::kTab) << x;
     EXPECT_EQ(spots.At(x, kTabsBottom - 1).index, tab) << x;
   }
-  EXPECT_EQ(spots.At(399, kTabsBottom).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(spots.At(0, kTabsBottom).kind, MenuTap::Kind::kBack);
 }
 
 TEST(MenuDrawer, LeavesOutTheTitleBarOfAPageWithTabsThatAsksForNone) {
@@ -1359,7 +1392,7 @@ TEST(MenuDrawer, SaysWhatTheReaderCanDoAboutANoteUnderTabs) {
             0U);
 }
 
-TEST(MenuDrawer, HasADetailAtTheRightOfATitleBarUnlessBackIsThere) {
+TEST(MenuDrawer, HasADetailAtTheRightOfATitleBar) {
   Fixture fixture;
   ListSource source(std::string(60, 'a'), 1);
   source.detail = "12 books";
@@ -1375,11 +1408,31 @@ TEST(MenuDrawer, HasADetailAtTheRightOfATitleBarUnlessBackIsThere) {
   EXPECT_LE(RightmostOf(bar), left - 24);
   EXPECT_GT(RightmostOf(bar), left - 24 - 10);
   EXPECT_EQ(spots.parts.areaCount, 0U);
+  // For a finger, it is opposite Back.
   spots = fixture.Draw(menu);
-  bar = fixture.TextBetween(0, 45);
-  EXPECT_EQ(bar[3].x + bar[3].width, Fixture::kRight);
-  EXPECT_GT(RightmostOf({bar.begin() + 4, bar.end()}), left);
-  EXPECT_EQ(spots.At(300, 10).kind, MenuTap::Kind::kBack);
+  EXPECT_EQ(RightmostOf(fixture.TextBetween(0, 45)), Fixture::kRight);
+  EXPECT_EQ(spots.parts.areaCount, 1U);
+  EXPECT_EQ(spots.At(350, 10).kind, MenuTap::Kind::kNothing);
+  EXPECT_FALSE(fixture.InkAlong(left, 12 + 17 + 2, 1));
+}
+
+TEST(MenuDrawer, ActsOnATitlesDetailOnlyOnTheWordAndALineBesideIt) {
+  Fixture fixture;
+  ListSource source("Menu", 1);
+  source.detail = "12 books";
+  source.detailActs = true;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  constexpr std::int32_t kDetailLeft = Fixture::kRight - 73;
+  EXPECT_TRUE(fixture.InkAlong(kDetailLeft, 12 + 17 + 2, 73));
+  EXPECT_EQ(spots.At(399, 0).kind, MenuTap::Kind::kTitleDetail);
+  EXPECT_EQ(spots.At(kDetailLeft - 24, Fixture::kRowsTop - 1).kind, MenuTap::Kind::kTitleDetail);
+  EXPECT_EQ(spots.At(kDetailLeft - 25, 10).kind, MenuTap::Kind::kNothing);
+  EXPECT_EQ(spots.At(199, 10).kind, MenuTap::Kind::kBack);
+  // A row of buttons has no button for it.
+  EXPECT_EQ(fixture.Draw(menu, {.hints = true}).parts.areaCount, 0U);
+  EXPECT_FALSE(fixture.InkAlong(kDetailLeft, 12 + 17 + 2, 1));
 }
 
 TEST(MenuDrawer, PutsAHeadingOverTheRowThatBeginsAGroup) {

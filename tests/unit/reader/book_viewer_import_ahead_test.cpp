@@ -1159,7 +1159,7 @@ TEST(BookViewer, AbandonsAnImportAheadForAnotherBookChosenInTheMenu) {
   ASSERT_TRUE(fixture.viewer->ImportingAhead()) << fixture.AllLines();
   // The importer fits beside the memory of the pages. So the press that opens
   // the menu pauses the import, and the library abandons it.
-  ASSERT_TRUE(fixture.Choose({"Books", "b-book"}));
+  ASSERT_TRUE(fixture.Choose({"Library", "b-book"}));
   EXPECT_EQ(fixture.BookPlace(), 1U);
   EXPECT_EQ(CountSaid(fixture, "book: chapter 2: a press pauses its import ahead"), 1U) << fixture.AllLines();
   EXPECT_TRUE(fixture.Said("book: the library abandons the import ahead")) << fixture.AllLines();

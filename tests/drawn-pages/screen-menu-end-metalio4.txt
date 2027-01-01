@@ -1,11 +1,11 @@
 screen menu-end --device metalio4 --margin 8 --size 30
-image screen-menu-end-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 102, checksum 83981c76
+image screen-menu-end-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 104, checksum 62d28122
 text 20 35 450 sans bold 26 |End of The Life and Strange
 text 21 64 403 sans bold 26 |Surprizing Adventures of
 text 20 93 414 sans bold 26 |Robinson Crusoe, of York,
 text 20 122 131 sans bold 26 |Mariner
 area 0 141 480 144 ink 3
-text 22 188 82 sans regular 22 |Books
+text 22 188 93 sans regular 22 |Library
 text 454 188 460 sans regular 22 |›
 area 0 214 480 216 ink 1
 text 22 260 237 sans regular 22 |Back to the last page

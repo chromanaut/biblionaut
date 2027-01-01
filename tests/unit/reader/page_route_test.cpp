@@ -41,6 +41,7 @@ TEST(PageRoute, WaitsForTheFirstPageAndOnlyReversesTheMatchingKindOfTurn) {
   EXPECT_EQ(route.Pending(Asked::kPreviousPage, Progress::kFinding, true), Decision::kWait);
   EXPECT_EQ(route.Pending(Asked::kPreviousPage, Progress::kDrawing, true), Decision::kAdvance);
   EXPECT_EQ(route.Pending(Asked::kMenu, Progress::kDrawn, true), Decision::kWait);
+  EXPECT_EQ(route.Pending(Asked::kLibrary, Progress::kDrawn, true), Decision::kWait);
   EXPECT_EQ(route.Back(), nullptr);
 }
 

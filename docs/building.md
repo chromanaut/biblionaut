@@ -94,7 +94,7 @@ set "BN_BOOK=build\demo\fonts\fonts.bnfn"
 .\build\demo\app\desktop\biblionaut-desktop.exe --window
 ```
 
-On the first run, the **Books** screen lists **Alice**.
+On the first run, the library lists **Alice**.
 Press **Enter** to open it, then **Right** twice to reach the first chapter.
 Use **Down** and **Up** to turn pages, **Enter** to open the [menu](book-menu.md), and **Esc** to go back.
 
@@ -305,7 +305,7 @@ error: the firmware links files whose license no part of PARTS in tools/firmware
 Read that file's license, then add its project to the table, to `THIRD_PARTY.md`, and to the About list (`settings/src/about.cpp`).
 The script finds a holder only in the notice at the start of a file, so if you copy values from another project, add the file to the table yourself.
 
-Each firmware build also compares the license texts that the [About list](book-menu.md#license-texts) shows, in `third_party/licenses/about`, with its own license files.
+Each firmware build also compares the license texts that the [About list](about.md#license-texts) shows, in `third_party/licenses/about`, with its own license files.
 If one differs, the build fails.
 Then run `tools/firmware-notices.py --shown BUILD`, read what changed, and commit it.
 

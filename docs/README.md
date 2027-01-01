@@ -82,6 +82,7 @@ How the library lists the books on the card, and how Biblionaut prepares an EPUB
 ### The library screen
 
 - [Library and screens](screens.md)
+- [About and the license texts](about.md)
 - [Titles, authors, and progress in the library](library-index.md)
 - [The title of a book that has not been opened](title-reader.md)
 - [Covers in the library](library-cover.md)

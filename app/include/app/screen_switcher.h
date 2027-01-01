@@ -20,6 +20,7 @@
 #include "library/library_tabs.h"
 #include "library/settings_screen.h"
 #include "reader/book_viewer.h"
+#include "settings/about.h"
 #include "settings/device_settings.h"
 #include "settings/settings_session.h"
 #include "ui/desk.h"
@@ -61,6 +62,12 @@ class ScreenSwitcher final : public ui::Screen {
   }
   // The book viewer, to set it up before Start().
   BookViewer& Book() noexcept { return book_; }
+
+  // Sets the device's name and serial number, which About in the library's
+  // Settings tab shows (AboutDevice). Both must outlast the switcher.
+  void NameDevice(std::string_view name, std::string_view serialNumber) noexcept {
+    device_ = {.name = name, .serialNumber = serialNumber, .fonts = &desk_.fonts, .bodySizes = {}};
+  }
 
   // The application owns the queue and drains it between ticks.
   // The switcher and both screens can check it between steps.
@@ -149,6 +156,7 @@ class ScreenSwitcher final : public ui::Screen {
   SettingsSession settings_;
   BookViewer book_;
   LibraryScreen library_;
+  AboutDevice device_;
   std::unique_ptr<SettingsScreen> settingsScreen_;  // Allocated only in View::kSettings.
   enum class View : std::uint8_t { kListing, kBook, kLibrary, kSettings };
   View view_ = View::kBook;

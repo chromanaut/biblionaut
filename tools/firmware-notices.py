@@ -18,7 +18,7 @@ PARTS, below, lists the projects, with the files, the copyright holders, and
 the license texts of each. The script fails if linked code belongs to no
 project there, so nobody can add someone's code without its notice.
 
-The About list in the book viewer's menu shows license texts too
+The About list in the library's settings shows license texts too
 (settings/about.h). third_party/licenses/about has them in the form that a
 device shows, with one paragraph on each line. --shown writes those files
 from the texts that PARTS names. Every other run fails if one of them differs

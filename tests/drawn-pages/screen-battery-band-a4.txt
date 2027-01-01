@@ -1,0 +1,6 @@
+screen battery-band --device a4 --margin 8 --size 38
+image screen-battery-band-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 86, checksum 2669c677
+text 110 31 439 serif regular 22 |Alice's Adventures in Wonderl…
+text 77 676 475 sans bold 26 |Battery empty. Charge the
+text 61 705 491 sans bold 26 |device, then hold the power
+text 151 734 401 sans bold 26 |button to start.

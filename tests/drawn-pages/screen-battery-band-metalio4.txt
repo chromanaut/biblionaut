@@ -1,0 +1,6 @@
+screen battery-band --device metalio4 --margin 8 --size 38
+image screen-battery-band-metalio4.png: 480x800, metalio4, margin 8, 4 levels: glyphs 85, checksum 9c3b7895
+text 79 31 398 serif regular 22 |Alice's Adventures in Wonder…
+text 28 720 452 sans bold 22 |Battery empty. Charge the device,
+text 53 745 428 sans bold 22 |then hold the power button to
+text 204 770 277 sans bold 22 |start.

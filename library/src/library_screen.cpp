@@ -679,17 +679,20 @@ void LibraryScreen::Tick() noexcept {
     }
     return;
   }
-  if (cycle_.SleepAsked() && cardWarning_) {
+  if (cycle_.SleepAsked() && cardWarning_ && (drawDue_ || !desk_.batteryEmpty)) {
     // Leave the warning visible through sleep, even if sleep was already pending.
+    // Only the band of an empty battery goes over it, once the panel has shown it.
     if (drawDue_) {
       drawDue_ = false;
       Draw();
     }
-    cycle_.SkipBand();
+    if (!desk_.batteryEmpty) {
+      cycle_.SkipBand();
+    }
     return;
   }
   if (!awake) {
-    cycle_.SleepStep(AsleepLine(desk_.wake), margin_);
+    cycle_.SleepStep(AsleepLine(desk_.wake, desk_.batteryEmpty), margin_);
     return;
   }
   if (!input_.Empty() && !input_.DiscardEarlyTap()) {

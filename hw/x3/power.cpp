@@ -44,6 +44,8 @@ class X3PowerPort final : public DevicePower {
   [[nodiscard]] bool ExternalPower() noexcept override { return false; }
   [[nodiscard]] bool ChargeDone() noexcept override { return gauge_.Started() && charge_.Done(gauge_); }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kX3Battery; }
+  // The firmware can neither switch an X3 off nor put it to sleep, so the
+  // application has nothing to do at any voltage.
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
   bool CanSleep() noexcept override { return false; }

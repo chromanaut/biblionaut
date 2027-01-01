@@ -1,0 +1,6 @@
+screen battery-band --device t5 --margin 8 --size 38
+image screen-battery-band-t5.png: 540x960, t5, margin 8, 4 levels: glyphs 88, checksum 9c94e550
+text 93 31 444 serif regular 22 |Alice's Adventures in Wonderland
+text 71 868 469 sans bold 26 |Battery empty. Charge the
+text 55 897 485 sans bold 26 |device, then hold the power
+text 145 926 395 sans bold 26 |button to start.

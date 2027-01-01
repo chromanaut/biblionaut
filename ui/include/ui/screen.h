@@ -28,6 +28,10 @@ class Screen {
   // Puts the panel to sleep, so that the device can sleep, once whatever
   // the screen is doing allows.
   virtual void Sleep() noexcept = 0;
+  // Puts the panel to sleep as Sleep() does, because the battery is empty and
+  // the device is about to switch off. A screen that shows words while the
+  // device sleeps says so, and what the reader can do about it.
+  virtual void SleepOnEmptyBattery() noexcept { Sleep(); }
   // Whether the device can sleep now: the panel is asleep, or the screen
   // can do nothing more with it.
   virtual bool Resting() const noexcept = 0;

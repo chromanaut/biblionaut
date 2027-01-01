@@ -17,6 +17,9 @@ The [sleep drawer](sleep-drawer.md) draws the chosen screen.
 - For a cover, the drawer works over successive turns.
   The viewer logs the picture before the drawer places it.
   If the drawer cannot make or place the cover, it uses the plain screen.
+- For a cover with the battery empty, `ViewerSleep` uses the plain screen and logs that.
+  The message for an empty battery takes more lines than the usual one, so a cover above it would often have a size that the [picture cache](picture-cache.md) does not hold.
+  The drawer would then decode the cover from the EPUB and write it to the card, which is no work to begin on an empty battery.
 - For the plain screen, the finder releases any faces the drawer needs room for.
 
 ## Finishing the refresh

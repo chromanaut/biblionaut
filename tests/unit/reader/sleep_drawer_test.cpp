@@ -393,7 +393,7 @@ TEST(SleepDrawer, AsksForAPressWhenTheDeviceWakesOnAPress) {
   fixture.drawer.DrawPlain(page);
   EXPECT_TRUE(fixture.HoldsPlainPage("Press the power button to wake."));
   const std::size_t plain = fixture.Glyphs();
-  fixture.drawer.DrawBand(Fixture::kMargin, page.wake);
+  fixture.drawer.DrawBand(page);
   EXPECT_EQ(fixture.Glyphs(), plain + Letters("Asleep. Press the power button to wake."));
 }
 
@@ -424,7 +424,7 @@ TEST(SleepDrawer, PutsTheBandOverThePageThatTheListHolds) {
   fixture.menuDrawer.DrawNote("Title", "Some words.", fixture.panel, Fixture::kMargin);
   const std::size_t page = fixture.Glyphs();
   ASSERT_EQ(page, Letters("Title Some words."));
-  fixture.drawer.DrawBand(Fixture::kMargin);
+  fixture.drawer.DrawBand(fixture.Page());
   EXPECT_EQ(fixture.Glyphs(), page + Letters(bn::reader::kAsleepLine));
 }
 

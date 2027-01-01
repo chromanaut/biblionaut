@@ -64,6 +64,22 @@ On a device without PSRAM the viewer allocates its hyphenators first, starts the
 The switcher keeps those blocks while either screen is active.
 If the viewer cannot start with the reservation, it releases the letters and the reservation and tries individual allocations.
 
+### An empty battery
+
+Before the application switches the device off because its battery is empty, it calls the screen's `SleepOnEmptyBattery()` in place of `Sleep()` ([Switching off when the battery is low](power.md#switching-off-when-the-battery-is-low)).
+The switcher notes that on the desk (`Desk::batteryEmpty`) and then sleeps as usual, so whichever of its screens draws last says that the battery is empty ([The sleep drawer](sleep-drawer.md#the-screens)).
+That includes the library's warning about a card that the reader cannot use ([Storage](storage.md)): an ordinary sleep leaves the warning as it is, and an empty battery puts its band over the warning.
+For the drawing and controls viewers, which show no words while the device sleeps, the call is the same as `Sleep()`.
+
+`tests/unit/reader/empty_battery_test.cpp` checks this:
+
+- the application, with a battery under the limit, has the library say it before it switches the device off, for a device that starts at a press of Power and for one that starts when Power is held;
+- the words fit on the panel of every device;
+- when Power puts the device to sleep, the screen says that it is asleep;
+- the band goes over a page of a book, the library, its Stats and Settings tabs, and the warning about the card, also when the card fails after the application asked for sleep;
+- the plain page has the message as its title, and stands in for the cover and for a note, and the viewer reads nothing of the EPUB for it;
+- the viewer writes no more to the card than for an ordinary sleep.
+
 ## The library
 
 `reader::LibraryScreen` (`library/library_screen.h`) shows the books on the card a page at a time, however many there are.
@@ -238,7 +254,7 @@ All three tabs show one page at a time and use the panel in the same way, whatev
   The cycle logs the failure and drops the presses that wait.
   The next press starts the panel again and does nothing else, and the screen then draws its page once more.
 - **Sleep.**
-  The cycle drops the presses, draws the line that says how to wake the device in a band across the foot of the page, and puts the panel to sleep once that shows.
+  The cycle drops the presses, draws the line that says how to wake the device, or that its battery is empty, in a band across the foot of the page, and puts the panel to sleep once that shows.
 
 The screen decides what to draw and when, and what to do while the panel refreshes.
 The book viewer does not use it: it draws a [sleep screen](sleep-drawer.md) of its own, and a failure can interrupt an import or a page prepared ahead ([Panel recovery](panel-recovery.md)).

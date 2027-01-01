@@ -90,6 +90,8 @@ That gauge counts 1,000 mAh remaining of the 2,000 mAh it counts a full battery 
 The stand-in's battery has a made-up model: 2,000 mAh, and a voltage that rises evenly from 3,400 mV empty to 4,100 mV full.
 So on the battery, the application works out a level on the desktop (below): 84% at 3,987 mV, and 86% at 4,000 mV.
 With a gauge it counts from that level, and without one it follows the voltage.
+The stand-in is empty at 3,400 mV, under which the application [switches it off](#switching-off-when-the-battery-is-low).
+So a run with `BN_ON_BATTERY=1 BN_BATTERY_MV=3390` ends by itself a little more than two minutes after its start, and the last picture that [`BN_DISPLAY_OUT`](panel-and-buttons.md) saves is the screen for an empty battery.
 
 ## Holding Power to start
 
@@ -337,16 +339,27 @@ ESP-IDF makes two checks before the application's first code runs, and the firmw
 
 On a device whose port names a voltage for it (`core::Power::SwitchOffUnderMv()`), the application switches the device off by itself when the battery is low (`App::SwitchOffIfLow()`).
 The T5, the PaperS3, and the Metalio E-Ink 4 Plus all use 3,400 mV.
+The X4, the Eegoread A4 and A4 Lite, and the Metalio E-Ink 4 name no voltage, because this project has not run the battery of any of them down to find out where it is empty ([The full discharge](battery-calibration.md#3-the-full-discharge)).
+Such a device runs until its battery gives out, and says nothing about it.
+The X3 names none because the firmware can neither switch it off nor put it to sleep.
 
-The application reads the battery's voltage once a minute, and switches the device off once three readings in a row are under that voltage, so that a moment of heavy load does not.
+The application reads the battery's voltage as it starts and then once a minute, and switches the device off once three readings in a row are under that voltage, so that a moment of heavy load does not.
 If the power port fails to start, the application tries again at the next scheduled reading.
 A reading at or above the voltage or USB power begins the count again, even if USB power comes and goes between two readings.
 A failed voltage reading does not count.
 After the third low reading, the application asks the port to confirm battery power before putting the screen to sleep.
 If the port detects USB power or cannot confirm the power source, the device stays awake and the count begins again.
 On battery power, the viewer saves where the book was left and shows the screen for sleep.
-Then it switches the device off instead of putting it to sleep.
-Power starts the device again, and the book opens where it was left; if the battery is still low, the device switches off again after the third reading.
+That screen then says `Battery empty. Charge the device, then hold the power button to start.` in place of how to wake the device (`Screen::SleepOnEmptyBattery()`), over a book, the library, or its other tabs ([The sleep drawer](sleep-drawer.md#the-screens)).
+Then the application switches the device off instead of putting it to sleep.
+Power starts the device again, and the book opens where it was left.
+
+If the battery is still low at that start and no charger is connected, the device switches off again after the third reading, two minutes after the start, with the same message.
+The application does not act on the first reading alone.
+The device does the most work as it starts, which can pull that reading down, and an empty battery that has rested can read above the limit.
+A device that trusted one low reading could switch off at every start until someone connects a charger, although its battery is not empty.
+Waiting costs little: at the 45 mA that a T5 draws awake, two minutes take 1.5 mAh of its battery's 1,460 (calculated).
+
 If the device still has power after the shutdown attempt, the application calls the sleep routine.
 The T5 tries the charger again and restarts if it still has power, and the PaperS3 asks its power controller again and does the same.
 

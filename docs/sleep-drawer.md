@@ -7,9 +7,13 @@ The viewer decides which screen to show, has the panel show what the drawer drew
 
 Each screen tells the reader how to wake the device.
 The cover and the band show the line `Asleep. Hold the power button to wake.` across the bottom.
-The library shows the same line when the device sleeps there, so the line is in a file of its own (`settings/asleep_line.h`).
+The library and its other tabs show the same line when the device sleeps there, so the line is in a file of its own (`settings/asleep_line.h`).
 The plain page has `Asleep` as its title and ends with the same instruction.
 On the PaperS3, a short press wakes the device, so all three screens say `Press the power button to wake.` ([The panel and the buttons](panel-and-buttons.md#sleep)).
+
+When the application [switches the device off because its battery is empty](power.md#switching-off-when-the-battery-is-low), the line is `Battery empty. Charge the device, then hold the power button to start.`, with `press` in place of `hold` on the PaperS3.
+The plain page then has `Battery empty` as its title.
+The viewer then shows the plain page in place of the cover ([Choosing the screen](viewer-sleep.md#choosing-the-screen)).
 
 - **The book's cover**: the picture that the book's package names as its cover (the bundle records it, [The bundle](bundle.md)), as large as fits above the line at the page's foot, with its own proportions, centered across the page and in the height above the line.
   A cover smaller than the room is enlarged, each new pixel a blend of the two nearest old ones ([Pictures](pictures.md#scaling)), so that every cover fills the width of the page's text or the room above the line.
@@ -54,6 +58,8 @@ It checks that:
 - it looks for the cover from the first picture again at the next sleep, where another book is open;
 - the plain page is, glyph for glyph, the note that names the book and the chapter that are open, and neither where no book is open;
 - the band adds its line to the page and leaves the page's glyphs above it.
+
+`tests/unit/reader/empty_battery_test.cpp` checks what the screens say when the battery is empty ([Screens](screens.md#an-empty-battery)).
 
 `tests/unit/ui/menu_drawer_test.cpp` checks that the band leaves out the battery's charge and keeps the book's title.
 

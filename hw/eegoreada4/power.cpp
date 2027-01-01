@@ -242,6 +242,9 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
     return battery.ok ? charge_.Update(true, battery.millivolts, now) : charge_.Done();
   }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kEegoreadA4Battery; }
+  // The application does not switch an A4 or an A4 Lite off by itself: that
+  // needs the voltage at which its battery is empty, which no full discharge has
+  // shown yet (docs/battery-calibration.md, The full discharge).
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return sleeps_.Stats(); }

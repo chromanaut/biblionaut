@@ -16,8 +16,9 @@ namespace bn::reader {
 
 // Draws each of the screens that the device may show while it sleeps
 // (reader::SleepScreen, settings/reader_settings.h) into the book viewer's panel
-// list (ui/glyph_panel.h). Each screen says how to wake the device. The
-// screens are:
+// list (ui/glyph_panel.h). Each screen says how to wake the device, or, before
+// an empty battery switches it off, that the battery is empty and what to do.
+// The screens are:
 //
 //   - the book's cover, as large as fits above a line at the page's foot, with
 //     its own proportions, centered across the page and in the height above
@@ -42,14 +43,15 @@ class SleepDrawer final {
 
   // What it draws from and with, all of which the caller keeps: the book's
   // bundle, open or not; the chapter that is open, if one is; the page's
-  // pictures, which know the book (PagePictures::Book()); and the page's
-  // margin.
+  // pictures, which know the book (PagePictures::Book()); the page's margin;
+  // and what to tell the reader (settings/asleep_line.h).
   struct Page {
     epub::Bundle& bundle;
     std::optional<std::size_t> chapter;
     PagePictures& pictures;
     std::uint16_t margin = 0;
     core::WakeGesture wake = core::WakeGesture::kHold;
+    bool batteryEmpty = false;
   };
 
   // What a step came to.
@@ -76,7 +78,7 @@ class SleepDrawer final {
   // Draws the plain page.
   void DrawPlain(const Page& page) noexcept;
   // Draws the band over the page that the list holds.
-  void DrawBand(std::uint16_t margin, core::WakeGesture wake = core::WakeGesture::kHold) noexcept;
+  void DrawBand(const Page& page) noexcept;
 
  private:
   // Draws the line, and begins making the cover, picture `number` of the

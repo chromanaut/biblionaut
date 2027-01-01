@@ -143,8 +143,8 @@ struct Settings {
 TEST(SettingsScreen, ListsTheDevicesSettingsUnderTheTabs) {
   Settings at;
   at.Enter();
-  EXPECT_EQ(at.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Turn light off",
-                                                 "Vibration / On", "About"}));
+  EXPECT_EQ(at.Rows(),
+            (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Vibration / On", "About"}));
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
   EXPECT_EQ(at.screen.Menu().Mark(), 0U);
   const bn::ui::MenuDrawer::Frame frame = at.Lists().ListFrame();
@@ -184,8 +184,8 @@ TEST(SettingsScreen, HasDateAndTimeLastAfterAbout) {
   KeptClock clock;
   at.session.Device().UseWallClock(&clock);
   at.Enter();
-  EXPECT_EQ(at.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Turn light off",
-                                                 "Vibration / On", "About", "Date and time"}));
+  EXPECT_EQ(at.Rows(), (std::vector<std::string>{"Sleep screen / The book's cover", "Light / 40", "Vibration / On",
+                                                 "About", "Date and time"}));
 
   // One press of Up moves the mark to Date and time. After the reader sets the
   // clock, the mark is on that row again.
@@ -196,7 +196,7 @@ TEST(SettingsScreen, HasDateAndTimeLastAfterAbout) {
   at.Go(Button::kConfirm);
   EXPECT_EQ(clock.writes, 1);
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
-  EXPECT_EQ(at.screen.Menu().Mark(), 5U);
+  EXPECT_EQ(at.screen.Menu().Mark(), 4U);
   EXPECT_EQ(at.Rows().back(), "Date and time / Clock set");
 
   // The row above it opens About, and Back returns to that row.
@@ -205,7 +205,7 @@ TEST(SettingsScreen, HasDateAndTimeLastAfterAbout) {
   EXPECT_EQ(at.screen.Menu().Title(), "About");
   at.Go(Button::kBack);
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
-  EXPECT_EQ(at.screen.Menu().Mark(), 4U);
+  EXPECT_EQ(at.screen.Menu().Mark(), 3U);
 }
 
 TEST(SettingsScreen, SetsTheClockByTouchAlone) {
@@ -213,7 +213,7 @@ TEST(SettingsScreen, SetsTheClockByTouchAlone) {
   KeptClock clock;
   at.session.Device().UseWallClock(&clock);
   at.Enter(false);
-  at.Tap(500, at.RowAt(5));
+  at.Tap(500, at.RowAt(4));
   ASSERT_EQ(at.screen.Menu().Title(), "Date and time");
   at.Tap(500, at.RowAt(4));
   ASSERT_EQ(at.screen.Menu().Title(), "Minute");
@@ -384,19 +384,33 @@ TEST(SettingsScreen, WritesAChoiceToTheCardWhileThePanelShowsIt) {
   EXPECT_EQ(at.device.LinesThatBegin("book: its settings are saved").size(), 1U);
 }
 
-TEST(SettingsScreen, StaysOnTheListWhenItSwitchesTheLight) {
+TEST(SettingsScreen, TogglesTheLightAtATapOnItsSwitchAndStaysOnTheList) {
   Settings at;
-  at.Enter();
-  at.Go(Button::kDown);
-  at.Go(Button::kDown);
-  at.Go(Button::kConfirm);
+  // Toggling the light updates a settings file, but does not create one. This
+  // choice creates the file.
+  at.session.Device().ChooseSleepScreen(SleepScreen::kBand);
+  at.Enter(false);
+  const std::size_t refreshes = at.device.display.Count(Op::kRefresh);
+  at.Tap(995, at.RowAt(1));
   EXPECT_FALSE(at.screen.Done());
+  EXPECT_EQ(at.screen.Menu().Title(), "Settings");
   EXPECT_EQ(at.light.level, 0U);
-  EXPECT_EQ(at.Rows()[2], "Turn light on");
-  EXPECT_EQ(at.screen.Menu().Mark(), 2U);
-  at.Go(Button::kConfirm);
+  EXPECT_EQ(at.Rows()[1], "Light");
+  EXPECT_EQ(at.screen.Menu().TextAt(1).switchOn, false);
+  EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
+  ASSERT_TRUE(at.OnCard());
+  EXPECT_EQ(at.OnCard()->lightOn, false);
+  at.Tap(995, at.RowAt(1));
   EXPECT_EQ(at.light.level, bn::core::LightAt(40));
-  EXPECT_EQ(at.Rows()[2], "Turn light off");
+  EXPECT_EQ(at.Rows()[1], "Light / 40");
+  EXPECT_EQ(at.screen.Menu().TextAt(1).switchOn, true);
+  EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 2);
+  EXPECT_EQ(at.OnCard()->lightOn, true);
+
+  // A tap on the rest of the row opens the light's page.
+  at.Tap(500, at.RowAt(1));
+  EXPECT_EQ(at.screen.Menu().Title(), "Light");
+  EXPECT_EQ(at.light.level, bn::core::LightAt(40));
 }
 
 TEST(SettingsScreen, FollowsTheLightsKey) {
@@ -405,7 +419,7 @@ TEST(SettingsScreen, FollowsTheLightsKey) {
   const std::size_t refreshes = at.device.display.Count(Op::kRefresh);
   at.session.Device().LightSwitched(at.light.Toggle());
   at.Settle();
-  EXPECT_EQ(at.Rows()[2], "Turn light on");
+  EXPECT_EQ(at.screen.Menu().TextAt(1).switchOn, false);
   EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
   // The screen does not draw a list again if it does not show the light's
   // state.
@@ -497,7 +511,7 @@ TEST(SettingsScreen, GoesBackFromAListToTheSettingsAndHasBackThereForAFinger) {
   Settings at;
   at.Enter(false);
   EXPECT_FALSE(at.Lists().Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
-  at.Tap(500, at.RowAt(3));
+  at.Tap(500, at.RowAt(2));
   EXPECT_EQ(at.screen.Menu().Title(), "Vibration");
   ASSERT_TRUE(at.Lists().Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   // In this list, the buttons that change tabs only show the mark.
@@ -508,11 +522,11 @@ TEST(SettingsScreen, GoesBackFromAListToTheSettingsAndHasBackThereForAFinger) {
   at.Tap(5, 5);
   EXPECT_FALSE(at.screen.Done());
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
-  at.Tap(500, at.RowAt(3));
+  at.Tap(500, at.RowAt(2));
   at.Tap(500, at.RowAt(1));
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
   EXPECT_FALSE(at.haptics.On());
-  EXPECT_EQ(at.Rows()[3], "Vibration / Off");
+  EXPECT_EQ(at.Rows()[2], "Vibration / Off");
   ASSERT_TRUE(at.OnCard());
   EXPECT_EQ(at.OnCard()->vibration, false);
 }
@@ -598,7 +612,7 @@ TEST(SettingsScreen, DrawsItsPageAgainAtThePressAfterThePanelFailed) {
   EXPECT_TRUE(at.screen.Idle());
   EXPECT_EQ(at.screen.Menu().Title(), "Settings") << "the press only started the panel";
   EXPECT_EQ(at.screen.Menu().Mark(), 1U);
-  EXPECT_EQ(at.Rows()[2], "Turn light on");
+  EXPECT_EQ(at.screen.Menu().TextAt(1).switchOn, false);
   at.Go(Button::kDown);
   EXPECT_EQ(at.screen.Menu().Mark(), 2U);
 }

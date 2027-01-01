@@ -285,6 +285,7 @@ class BookMenu final : private ui::ControlMenuSource {
   ui::MenuHeading MenuHeadingAt(std::uint16_t list, std::size_t index) const override;
   std::string_view MenuVerb(std::uint16_t list) const override;
   ui::MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override;
+  ui::MenuAfter MenuToggle(std::uint16_t list, std::size_t index) override;
   // ControlMenuSource.
   std::string PageTitle(std::uint16_t page) const override;
   ui::MenuText PageTextAt(std::uint16_t page, std::size_t row) const override;

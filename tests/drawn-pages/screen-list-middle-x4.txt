@@ -1,5 +1,5 @@
 screen list-middle --device x4 --margin 8 --size 30
-image screen-list-middle-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 315, checksum 5212a7e0
+image screen-list-middle-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 326, checksum 83266c2a
 text 20 35 451 sans bold 26 |Every kind of row that a l…
 area 0 54 480 57 ink 3
 text 20 93 117 sans regular 22 |Two lines
@@ -15,22 +15,30 @@ text 416 194 460 sans regular 22 |42%
 text 21 209 395 sans italic 22 |The second, in italics, runs as far a…
 area 0 226 480 229 ink 3
 area 0 227 480 229 ink 1
+area 415 260 460 282 ink 3
+area 442 264 456 278 inverted
 text 22 280 261 sans regular 22 |Room for a second line
-text 415 280 460 sans regular 22 |New
+text 342 280 387 sans regular 22 |New
+text 394 280 400 sans regular 22 |›
 area 0 313 480 315 ink 1
-text 21 345 384 sans bold 22 |In force, too long to fit b…
-text 403 351 460 sans regular 22 |Value
+area 415 331 460 333 ink 3
+area 415 331 417 353 ink 3
+area 458 331 460 353 ink 3
+area 419 335 433 349 ink 3
+text 21 351 149 sans regular 22 |Switched oﬀ
+area 415 351 460 353 ink 3
 area 0 369 480 371 ink 1
-text 20 407 457 sans regular 22 |Too long to ﬁt in a row that has no value…
+text 21 401 384 sans bold 22 |In force, too long to fit b…
+text 403 407 460 sans regular 22 |Value
 area 0 425 480 427 ink 1
-text 37 463 166 sans regular 22 |Nested once
-text 185 463 447 sans regular 22 |A value too long for the…
-text 454 463 460 sans regular 22 |›
+text 20 463 457 sans regular 22 |Too long to ﬁt in a row that has no value…
 area 0 481 480 483 ink 1
-text 97 519 250 sans regular 22 |Nested deeper
-text 437 519 460 sans regular 22 |12
+text 37 519 166 sans regular 22 |Nested once
+text 185 519 447 sans regular 22 |A value too long for the…
+text 454 519 460 sans regular 22 |›
 area 0 537 480 539 ink 1
-text 22 575 102 sans regular 22 |Plain 18
+text 97 575 250 sans regular 22 |Nested deeper
+text 437 575 460 sans regular 22 |12
 area 0 593 480 595 ink 1
 text 22 631 102 sans regular 22 |Plain 19
 area 0 649 480 651 ink 1

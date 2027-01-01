@@ -158,8 +158,8 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
   }
   if (press.touch) {
     const ui::MenuTap tap = menu_.Lists().TapOf(press);
-    ui::LogTouch(stream_, "book", press, "in the menu", TapName(tap.kind),
-                 tap.kind == ui::MenuTap::Kind::kItem ? tap.index + 1 : 0);
+    const bool onRow = tap.kind == ui::MenuTap::Kind::kItem || tap.kind == ui::MenuTap::Kind::kSwitch;
+    ui::LogTouch(stream_, "book", press, "in the menu", TapName(tap.kind), onRow ? tap.index + 1 : 0);
   }
   const auto result = menu_.Take(press);
   if (result == ui::Menu::Result::kEntered) {
@@ -246,6 +246,8 @@ const char* BookMenu::TapName(ui::MenuTap::Kind kind) noexcept {
       return "detail";
     case ui::MenuTap::Kind::kTitleDetail:
       return "library";
+    case ui::MenuTap::Kind::kSwitch:
+      return "switch";
   }
   return "?";
 }
@@ -463,6 +465,16 @@ ui::MenuAfter BookMenu::MenuChoose(std::uint16_t list, std::size_t index) {
       break;
   }
   return ui::MenuAfter::kStay;
+}
+
+ui::MenuAfter BookMenu::MenuToggle(std::uint16_t list, std::size_t index) {
+  if (list != kTop) {
+    return ui::MenuAfter::kStay;
+  }
+  // Close the menu, because readers often open it only to toggle the light.
+  const TopRow row = TopRowAt(index);
+  return row.item == TopItem::kSetting && deviceMenu_.Toggle(DeviceMenu::kSettings, row.setting) ? ui::MenuAfter::kClose
+                                                                                                 : ui::MenuAfter::kStay;
 }
 
 BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {

@@ -174,12 +174,15 @@ ui::MenuAfter SettingsMenu::MenuChoose(std::uint16_t list, std::size_t index) {
   if (LibraryStats::Has(list)) {
     return stats_.Choose(list, index);
   }
-  const ui::MenuAfter after = device_.Choose(list, DeviceIndex(list, index));
   choiceMade_ = true;
-  // After DeviceMenu switches the light, it returns kClose, which closes the
-  // book's menu. This menu stays open, and the row then offers to switch the
-  // light back.
-  return after == ui::MenuAfter::kClose ? ui::MenuAfter::kStay : after;
+  return device_.Choose(list, DeviceIndex(list, index));
+}
+
+ui::MenuAfter SettingsMenu::MenuToggle(std::uint16_t list, std::size_t index) {
+  if (device_.Toggle(list, DeviceIndex(list, index))) {
+    choiceMade_ = true;
+  }
+  return ui::MenuAfter::kStay;
 }
 
 void SettingsMenu::PageDid(std::uint16_t /*page*/, const ui::ControlSession::Done& done) { device_.SetLight(done); }

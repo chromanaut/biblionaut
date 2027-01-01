@@ -24,8 +24,7 @@ The top list has these items, in this order:
 | Contents | The book has a table of contents | Opens [the contents](#the-contents) |
 | Text | Always | Opens [the Text page](#the-text-page) |
 | Sleep screen | Always | Chooses the book's cover, a band over the page, or a plain page ([Going to sleep](book-viewer.md#going-to-sleep)) |
-| Light | The device has a front light | Opens [the light's page](#the-light) |
-| Turn light on, Turn light off | The device has a front light | Switches the light, and closes the menu |
+| Light | The device has a front light | Opens [the light's page](#the-light), or toggles the light at a tap on the row's switch |
 | Vibration | The device has a vibration motor | Turns [the vibration](#the-vibration) on or off |
 | Reading statistics | Always | Shows [reading times and estimates](#reading-statistics) |
 | Daily reading | The device knows the date | Shows [the last days and a goal](#daily-reading) |
@@ -144,8 +143,12 @@ A refresh during the drag would show the slider's position too late to be useful
 `DeviceMenu` logs each change by a button, and each drag when the finger lifts: `book: light set to 55 by a button`, `book: warmth set to 30 by a finger`.
 It also passes the value to `DeviceSettings` for the next save.
 
-**Turn light on** and **Turn light off** switch the light without changing the warmth.
-The [button shortcut](panel-and-buttons.md#front-light-shortcuts) does the same, and also works while the menu is open.
+The [switch](page-parts.md#rows) in the Light row shows whether the light is on.
+While the light is on, the row also shows the brightness.
+A tap on the switch toggles the light without changing the warmth, and closes the menu, because readers often open the menu only for this.
+In the library's [Settings tab](screens.md#the-settings-beside-the-library), a tap on the switch toggles the light, but the list stays open.
+The select button opens the light's page and cannot toggle the light, but every device with a light has a touch screen and a [button shortcut](panel-and-buttons.md#front-light-shortcuts) that toggles the light.
+The shortcut also works while the menu is open.
 Turning the light on restores the last level above 0, or 2% of the full current if there is none.
 `SyncLight()` notices a shortcut, updates the slider or the top list, and requests a new drawing.
 The [settings](settings.md#when-the-viewer-reads-and-saves-them) record whether the light is on, so a light that the reader turned off stays off after a restart.

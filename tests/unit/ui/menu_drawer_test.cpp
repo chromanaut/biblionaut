@@ -570,6 +570,109 @@ TEST(MenuDrawer, MarksARowThatOpensSomethingAfterItsValue) {
   EXPECT_EQ(RightmostOf(row), Fixture::kRight - 8 - 6);
 }
 
+TEST(MenuDrawer, DrawsAnOnSwitchInBlackAndAnOffSwitchAsAnOutlineAtTheRightOfARow) {
+  // A switch is 36 pixels wide and 18 tall in this look, and starts 3 pixels below
+  // the top of the line of text. Its knob is a square of 14 pixels, 2 pixels inside
+  // the edges of the track.
+  constexpr std::int32_t kSwitchLeft = Fixture::kRight - 36;
+  constexpr std::int32_t kSwitchTop = 16 + 3;
+  Fixture fixture;
+  ListSource source("Menu", {{.label = "Light", .switchOn = true},
+                             {.label = "Light", .switchOn = false},
+                             {.label = std::string(40, 'l'), .value = "Now", .switchOn = true}});
+  source.current = 9;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  ASSERT_EQ(spots.parts.count, 3U);
+  EXPECT_EQ(spots.parts.rows[0].bottom, Fixture::kRowsTop + Fixture::kRow)
+      << "a switch does not change the height of its row";
+
+  // The first switch is on: a black track with an inverted knob at the right.
+  const std::int32_t on = spots.parts.rows[0].top + kSwitchTop;
+  for (std::int32_t y = on; y < on + 18; ++y) {
+    EXPECT_TRUE(fixture.InkAlong(kSwitchLeft, y, 36)) << y;
+  }
+  EXPECT_FALSE(fixture.InkAlong(kSwitchLeft, on - 1, 1));
+  EXPECT_FALSE(fixture.InkAlong(kSwitchLeft, on + 18, 1));
+  const std::vector<Placed> inverted = fixture.Inverted();
+  ASSERT_EQ(inverted.size(), 2U) << "one inverted knob for each switch that is on";
+  EXPECT_EQ(inverted[0].x, Fixture::kRight - 2 - 14);
+  EXPECT_EQ(inverted[0].y, on + 2);
+  EXPECT_EQ(inverted[0].width, 14);
+  EXPECT_EQ(inverted[0].height, 14);
+
+  // The second switch is off: a one-pixel outline with a black knob at the left.
+  const std::int32_t off = spots.parts.rows[1].top + kSwitchTop;
+  EXPECT_TRUE(fixture.InkAlong(kSwitchLeft, off, 36));
+  EXPECT_TRUE(fixture.InkAlong(kSwitchLeft, off + 17, 36));
+  for (std::int32_t y = off + 2; y < off + 16; ++y) {
+    EXPECT_TRUE(fixture.InkAlong(kSwitchLeft, y, 1)) << y;
+    EXPECT_FALSE(fixture.InkAlong(kSwitchLeft + 1, y, 1)) << y;
+    EXPECT_TRUE(fixture.InkAlong(kSwitchLeft + 2, y, 14)) << y;
+    for (std::int32_t x = kSwitchLeft + 16; x < Fixture::kRight - 1; ++x) {
+      EXPECT_FALSE(fixture.InkAlong(x, y, 1)) << x << ' ' << y;
+    }
+    EXPECT_TRUE(fixture.InkAlong(Fixture::kRight - 1, y, 1)) << y;
+  }
+
+  // The value ends half a line to the left of the switch. The drawer shortens the
+  // long label so that it ends half a line to the left of the value.
+  std::vector<Placed> row = fixture.TextOf(spots.parts, 2);
+  EXPECT_EQ(RightmostOf(row), kSwitchLeft - 12);
+  const std::int32_t value = kSwitchLeft - 12 - 28;
+  std::erase_if(row, [](const Placed& glyph) { return glyph.x >= value; });
+  EXPECT_LE(RightmostOf(row), value - 12);
+  EXPECT_EQ(std::ranges::count(row, std::uint16_t{Fixture::kEllipsisWidth}, &Placed::width), 1);
+
+  // These rows open nothing, so a tap on a switch selects its row.
+  const MenuTap tap = spots.At(Fixture::kRight - 5, off + 9);
+  EXPECT_EQ(tap.kind, MenuTap::Kind::kItem);
+  EXPECT_EQ(tap.index, 1U);
+}
+
+TEST(MenuDrawer, GivesASwitchItsOwnTouchAreaInARowThatAlsoOpensSomething) {
+  // The touch area begins a line of text to the left of the switch, which is 36
+  // pixels wide.
+  constexpr std::int32_t kTouchLeft = Fixture::kRight - 36 - 24;
+  Fixture fixture;
+  ListSource source("Menu", {{.label = "Text", .value = "Serif", .opens = true},
+                             {.label = "Light", .value = "14", .opens = true, .switchOn = true}});
+  source.current = 9;
+  Menu menu(source);
+  menu.Open(0);
+  const MenuDrawer::Spots spots = fixture.Draw(menu);
+  const PartSpots::Row& row = spots.parts.rows[1];
+  for (const std::int32_t y : {std::int32_t{row.top}, row.bottom - 1}) {
+    for (const std::int32_t x : {kTouchLeft, Fixture::kWidth - 1}) {
+      EXPECT_EQ(spots.At(x, y).kind, MenuTap::Kind::kSwitch) << x << ' ' << y;
+      EXPECT_EQ(spots.At(x, y).index, 1U);
+    }
+    EXPECT_EQ(spots.At(kTouchLeft - 1, y).kind, MenuTap::Kind::kItem) << y;
+    EXPECT_EQ(spots.At(kTouchLeft - 1, y).index, 1U);
+  }
+  EXPECT_EQ(spots.At(kTouchLeft, row.top - 1).kind, MenuTap::Kind::kItem);
+  EXPECT_EQ(spots.At(kTouchLeft, row.top - 1).index, 0U);
+
+  // A gray line, as high as the row, marks the left edge of the area. The arrow is 8
+  // pixels wide, and ends half a line before the gray line.
+  for (std::int32_t y = row.top; y < row.bottom - 1; ++y) {
+    EXPECT_TRUE(fixture.InkAlong(kTouchLeft, y, 1, 1)) << y;
+  }
+  EXPECT_FALSE(fixture.InkAlong(kTouchLeft - 1, row.top, 1, 1));
+  EXPECT_FALSE(fixture.InkAlong(kTouchLeft + 1, row.top, 1, 1));
+  const std::vector<Placed> texts = fixture.TextOf(spots.parts, 1);
+  EXPECT_EQ(RightmostOf(texts), kTouchLeft - 12);
+  EXPECT_EQ(std::ranges::count(texts, kTouchLeft - 12 - 8, &Placed::x), 1);
+
+  // A device with buttons has no touch areas, so the row has no line there, and the
+  // arrow ends half a line before the switch.
+  const MenuDrawer::Spots buttons = fixture.Draw(menu, {.hints = true});
+  EXPECT_FALSE(buttons.parts.Has(PartSpots::Part::kSwitch));
+  EXPECT_FALSE(fixture.InkAlong(kTouchLeft, buttons.parts.rows[1].top, 1, 1));
+  EXPECT_EQ(RightmostOf(fixture.TextOf(buttons.parts, 1)), Fixture::kRight - 36 - 12);
+}
+
 TEST(MenuDrawer, CutsALongValueShortBeforeTheMarkAndLeavesTheLabelUpToHalfOfTheRow) {
   // A row has 354 pixels between its left edge and the arrow's gap.
   constexpr std::int32_t kValueRight = Fixture::kRight - 8 - 6;
@@ -1555,19 +1658,20 @@ TEST(MenuDrawer, RepeatsAGroupsHeadingOverTheFirstRowOfAPageThatContinuesIt) {
 }
 
 TEST(MenuDrawer, UnderlinesOnlyADetailThatAFingerCanActOn) {
-  // The page has more headings than areas to tap. The remaining details are
+  // The page has one more heading than it has areas to tap, so the last detail is
   // plain text.
-  ListSource source("Menu", 9);
-  for (std::size_t item = 0; item < 9; ++item) {
+  constexpr std::size_t kHeadings = PartSpots::kMostAreas + 1;
+  ListSource source("Menu", kHeadings);
+  for (std::size_t item = 0; item < kHeadings; ++item) {
     source.headings[item] = {.text = "Group", .detail = "Sort", .acts = true};
   }
-  Fixture tall(1000);
+  Fixture tall(1200);
   Menu menu(source);
   menu.Open(0);
   const MenuDrawer::Spots spots = tall.Draw(menu, {.back = false});
-  ASSERT_EQ(spots.parts.count, 9U);
+  ASSERT_EQ(spots.parts.count, kHeadings);
   ASSERT_EQ(spots.parts.areaCount, PartSpots::kMostAreas);
-  for (std::size_t item = 0; item < 9; ++item) {
+  for (std::size_t item = 0; item < kHeadings; ++item) {
     const std::int32_t top = spots.parts.rows.at(item).top - 46;
     const auto detail = tall.TextBetween(top, top + 46);
     const std::int32_t under = detail[0].y + detail[0].height + 2;

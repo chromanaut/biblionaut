@@ -69,6 +69,14 @@ A row that a finger chooses (`touch`) is at least as high as `PageLook::touchRow
 A row can also have the height of more lines than it has (`lines`), so that all rows of a list are equally high.
 In both cases, the content is in the middle of the row.
 
+**A switch** at the right end of a row shows whether a setting is on (`switchOn`).
+An on switch has a black track and a white knob at the right.
+An off switch has an outlined track and a black knob at the left.
+A switch does not change the height of its row.
+If the row also opens a list or a page, the switch has its own touch area on a page for a finger, so that a tap on the switch does not open anything.
+A thin gray line separates the area from the rest of the row.
+In any other row, a tap on the switch selects the row.
+
 **A bar** below the text shows a percentage, such as how much of a book the reader has read.
 If the percentage is not known, `bar` is true and `percent` is empty, and the row leaves the space blank.
 
@@ -97,11 +105,13 @@ Each area has the kind of the part and a number:
 | `kDetail` | the right half of the heading | the row below the heading |
 | `kEarlier`, `kLater` | the left and the right half of the foot | |
 | `kRow` | the row, across the whole page | the row |
+| `kSwitch` | the right end of the row, from the line beside the switch | the row |
 
 If a detail is wider than half the page, its area is as wide as the detail.
 
-`PartSpots` has room for `kMostRows` rows and `kMostAreas` other areas, which is enough for all tabs, Back, the title bar's detail, Previous, Next, and one heading's detail.
-If the areas are full, `PageParts` draws a detail without the underline, because a tap on it does nothing.
+`PartSpots` has room for `kMostRows` rows and `kMostAreas` other areas, which is enough for all tabs, Back, the title bar's detail, Previous, Next, one heading's detail, and one row's switch.
+If the areas are full, `PageParts` draws a detail without the underline, because a tap on the detail does nothing.
+It draws a switch without the gray line, because a tap on the switch acts on the row.
 
 The input reports the position of a finger in thousandths of the page, from 0 to 1000.
 `PixelUnder()` converts it to a pixel, and converts 1000 to the last pixel of the page.

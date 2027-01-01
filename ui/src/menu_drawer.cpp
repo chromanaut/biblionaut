@@ -200,6 +200,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     row.third = item.third ? std::string_view(text.third) : std::string_view{};
     row.value = text.value;
     row.opens = text.opens;
+    row.switchOn = text.switchOn;
     row.indent = text.indent;
     row.bold = row.bold || text.labelBold;
     row.secondItalic = text.secondItalic;
@@ -297,6 +298,10 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
       break;
     case PartSpots::Part::kDetail:
       tap.kind = MenuTap::Kind::kDetail;
+      tap.index = first + hit.which;
+      break;
+    case PartSpots::Part::kSwitch:
+      tap.kind = MenuTap::Kind::kSwitch;
       tap.index = first + hit.which;
       break;
   }

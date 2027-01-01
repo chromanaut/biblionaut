@@ -480,6 +480,21 @@ struct Fixture {
   void TouchBack() { TouchAt(viewer->PageWidth() / 4, 1); }
   // Taps Library in the title bar of the book's menu.
   void TouchLibrary() { TouchAt(viewer->PageWidth() - 1, 1); }
+  // Opens the menu if it is closed, and taps the switch in the Light row.
+  // Returns false if the menu has no switch.
+  bool TouchLightSwitch() {
+    if (!viewer->MenuOpen()) {
+      Go(Button::kConfirm);
+    }
+    for (const bn::ui::PartSpots::Area& area : viewer->ShownMenuSpots().parts.areas) {
+      if (area.part == bn::ui::PartSpots::Part::kSwitch) {
+        TouchAt((area.left + area.right) / 2, (area.top + area.bottom) / 2);
+        Settle();
+        return true;
+      }
+    }
+    return false;
+  }
   // Taps the pixel at `x` and `y`, rounded up to the next thousandth of the
   // page.
   void TouchAt(std::int32_t x, std::int32_t y) {

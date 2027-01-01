@@ -1,5 +1,5 @@
 screen menu-settings --device a4 --margin 8 --size 34
-image screen-menu-settings-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 102, checksum 03d75d88
+image screen-menu-settings-a4.png: 552x768, a4, margin 8, 4 levels: glyphs 91, checksum 6c53c985
 area 184 0 368 69 inverted
 text 57 45 141 sans regular 26 |Library
 text 214 45 339 sans bold 26 |Settings
@@ -9,23 +9,24 @@ text 24 123 177 sans regular 26 |Sleep screen
 text 307 123 513 sans regular 26 |The book's cover
 text 522 123 529 sans regular 26 |›
 area 0 154 552 156 ink 1
+area 442 156 444 238 ink 1
+area 477 183 529 209 ink 3
+area 507 187 525 205 inverted
 text 25 207 84 sans regular 26 |Light
-text 485 207 513 sans regular 26 |40
-text 522 207 529 sans regular 26 |›
+text 381 207 409 sans regular 26 |40
+text 418 207 425 sans regular 26 |›
 area 0 238 552 240 ink 1
-text 23 291 183 sans regular 26 |Turn light oﬀ
+text 23 291 98 sans regular 26 |About
+text 522 291 529 sans regular 26 |›
 area 0 322 552 324 ink 1
-text 23 375 98 sans regular 26 |About
+text 26 375 197 sans regular 26 |Date and time
 text 522 375 529 sans regular 26 |›
 area 0 406 552 408 ink 1
-text 26 459 197 sans regular 26 |Date and time
-text 522 459 529 sans regular 26 |›
-area 0 490 552 492 ink 1
 tap 0 0 184 72 tab 0
 tap 184 0 368 72 tab 1
 tap 368 0 552 72 tab 2
 tap 0 72 552 156 item 0
-tap 0 156 552 240 item 1
+tap 0 156 442 240 item 1
+tap 442 156 552 240 switch, item 1
 tap 0 240 552 324 item 2
 tap 0 324 552 408 item 3
-tap 0 408 552 492 item 4

@@ -18,8 +18,8 @@ struct PartSpots {
   static constexpr std::size_t kMostRows = 24;
   static constexpr std::size_t kMostTabs = 4;
   // The most areas other than rows: the tabs, Back, the detail of the title bar,
-  // Previous, Next, and the detail of one heading.
-  static constexpr std::size_t kMostAreas = kMostTabs + 5;
+  // Previous, Next, the detail of one heading, and the switch of one row.
+  static constexpr std::size_t kMostAreas = kMostTabs + 6;
 
   // The kind of an area, and the meaning of `which` in Area and Hit.
   enum class Part : std::uint8_t {
@@ -31,6 +31,7 @@ struct PartSpots {
     kLater,        // Next, in the foot of a long list.
     kTab,          // A tab. `which` is its number.
     kDetail,       // The detail of a heading. `which` is the row below the heading.
+    kSwitch,       // The switch of a row. `which` is the row's number on the page.
   };
 
   // A row, from `top` up to but not including `bottom`. If the row has a

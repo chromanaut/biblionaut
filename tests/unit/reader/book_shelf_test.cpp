@@ -424,6 +424,7 @@ TEST(BookShelf, ListsTheOpenBookThenTheBooksReadLastThenTheOthersByName) {
       const auto end = all.begin() + static_cast<std::ptrdiff_t>(std::min(at + 3, all.size()));
       EXPECT_EQ(fixture.names, std::vector<std::string>(from, end)) << "after " << all[at];
       EXPECT_EQ(fixture.shelf->ListedFirst(), at + 1);
+      EXPECT_EQ(fixture.shelf->FirstRead(), bn::reader::ReadingOrder::kOpen) << "outside the window";
       ASSERT_EQ(
           fixture.List({.from = From::kName, .name = books[at].name, .read = books[at].read, .before = 6}, &order),
           bn::core::StorageStatus::kOk);
@@ -432,6 +433,7 @@ TEST(BookShelf, ListsTheOpenBookThenTheBooksReadLastThenTheOthersByName) {
   }
   // Without a ReadingOrder, only the names decide.
   ASSERT_EQ(fixture.List({.after = 2}), bn::core::StorageStatus::kOk);
+  EXPECT_EQ(fixture.shelf->FirstRead(), 0U);
   EXPECT_EQ(fixture.names, (std::vector<std::string>{"a.epub", "b.epub"}));
 }
 

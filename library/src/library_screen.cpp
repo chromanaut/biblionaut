@@ -56,11 +56,13 @@ void LibraryScreen::ShowCardWarning(std::uint16_t margin) noexcept {
   Enter(false, margin, false);
 }
 
-void LibraryScreen::Enter(bool open, std::uint16_t margin, bool hints, const LastBook& last) noexcept {
+void LibraryScreen::Enter(bool open, std::uint16_t margin, bool hints, const LastBook& last,
+                          const LibraryPlace& place) noexcept {
   // These names stay valid until Done(), because the shelf opens no book until
   // then.
   const std::string_view first = open ? std::string_view(shelf_.Name()) : last.name;
   lastPart_ = open ? std::string_view() : last.part;
+  place_ = place;
   cycle_.Begin();
   orderDue_ = false;
   listing_ = false;
@@ -120,7 +122,11 @@ void LibraryScreen::OrderRead() noexcept {
       .Text(" ms");
   stream_.SendText(line.View());
   entering_ = true;
-  BeginListing({.from = From::kStart, .after = kRows});
+  if (place_.Name().empty()) {
+    BeginListing({.from = From::kStart, .after = kRows});
+  } else {
+    BeginListing({.from = From::kName, .name = place_.Name(), .read = place_.read, .after = kRows});
+  }
 }
 
 void LibraryScreen::BeginListing(const BookShelf::Window& window) noexcept {
@@ -145,12 +151,8 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
     return;
   }
   const std::vector<ListedBook>& books = shelf_.Listed();
-  // Only a listing that begins with the first book shows whether that is the
-  // open book.
   const std::size_t first = shelf_.ListedFirst();
-  const bool openFirst =
-      first != 0 || books.empty() ? list_.OpenFirst() : books.front().read >= ReadingOrder::kOpenInOtherCase;
-  list_.Set(shelf_.Books(), first, books, openFirst);
+  list_.Set(shelf_.Books(), first, books, shelf_.FirstRead() >= ReadingOrder::kOpenInOtherCase);
   core::LogLine line;
   line.Text("library: listed ");
   if (shelf_.Books() == 0) {
@@ -168,7 +170,14 @@ void LibraryScreen::Listed(core::StorageStatus status) noexcept {
     return;
   }
   if (entering) {
+    // Find the first book of the page. Books whose names begin with the same
+    // bytes can precede it in the listing. If the card no longer holds it, begin
+    // at the first book listed.
+    const auto began =
+        std::ranges::find_if(books, [this](const ListedBook& book) noexcept { return place_.BeganWith(book.name); });
+    const auto before = began == books.end() ? 0U : static_cast<std::size_t>(began - books.begin());
     menu_.TheMenu().Open(0);
+    menu_.TheMenu().MarkAt(first + before + place_.row);
   } else {
     menu_.TheMenu().MarkAt(menu_.TheMenu().Mark());
   }
@@ -188,6 +197,7 @@ void LibraryScreen::ShowNote() noexcept {
 void LibraryScreen::ShowMark() noexcept {
   const ui::Menu::Page page = menu_.TheMenu().PageIn(desk_.drawer.ListRoom(desk_.panel, margin_, menu_.ListFrame()));
   if (list_.Holds(page.first, page.count)) {
+    KeepPlace(page);
     if (page.first == rowsFirst_ && page.count == rowsCount_) {
       drawDue_ = true;
     } else {
@@ -210,6 +220,15 @@ void LibraryScreen::ShowMark() noexcept {
     // This happens only if the books changed while the library listed them.
     menu_.TheMenu().MarkAt(0);
     BeginListing({.from = From::kStart, .after = kRows});
+  }
+}
+
+void LibraryScreen::KeepPlace(const ui::Menu::Page& page) noexcept {
+  place_ = {.row = static_cast<std::uint8_t>(menu_.TheMenu().Mark() - page.first)};
+  if (page.first != 0) {
+    const ListedBook& first = list_.Books(page.first, 1).front();
+    place_.read = first.read;
+    place_.SetName(first.name);
   }
 }
 

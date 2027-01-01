@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "books/library_place.h"
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
@@ -25,6 +26,7 @@ using bn::core::SlotStatus;
 using bn::core::StorageStatus;
 using bn::draw::FaceRole;
 using bn::layout::Justification;
+using bn::reader::LibraryPlace;
 using bn::reader::ReaderSettings;
 using bn::reader::SettingsFile;
 using bn::reader::SleepScreen;
@@ -76,6 +78,8 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   settings.margin = 300;
   settings.inLibrary = true;
   settings.SetPart("Loomings");
+  settings.libraryPlace = {.read = 0x01020304, .row = 5};
+  settings.libraryPlace.SetName("Emma.epub");
   ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
   const Bytes& bytes = fixture.OnCard();
   ASSERT_EQ(bytes.size(), 512U);
@@ -99,8 +103,14 @@ TEST(SettingsFile, SavesEachSettingAtItsPlaceInTheSlot) {
   EXPECT_EQ(bytes[330], 1);  // The device slept in the library.
   EXPECT_EQ(bytes[331], 8);
   EXPECT_EQ(std::string(bytes.begin() + 332, bytes.begin() + 340), "Loomings");
+  EXPECT_EQ(U32(bytes, 452), 0x01020304U);
+  const std::string name = "Emma.epub";
+  EXPECT_EQ(U32(bytes, 456), Crc(Bytes(name.begin(), name.end()), 0, name.size()));
+  EXPECT_EQ(bytes[460], 5);
+  EXPECT_EQ(bytes[461], 9);
+  EXPECT_EQ(std::string(bytes.begin() + 462, bytes.begin() + 471), name);
   for (std::size_t i = 34; i < 508; ++i) {
-    if ((i < 273 || i > 278) && (i < 326 || i > 339)) {
+    if ((i < 273 || i > 278) && (i < 326 || i > 339) && (i < 452 || i > 470)) {
       ASSERT_EQ(bytes[i], 0) << "byte " << i;
     }
   }
@@ -301,6 +311,34 @@ TEST(SettingsFile, KeepsTheTitleOfThePartAndReadsOneSaidToBeTooLongAsNone) {
   Reseal(bytes, 0);
   fixture.storage.Put(kPath, bytes);
   settings.SetPart("");
+  EXPECT_EQ(fixture.file.Read(kPath), settings);
+}
+
+TEST(SettingsFile, SavesTheLibrarysPageAndIgnoresOneWhoseNameIsTooLong) {
+  ReaderSettings settings = Settings(0, FaceRole::kSerif, Justification::kRagged, "/books/a.epub");
+  const std::string most(LibraryPlace::kMostNameBytes, 'n');
+  for (const auto& [name, kept] :
+       {std::pair<std::string, std::string>{"a.epub", "a.epub"}, {most, most}, {most + " 2.epub", most}}) {
+    SettingsFixture fixture;
+    settings.libraryPlace = {.read = UINT32_MAX, .row = UINT8_MAX};
+    settings.libraryPlace.SetName(name);
+    ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+    const auto read = fixture.file.Read(kPath);
+    ASSERT_EQ(read, settings);
+    if (!read) {
+      FAIL() << "no settings";
+    }
+    EXPECT_EQ(read->libraryPlace.Name(), kept);
+    EXPECT_TRUE(read->libraryPlace.BeganWith(name));
+    EXPECT_FALSE(read->libraryPlace.BeganWith(most + " 1.epub"));
+  }
+  SettingsFixture fixture;
+  ASSERT_EQ(fixture.file.Write(kPath, settings), SlotStatus::kOk);
+  Bytes bytes = fixture.OnCard();
+  bytes[461] = LibraryPlace::kMostNameBytes + 1;
+  Reseal(bytes, 0);
+  fixture.storage.Put(kPath, bytes);
+  settings.libraryPlace = {};
   EXPECT_EQ(fixture.file.Read(kPath), settings);
 }
 

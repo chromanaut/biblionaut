@@ -63,8 +63,9 @@ void ReaderSettings::SetPart(std::string_view title) noexcept {
 bool ReaderSettings::operator==(const ReaderSettings& other) const noexcept {
   return bodySize == other.bodySize && kind == other.kind && Family() == other.Family() &&
          justification == other.justification && sleepScreen == other.sleepScreen && Book() == other.Book() &&
-         inLibrary == other.inLibrary && Part() == other.Part() && light == other.light && lightOn == other.lightOn &&
-         vibration == other.vibration && warmth == other.warmth && margin == other.margin;
+         inLibrary == other.inLibrary && Part() == other.Part() && libraryPlace == other.libraryPlace &&
+         light == other.light && lightOn == other.lightOn && vibration == other.vibration && warmth == other.warmth &&
+         margin == other.margin;
 }
 
 }  // namespace bn::reader

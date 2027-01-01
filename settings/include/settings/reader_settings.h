@@ -6,6 +6,7 @@
 #include <optional>
 #include <string_view>
 
+#include "books/library_place.h"
 #include "draw/font.h"
 #include "layout/reading_choices.h"
 
@@ -65,6 +66,8 @@ struct ReaderSettings {
   // Cuts a `title` that is longer than kMostPartBytes at the end of a
   // character.
   void SetPart(std::string_view title) noexcept;
+  // The library's page when the device went to sleep there, or an empty place.
+  LibraryPlace libraryPlace;
   // The front light's position, from 0 to core::kLightMost.
   std::optional<std::uint8_t> light;
   // Whether the light is on. `light` keeps the position while it is off.

@@ -21,8 +21,8 @@
 //   - Read() accepts any value in a whole slot. It replaces an unknown typeface
 //     with the serif, an unknown alignment with ragged, and an unknown sleep
 //     screen with the cover. It leaves unset a light, a warmth, a margin, a
-//     vibration, or a light switch that is out of range, and a path or a title
-//     that is too long;
+//     vibration, or a light switch that is out of range, and a path, a title,
+//     or a library page whose book's name is too long;
 //   - Write() writes one whole slot and syncs once. It overwrites the slot that
 //     is not the newer whole one, or the first slot if neither is whole. It
 //     leaves the other slot unchanged. Read() then returns the saved settings;
@@ -39,6 +39,7 @@
 #include <string>
 #include <vector>
 
+#include "books/library_place.h"
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
@@ -61,7 +62,8 @@ const char* const kPath = "/settings";
 constexpr std::size_t kSlot = 512;
 // The version of the format, and the offsets in a slot of the light, the
 // vibration, the light's warmth, the margin, the light's switch, whether the
-// device went to sleep in the library, and the title of the book's part.
+// device went to sleep in the library, the title of the book's part, and the
+// library's page.
 constexpr std::uint8_t kVersion = 2;
 constexpr std::size_t kAtLight = 273;
 constexpr std::size_t kAtVibration = 274;
@@ -70,6 +72,7 @@ constexpr std::size_t kAtMargin = 276;
 constexpr std::size_t kAtLightSwitch = 278;
 constexpr std::size_t kAtInLibrary = 330;
 constexpr std::size_t kAtPart = 331;
+constexpr std::size_t kAtPlace = 452;
 // The longest file the target uses: two slots, and some bytes after them.
 constexpr std::size_t kMostBytes = 1536;
 
@@ -163,6 +166,15 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   if (part <= ReaderSettings::kMostPartBytes) {
     const auto start = bytes.begin() + static_cast<std::ptrdiff_t>(at + kAtPart + 1);
     slot.settings.SetPart(std::string(start, start + part));
+  }
+  const std::uint8_t name = bytes[at + kAtPlace + 9];
+  if (name <= bn::reader::LibraryPlace::kMostNameBytes) {
+    bn::reader::LibraryPlace& place = slot.settings.libraryPlace;
+    const auto start = bytes.begin() + static_cast<std::ptrdiff_t>(at + kAtPlace + 10);
+    place.SetName(std::string(start, start + name));
+    place.read = U32(bytes, at + kAtPlace);
+    place.nameChecksum = U32(bytes, at + kAtPlace + 4);
+    place.row = bytes[at + kAtPlace + 8];
   }
   return slot;
 }
@@ -273,6 +285,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // The title grows by one byte, and the longest title becomes empty.
   const std::string title(saved.Part());
   saved.SetPart(title.size() < ReaderSettings::kMostPartBytes ? title + 'n' : std::string());
+  // The name of the first book of the library's page changes in the same way.
+  const std::string name(saved.libraryPlace.Name());
+  saved.libraryPlace.SetName(name.size() < bn::reader::LibraryPlace::kMostNameBytes ? name + 'n' : std::string());
+  saved.libraryPlace.row ^= 1U;
   storage.written.clear();
   const int syncs = storage.syncs;
   BN_FUZZ_CHECK(file.Write(kPath, saved) == SlotStatus::kOk, "saving failed with storage that does not");

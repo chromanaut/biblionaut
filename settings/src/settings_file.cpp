@@ -6,6 +6,7 @@
 #include <expected>
 #include <string_view>
 
+#include "books/library_place.h"
 #include "core/endian.h"
 #include "core/light.h"
 #include "core/slot_file.h"
@@ -36,7 +37,12 @@ constexpr std::size_t kAtDensity = kAtPixels + 2;
 constexpr std::size_t kAtInLibrary = kAtDensity + 2;
 constexpr std::size_t kAtPartLength = kAtInLibrary + 1;
 constexpr std::size_t kAtPart = kAtPartLength + 1;
-static_assert(kAtPart + ReaderSettings::kMostPartBytes <= core::kSlotAtChecksum);
+constexpr std::size_t kAtPlaceRead = kAtPart + ReaderSettings::kMostPartBytes;
+constexpr std::size_t kAtPlaceChecksum = kAtPlaceRead + 4;
+constexpr std::size_t kAtPlaceRow = kAtPlaceChecksum + 4;
+constexpr std::size_t kAtPlaceLength = kAtPlaceRow + 1;
+constexpr std::size_t kAtPlaceName = kAtPlaceLength + 1;
+static_assert(kAtPlaceName + LibraryPlace::kMostNameBytes <= core::kSlotAtChecksum);
 
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
@@ -139,6 +145,12 @@ void StoreSettingsSlot(const ReaderSettings& settings, std::uint32_t sequence, c
   const auto part = core::BytesOf(settings.Part());
   out[kAtPartLength] = static_cast<std::uint8_t>(part.size());
   std::ranges::copy(part, out.begin() + kAtPart);
+  const LibraryPlace& place = settings.libraryPlace;
+  core::StoreLe32(out.subspan<kAtPlaceRead, 4>(), place.read);
+  core::StoreLe32(out.subspan<kAtPlaceChecksum, 4>(), place.nameChecksum);
+  out[kAtPlaceRow] = place.row;
+  out[kAtPlaceLength] = place.nameLength;
+  std::ranges::copy(core::BytesOf(place.Name()), out.begin() + kAtPlaceName);
   core::SealSlot(kSettingsKind, sequence, out);
 }
 
@@ -182,6 +194,13 @@ bool LoadSettingsSlot(core::ConstSlot in, ReaderSettings& settings, std::uint32_
   settings.inLibrary = in[kAtInLibrary] == 1;
   if (in[kAtPartLength] <= ReaderSettings::kMostPartBytes) {
     settings.SetPart(core::TextOf(in.subspan(kAtPart, in[kAtPartLength])));
+  }
+  if (in[kAtPlaceLength] <= LibraryPlace::kMostNameBytes) {
+    LibraryPlace& place = settings.libraryPlace;
+    place.SetName(core::TextOf(in.subspan(kAtPlaceName, in[kAtPlaceLength])));
+    place.nameChecksum = core::LoadLe32(in.subspan<kAtPlaceChecksum, 4>());
+    place.read = core::LoadLe32(in.subspan<kAtPlaceRead, 4>());
+    place.row = in[kAtPlaceRow];
   }
   return true;
 }

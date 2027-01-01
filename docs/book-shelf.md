@@ -31,6 +31,7 @@ The library passes a `ReadingOrder`, which puts the open book first, and then th
 It [yields between reads](architecture.md#time-budgets) when input arrives or time runs out.
 After the last entry, `Listed()` returns the books of the window, with the size and the modification time of each EPUB.
 The [library's index](library-index.md#an-epub-replaced-by-another) uses both to detect that another EPUB has replaced a book.
+`FirstRead()` returns the order number of the first of all the books, which shows whether the list begins with the open book, even if the window does not contain it.
 If the card fails a read, the listing ends with the storage error and keeps no books.
 
 `FindBook()` finds one book by the path of its EPUB, without a listing.

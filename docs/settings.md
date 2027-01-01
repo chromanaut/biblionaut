@@ -51,6 +51,7 @@ A screen has a [menu with pages of controls](controls.md#a-menu-with-pages-of-co
 - **The open book**, as the path of its EPUB on the card, such as `/books/Dune.epub`.
 - **A flag for sleep in the library**, or in Settings or Stats beside it.
   If it is set, the next start shows the library ([Waking in the library](screens.md#waking-in-the-library)).
+- **The library's page** before that sleep, and the row of the mark ([Returning to a page](screens.md#returning-to-a-page)).
 - **The title of the part of the book**, such as a chapter, that the reader was in when the device went to sleep in the library.
   The library shows it in the book's row.
   `SetPart()` cuts a title that is longer than `kMostPartBytes`.
@@ -116,8 +117,9 @@ While the library is open, no save of a reading position is due, so other calls 
 
 - The settings beside the library call `SavePending()` after a choice there.
 - Before the device sleeps in the library, Settings, or Stats, the switcher calls `SaveAsleepInLibrary()`.
-  If the settings name a book, this also saves that the next start shows the library, and the part of the book.
-  The next save from the book viewer clears both.
+  If the settings name a book, this also saves the flag for sleep in the library, the library's page, and the part of the book.
+  The next save from the book viewer clears all three.
+  If the settings name no book, the next start shows the library's first page.
 
 If the card has no settings yet, these functions save nothing until the reader makes a choice.
 The record then names no book, so the next start opens the library.
@@ -155,7 +157,12 @@ Numbers are little-endian.
 | 330 | 1 | 1 if the device went to sleep in the library, otherwise 0 |
 | 331 | 1 | Length of the title at 332, or 0 for none |
 | 332 | 120 | Title of the part of the book, in UTF-8, then zeros |
-| 452 | 56 | Zeros |
+| 452 | 4 | Number, in the [library's order](library-index.md#the-order-of-the-books), of the first book of the library's page |
+| 456 | 4 | CRC-32 of that book's name |
+| 460 | 1 | Row of the mark on that page, from 0 |
+| 461 | 1 | Length of the name at 462, or 0 for the library's first page |
+| 462 | 40 | First bytes of that book's name, then zeros |
+| 502 | 6 | Zeros |
 | 508 | 4 | CRC-32 of the preceding 508 bytes |
 
 Older firmware with the same version does not know the fields after offset 273.

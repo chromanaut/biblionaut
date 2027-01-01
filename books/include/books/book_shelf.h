@@ -115,6 +115,9 @@ class BookShelf final {
   const std::vector<ListedBook>& Listed() const noexcept { return listed_; }
   std::size_t ListedFirst() const noexcept { return listedFirst_; }
   std::size_t Books() const noexcept { return books_; }
+  // Returns the order number (ListedBook::read) of the first of all the books,
+  // even if the window does not contain that book.
+  std::uint32_t FirstRead() const noexcept { return firstRead_; }
   // Frees the names of the last listing. Call this before an import, which
   // needs large blocks of the heap.
   void ForgetListed() noexcept;
@@ -257,6 +260,7 @@ class BookShelf final {
   std::vector<ListedBook> listed_;
   std::size_t listedFirst_ = 0;
   std::size_t books_ = 0;
+  std::uint32_t firstRead_ = 0;
   // The book last passed to BeginOpen() (Book(), Name()). The constructor
   // reserves room for the longest name, as for from_.
   std::size_t book_ = 0;

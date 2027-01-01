@@ -20,6 +20,7 @@
 #include "books/book_shelf.h"
 #include "books/card_paths.h"
 #include "books/library_index.h"
+#include "books/library_place.h"
 #include "books/listed_book.h"
 #include "books/page_pictures.h"
 #include "books/reading_order.h"
@@ -53,6 +54,7 @@ using bn::core::Button;
 using bn::core::InputEventKind;
 using bn::reader::BookProgress;
 using bn::reader::BookShelf;
+using bn::reader::LibraryPlace;
 using bn::reader::LibraryScreen;
 using bn::reader::LibraryTab;
 using bn::reader::ListedBook;
@@ -1706,6 +1708,104 @@ TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
     EXPECT_FALSE(library.screen.Done());
     EXPECT_EQ(library.screen.TabAsked(), LibraryTab::kLibrary);
     EXPECT_EQ(library.screen.List().Mark(), 0U);
+  }
+}
+
+// Opens Settings with a tap on its tab, and then enters the library again at its
+// last place.
+void VisitTheSettings(Library& library, bool open) {
+  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = 5});
+  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = 5});
+  library.Settle();
+  ASSERT_TRUE(library.screen.Done());
+  ASSERT_EQ(library.screen.TabAsked(), LibraryTab::kSettings);
+  const LibraryPlace place = library.screen.Place();
+  library.screen.Enter(open, 8, true, {}, place);
+  library.Settle();
+}
+
+TEST(LibraryScreen, ReturnsToItsPageAndMarkInOneListing) {
+  // An open book is in the first row, below its own heading.
+  for (const bool open : {false, true}) {
+    SCOPED_TRACE(open);
+    Library library;
+    const std::vector<std::string> names = library.PutMany(100);
+    ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+    for (std::size_t read = 0; read < 20; ++read) {
+      ReadAndLeave(library, names[(read * 7) % names.size()]);
+    }
+    if (!open) {
+      library.screen.Index().ForgetOpen();
+    }
+    library.screen.Enter(open, 8, true);
+    library.Settle();
+    const std::size_t pages = library.screen.List().ShownPage().pages;
+    for (std::size_t page = 0; page < pages; ++page) {
+      SCOPED_TRACE(page);
+      ASSERT_EQ(library.screen.List().ShownPage().number, page);
+      if (page % 2 == 1) {
+        library.Press(Button::kDown);
+        library.Settle();
+      }
+      const std::vector<std::string> rows = library.Rows();
+      const std::size_t mark = library.screen.List().Mark();
+      ASSERT_NO_FATAL_FAILURE(VisitTheSettings(library, open));
+      EXPECT_EQ(library.screen.Listings(), 1U);
+      EXPECT_EQ(library.screen.List().ShownPage().number, page);
+      EXPECT_EQ(library.screen.List().Mark(), mark);
+      EXPECT_EQ(library.Rows(), rows);
+      EXPECT_EQ(library.screen.List().Source().MenuItemAt(0, 0).current, open);
+      library.Press(Button::kRight);
+      library.Settle();
+    }
+  }
+}
+
+TEST(LibraryScreen, ReturnsToTheNextBookIfTheCardNoLongerHoldsThePagesFirstBook) {
+  Library library;
+  std::vector<std::string> names = library.PutMany(60);
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, true);
+  library.Settle();
+  library.Press(Button::kRight);
+  library.Settle();
+  const std::size_t first = library.screen.List().ShownPage().first;
+  ASSERT_GT(first, 0U);
+  ASSERT_EQ(library.device.storage.Remove("/books/" + names[first]), bn::core::StorageStatus::kOk);
+  names.erase(names.begin() + static_cast<std::ptrdiff_t>(first));
+  ASSERT_NO_FATAL_FAILURE(VisitTheSettings(library, false));
+  EXPECT_EQ(library.screen.List().Mark(), first);
+  EXPECT_EQ(library.Rows(), Labels(names, first, library.screen.List().ShownPage().count));
+
+  // If no book follows either, the library shows its last page.
+  for (std::size_t at = first; at < names.size(); ++at) {
+    ASSERT_EQ(library.device.storage.Remove("/books/" + names[at]), bn::core::StorageStatus::kOk);
+  }
+  ASSERT_NO_FATAL_FAILURE(VisitTheSettings(library, false));
+  EXPECT_EQ(library.screen.List().Mark(), first - 1);
+  EXPECT_EQ(library.screen.List().ShownPage().number, library.screen.List().ShownPage().pages - 1);
+}
+
+TEST(LibraryScreen, ReturnsToTheRightPageIfManyNamesBeginWithTheSameBytes) {
+  Library library;
+  const std::string series(LibraryPlace::kMostNameBytes, 'S');
+  std::vector<std::string> names = library.books;
+  for (int book = 10; book < 30; ++book) {
+    names.push_back(series + " " + std::to_string(book) + ".epub");
+    library.Put(names.back());
+  }
+  ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
+  library.screen.Enter(false, 8, true);
+  library.Settle();
+  const std::size_t pages = library.screen.List().ShownPage().pages;
+  ASSERT_GT(pages, 2U);
+  for (std::size_t page = 1; page < pages; ++page) {
+    library.Press(Button::kRight);
+    library.Settle();
+    const std::size_t mark = library.screen.List().Mark();
+    ASSERT_NO_FATAL_FAILURE(VisitTheSettings(library, false));
+    EXPECT_EQ(library.screen.List().ShownPage().number, page);
+    EXPECT_EQ(library.screen.List().Mark(), mark);
   }
 }
 

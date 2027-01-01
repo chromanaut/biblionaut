@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "books/card_paths.h"
+#include "books/library_place.h"
 #include "core/light.h"
 #include "core/slot_file.h"
 #include "core/storage.h"
@@ -28,6 +29,7 @@ namespace {
 
 using bn::layout::Justification;
 using bn::reader::kSettingsPath;
+using bn::reader::LibraryPlace;
 using bn::reader::ReaderSettings;
 using bn::reader::SettingsFile;
 using bn::reader::SettingsSession;
@@ -424,10 +426,14 @@ TEST(SettingsSession, SavesThatTheDeviceSleptInTheLibraryUntilTheNextSaveOfABook
   ASSERT_TRUE(f.session.Read());
   EXPECT_FALSE(f.session.SleptInLibrary());
   EXPECT_EQ(f.session.SavedPart(), "");
-  f.session.SaveAsleepInLibrary("Loomings");
+  EXPECT_EQ(f.session.SavedLibraryPlace(), LibraryPlace{});
+  LibraryPlace place{.read = 7, .row = 2};
+  place.SetName("Emma.epub");
+  f.session.SaveAsleepInLibrary("Loomings", place);
   ReaderSettings want = InForce();
   want.inLibrary = true;
   want.SetPart("Loomings");
+  want.libraryPlace = place;
   EXPECT_EQ(f.OnCard(), want);
 
   // The next start reads that the device slept in the library. A choice in the
@@ -436,11 +442,16 @@ TEST(SettingsSession, SavesThatTheDeviceSleptInTheLibraryUntilTheNextSaveOfABook
   ASSERT_TRUE(next.Read());
   EXPECT_TRUE(next.SleptInLibrary());
   EXPECT_EQ(next.SavedPart(), "Loomings");
-  next.SaveAsleepInLibrary(next.SavedPart());
+  EXPECT_EQ(next.SavedLibraryPlace(), place);
+  next.SaveAsleepInLibrary(next.SavedPart(), place);
   EXPECT_EQ(f.Logged("book: its settings are saved"), 1) << "the card has it already";
-  next.SaveAsleepInLibrary("The Carpet-Bag");
+  next.SaveAsleepInLibrary("The Carpet-Bag", place);
   EXPECT_EQ(f.Logged("book: its settings are saved"), 2) << "another part";
   want.SetPart("The Carpet-Bag");
+  EXPECT_EQ(f.OnCard(), want);
+  next.SaveAsleepInLibrary("The Carpet-Bag", {.row = 1});
+  EXPECT_EQ(f.Logged("book: its settings are saved"), 3) << "another page";
+  want.libraryPlace = {.row = 1};
   EXPECT_EQ(f.OnCard(), want);
   next.Device().ChooseSleepScreen(SleepScreen::kBand);
   next.SavePending();
@@ -450,19 +461,21 @@ TEST(SettingsSession, SavesThatTheDeviceSleptInTheLibraryUntilTheNextSaveOfABook
   Save(next, InForce());
   EXPECT_FALSE(next.SleptInLibrary());
   EXPECT_EQ(next.SavedPart(), "");
+  EXPECT_EQ(next.SavedLibraryPlace(), LibraryPlace{});
   want.inLibrary = false;
   want.SetPart("");
+  want.libraryPlace = {};
   EXPECT_EQ(f.OnCard(), want);
 }
 
 TEST(SettingsSession, SavesNoSleepInTheLibraryWhereTheSettingsNameNoBook) {
   Fixture f;
   EXPECT_FALSE(f.session.Read());
-  f.session.SaveAsleepInLibrary("Loomings");
+  f.session.SaveAsleepInLibrary("Loomings", {.row = 1});
   EXPECT_FALSE(f.OnCard()) << "a card without settings stays as it is";
   f.session.Device().ChooseSleepScreen(SleepScreen::kPlain);
-  f.session.SaveAsleepInLibrary("Loomings");
-  f.session.SaveAsleepInLibrary("Loomings");
+  f.session.SaveAsleepInLibrary("Loomings", {.row = 1});
+  f.session.SaveAsleepInLibrary("Loomings", {.row = 1});
   ReaderSettings want;
   want.sleepScreen = SleepScreen::kPlain;
   EXPECT_EQ(f.OnCard(), want);

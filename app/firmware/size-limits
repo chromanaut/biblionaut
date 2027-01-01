@@ -49,10 +49,14 @@ image 393216 -DBN_BOARD=papers3
 
 dram 94208 -DBN_BOARD=papers3
 
-# The PaperS3's firmware with the book viewer and its panel.
+# The PaperS3's firmware with the book viewer and its panel, with and without jobs.
 image 1769472 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON
 
+image 1769472 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+
 dram 133120 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON
+
+dram 133120 -DBN_BOARD=papers3 -DBN_BOOK_VIEWER=ON -DBN_PAPERS3_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
 
 # The Eegoread A4's firmware (tools/idf --board eegoreada4), for the same chip
 # as the T5's.
@@ -60,10 +64,14 @@ image 393216 -DBN_BOARD=eegoreada4
 
 dram 100352 -DBN_BOARD=eegoreada4
 
-# The Eegoread A4's firmware with the book viewer.
+# The Eegoread A4's firmware with the book viewer, with and without jobs.
 image 1769472 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
 
+image 1802240 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+
 dram 139264 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON
+
+dram 139264 -DBN_BOARD=eegoreada4 -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
 
 # The Metalio E-Ink 4's firmware (tools/idf --board metalio4), for the same
 # chip as the T5's.
@@ -71,10 +79,14 @@ image 393216 -DBN_BOARD=metalio4
 
 dram 100352 -DBN_BOARD=metalio4
 
-# The Metalio E-Ink 4's firmware with the book viewer.
+# The Metalio E-Ink 4's firmware with the book viewer, with and without jobs.
 image 1736704 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
 
+image 1769472 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
+
 dram 137216 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
+
+dram 139264 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
 
 # The Metalio E-Ink 4 Plus's firmware (tools/idf --board metalio4plus), for the
 # ESP32-S31, whose RAM has another layout.

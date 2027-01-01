@@ -1,0 +1,64 @@
+name: Check firmware
+description: Build and check one configuration of a board's firmware.
+inputs:
+  board:
+    description: Board name for tools/idf.
+    required: true
+  variant:
+    description: Configuration name for the build directory and compiler cache.
+    required: true
+  options:
+    description: Build switches for tools/idf.
+    default: ''
+  tidy:
+    description: Extra options for tools/check-firmware-tidy.py.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Choose a separate build directory and sdkconfig for each configuration
+      id: config
+      shell: bash
+      env:
+        BOARD: ${{ inputs.board }}
+        VARIANT: ${{ inputs.variant }}
+      run: echo "build=$GITHUB_WORKSPACE/app/firmware/build-$BOARD-$VARIANT" >> "$GITHUB_OUTPUT"
+
+    - name: Build
+      uses: ./.github/actions/build
+      with:
+        firmware: ${{ inputs.board == 'xteink' && 'x4' || inputs.board }}-${{ inputs.variant }}
+        options: >-
+          --board ${{ inputs.board }} -B ${{ steps.config.outputs.build }}
+          -DSDKCONFIG=${{ steps.config.outputs.build }}/sdkconfig ${{ inputs.options }}
+
+    - name: Check FatFS, the card driver, and the firmware's symbols
+      shell: bash
+      env:
+        BUILD: ${{ steps.config.outputs.build }}
+      run: |
+        tools/check-fatfs.py "$BUILD"
+        tools/check-firmware-symbols.sh "$BUILD"
+
+    - name: clang-tidy on the firmware's sources
+      shell: bash
+      env:
+        BUILD: ${{ steps.config.outputs.build }}
+        TIDY: ${{ inputs.tidy }}
+      run: tools/check-firmware-tidy.py "$BUILD" ${TIDY:+"$TIDY"}
+
+    - name: Report image size and check flash and RAM limits
+      shell: bash
+      env:
+        BUILD: ${{ steps.config.outputs.build }}
+        BOARD: ${{ inputs.board }}
+        VARIANT: ${{ inputs.variant }}
+      run: |
+        {
+          echo "### Firmware size ($BOARD, $VARIANT)"
+          echo '```'
+          tools/idf -B "$BUILD" size | sed -n '/Memory Type Usage Summary/,$p'
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        tools/check-firmware-size.py --require-limits "$BUILD"
+        tools/measure-size.py --build "$BUILD" layout::ChapterPager layout/src/chapter_pager.cpp

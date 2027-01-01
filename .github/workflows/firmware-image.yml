@@ -136,7 +136,7 @@ jobs:
                 [.steps[] | select(.conclusion == "success")] |
                 (map(select(.name == "Cache ESP-IDF" or (.name | startswith("Install"))) | seconds) | add) as $setup |
                 (map(select(.name == "Install ESP-IDF prerequisites"))[0].started_at | fromdateiso8601) as $start |
-                (map(select(.name == "Sizes measured with this compiler"))[0].completed_at | fromdateiso8601) as $end |
+                (map(select(.name == "Build and check default firmware"))[0].completed_at | fromdateiso8601) as $end |
                 "Existing setup \($setup) s · Total \($end - $start) s",
                 "",
                 "Time saved on setup: \($setup - $pull) s"

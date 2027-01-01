@@ -17,11 +17,10 @@ script examines the files that OPTIONAL_SOURCES lists in every build. At its
 end it names each other file there that the build does not compile. To
 examine such a file, run the script on a build with the file's switch.
 
-Builds for one chip compile the portable parts with the same options. So CI
-examines those parts in one build for each chip, and only the device code in
-the others (--device-only). With that option, the script fails if the build
-compiles a portable file with a definition that the chip's other builds may
-not have.
+CI examines the portable parts once per chip, and again with both jobs on
+each dual-core chip. The other builds use --device-only. With that option,
+the script rejects definitions in portable code that the corresponding
+build for the same chip may not have.
 
 The script needs the clang-tidy version that tools/llvm-version names, and a
 firmware build, which lists the command that compiles each file:
@@ -253,9 +252,22 @@ def is_device_source(path: Path) -> bool:
     )
 
 
-def own_definitions(entry: dict) -> set[str]:
-    """Returns the project's definitions in a compile command that other builds for the same chip may not have."""
-    names = {argument[2:].split("=", 1)[0] for argument in arguments_of(entry) if argument.startswith("-D")}
+def covered_by_t5_jobs(build: Path) -> bool:
+    """CI checks the portable code of the ESP32-S3 viewer with both jobs on the T5."""
+    cache = build / "CMakeCache.txt"
+    if not cache.is_file():
+        return False
+    settings = set(cache.read_text(encoding="utf-8").splitlines())
+    return {"IDF_TARGET:STRING=esp32s3", "BN_BOOK_VIEWER:BOOL=ON",
+            "BN_PICTURE_JOBS:BOOL=ON", "BN_IMPORT_JOBS:BOOL=ON"} <= settings
+
+
+def own_definitions(entry: dict, jobs: bool) -> set[str]:
+    """Returns the project's definitions that the build checking the portable code may not have."""
+    # A file may belong to a library that uses only one of the two workers.
+    covered = {"-DBN_PICTURE_JOBS=1", "-DBN_IMPORT_JOBS=1"} if jobs else set()
+    names = {argument[2:].split("=", 1)[0] for argument in arguments_of(entry)
+             if argument.startswith("-D") and argument not in covered}
     return {name for name in names if name.startswith("BN_") and name not in SAME_IN_EVERY_BUILD}
 
 
@@ -289,8 +301,9 @@ def main() -> int:
                 if not is_device_source(path) and not path.is_relative_to(ROOT / "fonts")
                 and not path.is_relative_to(ROOT / "tools" / "font")}
     if options.device_only:
+        jobs = covered_by_t5_jobs(build)
         for path, entry in portable.items():
-            if own := own_definitions(entry):
+            if own := own_definitions(entry, jobs):
                 sys.exit(f"error: this build compiles {path.relative_to(ROOT)} with {', '.join(sorted(own))}, which another build for "
                          "its chip may not have. Run the script without --device-only, or add a definition that is the same in "
                          "every build to SAME_IN_EVERY_BUILD.")

@@ -15,7 +15,8 @@
 namespace bn::hw {
 namespace {
 
-// A row of an image: `levels`, four pixels a byte, the first in the top bits.
+// Packs `levels` into a row of an image: four pixels in each byte, the first in
+// the highest bits.
 std::vector<std::uint8_t> RowOf(const std::vector<std::uint8_t>& levels) {
   std::vector<std::uint8_t> row(LevelRowBytes(levels.size()), 0);
   for (std::size_t i = 0; i < levels.size(); ++i) {
@@ -25,15 +26,15 @@ std::vector<std::uint8_t> RowOf(const std::vector<std::uint8_t>& levels) {
   return row;
 }
 
-// The code of pixel `pixel` of a row of codes.
+// Returns the code of pixel `pixel` in a row of codes.
 Drive CodeAt(std::span<const std::uint8_t> codes, std::size_t pixel, PixelOrder order) {
   const auto within = static_cast<unsigned>(pixel % 4);
   const unsigned shift = order == PixelOrder::kFirstLowest ? 2U * within : 2U * (3U - within);
   return static_cast<Drive>((unsigned{codes[pixel / 4]} >> shift) & 3U);
 }
 
-// A table that assigns each of the sixteen changes from a level to a level its
-// own drive, so that a code in the wrong pixel shows.
+// Returns a table that mixes the three drives over the sixteen changes between
+// levels, so that a code at the wrong pixel fails a test.
 LevelTable Distinct() {
   LevelTable table;
   for (std::size_t i = 0; i < 16; ++i) {
@@ -43,7 +44,7 @@ LevelTable Distinct() {
 }
 
 TEST(LevelFrames, DrivesEachPixelByItsOldLevelAndItsNewInEitherOrder) {
-  // Sixteen pixels, one of each pair of levels, and two more.
+  // Sixteen pixels, one for each pair of levels, and two more.
   std::vector<std::uint8_t> from;
   std::vector<std::uint8_t> to;
   for (std::uint8_t old = 0; old < 4; ++old) {
@@ -69,8 +70,8 @@ TEST(LevelFrames, DrivesNoPixelPastARowsEndAndRejectsShortSpans) {
   all.drives.fill(Drive::kWhite);
   std::vector<std::uint8_t> codes(2, 0);
   ASSERT_TRUE(LevelRows(all, PixelOrder::kFirstHighest).Make(RowOf(black), RowOf(white), 6, codes));
-  // Six pixels driven toward white, and two pixels past the row's end that get
-  // no drive.
+  // Six pixels are driven toward white, and the two places past the row's end
+  // are not driven.
   EXPECT_EQ(codes[0], DriveByte(Drive::kWhite));
   EXPECT_EQ(codes[1], 0b10100000);
 
@@ -83,7 +84,7 @@ TEST(LevelFrames, DrivesNoPixelPastARowsEndAndRejectsShortSpans) {
 
 TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem) {
   constexpr core::DisplaySize kSize{.width = 8, .height = 3};
-  // Row 1 changes from black to white, the others stay black.
+  // Row 1 changes from black to white. The other rows stay black.
   std::vector<std::uint8_t> from(LevelRowBytes(kSize.width) * kSize.height, 0x00);
   std::vector<std::uint8_t> to = from;
   to[2] = 0xFF;
@@ -94,7 +95,7 @@ TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem
   std::array<std::uint8_t, 3> codes{};
   codes.fill(0x77);
   rows.Row(0, codes);
-  EXPECT_EQ(codes, (std::array<std::uint8_t, 3>{0x00, 0x00, 0x77}));  // The byte past the row as it was.
+  EXPECT_EQ(codes, (std::array<std::uint8_t, 3>{0x00, 0x00, 0x77}));  // The byte past the row is unchanged.
   rows.Row(1, codes);
   EXPECT_EQ(codes[0], DriveByte(Drive::kWhite));
   EXPECT_EQ(codes[1], DriveByte(Drive::kWhite));
@@ -102,21 +103,22 @@ TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem
   rows.Row(3, codes);
   EXPECT_EQ(codes[0], DriveByte(Drive::kNone));
 
-  // A table that drives every pixel alike does so without the images.
+  // A table with the same drive for every change does not need the images.
   LevelTable black;
   black.drives.fill(Drive::kBlack);
   LevelFrameRows flat(black, PixelOrder::kFirstHighest, kSize, from, to);
   flat.Row(2, codes);
   EXPECT_EQ(codes[0], DriveByte(Drive::kBlack));
-  // Images too short for a row drive nothing in it.
+  // If an image is too short for a row, the row is not driven.
   LevelFrameRows cut(changes, PixelOrder::kFirstHighest, kSize, std::span(from).first(4), to);
   cut.Row(2, codes);
   EXPECT_EQ(codes[0], DriveByte(Drive::kNone));
 }
 
-// Frame counts like those of the panels that the firmware drives: one that
-// reaches white with the light gray's last frame, and one whose white takes
-// more frames. The third panel's dark gray takes more than one frame.
+// Frame counts like those of the panels that the firmware drives. The first
+// panel finishes white in the last frame of the light gray, and the second
+// needs more frames for white. The third needs more than one frame for the dark
+// gray.
 constexpr LevelFrameCounts kWhiteWithLightGray{.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 6};
 constexpr LevelFrameCounts kWhiteAfterLightGray{.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 8};
 constexpr LevelFrameCounts kSlowGrays{.toBlack = 4, .darkGray = 2, .lightGray = 4, .toWhite = 8};
@@ -124,22 +126,22 @@ constexpr LevelFrameCounts kSlowGrays{.toBlack = 4, .darkGray = 2, .lightGray = 
 constexpr std::array<core::RefreshMode, 3> kModes = {core::RefreshMode::kFast, core::RefreshMode::kHalf,
                                                      core::RefreshMode::kFull};
 
-// A panel with `counts`. A frame toward white moves a pixel one step, and
-// white is `counts.toWhite` steps from black. A frame toward black moves a pixel as many steps as take it from
-// white to black in `counts.toBlack` frames. A pixel driven past either end
-// goes no further.
+// A model of a panel with `counts`. White is `counts.toWhite` steps from black.
+// A frame toward white moves a pixel one step. A frame toward black moves it
+// enough steps to reach black from white in `counts.toBlack` frames. A pixel
+// stops at black and at white.
 class ModelPanel {
  public:
   explicit ModelPanel(const LevelFrameCounts& counts) : counts_(counts) {}
 
-  // Where a pixel at `level` is, in steps from black.
+  // Returns how many steps a pixel at `level` is from black.
   int At(std::uint32_t level) const {
     const std::array<int, 4> at = {0, counts_.darkGray, counts_.lightGray, White()};
     return at.at(level);
   }
 
-  // Where a pixel that starts at level `from` ends after `mode`'s phases, and
-  // how many frames drove it.
+  // Returns where a pixel that changes from level `from` to level `to` is after
+  // the phases of `mode`, and how many frames drove it.
   std::pair<int, int> After(core::RefreshMode mode, std::uint32_t from, std::uint32_t to) const {
     int at = At(from);
     int driven = 0;
@@ -208,7 +210,7 @@ TEST(LevelFrames, ARefreshTakesAsManyFramesAsThePanelsCountsAdd) {
   EXPECT_EQ(frames(core::RefreshMode::kFast, kSlowGrays), 8);
   EXPECT_EQ(frames(core::RefreshMode::kHalf, kSlowGrays), 16);
   EXPECT_EQ(frames(core::RefreshMode::kFull, kSlowGrays), 28);
-  // White's frames never cut short the light gray's.
+  // A smaller count for white does not reduce the frames for the light gray.
   EXPECT_EQ(frames(core::RefreshMode::kFast, {.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 0}), 6);
 }
 

@@ -4,13 +4,13 @@
 
 #include <cstdint>
 
-// A stand-in for ESP-IDF's header (idf_model.h). Each look at the clock takes
-// a microsecond, so that code that waits by looking at it gets on.
+// A stand-in for ESP-IDF's header (idf_model.h). Each read of the clock takes a
+// microsecond, so that a loop that waits by reading it ends.
 
 std::int64_t esp_timer_get_time();
 
-// The model fires no timer by itself: a driver can make one and start it, and
-// a test runs its function (RunTimer()).
+// The model never runs a timer's function by itself. A test runs it with
+// RunTimer().
 struct esp_timer;
 using esp_timer_handle_t = esp_timer*;
 enum esp_timer_dispatch_t { ESP_TIMER_TASK };

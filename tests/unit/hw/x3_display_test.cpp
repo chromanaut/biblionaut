@@ -15,10 +15,10 @@
 #include "xteink/panels.h"
 #include "xteink/spi_bus.h"
 
-// The X3's panel driver, compiled as the firmware compiles it (idf_model.h),
-// over a model of the panel's controller that records every command with its
-// bytes. The driver that it shares with the Eegoread A4 (hw/parts/uc82xx.h) is
-// tested through both boards.
+// Tests the X3's panel driver over a model of the panel's controller, which
+// records every command with its bytes. idf_model.h replaces ESP-IDF. The tests
+// of both boards also cover the driver that the X3 shares with the Eegoread A4
+// (hw/parts/uc82xx.h).
 
 namespace bn::hw {
 namespace {
@@ -53,9 +53,9 @@ struct Sent {
   bool operator==(const Sent&) const = default;
 };
 
-// The controller: BUSY low while it switches its voltages on or off or
-// refreshes the panel. When its voltages are already on, a command to switch
-// them on begins no spell.
+// A model of the controller. BUSY is low while it switches its voltages on or
+// off or refreshes the panel. If the voltages are already on, a command to
+// switch them on does not change BUSY.
 class Controller {
  public:
   Controller() {
@@ -91,8 +91,8 @@ class Controller {
     }
     return commands;
   }
-  // The commands that make the controller busy, and the first byte of the
-  // interval that goes with each waveform.
+  // Returns the commands that make the controller busy, and the first byte of
+  // the interval that the driver sends with each waveform.
   std::vector<std::uint8_t> Steps() const {
     std::vector<std::uint8_t> steps;
     for (const Sent& one : sent) {
@@ -108,9 +108,9 @@ class Controller {
   bool busy = false;
   bool voltagesOn = false;
   unsigned resets = 0;
-  std::vector<std::uint8_t> ignores;         // The commands that it does not act on.
-  std::uint64_t beginsAfterUs = 20;          // From a command until BUSY falls.
-  std::uint64_t switchingUs = kSwitchingUs;  // From a command until its voltages are on or off.
+  std::vector<std::uint8_t> ignores;         // The commands that the controller ignores.
+  std::uint64_t beginsAfterUs = 20;          // The time from a command until BUSY falls.
+  std::uint64_t switchingUs = kSwitchingUs;  // The time from a command until the voltages are on or off.
   std::vector<Sent> sent;
 
   static constexpr std::uint64_t kSwitchingUs = 45'000;
@@ -136,8 +136,8 @@ class Controller {
   }
 };
 
-// Longer than the driver waits for a command to begin, and far shorter than it
-// waits for one to end.
+// This is longer than the driver's wait for a command to begin, and far shorter
+// than its wait for a command to end.
 constexpr std::uint64_t kSoonUs = 25'000;
 
 class X3Display : public ::testing::Test {
@@ -154,7 +154,7 @@ class X3Display : public ::testing::Test {
     controller.resets = 0;
   }
 
-  // Runs the panel until it is at rest, and returns how long that took.
+  // Runs the panel until it is idle, and returns how long that took.
   std::uint64_t Settle() {
     const std::uint64_t from = idf::NowUs();
     while (panel.Busy() && idf::NowUs() - from < 60'000'000) {
@@ -163,7 +163,7 @@ class X3Display : public ::testing::Test {
     return idf::NowUs() - from;
   }
 
-  // Leaves the voltages on.
+  // Shows an image with a fast refresh, which leaves the voltages on.
   void ShowOnce() {
     ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kStayPowered));
     Settle();
@@ -171,12 +171,13 @@ class X3Display : public ::testing::Test {
     controller.sent.clear();
   }
 
-  // The model outlives the controller's last events.
+  // Never freed, because the controller's last events may run after the test.
   Controller& controller = *new Controller;
   PlaneController& panel = X3Panel();
 };
 
-// This comes first: once the driver has started in a run, its pins are set up.
+// This test must be the first, because the driver sets up its pins when it
+// first starts in a run.
 TEST_F(X3Display, LeavesTheControllerOfAnotherBoardAloneAndDeselected) {
   board = Board::kX4;
   EXPECT_FALSE(panel.Start());
@@ -216,8 +217,8 @@ TEST_F(X3Display, SwitchesTheVoltagesOnOnlyWhenTheyAreOff) {
 
 TEST_F(X3Display, SendsAWindowsRowsInReverseAndLeavesTheWindow) {
   Start();
-  // Three rows of five bytes, from row 10 and byte 2. The driver sends 15
-  // bytes, which is no whole number of words.
+  // The window has three rows of five bytes, from row 10 and byte 2. Its 15
+  // bytes are not a whole number of words.
   std::array<std::uint8_t, 15> pixels{};
   for (std::size_t i = 0; i < pixels.size(); ++i) {
     pixels.at(i) = static_cast<std::uint8_t>(i);
@@ -225,7 +226,7 @@ TEST_F(X3Display, SendsAWindowsRowsInReverseAndLeavesTheWindow) {
   ASSERT_TRUE(panel.WriteWindow(DisplayPlane::kNew, {.firstRow = 10, .rows = 3, .firstByte = 2, .bytes = 5}, pixels));
   EXPECT_EQ(controller.Commands(),
             (std::vector<std::uint8_t>{kPartialIn, kPartialWindow, kWriteNewPlane, kPartialOut}));
-  // Columns 16 to 55, and rows 528 - 1 - 12 to 528 - 1 - 10.
+  // The window is columns 16 to 55, and rows 528 - 1 - 12 to 528 - 1 - 10.
   EXPECT_EQ(controller.sent.at(1).data,
             (std::vector<std::uint8_t>{0x00, 0x10, 0x00, 0x37, 0x02, 0x03, 0x02, 0x05, 0x01}));
   EXPECT_EQ(controller.sent.at(2).data, (std::vector<std::uint8_t>{10, 11, 12, 13, 14, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4}));
@@ -290,7 +291,7 @@ TEST_F(X3Display, FailsSoonIfTheControllerAnswersNothing) {
   EXPECT_TRUE(panel.Failed());
 }
 
-// The driver takes the voltages to be off, and the controller has them on.
+// The driver assumes that the voltages are off, but the controller has them on.
 TEST_F(X3Display, RefreshesAtOnceIfTheVoltagesWereAlreadyOn) {
   for (const core::RefreshMode mode : {core::RefreshMode::kFull, core::RefreshMode::kFast}) {
     Start();

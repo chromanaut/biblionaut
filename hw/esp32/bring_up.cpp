@@ -20,7 +20,7 @@ namespace bn::hw {
 
 namespace {
 
-// The seconds of a PCF8563 or a BM8563.
+// The seconds register of a PCF8563 or a BM8563.
 constexpr std::uint8_t kClockSeconds = 0x02;
 // The SC7A20H's two addresses, and its WHO_AM_I register.
 constexpr std::array<std::uint8_t, 2> kMotionAddresses = {0x19, 0x18};
@@ -159,7 +159,6 @@ void SayPsram(const char* board) noexcept {
     esp_rom_printf("%s: PSRAM: none\n", board);
     return;
   }
-  // A quarter of a megabyte written with a pattern and read back.
   constexpr std::size_t kTried = 262144;
   auto* bytes = static_cast<std::uint8_t*>(heap_caps_malloc(kTried, MALLOC_CAP_SPIRAM));
   bool right = bytes != nullptr;

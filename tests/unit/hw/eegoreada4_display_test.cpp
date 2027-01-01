@@ -16,10 +16,10 @@
 #include "hw/platform.h"
 #include "idf_model.h"
 
-// The Eegoread A4's panel driver, compiled as the firmware compiles it
-// (idf_model.h), over a model of the panel's controller. The tests follow the
-// controller's drive voltages: the driver may reset it only once they are
-// off, unless it never finishes what it is doing.
+// Tests the Eegoread A4's panel driver over a model of the panel's controller.
+// idf_model.h replaces ESP-IDF. The tests track the controller's drive
+// voltages. The driver must reset the controller only when they are off, unless
+// the controller never finishes its work.
 
 namespace bn::hw {
 namespace {
@@ -41,12 +41,12 @@ constexpr std::uint8_t kFirstTable = 0x20;
 constexpr std::uint8_t kFrameRate = 0x30;
 
 core::StartCause startCause = core::StartCause::kPowerOn;
-// Whether a test of this run has already started the driver, which asks why
-// the device started only once.
+// Whether a test of this run has already started the driver. The driver reads
+// the cause of the device's start only once.
 bool startedBefore = false;
 
-// The controller: BUSY low while it switches its voltages on or off or
-// refreshes the panel. It ignores every command meanwhile.
+// A model of the controller. BUSY is low while it switches its voltages on or
+// off or refreshes the panel, and it ignores every command during that time.
 class Controller {
  public:
   Controller() {
@@ -73,16 +73,17 @@ class Controller {
   bool busy = false;
   bool voltages = false;
   bool asleep = false;
-  std::vector<std::uint8_t> commands;  // Of the three above, and deep sleep.
+  std::vector<std::uint8_t> commands;  // The power-off, power-on, deep-sleep, and refresh commands that it received.
   std::uint8_t frameRate = 0;
-  // The tables as last sent: the common electrode's, then those for a pixel that
-  // both planes mark, the new alone, the old alone, and neither.
+  // The last tables that the driver sent: the common electrode's, and then the
+  // ones for a pixel that is set in both planes, only in the new one, only in
+  // the old one, and in neither.
   std::array<std::vector<std::uint8_t>, 5> tables;
   unsigned resets = 0;
   unsigned resetsWithVoltages = 0;
 
-  // What goes wrong. BUSY falls this long after a power-on command, whose
-  // voltages come up all the same.
+  // The faults. BUSY falls this long after a power-on command. The voltages
+  // come up in any case.
   std::uint32_t powerOnBeginsUs = 20;
   std::uint32_t refreshUs = 400'000;
   bool refreshNeverEnds = false;
@@ -96,7 +97,7 @@ class Controller {
     if (last_ == kFrameRate) {
       frameRate = bytes.front();
     } else if (last_ >= kFirstTable && last_ - kFirstTable < static_cast<int>(tables.size())) {
-      // The driver sends a table in more than one piece.
+      // The driver sends a table in several transfers.
       std::vector<std::uint8_t>& table = tables.at(last_ - kFirstTable);
       table.insert(table.end(), bytes.begin(), bytes.end());
     }
@@ -158,12 +159,12 @@ class Controller {
     asleep = false;
   }
 
-  std::uint8_t last_ = 0;  // The command whose bytes come next.
+  std::uint8_t last_ = 0;  // The command to which the next data bytes belong.
 };
 
 class EegoreadA4Display : public ::testing::Test {
  protected:
-  // Leaves the driver stopped for the next test in the same run.
+  // Stops the driver, for the next test in the same run.
   void TearDown() override {
     controller.refreshNeverEnds = false;
     panel.Stop();
@@ -177,7 +178,7 @@ class EegoreadA4Display : public ::testing::Test {
     controller.resets = 0;
   }
 
-  // Runs until the driver has nothing under way, or for `mostUs`.
+  // Waits until the driver is idle, or for `mostUs`.
   void Settle(std::uint64_t mostUs = 5'000'000) {
     const std::uint64_t from = idf::NowUs();
     while (panel.Busy() && idf::NowUs() - from < mostUs) {
@@ -185,22 +186,23 @@ class EegoreadA4Display : public ::testing::Test {
     }
   }
 
-  // The model outlives the controller's last events.
+  // Never freed, because the controller's last events may run after the test.
   Controller& controller = *new Controller;
   PlaneController& panel = EegoreadA4Panel();
 };
 
-// These come first: only the first start of the run asks why the device
-// started, so a run of the whole program skips the second. CTest runs each
-// test in a run of its own.
+// These tests must be first, because only the first start of a run reads the
+// cause of the device's start. A run of the whole program therefore skips the
+// second one. CTest runs each test in a separate run.
 class EegoreadA4AfterCrash : public EegoreadA4Display {
  public:
   void StartAfter(core::StartCause cause) {
     startCause = cause;
-    // The run before ended in the middle of a refresh.
+    // The previous run of the firmware ended during a refresh.
     controller.voltages = true;
     controller.busy = true;
-    // The model outlives the test; the test itself may end before this.
+    // The event captures the model, which is never freed, because the test may
+    // end before the event.
     idf::After(600'000, [&model = controller] { model.busy = false; });
     ASSERT_TRUE(panel.Start());
     startCause = core::StartCause::kPowerOn;
@@ -237,7 +239,7 @@ TEST_F(EegoreadA4Display, HoldsTheControllersLinesThroughLightSleep) {
   }
 }
 
-// How many frames a table lasts, and how many of them drive toward white.
+// The number of frames in a table, and how many of them drive toward white.
 struct Frames {
   unsigned all = 0;
   unsigned toWhite = 0;
@@ -256,7 +258,8 @@ Frames FramesOf(std::span<const std::uint8_t> table) {
 
 TEST_F(EegoreadA4Display, DrivesLightGrayLongerThanDarkAndLeavesBlackAndWhiteAlone) {
   Start();
-  // The maker's frame rate. A faster one draws lines along the panel's rows.
+  // The maker's frame rate. At a faster rate, lines appear along the panel's
+  // rows.
   EXPECT_EQ(controller.frameRate, 0x0F);
   ASSERT_TRUE(panel.StartRefresh(core::RefreshMode::kFast, AfterRefresh::kStayPowered));
   Settle();
@@ -264,8 +267,8 @@ TEST_F(EegoreadA4Display, DrivesLightGrayLongerThanDarkAndLeavesBlackAndWhiteAlo
   ASSERT_TRUE(panel.StartGrayRefresh(AfterRefresh::kPowerOff));
   Settle();
   EXPECT_EQ(controller.frameRate, 0x0F);
-  // Every table lasts as long as the pass. A pixel that both planes mark is dark
-  // gray, and one that the old plane marks alone is light gray.
+  // Every table lasts for the whole pass. A pixel that is set in both planes is
+  // dark gray, and one that is set only in the old plane is light gray.
   EXPECT_EQ(FramesOf(controller.tables[0]), (Frames{.all = 6}));
   EXPECT_EQ(FramesOf(controller.tables[1]), (Frames{.all = 6, .toWhite = 3}));
   EXPECT_EQ(FramesOf(controller.tables[2]), (Frames{.all = 6}));
@@ -341,7 +344,7 @@ TEST_F(EegoreadA4Display, StillStopsAControllerThatNeverFinishesWithinTheWatchdo
   panel.Stop();
   EXPECT_LT(idf::NowUs() - asked, 3'000'000U);
   EXPECT_EQ(controller.resets, 1U);
-  // Nothing but the reset could stop it.
+  // Only the reset could stop this controller.
   EXPECT_EQ(controller.resetsWithVoltages, 1U);
 }
 

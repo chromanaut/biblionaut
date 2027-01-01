@@ -5,8 +5,8 @@
 #include "core/input.h"
 #include "port_model.h"
 
-// The inputs of the T5 and the PaperS3, whose touch panel is a GT911, over a
-// model of the board.
+// Tests how the inputs of the T5 and the PaperS3 find their touch controller, a
+// GT911, over a model of the board (port_model.h).
 
 namespace bn::hw {
 
@@ -31,23 +31,23 @@ Part Gt911() {
   return touch;
 }
 
-// Starts `input` while no touch panel answers, brings a GT911 up at `address`
-// later, and expects a finger on it to reach the application. The two boards'
-// tests use different addresses, because an input that one of them started
-// keeps reading its own while the other runs in the same program.
+// Starts `input` while no touch controller answers, and adds a GT911 at
+// `address` later. A touch must then reach the application. The tests of the
+// two boards use different addresses, because the first input continues to read
+// its controller while the second test runs in the same program.
 void ExpectTouchAfterALateStart(bn::core::Input& input, unsigned address) {
   Board().parts.clear();
   ASSERT_TRUE(input.Start());
   input.TakeTouches();
   Board().transfers.clear();
   Pass(1'000'000);
-  EXPECT_EQ(Board().transfers[address], 10);  // Ten looks a second, not one at each reading.
+  EXPECT_EQ(Board().transfers[address], 10);  // The input tries ten times a second, not at every reading.
   EXPECT_EQ(Board().awakeHolds, 0) << "the search keeps the chip awake";
   Board().parts[address] = Gt911();
   Pass(200'000);
 
   Part& touch = Board().parts[address];
-  touch.registers[kStatus] = 0x81;  // A fresh report, with one point.
+  touch.registers[kStatus] = 0x81;  // A new report with one point.
   touch.SetWord(kStatus + 2, 270);
   touch.SetWord(kStatus + 4, 480);
   Pass(20'000);

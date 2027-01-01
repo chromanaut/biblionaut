@@ -23,8 +23,8 @@ void LightSleepCount::Start() noexcept {
   (void)esp_pm_light_sleep_register_cbs(&callbacks);
 }
 
-// The mark records the chip as asleep until OnWake() clears it, so a reset
-// that comes in between is known to have come during a sleep.
+// The mark stays set until OnWake() runs, so the next start can tell that a
+// reset happened during a sleep.
 esp_err_t LightSleepCount::OnSleep(std::int64_t /*expectedUs*/, void* /*self*/) noexcept {
   MarkLightSleep(true);
   return ESP_OK;

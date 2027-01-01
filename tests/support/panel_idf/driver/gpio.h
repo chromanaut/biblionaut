@@ -70,7 +70,7 @@ esp_err_t gpio_install_isr_service(int flags);
 esp_err_t gpio_isr_handler_add(gpio_num_t pin, gpio_isr_t handler, void* context);
 esp_err_t gpio_isr_handler_remove(gpio_num_t pin);
 esp_err_t gpio_set_intr_type(gpio_num_t pin, gpio_int_type_t type);
-// Also sets the pin's interrupt to `level`, as ESP-IDF's does. Disabling the
-// wake-up leaves the interrupt so.
+// Also sets the pin's interrupt to `level`, as ESP-IDF's function does.
+// gpio_wakeup_disable() does not change the interrupt back.
 esp_err_t gpio_wakeup_enable(gpio_num_t pin, gpio_int_type_t level);
 esp_err_t gpio_wakeup_disable(gpio_num_t pin);

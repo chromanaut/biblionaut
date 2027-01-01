@@ -10,120 +10,121 @@
 #include "hw/plane_controller.h"
 #include "parts/spi_panel_link.h"
 
-// Solomon Systech's SSD1677, the controller of an e-ink panel of up to 960 by
-// 680 pixels, on SPI. The X4 and the Metalio E-Ink 4 each have a panel of 800
-// by 480 on one.
+// Solomon Systech's SSD1677, an SPI controller for e-ink panels of up to 960 by
+// 680 pixels. The X4 and the Metalio E-Ink 4 each have one, with a panel of 800
+// by 480. docs/panel-and-buttons.md explains how the firmware uses it.
 //
-// The controller keeps two images of the screen in its own memory. This
-// driver writes rows of pixels into either, commands the controller to refresh
-// the panel from them, and watches the controller's BUSY line, which is high
-// while the controller works, to know when it has finished
-// (parts/spi_panel_link.h). The driver holds no copy of the screen itself.
+// The controller keeps two images of the screen in its own memory. This driver
+// writes rows of pixels into either image, commands the controller to refresh
+// the panel from them, and watches BUSY, which is high while the controller
+// works (parts/spi_panel_link.h). The driver keeps no copy of the screen.
 //
-// A panel's maker can set the controller to swap the roles of its two
-// memories after every fast refresh ("RAM ping-pong" in its datasheet), in
-// the controller's own settings or with a command as the panel is set up.
-// hw/plane_controller.h describes what that means for the code that drives
-// the panel, and what switching the drive voltages off does to the roles.
-// The commands to write and read a plane select it by role, so nothing here
-// needs to know which memory is which.
+// A panel's maker can configure the controller to swap the roles of its two
+// memories after every fast refresh ("RAM ping-pong" in the datasheet). The
+// controller's stored settings or a command during set-up can enable this.
+// hw/plane_controller.h describes what the swap, and switching the drive
+// voltages off, require of the code that drives the panel. The commands that
+// write and read a plane select it by role, so this driver does not track which
+// memory has which role.
 //
-// The command numbers and their meanings are the controller's own. A board
-// states everything about its panel that the controller leaves open
-// (Ssd1677Panel): its wiring, the values sent while setting it up, and the
-// waveform tables that the driver sends to the controller in place of the
+// A board states in Ssd1677Panel what the controller leaves open: the wiring,
+// the set-up values, and the waveforms that the driver sends in place of the
 // panel's own.
 
 namespace bn::hw {
 
-// For Ssd1677Waveform::border: the waveform leaves the panel's border as the
-// last refresh set it.
+// A value of Ssd1677Waveform::border: the waveform leaves the panel's border as
+// the previous refresh set it.
 inline constexpr int kSsd1677LeaveBorder = -1;
 
-// A waveform that the driver sends to the controller (command 32h) in place
-// of the one the panel's maker stored in it, with the drive voltages it runs
-// at.
+// A waveform, with its drive voltages, that the driver sends to the controller
+// (command 32h) in place of the waveform that the panel's maker stored there.
 //
-// The table is the controller's own format. A pixel's two bits, one in each
-// plane, select one of the first four groups of ten bytes; the old-image
-// plane's bit is the high one. The fifth group is the common electrode's.
-// Each byte holds four phases of two bits, and each phase selects the voltage
-// that drives the pixel (00 none, 01 toward black, 10 toward white, 11 toward
-// black at the lower of the two positive voltages). The ten
-// groups of five after them hold the number of frames each phase lasts and a
-// repeat count, and the last five bytes the frame rate for each pair of
-// groups.
+// The table has the controller's format:
+//
+//   - Five groups of ten bytes select voltages. A pixel's two bits, one from
+//     each plane, select one of the first four groups, with the old-image
+//     plane's bit as the high bit. The fifth group is for the common electrode.
+//     Each byte holds four phases of two bits, and a phase selects the voltage
+//     that drives the pixel: 00 none, 01 toward black, 10 toward white, and 11
+//     toward black at the lower of the two positive voltages.
+//   - Ten groups of five bytes hold the number of frames of each of four
+//     phases, and a repeat count.
+//   - The last five bytes hold the frame rate for each pair of those ten
+//     groups.
 struct Ssd1677Waveform {
   std::span<const std::uint8_t> table;  // 105 bytes.
   std::uint8_t gateVoltage = 0;
   std::array<std::uint8_t, 3> sourceVoltages{};  // VSH1, VSH2, VSL.
   std::uint8_t vcom = 0;
-  // What the panel's border does during the refresh (command 3Ch), or
-  // kSsd1677LeaveBorder to leave it as the last refresh set it.
+  // The setting of the panel's border during the refresh (command 3Ch), or
+  // kSsd1677LeaveBorder to leave it as the previous refresh set it.
   int border = kSsd1677LeaveBorder;
 };
 
 // The waveform table of the gray pass (PlaneController::StartGrayRefresh()),
-// which is the OpenX4 community SDK's own gray table for the X4 (see
-// THIRD_PARTY.md). A pixel marked in neither plane is not driven; a pixel
-// marked in the old plane alone (10) is driven toward white the longest, to
-// a light gray; and a pixel marked in both (11) is driven for less time, to
-// a dark gray. Twelve frames in all. Each board states the voltages it runs
-// at on its panel.
+// which is the OpenX4 community SDK's gray table for the X4 (THIRD_PARTY.md).
+// It has twelve frames. It does not drive a pixel that neither plane marks. It
+// drives a pixel that only the old plane marks (10) toward white for the
+// longest time, to a light gray. It drives a pixel that both planes mark (11)
+// for less time, to a dark gray. Each board states the voltages for its panel.
 extern const std::array<std::uint8_t, 105> kSsd1677GrayTable;
 
-// Everything a board states about its panel.
+// What a board states about its panel.
 struct Ssd1677Panel {
   SpiPanelWiring wiring;
 
-  // Called at the beginning of every Start(), before the driver touches a
-  // pin. It returns whether this is the board the panel belongs to and its
-  // SPI bus is set up. If it returns false, the driver leaves the panel
-  // alone and Start() fails.
+  // Start() calls this first, before the driver touches a pin. It returns
+  // whether the device is the board that has this panel and the board has set
+  // up the SPI bus. If it returns false, Start() fails and leaves the pins
+  // alone.
   bool (*ready)() noexcept = nullptr;
 
-  // Called at the beginning of every refresh, before the driver sends any of
-  // it, for a board that has something to settle before the panel changes.
-  // It may wait. Null where the board has nothing.
+  // The driver calls this at the beginning of every refresh, before it sends
+  // any command. A board uses it to confirm that the press that started the
+  // device was long enough (hw/power_on_hold.h). It may wait. Null if the board
+  // does not need it.
   void (*beforeRefresh)() noexcept = nullptr;
 
   core::DisplaySize size{};
-  // How the panel is turned in the device (PlaneController::ReadingTurn()).
+  // The turn of the panel in the device (PlaneController::ReadingTurn()).
   core::PanelTurn turn = core::PanelTurn::kNone;
-  // How the controller keeps its planes as this panel's maker has set it,
-  // or as `displayOptions` sets it (PlaneController::PlanesKept()).
+  // How the controller keeps its planes (PlaneController::PlanesKept()), as the
+  // panel's maker or `displayOptions` configured it.
   PlaneKeeping planesKept = PlaneKeeping::kSwapping;
 
-  // How gently the drive voltages come up (command 0Ch).
+  // The soft-start setting, which controls how gradually the drive voltages
+  // rise (command 0Ch).
   std::array<std::uint8_t, 5> boosterSoftStart{};
-  // The controller's display options (command 37h), ten bytes, sent as the
-  // panel is set up; empty to leave them as the panel's maker stored them.
+  // The controller's display options (command 37h), ten bytes, which the driver
+  // sends as it sets up the panel. Empty to keep the options that the panel's
+  // maker stored.
   std::span<const std::uint8_t> displayOptions;
-  // What the panel's border does during a full or half refresh with the
-  // panel's own waveform (command 3Ch). The driver sends it as it sets the
-  // panel up, and again before each such refresh if a waveform that the
-  // driver sends changes it.
+  // The setting of the panel's border during a refresh with the panel's own
+  // waveform (command 3Ch). The driver sends the setting as it sets
+  // up the panel. If another waveform changes the border, the driver also sends
+  // the setting before each refresh with the panel's own waveform.
   std::uint8_t border = 0x01;
-  // The temperature written before a half refresh with the panel's own
-  // waveform, in degrees: telling the controller the panel is hot makes it
-  // pick its shortest waveform.
+  // The temperature, in degrees, that the driver writes before a half refresh
+  // with the panel's own waveform. A high temperature makes the controller
+  // select its shortest waveform.
   std::uint8_t halfTemperature = 0;
-  // The mode of the controller's deep sleep (command 10h): 1 keeps the
-  // planes, 3 does not.
+  // The mode of the controller's deep sleep (command 10h): 1 keeps the planes,
+  // and 3 does not.
   std::uint8_t deepSleepMode = 0x01;
 
-  // The waveform of a full refresh, on a panel whose maker stored none in
-  // the controller; null to use the panel's own. The driver then has no
-  // shorter one that flashes, so a half refresh is the same refresh.
+  // The waveform of a full refresh, for a panel whose maker stored none in the
+  // controller. Null to use the panel's own. The driver also uses it for a half
+  // refresh, because it has no shorter waveform that flashes.
   const Ssd1677Waveform* full = nullptr;
-  // The waveform of a fast refresh, on such a panel; null to use the
-  // panel's own.
+  // The waveform of a fast refresh, for a panel whose maker stored none in the
+  // controller. Null to use the panel's own.
   const Ssd1677Waveform* fast = nullptr;
   // The waveform of the gray pass.
   Ssd1677Waveform gray;
 };
 
-// One panel on an SSD1677. A board makes one, with what it states about its
+// One panel on an SSD1677. A board constructs it with the description of its
 // panel, and returns it as the firmware's plane controller. Not for use from
 // two tasks at once.
 class Ssd1677 final : public PlaneController {
@@ -170,11 +171,11 @@ class Ssd1677 final : public PlaneController {
   bool WaitUntilIdle(std::uint32_t timeoutMs) noexcept;
 
   const Ssd1677Panel& panel_;
-  alignas(4) std::array<std::uint8_t, 256> buffer_{};  // For what DMA cannot send in place.
+  alignas(4) std::array<std::uint8_t, 256> buffer_{};  // For data that DMA cannot send in place.
   SpiPanelLink link_;
   bool selfReported_ = false;
   bool started_ = false;
-  bool analogOn_ = false;  // The panel's drive voltages are up.
+  bool analogOn_ = false;  // Whether the panel's drive voltages are up.
 };
 
 }  // namespace bn::hw

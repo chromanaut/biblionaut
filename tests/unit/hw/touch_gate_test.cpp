@@ -32,8 +32,8 @@ TEST(TouchGate, IgnoresAFingerAlreadyDownAsItOpensUntilItLifts) {
   EXPECT_TRUE(gate.Takes(true));
 }
 
-// A port that reads its panel on an interrupt reads nothing while nothing
-// touches the glass.
+// A port that reads its touch panel after an interrupt makes no readings until
+// a finger touches the glass.
 TEST(TouchGate, TakesTheFirstFingerWithNoReadingBeforeIt) {
   TouchGate gate;
   gate.Open();
@@ -54,8 +54,8 @@ TEST(TouchGate, ClosesAgainForTheNextRun) {
 }
 
 // The application's task opens the gate while the input's task follows a
-// finger, on two cores. Whenever that happens, the first thing taken is a
-// landing, never the rest of a contact that began before.
+// finger, on two cores. Whenever the gate opens, the first reading that it
+// takes must be a landing, never the rest of an earlier contact.
 TEST(TouchGate, OpensBetweenContactsWhileAnotherThreadFollowsAFinger) {
   for (int run = 0; run < 2'000; ++run) {
     TouchGate gate;
@@ -69,7 +69,7 @@ TEST(TouchGate, OpensBetweenContactsWhileAnotherThreadFollowsAFinger) {
     bool taken = false;
     bool wasDown = false;
     for (int reading = 0; !taken; ++reading) {
-      // Three readings of a finger, and then three of none.
+      // Three readings show a finger, and the next three show none.
       const bool down = reading % 6 < 3;
       taken = gate.Takes(down);
       ASSERT_FALSE(taken && wasDown) << "run " << run << ", reading " << reading;

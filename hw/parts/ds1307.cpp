@@ -12,38 +12,38 @@
 #include "parts/register_clock.h"
 
 // The registers and their bits are from the datasheets of the DS1307, the
-// DS3231 (figure 1), the M41T00S (table 2) and the BQ32002 (section 7.6).
+// DS3231 (figure 1), the M41T00S (table 2), and the BQ32002 (section 7.6).
 
 namespace bn::hw {
 
 namespace {
 
-// The time is in registers 0x00 to 0x06: seconds, minutes, hours, weekday
-// (1 to 7), day, month and year.
+// The time is in registers 0x00 to 0x06: seconds, minutes, hours, weekday (1 to
+// 7), day, month, and year.
 constexpr std::uint8_t kSeconds = 0x00;
 constexpr std::size_t kTimeBytes = 7;
-constexpr unsigned kStopped = 0x80U;        // CH, ST or STOP, above the seconds; 0 on a DS3231.
+constexpr unsigned kStopped = 0x80U;        // CH, ST, or STOP, above the seconds; 0 on a DS3231.
 constexpr unsigned kCrystalFailed = 0x80U;  // OF, above the minutes; 0 on a DS1307 and a DS3231.
-// Above the hours, the DS1307 and the DS3231 have a bit for counting to
-// twelve. The firmware never sets it.
+// Above the hours, the DS1307 and the DS3231 have a bit that selects 12-hour
+// mode. The firmware never sets it.
 constexpr unsigned kTwelveHours = 0x40U;
 
 // The DS3231's control and status registers.
 constexpr std::uint8_t kDs3231Control = 0x0E;
-// INTCN alone: the crystal runs on the chip's battery, and nothing raises an
-// interrupt or puts out a wave.
+// INTCN alone: the crystal runs on battery power, and the chip sends no
+// interrupts and no square wave.
 constexpr std::uint8_t kDs3231Quiet = 0x04;
 constexpr std::size_t kDs3231Status = 0x0F;
 constexpr unsigned kDs3231Failed = 0x80U;  // OSF.
 
-// How many registers a chip has.
+// The number of registers that a chip has.
 constexpr std::size_t kDs3231Registers = 19;
 constexpr std::size_t kM41t00sRegisters = 8;
-// The longest repeat to look for. A longer one would leave too few registers
-// to compare.
+// The most registers after which Identify() looks for a repeat. A longer repeat
+// would leave too few registers to compare.
 constexpr std::size_t kMostRegisters = 20;
 
-// Whether `regs` start again after `count` registers.
+// Returns whether `regs` repeat after `count` registers.
 bool StartsAgainAfter(std::span<const std::uint8_t, Ds1307::kLookBytes> regs, std::size_t count) noexcept {
   return std::ranges::equal(regs.subspan(count), regs.first(regs.size() - count));
 }
@@ -81,9 +81,10 @@ bool Ds1307::Start() noexcept {
   if (!Port().Read(kSeconds, first) || !Port().Read(kSeconds, second)) {
     return false;
   }
-  // The clock can move on inside a transfer that goes round its registers,
-  // which then do not seem to start again, as a DS1307's do not. It moves on
-  // once a second, so it cannot do so in both transfers.
+  // A transfer that passes the chip's last register can return two different
+  // times, because the clock may advance within it. The registers then seem not
+  // to repeat, like a DS1307's. The clock advances once a second, so this
+  // cannot happen in both transfers.
   const Chip once = Identify(first);
   chip_ = once == Chip::kDs1307 ? Identify(second) : once;
   return chip_ != Chip::kUnknown;
@@ -118,8 +119,8 @@ bool Ds1307::Store(const core::DateTime& time) noexcept {
   if (chip_ == Chip::kUnknown) {
     return false;
   }
-  // The zero top bits start the clock, clear the flag above the minutes, and
-  // count hours to 24.
+  // The top bits, which are 0, start the clock, clear the flag above the
+  // minutes, and select 24-hour mode.
   const std::array<std::uint8_t, kTimeBytes> regs = {ToBcd(time.second),
                                                      ToBcd(time.minute),
                                                      ToBcd(time.hour),
@@ -133,8 +134,8 @@ bool Ds1307::Store(const core::DateTime& time) noexcept {
   if (chip_ != Chip::kDs3231) {
     return true;
   }
-  // The control register, and a status of zero, which clears OSF and turns
-  // off the output that repeats the crystal.
+  // The control register, and then the status register. The 0 in the status
+  // register clears OSF and switches off the 32 kHz output.
   const std::array<std::uint8_t, 2> flags = {kDs3231Quiet, 0};
   return Port().Write(kDs3231Control, flags);
 }

@@ -15,13 +15,13 @@ using bn::hw::kTpsWakeUp;
 using bn::hw::Tps65185;
 namespace metalio4plus = bn::hw::metalio4plus;
 
-// A model of the expander's port 0 as the board lowers its lines. The next
-// `refusals` changes are lost.
+// A model of the expander's port 0, whose lines the board lowers. It loses the
+// next `refusals` changes.
 struct Port {
   unsigned high = 0xFFU;
   unsigned refusals = 0;
   unsigned waits = 0;
-  // The lines that were high each time the rails got their time to fall.
+  // The lines that were high during each wait for the rails to fall.
   std::vector<unsigned> beforeSleep;
 
   bool Lower(unsigned lines) {
@@ -80,7 +80,8 @@ TEST(Metalio4PlusPanelLines, LowersThemBeforeTheBoardSleepsThroughRefusedChanges
     EXPECT_EQ(low, refusals < kTries) << refusals;
     EXPECT_EQ((port.high & kTpsLines) == 0, low) << refusals;
     EXPECT_EQ(port.waits, refusals < kTries ? refusals : kTries - 1) << refusals;
-    // The park leaves the motor and the other lines to its next step.
+    // This step does not change the motor's line or the others. A later step of
+    // parking the board sets them.
     EXPECT_EQ(port.high | kTpsLines, 0xFFU);
   }
 }
@@ -88,7 +89,8 @@ TEST(Metalio4PlusPanelLines, LowersThemBeforeTheBoardSleepsThroughRefusedChanges
 TEST(Metalio4PlusPanelLines, RaisesNeitherThePowerChipNorTheMotorAsTheBoardWakes) {
   EXPECT_EQ(metalio4plus::OutputsAfterSleep(0xFF), kOthers);
   EXPECT_EQ(metalio4plus::OutputsAfterSleep(kTpsWakeUp | kTpsPowerUp | kTpsVcomControl | 0x20U), 0x20);
-  // The expander pulls an input up, so the power chip's lines stay outputs.
+  // The expander pulls its inputs up, so the power chip's lines must stay
+  // outputs.
   EXPECT_EQ(metalio4plus::ConfigurationAfterSleep(0xFF), 0xF8);
   EXPECT_EQ(metalio4plus::ConfigurationAfterSleep(0x80), 0x80);
 }

@@ -8,8 +8,8 @@
 #include "idf_model.h"
 #include "papers3/power.h"
 
-// The PaperS3's power port, compiled as the firmware compiles it with power
-// management (idf_model.h), over a model of its pins and its converter.
+// Tests the PaperS3's power port, with power management, over a model of its
+// pins and its converter. idf_model.h replaces ESP-IDF.
 
 namespace bn::hw {
 namespace {
@@ -31,8 +31,8 @@ class PaperS3PowerTest : public ::testing::Test {
       return channel == kBatteryChannel ? batteryMv / 2 : usbMv;
     };
     ASSERT_TRUE(power.Start());
-    // The port is one object for the whole program. After this long, it has
-    // forgotten what the last test's pins showed.
+    // All the tests in a run share one port. After this time, it no longer uses
+    // the last test's readings.
     idf::WaitUs(10'000'000);
   }
   void TearDown() override {
@@ -58,8 +58,8 @@ TEST_F(PaperS3PowerTest, SleepsLightlyAtFullSpeedAndKeepsThePowerOffLineSteady) 
   EXPECT_TRUE(idf::Power().lightSleep);
   EXPECT_EQ(idf::Power().slowestMhz, 240);
   EXPECT_EQ(idf::Power().fastestMhz, 240);
-  // Pulses on this line switch the board off, and light sleep would release it
-  // at every turn of the loop.
+  // Pulses on this line switch the board off, and light sleep would otherwise
+  // release the line at every turn of the loop.
   EXPECT_TRUE(idf::KeptThroughSleep(kPowerOff));
 
   ASSERT_TRUE(power.SetMode(core::PowerMode::kAwake));
@@ -80,7 +80,7 @@ TEST_F(PaperS3PowerTest, CountsEachLightSleepAndMarksTheChipAsAsleepOnlyDuringIt
   idf::SleepLightly(28'000);
   EXPECT_TRUE(idf::WasMarkedAsleep());
   EXPECT_FALSE(idf::MarkedAsleep());
-  // ESP-IDF reports an attempt in which the chip did not sleep as 0.
+  // ESP-IDF reports 0 for an attempt in which the chip did not sleep.
   idf::SleepLightly(0);
   EXPECT_FALSE(idf::MarkedAsleep());
   idf::SleepLightly(12'000);
@@ -153,7 +153,7 @@ TEST_F(PaperS3PowerTest, AsksForPowerOffInFivePulsesAndStopsWhenUsbPowerArrives)
   EXPECT_NEAR(static_cast<double>(fell[1] - fell[0]), 100'000.0, 1'000.0);
   EXPECT_FALSE(idf::IsOutput(kPowerOff));
 
-  // The model's board stays on, so the port can be asked again.
+  // The model's board stays on, so the test can call SwitchOff() again.
   fell.clear();
   idf::After(350'000, [this] { usbMv = 290; });
   power.SwitchOff();

@@ -7,25 +7,25 @@
 #include <cstdint>
 #include <cstdlib>
 
-// Only compiled into a crash-test build, which defines BN_CRASH_TEST as the
-// number of the chosen kind of crash and BN_CRASH_TEST_NAME as its name.
+// The build defines BN_CRASH_TEST as the number of the kind of crash, and
+// BN_CRASH_TEST_NAME as its name (main/CMakeLists.txt).
 
 namespace bn::firmware {
 
 namespace {
 
-// In the same order as the build's list of kinds.
+// In the order of the list bn_crash_kinds in main/CMakeLists.txt.
 enum class CrashTest : std::uint8_t { kFault = 0, kAbort = 1, kOutOfMemory = 2, kStackOverflow = 3, kHang = 4 };
 
 constexpr std::uint64_t kDelayUs = 10'000'000;
 
-// Volatile, so the compiler cannot see through any of this and remove it.
+// Volatile, so that the compiler cannot remove the code that crashes.
 volatile std::uintptr_t testAddress = 0x10;
 volatile std::size_t testSize = 0x7000'0000;
 volatile bool keepRecursing = true;
 volatile bool keepWaiting = true;
 
-// NOLINTNEXTLINE(misc-no-recursion): recursing until the stack runs out is what it is for.
+// NOLINTNEXTLINE(misc-no-recursion): the recursion must exhaust the stack.
 std::uint32_t RecurseForever(std::uint32_t depth) noexcept {
   volatile std::uint8_t frame[64];
   frame[0] = static_cast<std::uint8_t>(depth);
@@ -38,8 +38,7 @@ std::uint32_t RecurseForever(std::uint32_t depth) noexcept {
 void CrashOnPurpose() noexcept {
   switch (static_cast<CrashTest>(BN_CRASH_TEST)) {
     case CrashTest::kFault: {
-      // Read through a pointer that points nowhere.
-      // NOLINTNEXTLINE(performance-no-int-to-ptr): an address nothing lives at is the point.
+      // NOLINTNEXTLINE(performance-no-int-to-ptr): the address must have no memory behind it.
       const volatile std::uint32_t* nowhere = reinterpret_cast<const volatile std::uint32_t*>(testAddress);
       testAddress = *nowhere;
       break;
@@ -47,8 +46,8 @@ void CrashOnPurpose() noexcept {
     case CrashTest::kAbort:
       std::abort();
     case CrashTest::kOutOfMemory: {
-      // Plain `new` cannot report failure, so it ends in the firmware's
-      // heap-failure handler.
+      // Plain `new` cannot return a failure, so it calls the firmware's
+      // OnHeapFailure() (app_main.cpp).
       const char* block = new char[testSize];
       testAddress = reinterpret_cast<std::uintptr_t>(block);
       break;
@@ -57,9 +56,8 @@ void CrashOnPurpose() noexcept {
       testAddress = RecurseForever(0);
       break;
     case CrashTest::kHang:
-      // This is what a call that never returns does to the loop: nothing
-      // yields the processor, and nothing reports to the watchdog, which
-      // ends the firmware.
+      // The loop neither yields the processor nor reports to the watchdog, like a
+      // call that never returns.
       while (keepWaiting) {
         testAddress = testAddress + 1;
       }
@@ -67,9 +65,9 @@ void CrashOnPurpose() noexcept {
   }
 }
 
-// Returns true if this start is the restart after a crash. It reads the chip's
-// reset reason, not the saved crash report, so that the test cannot crash in a
-// loop even if saving the report is what is broken.
+// Returns whether the previous run crashed. It reads the chip's reset reason and
+// not the saved crash report, so that the test does not crash in a loop even if
+// the firmware fails to save the report.
 bool StartedByACrash() noexcept {
   switch (esp_reset_reason()) {
     case ESP_RST_PANIC:
@@ -82,7 +80,7 @@ bool StartedByACrash() noexcept {
   }
 }
 
-// Whether this run will crash; decided once, at start.
+// Whether this run is to crash. AnnounceCrashTest() sets it.
 bool armed = false;
 
 }  // namespace

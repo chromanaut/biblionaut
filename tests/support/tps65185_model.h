@@ -8,10 +8,11 @@
 
 #include "parts/tps65185.h"
 
-// A model of the TPS65185 (parts/tps65185.h) and of the expander that carries
-// its lines. The rails come up 12 ms after PWRUP has risen, if ENABLE switches
-// them on, and are down 40 ms after it has fallen. Asleep, the chip answers
-// nothing. It records each step, and what goes wrong is the test's to choose.
+// A model of the TPS65185 (parts/tps65185.h) and of the expander that drives
+// its lines. The rails are up 12 ms after PWRUP rises, if the ENABLE register
+// switches them on, and down 40 ms after PWRUP falls. While the chip sleeps,
+// every read and write of its registers fails. The model records each step of
+// the driver, and a test selects the faults.
 
 namespace bn::test {
 
@@ -55,7 +56,7 @@ class Tps65185Model {
 
   bool Read(std::uint8_t reg, std::uint8_t& value) {
     const std::string step = Hex("read", reg, 0).substr(0, 7);
-    // A poll shows as one step.
+    // Record repeated reads of one register as one step.
     if (steps.empty() || steps.back() != step) {
       steps.push_back(step);
     }
@@ -96,25 +97,26 @@ class Tps65185Model {
 
   bool RailsUp() const { return PowerGood() != 0; }
 
-  // Each step the driver took, with a repeated read once.
+  // The driver's steps, with repeated reads of one register as one step.
   std::vector<std::string> steps;
   std::array<std::uint8_t, 17> registers{};
   unsigned held = 0;  // The lines that are high.
   std::uint64_t nowUs = 1'000'000;
 
-  // What goes wrong. The transfer `failAt`, counted from 1, returns false,
-  // either before or after it has had its effect, and so do the next
-  // `refusals` changes to the lines.
+  // The faults. The transfer with the number `failAt`, counted from 1, returns
+  // false. It still has its effect if failsAfterTheEffect is true. The next
+  // `refusals` changes to the lines fail in the same way. The next
+  // `oddRevisions` reads of the revision return another chip's.
   unsigned transfers = 0;
   unsigned failAt = 0;
   bool failsAfterTheEffect = false;
   unsigned refusals = 0;
   unsigned oddRevisions = 0;
-  bool silent = false;     // The chip answers nothing.
+  bool silent = false;     // Every read fails.
   bool railsFail = false;  // The rails never come up.
-  bool railsStay = false;  // They never read as down.
+  bool railsStay = false;  // The rails never read as down.
 
-  // What the model saw.
+  // What the driver did.
   unsigned rises = 0;
   bool vcomSetBeforeTheRails = true;
   bool vcomDrivenWithoutRails = false;

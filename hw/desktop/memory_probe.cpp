@@ -4,8 +4,8 @@ namespace bn::hw {
 
 namespace {
 
-// A desktop process has no fixed heap or small task stacks to run out of,
-// so there is nothing meaningful to report.
+// Reports nothing, because a desktop process has neither a fixed heap nor small
+// task stacks.
 class DesktopMemoryProbe final : public core::MemoryProbe {
  public:
   std::optional<core::HeapStats> Heap() noexcept override { return std::nullopt; }

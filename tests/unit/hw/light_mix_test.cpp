@@ -11,7 +11,7 @@ namespace {
 using bn::hw::LightDuties;
 using bn::hw::MixLight;
 
-// A duty of 204 at full current, as on the E-Ink 4 Plus.
+// The duty at full current on the E-Ink 4 Plus.
 constexpr std::uint32_t kFull = 204;
 
 TEST(LightMix, LightsBothColorsAtTheLevelSetAtHalfWarmth) {
@@ -33,9 +33,9 @@ TEST(LightMix, LeavesBothColorsDarkAtLevelZeroAndNeitherDarkAboveIt) {
   for (std::uint8_t warmth = 0; warmth <= bn::core::kWarmthMost; ++warmth) {
     EXPECT_EQ(MixLight(0, warmth, kFull), (LightDuties{})) << "at warmth " << int{warmth};
   }
-  // A thousandth of the full current is a fifth of a step of the duty.
+  // A thousandth of the full current is a fifth of one step of the duty.
   EXPECT_EQ(MixLight(1, 50, kFull), (LightDuties{.cool = 1, .warm = 1}));
-  // At a warmth of 1, the warm color has a share of 2 hundredths.
+  // At a warmth of 1, the share of the warm color is 2 hundredths.
   EXPECT_EQ(MixLight(1, 1, kFull), (LightDuties{.cool = 1, .warm = 1}));
 }
 

@@ -100,7 +100,7 @@ bool PanelView::Update(const SimDisplay& display, std::uint64_t nowUs) {
 
 namespace {
 
-// A gray, the same in red, green and blue.
+// Returns an opaque pixel with the same value in red, green, and blue.
 std::uint32_t PixelOf(std::uint8_t gray) noexcept {
   const std::uint32_t part = gray;
   return 0xFF000000U | (part << 16U) | (part << 8U) | part;
@@ -111,10 +111,11 @@ std::uint32_t PixelOf(std::uint8_t gray) noexcept {
 std::size_t PanelView::PlaceOf(std::size_t x, std::size_t y) const noexcept {
   const std::size_t width = panel_.width;
   const std::size_t height = panel_.height;
-  // A quarter-turn clockwise makes a pixel's row its column counted from the
-  // right, and its column its row. A half turn puts the pixel the same distance
-  // from the opposite corner. A quarter-turn counterclockwise makes its row its
-  // column, and its column its row counted from the bottom.
+  // For a quarter-turn clockwise, the new column is the old row, counted from
+  // the right, and the new row is the old column. A half turn counts both the
+  // row and the column from the opposite side. For a quarter-turn
+  // counterclockwise, the new column is the old row, and the new row is the old
+  // column, counted from the bottom.
   switch (QuarterTurns()) {
     case 1:
       return (x * height) + (height - 1 - y);

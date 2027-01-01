@@ -1,4 +1,7 @@
-// Time the real chapter importer without powering the display or touching the card.
+// Times the chapter importer with and without the worker on the second core, and
+// compares the bundles (docs/book-importer.md, Parsing chapter text on the second
+// core). This is a whole firmware (BN_IMPORT_JOB_CHECK). It embeds its books,
+// writes each bundle to RAM, and uses no panel or card.
 #include <esp_ipc.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
@@ -33,7 +36,7 @@ using bn::reader::WorkPolicy;
 using core::StorageStatus;
 using State = BookImporter::State;
 using Bytes = std::span<const std::uint8_t>;
-// NOLINTBEGIN(portability-no-assembler): labels of embedded data.
+// NOLINTBEGIN(portability-no-assembler): the labels of the embedded files.
 extern const std::uint8_t kBook[] asm("alice_epub");
 extern const std::uint32_t kBookBytes asm("alice_epub_length");
 extern const std::uint8_t kKafka[] asm("kafka_epub");
@@ -42,8 +45,8 @@ extern const std::uint8_t kFaust[] asm("faust_epub");
 extern const std::uint32_t kFaustBytes asm("faust_epub_length");
 // NOLINTEND(portability-no-assembler)
 
-// The two EPUB handles read the same immutable image. Only the bundle
-// accepts writes. Both files stay on the application core.
+// A card with two files: the embedded EPUB, which is read-only, and the bundle.
+// Only the application's task uses it. Every open of a file returns the same handle.
 class Files final : public core::Storage {
  public:
   explicit Files(Bytes book) noexcept : book_(book) {}
@@ -112,14 +115,15 @@ struct Sample {
 };
 
 Sample Read() noexcept {
-  // An idle task's counter is charged when it switches out. Force that
-  // switch on core 1 even during the single-task reference run.
+  // FreeRTOS adds to an idle task's counter only when the task stops running. The
+  // call makes core 1's idle task stop even in a run that uses only core 0.
   ESP_ERROR_CHECK(esp_ipc_call_blocking(1, [](void*) {}, nullptr));
   return {static_cast<std::uint32_t>(esp_timer_get_time()),
           static_cast<std::uint32_t>(ulTaskGetIdleRunTimeCounterForCore(0)),
           static_cast<std::uint32_t>(ulTaskGetIdleRunTimeCounterForCore(1))};
 }
 
+// Counts the jobs that the worker accepts.
 class Counter final : public core::JobExecutor {
  public:
   explicit Counter(core::JobExecutor& worker) noexcept : worker_(worker) {}
@@ -144,8 +148,9 @@ struct Result {
   std::uint32_t checksum = 0;
 };
 
-// Use the same timer-driven queue as the book workload. The application
-// task only collects the presses so that both policies import identical data.
+// Measures how long a press waits while the importer works. A timer delivers the
+// presses. The application's task only collects them, so every run imports the
+// same data. `early` is whether a press ends the importer's slice early.
 struct InputTrial {
   bn::checks::TimedInput input;
   bool early = false;
@@ -179,6 +184,11 @@ struct InputTrial {
   }
 };
 
+// Imports the whole book into a new bundle, and logs the times. `jobs` is null for
+// an import on one core. With `split`, the importer parses a batch and delivers it
+// in separate steps. Returns false if the import fails, if the bundle differs from
+// `reference`, or if the worker got no job. An empty `reference` gets this run's
+// result. With `trial`, the run also measures presses.
 bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& reference,
          InputTrial* trial = nullptr) noexcept {
   std::unique_ptr<BookImporter> book(new (std::nothrow) BookImporter(files, bn::epub::kBudgetWithPsram));
@@ -203,8 +213,7 @@ bool Run(Files& files, unsigned round, Counter* jobs, bool split, Result& refere
     }
     bool more = false;
     do {
-      // A wait for the worker is outside the slice. The input trial
-      // reproduces foreground serial import with split delivery.
+      // The input trial uses the slices of an import that the reader waits for.
       const auto start = clock.NowUs();
       const auto until = trial ? WorkPolicy::Foreground(start) : WorkPolicy::Background(start);
       const core::Deadline deadline{clock, until, trial && trial->early ? &trial->input : nullptr};
@@ -322,7 +331,8 @@ extern "C" void app_main() {
     good = files != nullptr;
     Result reference;
     for (unsigned i = 0; i < 4 && good; ++i) {
-      // Alternate serial, split delivery and the worker in both orders.
+      // Run each combination of the worker and split batches, and reverse the order
+      // in every other round.
       for (unsigned j = 0; j < 4 && good; ++j) {
         Counter jobs(*worker);
         const unsigned mode = i % 2 == 0 ? j : 3 - j;

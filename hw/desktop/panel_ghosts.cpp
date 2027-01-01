@@ -6,7 +6,7 @@ namespace bn::hw {
 
 namespace {
 
-// `amount` times `part` of `whole`, rounded to the nearest.
+// Returns `amount` * `part` / `whole`, rounded to the nearest integer.
 constexpr std::uint32_t PartOf(std::uint32_t amount, std::uint32_t part, std::uint32_t whole) noexcept {
   return whole == 0 ? 0 : ((amount * part) + (whole / 2)) / whole;
 }
@@ -35,7 +35,7 @@ void PanelGhosts::AfterRefresh(core::RefreshMode mode, std::span<const std::uint
       carried -= PartOf(carried, strengths_.fade, kGhostWhole);
     }
     carried_[i] = static_cast<std::uint16_t>(carried);
-    // A gray that the refresh left alone looks as it did.
+    // A gray that the refresh did not drive keeps the ghost that it shows.
     if (is != was || is == 0 || is == white) {
       now_[i] = carried_[i];
     }

@@ -25,9 +25,9 @@ class DesktopClock final : public core::Clock {
   std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
 };
 
-// The vibration motor of a simulated device that has one: it keeps whether
-// the buzz is on, and buzzes nothing. Like a device's, it is on from the
-// start. Only the main thread uses it.
+// The vibration motor of a simulated device. It only stores whether the buzz is
+// on. The buzz is on at the start, as on a device. Used only by the main
+// thread.
 class SimHaptics final : public core::Haptics {
  public:
   bool On() noexcept override { return on_; }
@@ -48,10 +48,9 @@ core::StartCause WhyStarted() noexcept { return core::StartCause::kPowerOn; }
 
 const char* StartDetail() noexcept { return ""; }
 
-// The desktop waits at most 10 ms or, for an experiment, the
-// number of milliseconds that BN_TURN_PAUSE_MS sets. A pause of zero runs
-// the turns back to back, for a run that needs only the work done. A longer
-// pause simulates a slower machine.
+// Waits for 10 ms, or for the number of milliseconds in BN_TURN_PAUSE_MS, and
+// less if a job finishes. Set it to 0 to run the turns without a pause, or to a
+// longer pause to simulate a slower machine.
 void WaitForTurn(bool /*idle*/) noexcept {
   static const long kPauseMs = [] {
     // NOLINTNEXTLINE(concurrency-mt-unsafe): read once; nothing sets the environment as the loop runs.

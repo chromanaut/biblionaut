@@ -10,83 +10,75 @@
 #include "hw/drive_codes.h"
 #include "hw/frame_clock.h"
 
-// Makes a frame's rows from two pictures of four levels, two bits per pixel:
-// what a panel driven frame by frame shows (the old image) and what it
-// should show (the new image). A table gives the drive for each pixel from
-// its old level and its new one. So a refresh shows a picture's grays at
-// once, from whatever the panel shows, whereas a controller with two planes
-// of one bit per pixel needs a refresh in black and white and then a gray
-// pass (hw/plane_controller.h).
+// Makes the rows of a refresh's frames from two images of four levels: what the
+// panel shows, and what it should show. A table gives the drive for each pixel
+// from its old and its new level, so one refresh can change any level into any
+// other. docs/panel-and-buttons.md (Refreshing the panel) explains the phases.
 //
-// An image is the panel's rows, each LevelRowBytes(width) bytes, with four
-// pixels per byte and the first pixel in the top two bits. Each pixel holds
-// its level: 0 black, 1 dark gray, 2 light gray, 3 white, as in a picture of
-// four levels (core/display.h).
+// An image is the panel's rows, each of LevelRowBytes(width) bytes. A byte
+// holds four pixels of two bits, with the first pixel in the top two bits.
 
 namespace bn::hw {
 
-// The levels of an image's pixels.
+// The levels of an image's pixels, as in a picture of four levels
+// (core/display.h).
 inline constexpr std::uint8_t kBlackLevel = 0;
 inline constexpr std::uint8_t kDarkGrayLevel = 1;
 inline constexpr std::uint8_t kLightGrayLevel = 2;
 inline constexpr std::uint8_t kWhiteLevel = 3;
 
-// The bytes that a row of `columns` pixels of an image occupies.
+// Returns the size of a row of `columns` pixels, in bytes.
 constexpr std::size_t LevelRowBytes(std::size_t columns) noexcept { return (columns + 3) / 4; }
 
-// The drive for each pixel, by the level it shows and the level it should
-// show: `drives[4 * from + to]`.
+// The drive for a pixel from its old and its new level: `drives[4 * from +
+// to]`.
 struct LevelTable {
   std::array<Drive, 16> drives{};
 
   constexpr Drive At(std::uint32_t from, std::uint32_t to) const noexcept { return drives.at((4 * from) + to); }
 };
 
-// One phase of a refresh: `frames` frames, in which `table` gives each
-// pixel's drive.
+// A phase of a refresh: `frames` frames that use the same table.
 struct LevelPhase {
   LevelTable table;
   std::uint16_t frames = 0;
 };
 
-// Makes rows of codes for one drive table, from rows of two images. It holds
-// two lookup tables of 256 bytes, computed once, so that two pixels of the
-// old image and the same two of the new image produce their codes in one
-// lookup. A byte of codes then needs two lookups: one for its first two
-// pixels and one for its second two.
+// Makes rows of codes for one table, from rows of two images. Two lookup tables
+// give the codes for two pixels at a time, so a byte of codes takes two
+// lookups.
 class LevelRows {
  public:
   LevelRows(const LevelTable& table, PixelOrder order) noexcept;
 
-  // Writes the codes for a row of `columns` pixels, from what the row shows
-  // (`from`) and what it should show (`to`), each LevelRowBytes(columns)
-  // bytes. `out` receives DriveRowBytes(columns) bytes, and the pixels past
-  // `columns` in the last byte are not driven. Returns false, and writes
-  // nothing, if a span is too short.
+  // Writes the codes for a row of `columns` pixels into the first
+  // DriveRowBytes(columns) bytes of `out`. `from` is what the row shows, and
+  // `to` what it should show. The codes past `columns` in the last byte drive
+  // nothing. Returns false, and writes nothing, if a span is too short.
   [[nodiscard]] bool Make(std::span<const std::uint8_t> from, std::span<const std::uint8_t> to, std::size_t columns,
                           std::span<std::uint8_t> out) const noexcept;
 
  private:
   PixelOrder order_;
-  // Indexed by the two pixels' old levels in the top half of the index and
-  // their new levels in the bottom half, with the first pixel's level in the
-  // higher two bits of each half. The tables hold the codes in the positions
-  // of a byte's first two pixels and of its second two.
+  // The codes of a byte's first two pixels, and of its second two. The top half
+  // of the index is the old levels of two pixels, and the bottom half the new
+  // levels.
   std::array<std::uint8_t, 256> firstTwo_{};
   std::array<std::uint8_t, 256> secondTwo_{};
 };
 
+// Makes the rows of a frame from two whole images, for ClockFrame().
 class LevelFrameRows final : public FrameRows {
  public:
-  // Rows of `size`, from `from` (what the panel shows) to `to` (what it
-  // should show), each LevelRowBytes(size.width) * size.height bytes.
+  // `from` is what the panel shows, and `to` what it should show. Each holds
+  // LevelRowBytes(size.width) * size.height bytes, and must outlive this
+  // object.
   LevelFrameRows(const LevelTable& table, PixelOrder order, core::DisplaySize size, std::span<const std::uint8_t> from,
                  std::span<const std::uint8_t> to) noexcept;
 
   // Writes the codes for row `row` into the first DriveRowBytes(size.width)
-  // bytes of `codes`, and leaves the rest of `codes` as it is. A row past the
-  // panel's last row, or one that the images are too short for, gets codes
-  // that drive nothing.
+  // bytes of `codes`. The codes of a row outside the panel, or past the end of
+  // an image, drive nothing.
   void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept override;
 
  private:
@@ -94,21 +86,22 @@ class LevelFrameRows final : public FrameRows {
   core::DisplaySize size_;
   std::span<const std::uint8_t> from_;
   std::span<const std::uint8_t> to_;
-  // A table that drives every pixel the same way makes its rows without
-  // reading the images.
+  // Whether the table drives every pixel in the same way, so that a row needs
+  // neither image.
   bool flat_ = false;
   std::uint8_t flatByte_ = 0;
 };
 
-// How many frames take a pixel of a panel to each level. Panels differ in how
-// far a frame moves a pixel, so each panel's shape (s3panel/panel_bus.h) has
-// its own counts, and says where they come from.
+// How many frames move a pixel to each level. Each panel states its own counts,
+// because panels differ in how far a frame moves a pixel (S3PanelShape in
+// s3panel/panel_bus.h).
 struct LevelFrameCounts {
   std::uint16_t toBlack = 0;    // From white to black.
   std::uint16_t darkGray = 0;   // From black toward white, to dark gray.
   std::uint16_t lightGray = 0;  // From black toward white, to light gray: more than to dark gray.
-  // From black to white in a fast refresh, leaving no trace of the black: at
-  // least toBlack and lightGray together, which the refresh lasts anyway.
+  // From black to white in a fast refresh, so that no trace of the black
+  // remains. A fast refresh lasts at least toBlack plus lightGray frames, so a
+  // smaller count has no effect.
   std::uint16_t toWhite = 0;
 };
 
@@ -131,22 +124,23 @@ class LevelPhases {
   std::size_t count_ = 0;
 };
 
-// The refreshes of a panel in four levels, with the panel's own frame counts.
-// Every refresh ends each pixel at its new level from any old one, on the
-// assumption that driving a pixel toward black or white for longer than it
-// needs to get there leaves it there.
+// Returns the phases of a refresh, after which every pixel is at its new level.
+// This requires a panel on which driving a black pixel further toward black, or
+// a white one further toward white, changes nothing.
 //
-// Fast: drives only the pixels whose level changes. `toBlack` frames drive
-// those becoming black or gray toward black, and those becoming white toward
-// white. Then `darkGray` frames drive those becoming white or either gray
-// toward white, and the rest of `lightGray` frames drive those becoming
-// white or light gray. The rest of `toWhite` frames drive only those becoming
-// white.
+// A fast refresh drives only the pixels whose level changes, in four phases:
 //
-// Half and full: drive every pixel toward black and then toward white, for
-// four frames each (half) or ten each (full), which leaves no trace of the
-// previous picture. Then `toBlack` frames drive those becoming black or gray
-// toward black, and the grays' frames drive the grays toward white.
+//  - `toBlack` frames drive the new black and gray pixels toward black, and the
+//    new white pixels toward white.
+//  - `darkGray` frames drive the new gray and white pixels toward white.
+//  - The rest of the `lightGray` frames drive the new light gray and white
+//    pixels toward white.
+//  - The rest of the `toWhite` frames, which include all of the frames above,
+//    drive the new white pixels toward white.
+//
+// A half or full refresh first drives every pixel to black and then to white,
+// to clear the old image. It then drives the new black and gray pixels toward
+// black, and the new grays toward white.
 LevelPhases LevelPhasesFor(core::RefreshMode mode, const LevelFrameCounts& counts) noexcept;
 
 }  // namespace bn::hw

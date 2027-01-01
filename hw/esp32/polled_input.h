@@ -12,37 +12,35 @@
 #include "core/input.h"
 #include "hw/touch_gate.h"
 
-// A timer samples each board's keys and any polled touch panel every
-// few milliseconds. The Eegoread's touch task uses the same
-// event queue but wakes on an interrupt.
+// The base class of every board's input. An ESP-IDF timer reads the board's
+// keys and its touch panel, and a queue carries the events to the application's
+// loop (docs/panel-and-buttons.md). The Eegoread's touch panel is different: a
+// task that an interrupt wakes reads it, and adds its events to the same queue.
 //
-// A board's input derives from PolledInput. Its Start() sets up what it
-// reads and then calls StartReading(); its Read() takes one reading. A board
-// with buttons gives the buttons that the reading shows to SampleButtons(),
-// and a board that follows a finger on its touch panel gives the finger's
-// events to QueueFinger().
+// A board's Start() sets up the hardware and then calls StartReading(). Its
+// Read() reads them once, and passes the buttons to SampleButtons() and a
+// finger's events to QueueFinger(). The board ignores the touch panel until
+// Gate() opens, which happens when the application calls TakeTouches()
+// (hw/touch_gate.h).
 //
-// ESP-IDF's timer task calls Read() and SampleButtons(). Either the timer
-// or a board's touch task calls QueueFinger() once StartReading() succeeds.
-// The application's task calls Start(), Next(), TakeTouches(), Stats() and
-// StopReading().
-//
-// A board passes what it reads from the glass through Gate(), which ignores
-// all of it until the application calls TakeTouches() (hw/touch_gate.h).
+// ESP-IDF's timer task calls Read() and SampleButtons(). Either the timer's
+// task or a board's touch task calls QueueFinger(), once StartReading() has
+// succeeded. The application's task calls Start(), Next(), TakeTouches(),
+// Stats(), and StopReading().
 
 namespace bn::hw {
 
 class PolledInput : public core::Input {
  public:
-  // How often the timer reads. Since two readings must agree, the sampler
-  // accepts a press 5 ms after it is first seen, and dates the press from
-  // when it was first seen.
+  // The interval between two readings. The sampler accepts a press when two
+  // readings agree, one interval after the first. The press has the time of the
+  // first.
   static constexpr std::uint64_t kReadPeriodUs = 5'000;
 
-  // The number of events that can wait to be collected. A press and its
-  // release are two events.
+  // The number of events that the queue can hold. A press and its release are
+  // two events.
   static constexpr UBaseType_t kQueueLength = 16;
-  // A finger's moves leave this many places in the queue free (QueueFinger()).
+  // QueueFinger() drops a finger's moves while fewer places than this are free.
   static constexpr UBaseType_t kRoomForMoves = 4;
 
   PolledInput(const PolledInput&) = delete;
@@ -57,43 +55,43 @@ class PolledInput : public core::Input {
   PolledInput() = default;
   ~PolledInput() = default;  // Never destroyed through this class.
 
-  // Whether StartReading() has started the timer.
+  // Returns whether StartReading() has started the timer.
   bool Started() const noexcept { return started_; }
 
-  // Makes the queue and starts the timer, which ESP-IDF lists as `name` (a
-  // string literal). Returns false if either could not be made or started; a
-  // later call tries again.
+  // Creates the queue and starts the timer, which ESP-IDF lists as `name` (a
+  // string literal). Returns false if either fails. A later call tries again.
   [[nodiscard]] bool StartReading(const char* name) noexcept;
 
-  // Stops the timer, and returns once a reading under way has finished, so
-  // that nothing reads the keys or the touch panel after it. Call it from the
-  // application's task. Changes nothing if the timer was never started; Start()
-  // starts it again.
+  // Stops the timer, and waits for a reading in progress to finish, so the
+  // timer reads nothing after this returns. Does nothing if the timer never
+  // started. Start() starts the timer again. Call it from the application's
+  // task.
   void StopReading() noexcept;
 
-  // Gives the sampler the buttons that a reading at `nowUs` showed down.
-  // Queues the events that the sampler returns, records a trace span for each
-  // press and release, and wakes the loop if there are any. A board with
-  // buttons calls it once in each Read().
+  // Passes the buttons that were down in a reading at `nowUs` to the sampler.
+  // Queues the sampler's events, records a trace span for each press and
+  // release, and wakes the loop if there are any events. A board with buttons
+  // calls it once in each Read().
   void SampleButtons(core::ButtonSet reading, std::uint64_t nowUs) noexcept;
 
-  // The sampler, for a board that acts on whether a button is down or
-  // changing. Read it only in Read().
+  // Returns the sampler, for a board that must know whether a button is down or
+  // changing. Call it only in Read().
   const core::InputSampler& Sampler() const noexcept { return sampler_; }
 
-  // Whether to act on a finger yet. Only the task that follows the finger
-  // asks it.
+  // Returns the gate that decides whether the board handles touches yet. Only
+  // the task that reads the touch panel may call the gate's Takes().
   TouchGate& Gate() noexcept { return gate_; }
 
-  // Queues one of a finger's events (hw/touch_turns.h, TouchTrail), if there
-  // is one, and wakes the loop. A move is left out while fewer than
-  // kRoomForMoves places in the queue are free, so that the lift and the
-  // touches after it still fit; the next move says where the finger is.
+  // Queues a finger's event, if there is one (TouchTrail, hw/touch_turns.h),
+  // and wakes the loop. Drops a move while fewer than kRoomForMoves places in
+  // the queue are free, so that the lift and later touches still fit. The next
+  // move has the finger's position.
   void QueueFinger(const std::optional<core::InputEvent>& event) noexcept;
 
  private:
-  // Takes one reading at `nowUs`, the time on ESP-IDF's timer. Runs in the
-  // timer's task, every kReadPeriodUs. Each board's input defines it.
+  // Reads the board's keys, and its touch panel if the timer reads that too.
+  // `nowUs` is the time on ESP-IDF's timer. The timer's task calls this
+  // function every kReadPeriodUs. Each board's input defines it.
   virtual void Read(std::uint64_t nowUs) noexcept = 0;
 
   static void OnTimer(void* self) noexcept;
@@ -104,9 +102,9 @@ class PolledInput : public core::Input {
   std::array<std::uint8_t, kQueueLength * sizeof(core::InputEvent)> queueStorage_{};
   core::InputSampler sampler_;
   TouchGate gate_;
-  // Only the timer's task uses it.
+  // The timer's task uses it while the timer runs.
   std::uint64_t lastReadUs_ = 0;
-  // Written by the timer's task, and read from the application's.
+  // The timer's task writes these, and the application's task reads them.
   std::atomic<std::uint32_t> readings_{0};
   std::atomic<std::uint32_t> unsettled_{0};
   std::atomic<std::uint32_t> longestGapUs_{0};

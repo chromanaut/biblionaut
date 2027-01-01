@@ -2,29 +2,28 @@
 
 #include "app/app.h"
 
-// The crash test: a firmware built to crash on purpose, for checking crash
-// reports on a device. Select it when configuring the build,
+// The crash test: a firmware that crashes on purpose, to check crash reports on a
+// device (docs/diagnostics.md, Crash reports).
 //
 //   tools/idf -DBN_CRASH_TEST=fault build flash     (or abort, oom, stack, hang)
 //
-// and it crashes in the named way ten seconds after starting. `hang` does
-// not crash by itself: it keeps the loop from starting another turn, and the
-// watchdog ends the firmware some seconds later. The firmware does not crash
-// again on the start that follows a crash, so that the report can be read
-// and the firmware cannot crash in a loop.
+// The firmware crashes in the named way ten seconds after it starts. With `hang`,
+// a turn of the loop never returns, and the watchdog stops the firmware. The run
+// after a crash does not crash again, so a computer can read the report.
 //
-// In a normal build these functions do nothing and crash_test.cpp is not
-// compiled, so the entry point calls them unconditionally.
+// A build without BN_CRASH_TEST does not compile crash_test.cpp, and these
+// functions do nothing.
 
 namespace bn::firmware {
 
 #ifdef BN_CRASH_TEST
 
-// Logs to the console what this run is going to do. Call once, at start.
+// Decides whether this run crashes, and logs the decision to the console. Call it
+// once, at start.
 void AnnounceCrashTest() noexcept;
 
-// Crashes once `app` has been running for ten seconds, if this run is meant
-// to crash. Call from the main loop.
+// Crashes if this run is to crash and `app` has run for ten seconds. Call it in
+// each turn of the loop.
 void RunCrashTest(const reader::App& app) noexcept;
 
 #else

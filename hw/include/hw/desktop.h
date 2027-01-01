@@ -7,9 +7,10 @@
 
 namespace bn::hw {
 
-// The application reads only keys the firmware can read. Between runs the
-// simulator watches the same input for the device's wake gesture, including
-// on a key wired only to its power controller.
+// Filters the desktop's input as a device does. While the application runs, it
+// passes on only the keys that the device's firmware can read. Between runs, it
+// watches for the gesture that wakes the device. That gesture can be on a key
+// that only the power controller can read.
 class DesktopInput final : public core::Input {
  public:
   DesktopInput(core::Input& source, core::PowerControls controls) noexcept : source_(source), controls_(controls) {}
@@ -20,7 +21,8 @@ class DesktopInput final : public core::Input {
   void TakeTouches() noexcept override { source_.TakeTouches(); }
   [[nodiscard]] core::InputStats Stats() noexcept override { return source_.Stats(); }
 
-  // While asleep, discard events up to the one that wakes the device.
+  // Discards the events up to the gesture that wakes the device. Returns
+  // whether the gesture came.
   [[nodiscard]] bool PollWake() noexcept;
   [[nodiscard]] const char* SleepHelp() const noexcept;
   [[nodiscard]] const char* WakeHelp() const noexcept;
@@ -31,41 +33,23 @@ class DesktopInput final : public core::Input {
   bool waking_ = false;
 };
 
-// A window on the desktop shows the simulated panel and the device's buttons.
-// Only a build configured with BN_DESKTOP_WINDOW has a window, which uses SDL.
+// A window that shows the simulated panel and the device's buttons.
+// docs/panel-and-buttons.md (A window on the desktop) lists the keys and the
+// uses of the mouse. Only a build configured with BN_DESKTOP_WINDOW has a
+// window, which uses SDL.
 //
-// The window places the buttons according to the device profile. Clicking a
-// button presses it, as do these keys, for the buttons the device has:
-//
-//   Left, Right, Up, Down            the buttons of those names
-//   Page Up, Page Down               Up and Down, the two on the side
-//   Return                           Confirm
-//   Escape, Backspace                Back
-//   P                                Power
-//   R                                rotates the device between reading
-//                                    orientation and the panel's own
-//   G                                hides the traces that fast refreshes
-//                                    leave (PanelGhosts), or shows them
-//                                    again
-//
-// On a device with a touch panel, the mouse button held down on the page
-// acts as a finger there, and holds the button that the spot stands for
-// (hw/touch_turns.h).
-//
-// The window draws a button lit while the application has been told that
-// the button is down, however it was pressed, including by BN_INPUT's
-// script. The window shows a refresh as it progresses (RefreshStage), and
-// names the refresh in the window's title while it lasts. The title also
-// shows when the device is asleep.
+// Keys, clicks, and touches join the events of BN_INPUT's script. The window
+// lights a button while the application treats it as down. The window's title
+// names the refresh in progress, or says that the device is asleep. Use the
+// window only from the thread that opened it.
 class PanelWindow {
  public:
-  // The keys, as above, in a line or two for the person at the keyboard.
+  // Returns a short description of the keys, for the person at the keyboard.
   static const char* KeysHelp() noexcept;
 
-  // Opens a window on the simulated device. Keyboard and mouse events
-  // join the scripted input from BN_INPUT.
-  // Returns null, and writes the reason to the standard error stream, if no
-  // window can be opened or this build has no window.
+  // Opens a window on the simulated device. If the window cannot open, or if
+  // this build has no window, writes the reason to the standard error stream
+  // and returns null.
   static std::unique_ptr<PanelWindow> Open();
 
   PanelWindow() = default;
@@ -73,13 +57,12 @@ class PanelWindow {
   PanelWindow(const PanelWindow&) = delete;
   PanelWindow& operator=(const PanelWindow&) = delete;
 
-  // The buttons, for the application.
+  // Returns the input of the script and the window together.
   virtual core::Input& Buttons() noexcept = 0;
 
-  // Processes what has happened in the window, and redraws the panel if it
-  // looks different. Call it every turn of the application's loop, from the
-  // thread that opened the window. Returns false once the window has been
-  // closed.
+  // Handles the window's events, and redraws the panel if it has changed. Call
+  // it in every turn of the application's loop. Returns false once someone has
+  // closed the window.
   virtual bool Pump() = 0;
 };
 

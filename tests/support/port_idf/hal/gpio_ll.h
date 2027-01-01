@@ -4,8 +4,8 @@
 
 #include "soc/gpio_struct.h"
 
-// A stand-in for ESP-IDF's header (port_model.h): what code that drives the
-// I2C bus's two pins by hand calls.
+// A stand-in for ESP-IDF's header (port_model.h), for the code that drives the
+// two pins of the I2C bus by hand.
 
 void gpio_ll_set_level(gpio_dev_t* hw, std::uint32_t pin, std::uint32_t level);
 int gpio_ll_get_level(gpio_dev_t* hw, std::uint32_t pin);

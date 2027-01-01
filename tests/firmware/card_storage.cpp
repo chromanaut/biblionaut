@@ -1,6 +1,7 @@
-// Runs the card's driver (hw/esp32/sd_storage.cpp) on the host, over the
-// FatFS and the SD commands that a firmware build compiles and a simulated
-// card that fails writes. tools/check-fatfs.py builds and runs it.
+// Runs the card's driver (hw/esp32/sd_storage.cpp) on the host, with the
+// patched FatFS and the SD commands of a firmware build, over a simulated card
+// that can fail writes. tools/check-fatfs.py builds and runs it
+// (docs/storage.md).
 #include <diskio_impl.h>
 #include <driver/gpio.h>
 #include <driver/sdspi_host.h>
@@ -47,7 +48,7 @@ constexpr unsigned kForever = 1'000'000;
 // The application's watchdog (CONFIG_ESP_TASK_WDT_TIMEOUT_S).
 constexpr std::int64_t kWatchdogUs = 5'000'000;
 
-std::string scenario;  // What is running, for a failure's message.
+std::string scenario;  // The running scenario, for the message of a failure.
 
 #define CHECK(condition) ((condition) ? (void)0 : Fail(#condition, __LINE__))
 [[noreturn]] void Fail(const char* condition, int line) {
@@ -58,28 +59,28 @@ std::string scenario;  // What is running, for a failure's message.
 // ---- The card ----
 
 enum class Fault : std::uint8_t {
-  kRefuse,  // The card refuses the data: it takes half of the blocks, and no more until it is told to stop.
-  kStatus,  // The card accepts the data, stores nothing, and says so when it is asked for its status.
+  kRefuse,  // The card rejects the write: it stores half of the blocks, and accepts no more until a stop command.
+  kStatus,  // The card accepts the data and stores nothing. Its status reports the failure.
   kStall,   // The card stays busy after the first block.
 };
 const char* const kFaultNames[] = {"refuses", "stores nothing of", "stalls at"};
 
 struct Card {
-  // Mapped rather than allocated, so that a sector that nothing has written
-  // takes no memory: each scenario runs in a copy of this process.
+  // Mapped with mmap(), so that an unwritten sector uses no memory. Each
+  // scenario runs in a copy of this process.
   std::span<std::uint8_t> bytes;
   bool present = true;
   Fault fault = Fault::kRefuse;
-  unsigned faultAfter = kForever;     // How many more writes succeed before the first that fails.
-  unsigned faults = 0;                // How many fail then.
-  unsigned failed = 0;                // How many have.
-  bool failRead = false;              // The next read fails.
-  std::int64_t busyUs = 0;            // How long each block of a write that succeeds takes.
-  std::int64_t stallUs = 60'000'000;  // How long it is busy after a write at which it stalls.
+  unsigned faultAfter = kForever;     // How many more writes succeed before the first failure.
+  unsigned faults = 0;                // How many writes then fail.
+  unsigned failed = 0;                // How many writes have failed.
+  bool failRead = false;              // Whether the next read fails.
+  std::int64_t busyUs = 0;            // The time for each block of a successful write.
+  std::int64_t stallUs = 60'000'000;  // How long the card stays busy after a kStall.
   std::int64_t busyUntil = 0;
-  bool writing = false;      // It waits for the rest of a write, and does nothing else until it is told to stop.
-  std::uint32_t status = 0;  // What it reports when asked, once.
-  int device = 0;            // The driver's device for it, or 0.
+  bool writing = false;      // Whether the card waits for the rest of a write. It then accepts only a stop command.
+  std::uint32_t status = 0;  // The status that the card reports once.
+  int device = 0;            // The driver's SPI device for the card, or 0.
   int serial = 1;
 };
 Card card;
@@ -124,7 +125,7 @@ esp_err_t Write(const sdmmc_command_t& command, std::int64_t limitUs) {
 
 extern "C" {
 
-// As ESP-IDF's driver does it, with the answers of a card on an SPI bus.
+// Replaces ESP-IDF's function, and answers as a card on an SPI bus does.
 esp_err_t sdspi_host_do_transaction(int slot, sdmmc_command_t* command) {
   CHECK(slot == card.device && slot != 0);
   const std::int64_t limitUs = std::int64_t{command->timeout_ms} * 1000;
@@ -133,9 +134,9 @@ esp_err_t sdspi_host_do_transaction(int slot, sdmmc_command_t* command) {
     return ESP_ERR_TIMEOUT;
   }
   if (Busy()) {
-    now = std::min(card.busyUntil, now + 40'000);  // The driver waits this long, and then sends the command anyway.
+    now = std::min(card.busyUntil, now + 40'000);  // ESP-IDF's driver waits this long, and then sends the command.
   }
-  if (Busy()) {  // The card ignores the command, and holds its data line low.
+  if (Busy()) {  // A busy card ignores the command, and holds its data line low.
     command->response[0] = 0;
     if (command->opcode == MMC_STOP_TRANSMISSION || command->opcode == MMC_READ_BLOCK_SINGLE ||
         command->opcode == MMC_READ_BLOCK_MULTIPLE || command->opcode == SD_APP_SEND_NUM_WR_BLOCKS) {
@@ -179,8 +180,8 @@ esp_err_t sdspi_host_do_transaction(int slot, sdmmc_command_t* command) {
 }
 
 esp_err_t sdmmc_card_init(const sdmmc_host_t* host, sdmmc_card_t* out) {
-  // Its first command resets the card, and a reset may destroy what a busy
-  // card is writing.
+  // The first command of this function resets the card. A reset may destroy the
+  // data that a busy card is writing.
   CHECK(!Busy());
   now += 60'000;
   if (!card.present || card.writing) {
@@ -226,7 +227,7 @@ esp_err_t spi_bus_remove_device(spi_device_handle_t) { return ESP_OK; }
 esp_err_t spi_device_acquire_bus(spi_device_handle_t, TickType_t) { return ESP_OK; }
 void spi_device_release_bus(spi_device_handle_t) {}
 esp_err_t spi_device_polling_transmit(spi_device_handle_t, spi_transaction_t* transfer) {
-  // StopTransfer() sends its command to stop as bytes of its own.
+  // StopTransfer() in the driver sends the stop command as 48 bits of data.
   if (transfer->length == 48 && !Busy()) {
     card.writing = false;
   }
@@ -241,7 +242,7 @@ SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t* memory) {
   return memory;
 }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t mutex, TickType_t) {
-  CHECK(!mutex->taken);  // One task runs here, which would wait for itself.
+  CHECK(!mutex->taken);  // The only task would wait for itself.
   mutex->taken = true;
   return pdTRUE;
 }
@@ -254,8 +255,9 @@ void* heap_caps_malloc(size_t bytes, uint32_t) { return std::malloc(bytes); }
 void heap_caps_free(void* block) { std::free(block); }
 size_t heap_caps_get_allocated_size(void*) { return kSector; }
 
-// What the SD commands take from the rest of ESP-IDF's SD driver, all of it
-// for starting a card, erasing one, or one that is not on an SPI bus.
+// The linker needs these functions of ESP-IDF's SD driver, but the tests must
+// never call them. They start or erase a card, or are for a card that is not on
+// an SPI bus.
 void sdmmc_flip_byte_order(uint32_t*, size_t) { Fail(__func__, __LINE__); }
 esp_err_t sdmmc_decode_cid(sdmmc_response_t, sdmmc_cid_t*) { Fail(__func__, __LINE__); }
 esp_err_t sdmmc_decode_csd(sdmmc_response_t, sdmmc_csd_t*) { Fail(__func__, __LINE__); }
@@ -264,7 +266,7 @@ esp_err_t sdmmc_decode_scr(uint32_t*, sdmmc_scr_t*) { Fail(__func__, __LINE__); 
 uint32_t sdmmc_get_erase_timeout_ms(const sdmmc_card_t*, int, size_t) { Fail(__func__, __LINE__); }
 esp_err_t sdmmc_wait_for_idle(sdmmc_card_t*, uint32_t) { Fail(__func__, __LINE__); }
 
-// What FatFS takes from ESP-IDF's port of it.
+// The functions that FatFS calls in ESP-IDF's port.
 StaticSemaphore_t volumes[FF_VOLUMES + 1];
 int ff_mutex_create(int volume) { return xSemaphoreCreateMutexStatic(&volumes[volume]) != nullptr; }
 void ff_mutex_delete(int volume) { CHECK(!volumes[volume].taken); }
@@ -282,7 +284,7 @@ bool bn::hw::StartCardBus(CardBus& bus) noexcept {
 
 namespace {
 
-// ---- What the tests do with it ----
+// ---- Helpers ----
 
 Storage& Files() { return bn::hw::SystemStorage(); }
 
@@ -294,8 +296,8 @@ Bytes Pattern(std::size_t size, unsigned seed) {
   return bytes;
 }
 
-// Opens a file and returns the status of that: `file` receives the handle, or
-// kNoFile. The checks below compare statuses, kOk among them.
+// Opens a file, and returns the status, kOk if it succeeds. `file` receives the
+// handle, or kNoFile.
 StorageStatus OpenFile(std::string_view path, OpenMode mode, FileHandle& file) {
   const std::expected<FileHandle, StorageStatus> opened = Files().Open(path, mode);
   file = opened.value_or(bn::core::kNoFile);
@@ -330,7 +332,7 @@ std::optional<Bytes> Get(const char* path) {
   return read == size ? std::optional(bytes) : std::nullopt;
 }
 
-// Whether `path` holds at least the bytes that a sync reported as written.
+// Returns whether `path` begins with the bytes that a sync reported as written.
 bool Holds(const char* path, const Bytes& synced) {
   const std::optional<Bytes> found = Get(path);
   return found && found->size() >= synced.size() && std::equal(synced.begin(), synced.end(), found->begin());
@@ -392,13 +394,14 @@ void EndsAStalledWriteWellInsideTheWatchdogsTime(std::size_t size) {
   const std::int64_t began = now;
   CHECK(Files().WriteAt(file, 0, Pattern(size, 2)) == StorageStatus::kFailed);
   CHECK(now - began < kWatchdogUs / 2);
-  // What the same turn may still do: none of it waits for the card twice.
+  // The same turn of the loop may still make these calls. Together, they may
+  // wait for the card only once more.
   Files().Close(file);
   for (int tries = 0; tries < 8; ++tries) {
     CHECK(!Get("/d/synced"));
   }
   CHECK(now - began < kWatchdogUs / 2);
-  // Asked again too early, and then once the card has finished.
+  // Start the card too early, and then again once it has finished.
   CHECK(Files().Start() != StorageStatus::kOk);
   now += card.stallUs;
   CHECK(Files().Start() == StorageStatus::kOk);
@@ -443,7 +446,7 @@ void ReadsACardThatRefusesEveryWrite(Fault fault, std::size_t size) {
   CHECK(!Files().Blocked());
 }
 
-// Without a fault it is the read of the file's directory that fails.
+// Without a fault, the read of the file's directory fails instead.
 void OpensAFileAgainThatCloseCouldNotWrite(std::optional<Fault> fault) {
   Begin();
   // More often than FatFS has places for open files.
@@ -489,8 +492,8 @@ FileHandle Opened(const char* path, OpenMode mode) {
   return file;
 }
 
-// A book in enough clusters for a map, with a file of its own between its
-// halves, so that it lies in two fragments.
+// Writes a book that is large enough for the driver to use a map, with another
+// file between its halves, so that it has two fragments.
 Bytes PutFragmented() {
   const Bytes book = Pattern(200'000, 11);
   const FileHandle file = Opened("/d/book", OpenMode::kCreate);
@@ -527,13 +530,14 @@ void GoesOnWithEveryFileThatHasNothingUnsynced(Fault fault, unsigned times) {
     FailWrites(fault, 0, times);
     CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
     CHECK(card.failed > 0);
-    // One reader is closed before the card is mounted again.
+    // Close one reader before the driver mounts the card again.
     Files().Close(gone);
-    // No call names a path before these.
+    // No call that takes a path has mounted the card again, so these reads
+    // must.
     CHECK(Reads(one, 150'400, 5'000, book));
     CHECK(Reads(two, 99'000, 3'000, book) && Reads(small, 5'700, 1'000, kSynced));
     CHECK(Reads(clean, 0, grown.size(), grown));
-    // Only the files that the card may not hold all of have failed.
+    // Only the files whose last writes may be missing on the card have failed.
     CHECK(Files().Sync(dirty) == StorageStatus::kFailed && !Reads(dirty, 0, 10, kSynced));
     CHECK(Files().Sync(created) == StorageStatus::kFailed);
     Files().Close(dirty);
@@ -544,7 +548,7 @@ void GoesOnWithEveryFileThatHasNothingUnsynced(Fault fault, unsigned times) {
       CHECK(Files().Sync(clean) == StorageStatus::kOk);
       grown.insert(grown.end(), more.begin(), more.end());
     }
-    // A file that went on is still open to FatFS too.
+    // FatFS also treats a file that stayed usable as open.
     FileHandle writer = bn::core::kNoFile;
     CHECK(OpenFile("/d/book", OpenMode::kUpdate, writer) == StorageStatus::kFailed);
     CHECK(OpenFile("/d/clean", OpenMode::kRead, writer) == StorageStatus::kFailed);
@@ -573,8 +577,7 @@ void GoesOnAfterOneFailedRead() {
   Files().Close(file);
 }
 
-// The card accepts every write here: it is a read that the write needs that
-// fails.
+// The card accepts every write here. A read that the write needs fails.
 void FinishesAFileWhoseWriteAReadErrorFailed() {
   Begin();
   const FileHandle file = Opened("/d/synced", OpenMode::kUpdate);
@@ -588,7 +591,7 @@ void FinishesAFileWhoseWriteAReadErrorFailed() {
     }
   };
   finished();
-  // Nor does it go on once the card has been mounted again.
+  // The file stays failed after the driver mounts the card again.
   static_cast<void>(Files().Sync(file));
   FailWrites(Fault::kRefuse, 0, 1);
   CHECK(Put("/d/other", Pattern(4096, 7)) == StorageStatus::kFailed);
@@ -637,7 +640,7 @@ void ReportsAFullCardOnlyWhereItIsFull() {
   }
   CHECK(status == StorageStatus::kNoSpace);
   Files().Close(file);
-  // One sector of the card is a folder's cluster, with room for 16 names.
+  // The folder's cluster is one sector, with space for 16 names.
   std::string name = "/d/n00";
   for (int i = 0; i < 16; ++i) {
     name.back() = static_cast<char>('A' + i);
@@ -651,21 +654,21 @@ void ReportsAFullCardOnlyWhereItIsFull() {
   CHECK(Files().Rename("/e/kept", "/d/moved") == StorageStatus::kNoSpace);
   CHECK(Files().MakeDirectory("/f") == StorageStatus::kNoSpace);
   CHECK(Get("/e/kept") == kSynced);
-  // FatFS answers these as it does a full card.
+  // FatFS returns the same error for these as for a full card.
   CHECK(OpenFile("/e", OpenMode::kCreate, file) == StorageStatus::kFailed);
   CHECK(Files().Remove("/e") == StorageStatus::kFailed);
   CHECK(f_chmod("0:/e/kept", AM_RDO, AM_RDO) == FR_OK);
   CHECK(OpenFile("/e/kept", OpenMode::kCreate, file) == StorageStatus::kFailed);
   CHECK(OpenFile("/e/kept", OpenMode::kUpdate, file) == StorageStatus::kFailed);
-  // Room again.
+  // Removing a file makes space for the rename.
   CHECK(Files().Remove("/d/all") == StorageStatus::kOk);
   CHECK(Files().Rename("/e/kept", "/d/moved") == StorageStatus::kOk);
   CHECK(Files().MakeDirectory("/f") == StorageStatus::kOk);
 }
 
-// Makes a book's file as an importer does, and moves it, until a call fails.
-// `synced` receives what storage reported as done: each file's path, with
-// the bytes that it must hold at least.
+// Writes a book's file as an importer does, and renames it. Stops at the first
+// call that fails. `synced` receives the path of each file, with the bytes that
+// storage reported as written.
 StorageStatus Import(std::map<std::string, Bytes>& synced) {
   static const Bytes kBook = Pattern(20'000, 9);
   const std::string made = "/d/a long name.book";
@@ -682,7 +685,8 @@ StorageStatus Import(std::map<std::string, Bytes>& synced) {
       status = size < 4096 ? Files().Sync(file) : StorageStatus::kOk;
     }
     if (status != StorageStatus::kOk) {
-      // A second try must not report what the first did not write.
+      // A later sync must not succeed, because the failed call did not write
+      // all of the data.
       CHECK(Files().Sync(file) != StorageStatus::kOk);
       break;
     }
@@ -708,8 +712,9 @@ StorageStatus Import(std::map<std::string, Bytes>& synced) {
   return Files().Remove("/d/old");
 }
 
-// Fails the writes of an import from one of them on, and then checks what the
-// card holds. Returns false if the import wrote less than that.
+// Runs an import in which `times` writes fail after the first `after`, and then
+// checks the card's contents. Returns false if the import made no more than
+// `after` writes.
 bool KeepsWhatItReportedAsDone(Fault fault, unsigned after, unsigned times) {
   Begin();
   CHECK(Put("/d/old", kSynced) == StorageStatus::kOk);
@@ -724,7 +729,8 @@ bool KeepsWhatItReportedAsDone(Fault fault, unsigned after, unsigned times) {
   for (const auto& [path, bytes] : synced) {
     CHECK(Holds(path.c_str(), bytes));
   }
-  // The same from what is on the card alone, with nothing in memory.
+  // Check again after removing the card, so that the driver reads everything
+  // from the card.
   card.present = false;
   CHECK(Files().Start() == StorageStatus::kAbsent);
   card.present = true;
@@ -741,9 +747,8 @@ bool KeepsWhatItReportedAsDone(Fault fault, unsigned after, unsigned times) {
 unsigned scenarios = 0;
 unsigned failures = 0;
 
-// Runs a test in a process of its own, because the storage is one object
-// that a program never takes down. Returns what the test returned, or true
-// if it failed.
+// Runs a test in a separate process, because the program cannot reset its only
+// storage object. Returns the test's result, or true if the test failed.
 template <class Test>
 bool Run(const std::string& what, Test test) {
   scenario = what + (sharedBus ? ", on the panel's bus" : ", on its own bus");
@@ -807,7 +812,7 @@ void RunAll() {
   for (const Fault fault : {Fault::kRefuse, Fault::kStatus, Fault::kStall}) {
     for (const unsigned times : {1U, kForever}) {
       if (fault == Fault::kStall && times > 1) {
-        continue;  // A card that is busy accepts nothing that it could stall at again.
+        continue;  // A busy card accepts no write, so it cannot stall again.
       }
       unsigned after = 0;
       const auto fails = [&] {
@@ -827,14 +832,14 @@ void RunAll() {
 int main() {
   for (const bool shared : {false, true}) {
     sharedBus = shared;
-    // The smallest FAT16, whose top folder has a fixed size.
+    // The smallest FAT16 card. The size of its root folder is fixed.
     Format(4400, FM_FAT | FM_SFD);
     Run("a full card", [] {
       ReportsAFullCardOnlyWhereItIsFull();
       return true;
     });
     RunAll();
-    // The smallest FAT32, which also keeps a count of its free clusters.
+    // The smallest FAT32 card. It also stores a count of its free clusters.
     Format(67'000, FM_FAT32 | FM_SFD);
     RunAll();
   }

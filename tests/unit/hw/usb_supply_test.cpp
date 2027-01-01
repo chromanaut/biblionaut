@@ -7,7 +7,7 @@ namespace {
 using bn::hw::Supply;
 using bn::hw::SupplyPoll;
 
-// A part that gives `answer` and counts how often it is asked.
+// A part that returns `answer`, and counts the questions.
 struct FakePart {
   Supply answer = Supply::kBattery;
   int asked = 0;
@@ -56,7 +56,7 @@ TEST(SupplyPoll, ReturnsTheAnswerToAFreshQuestionAndNotTheOneItKept) {
   EXPECT_EQ(poll.AskNow(1, ask), Supply::kUnknown);
   part.answer = Supply::kUsb;
   EXPECT_EQ(poll.AskNow(2, ask), Supply::kUsb);
-  // The loop's next question gets the fresh answer.
+  // The next call of Present() returns the new answer.
   EXPECT_TRUE(poll.Present(3, ask));
   EXPECT_EQ(part.asked, 3);
 }

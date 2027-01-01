@@ -10,8 +10,9 @@
 #include "hw/platform.h"
 
 #if CONFIG_IDF_TARGET_ESP32C3 && CONFIG_SPI_FLASH_ROM_IMPL && ESP_ROM_HAS_SPI_FLASH_MMAP
-// Private ROM entry point used by IDF's spi_flash_rom_impl_init(). The
-// callbacks cover every ROM mapping, including ones outside SystemFonts.
+// A private entry point of the ROM, which ESP-IDF's spi_flash_rom_impl_init()
+// also calls. The ROM uses the callbacks for every mapping, not only those of
+// SystemFonts().
 // NOLINTNEXTLINE(readability-identifier-naming) The ROM fixes this symbol's spelling.
 extern "C" void spi_flash_mmap_os_func_set(void* (*allocate)(std::size_t), void (*release)(void*));
 #endif
@@ -43,7 +44,7 @@ void IRAM_ATTR ReleaseMapping(void* p) {
   }
 }
 
-// Formatting and metric updates must stay outside the ROM callbacks.
+// Updates the metrics. Never do this in the ROM's callbacks.
 void SampleMappings() noexcept {
   portENTER_CRITICAL(&guard);
   const auto stats = mappings.Stats();
@@ -56,10 +57,8 @@ void SampleMappings() noexcept {
 
 class EspMemoryProbe final : public core::MemoryProbe {
  public:
-  // The chip's internal RAM. On a chip without PSRAM (the C3), this covers
-  // every region the C and C++ allocators draw from, so the figures cover the
-  // whole heap. On a chip whose allocators also use PSRAM (the S3), the
-  // figures leave out the PSRAM, which Psram() reports.
+  // Reports the heap in internal RAM, which is the whole heap on a chip without
+  // PSRAM. Psram() reports the PSRAM of the other chips.
   std::optional<core::HeapStats> Heap() noexcept override {
 #if CONFIG_IDF_TARGET_ESP32C3 && CONFIG_SPI_FLASH_ROM_IMPL && ESP_ROM_HAS_SPI_FLASH_MMAP
     SampleMappings();
@@ -74,8 +73,8 @@ class EspMemoryProbe final : public core::MemoryProbe {
     return Stats(MALLOC_CAP_SPIRAM);
   }
 
-  // FreeRTOS records the deepest point each task's stack has ever reached. On
-  // this port, the figure is in bytes.
+  // FreeRTOS records the least space that was ever left on each task's stack.
+  // In ESP-IDF's port, the figure is in bytes.
   std::optional<std::uint32_t> StackHeadroom() noexcept override {
     return static_cast<std::uint32_t>(uxTaskGetStackHighWaterMark(nullptr));
   }

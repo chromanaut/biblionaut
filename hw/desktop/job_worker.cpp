@@ -41,8 +41,9 @@ DesktopJobWorker::~DesktopJobWorker() {
 void DesktopJobWorker::Wake() noexcept { ready_.release(); }
 
 void DesktopJobWorker::Wait() noexcept {
-  // Like the device's binary semaphore, retain at most one completion.
-  // Cancel checks the slot again if the signal came from a previous job.
+  // Keeps at most one completion, like the device's binary semaphore. The
+  // signal may be a previous job's, so Cancel() checks for the result again
+  // after each wait.
   std::unique_lock lock(mutex_);
   completion_.wait(lock, [this] { return done_; });
   done_ = false;

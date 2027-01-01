@@ -10,26 +10,22 @@
 #include "core/power.h"
 #include "core/wall_clock.h"
 
-// What the boards whose parts are on one I2C bus share: the bus, adding a
-// part to it and reading a part's register, and the lines of a board's
-// startup report that do not depend on the board.
+// Functions that several boards use while they start (hw::BringUpBoard(),
+// hw/platform.h): they open the board's I2C bus, read its parts, and log the
+// common lines of the startup report.
 //
-// The Xteink firmware releases the bus after each probe because the X4
-// uses both pins for other purposes. Only on the X3 does it reopen the
-// bus for the battery gauge. Other boards keep the bus from detection
-// onward, long after startup (hw::BringUpBoard(), hw/platform.h).
-// The T5 reads its buttons through it, the touch panels are on it, and so
-// are the T5's and the E-Ink 4 Plus's chargers and panel power chips. The
-// E-Ink 4 Plus also prepares its parts on it before each light sleep.
+// Most boards keep the bus open after they detect themselves, because their
+// drivers use it. The Xteink firmware closes the bus after each probe, because
+// the X4 uses both pins for other purposes, and opens it again only on an X3.
 //
-// A startup report logs to the console with the ROM's printf, before the
-// diagnostic stream starts. Each line begins with the board's name, which the
-// caller passes as `board`.
+// The functions that log use the ROM's printf, so call them before the
+// diagnostic stream starts. `board` is the board's name, which begins each
+// line.
 
 namespace bn::hw {
 
-// The clock rate of a board's bus, and how long a transfer may take: a
-// timeout shorter than FreeRTOS's tick is no time at all.
+// The clock rate of a board's bus, and the limit for one transfer. Keep the
+// limit longer than FreeRTOS's tick: a shorter limit becomes zero.
 inline constexpr std::uint32_t kBoardI2cHz = 400000;
 inline constexpr int kBoardI2cTimeoutMs = 20;
 
@@ -38,36 +34,33 @@ inline constexpr int kBoardI2cTimeoutMs = 20;
 i2c_master_bus_handle_t NewBoardI2cBus(gpio_num_t data, gpio_num_t clock) noexcept;
 
 // Adds the part at `address` to `bus`. Returns false, and leaves `device`
-// unchanged, if the driver rejects it. Whether the part answers is known
-// only when it is read.
+// unchanged, if the driver rejects it. It does not check that the part answers.
 bool AddI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, i2c_master_dev_handle_t& device) noexcept;
 
-// Reads `count` bytes from register `reg` of the part at `address`, which it
-// adds to the bus for this one read. Returns false if the part does not
+// Reads `count` bytes from register `reg` of the part at `address`. Adds the
+// part to the bus only for this read. Returns false if the part does not
 // answer.
 bool ReadI2cPart(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
                  std::size_t count) noexcept;
 
-// The same read, preserving the driver's error when a board needs to
-// explain a failed probe. An absent optional device need not log anything.
+// Reads as ReadI2cPart() does, but returns the driver's error, for a board that
+// logs why a probe failed.
 esp_err_t ReadI2cPartStatus(i2c_master_bus_handle_t bus, std::uint8_t address, std::uint8_t reg, std::uint8_t* out,
                             std::size_t count) noexcept;
 
-// Whether a PCF8563 clock, or a BM8563, which has the same registers,
-// answers at `address`: its register 0x02 holds the seconds in BCD below its
-// top bit, so the part answers as a clock does if they read as a number from
-// 00 to 59. Boards detect themselves by it.
+// Returns whether a PCF8563 clock, or a BM8563, which has the same registers,
+// answers at `address`. It checks that register 0x02 holds seconds from 00 to
+// 59 in BCD below its top bit. Boards use it to detect themselves.
 bool I2cClockAnswers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept;
 
-// Configures pins as gpio_config() does, for pins that the firmware has
-// configured before. ESP-IDF's GPIO driver records every pin that
-// gpio_config() makes an output, keeps the record when the pin becomes an
-// input again, and logs a warning for each recorded pin at every later
-// gpio_config(). A panel's bus configures its pins at every refresh, from
-// the refresh task, and the warnings would reach the console in the middle
-// of the frames that the loop sends in the diagnostic stream. This function
-// clears the driver's record of the pins first, so the driver logs nothing.
-// Only for pins that no other driver uses.
+// Configures pins as gpio_config() does, without a warning for pins that the
+// firmware has configured before. ESP-IDF records every pin that gpio_config()
+// makes an output, and logs a warning for a recorded pin at every later
+// gpio_config(). A panel's bus configures its pins at every refresh, and the
+// warnings would land inside the frames of the diagnostic stream.
+//
+// This function first clears ESP-IDF's record of the pins, so use it only for
+// pins that no other driver uses.
 esp_err_t ConfigurePinsAgain(const gpio_config_t& config) noexcept;
 
 // Logs which addresses answer on `bus`.
@@ -80,15 +73,15 @@ void SayI2cClock(const char* board, i2c_master_bus_handle_t bus, std::uint8_t ad
 void SayWallClock(const char* board, core::WallClock& clock) noexcept;
 
 // Logs the WHO_AM_I register of the SC7A20H motion sensor of both Metalio
-// boards, at 0x19 or 0x18, whichever answers.
+// boards, which answers at 0x19 or 0x18.
 void SayI2cMotion(const char* board, i2c_master_bus_handle_t bus) noexcept;
 
-// Starts `power` and logs the battery's voltage, and its current and charge
-// where the port measures them.
+// Starts `power`, and logs the battery's voltage, and its current and charge if
+// the port measures them.
 void SayBattery(const char* board, core::Power& power) noexcept;
 
-// Logs how much PSRAM the heap has and how much of it is free, and whether a
-// quarter of a megabyte of it can be written and read back.
+// Logs the heap's total and free PSRAM, and whether a test that writes a
+// quarter of a megabyte and reads it back succeeds.
 void SayPsram(const char* board) noexcept;
 
 }  // namespace bn::hw

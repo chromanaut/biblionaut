@@ -1,8 +1,7 @@
-// What the card's driver and ESP-IDF's SD commands use of the rest of
-// ESP-IDF, for a build on the host (card_storage.cpp, which defines the
-// functions). tools/check-fatfs.py makes every ESP-IDF header that those
-// sources include, and that is not one of the few it takes from ESP-IDF,
-// include this file.
+// Replaces most of ESP-IDF's headers in a host build of the card's driver and
+// of ESP-IDF's SD commands. card_storage.cpp defines the functions. The build
+// uses a few of ESP-IDF's own headers. In place of each other header that those
+// sources include, tools/check-fatfs.py makes one that only includes this file.
 #pragma once
 
 #include <assert.h>
@@ -17,7 +16,8 @@
 extern "C" {
 #endif
 
-// The log. Its arguments are for a 32-bit processor's printf formats.
+// The log. It discards its arguments, whose printf formats are for a 32-bit
+// processor.
 #define ESP_LOGE(...) ((void)0)
 #define ESP_LOGW(...) ((void)0)
 #define ESP_LOGI(...) ((void)0)

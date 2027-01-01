@@ -15,8 +15,8 @@ namespace bn::hw::host {
 
 namespace {
 
-// Size regular files up front so even a whole fonts image needs just one
-// allocation and one read.
+// Gets the size of a regular file first, so that even a whole fonts image needs
+// only one allocation and one read.
 template <typename Buffer>
 bool ReadInto(const std::string& path, Buffer& contents) {
   contents.clear();
@@ -47,8 +47,8 @@ bool ReadInto(const std::string& path, Buffer& contents) {
       return false;
     }
   }
-  // A pipe or a virtual file may have no reported size. Also keep bytes
-  // appended to a regular file after the size check.
+  // A pipe or a virtual file may not report a size, and a regular file may have
+  // grown since the size check. Read what is left in blocks.
   if (file.peek() != std::ifstream::traits_type::eof()) {
     std::array<char, 16384> block;
     while (file.read(block.data(), static_cast<std::streamsize>(block.size())) || file.gcount() > 0) {

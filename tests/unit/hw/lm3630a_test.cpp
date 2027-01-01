@@ -16,7 +16,8 @@ using Codes = Lm3630a::Codes;
 
 TEST(Lm3630a, EncodesTheCurrentSharesAndTheRoundedSliderLevels) {
   EXPECT_EQ(Lm3630a::Mix(0, 80), Codes{});
-  // A nominal 0.30 mA at the warm end splits into 0.27 and 0.03 mA.
+  // At the warm end, a nominal current of 0.30 mA splits into 0.27 mA and 0.03
+  // mA.
   EXPECT_EQ(Lm3630a::Mix(200, 100), (Codes{151, 72}));
   EXPECT_EQ(Lm3630a::Mix(200, 50), (Codes{129, 129}));
   EXPECT_EQ(Lm3630a::Mix(200, 0), (Codes{72, 151}));
@@ -43,7 +44,7 @@ TEST(Lm3630a, KeepsBothBanksLitAndSplitsTheCurrentAtEverySliderPosition) {
       ASSERT_EQ(next.warm, opposite.cool);
       const double total = MilliAmps(next.warm) + MilliAmps(next.cool);
       const double target = 1.5 * level / 1000.0;
-      // Half a code is about 1.4%. At the bottom each bank has a minimum current.
+      // Half a code is about 1.4%. Each bank also has a minimum current.
       const double warm = target * (0.1 + 0.008 * warmth);
       ASSERT_NEAR(MilliAmps(next.warm), std::max(warm, MilliAmps(4)), 0.015 * std::max(warm, MilliAmps(4)));
       ASSERT_NEAR(total, target, target * 0.015 + 2 * MilliAmps(4));

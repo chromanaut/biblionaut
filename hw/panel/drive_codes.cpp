@@ -14,16 +14,15 @@ Drive DriveFor(const DriveTable& table, bool fromWhite, bool toWhite) noexcept {
   return toWhite ? table.blackToWhite : table.blackToBlack;
 }
 
-// Four pixels of a row of one bit per pixel, starting at pixel `first`,
-// which is a multiple of four, as a nibble with the first pixel in its top
-// bit. Pixels past the row's end read as black, and the caller's mask leaves
-// them undriven.
+// Returns four pixels of a row, starting at pixel `first`, which is a multiple
+// of four. The first pixel is in the top bit of the result. The bits past the
+// end of the row can have any value, and the caller clears their codes.
 unsigned Nibble(std::span<const std::uint8_t> row, std::size_t first) noexcept {
   const std::uint8_t byte = row[first / 8];
   return (first % 8 == 0) ? (static_cast<unsigned>(byte) >> 4U) & 0xFU : static_cast<unsigned>(byte) & 0xFU;
 }
 
-// The shift of pixel `pixel` (0 to 3) of a byte's four.
+// Returns the position of pixel `pixel`'s code in a byte of four.
 unsigned PixelShift(PixelOrder order, unsigned pixel) noexcept {
   return order == PixelOrder::kFirstLowest ? 2U * pixel : 2U * (3U - pixel);
 }
@@ -36,8 +35,6 @@ DriveRows::DriveRows(const DriveTable& table, PixelOrder order) noexcept : order
     const unsigned to = index & 0xFU;
     unsigned byte = 0;
     for (unsigned pixel = 0; pixel < 4; ++pixel) {
-      // The nibbles have their first pixel in the top bit; the codes have it
-      // where `order` puts it.
       const bool fromWhite = ((from >> (3U - pixel)) & 1U) != 0;
       const bool toWhite = ((to >> (3U - pixel)) & 1U) != 0;
       byte |= unsigned{std::to_underlying(DriveFor(table, fromWhite, toWhite))} << PixelShift(order, pixel);
@@ -53,9 +50,8 @@ bool DriveRows::Make(std::span<const std::uint8_t> from, std::span<const std::ui
   if (from.size() < rowBytes || to.size() < rowBytes || out.size() < outBytes) {
     return false;
   }
-  // Eight whole pixels at a time: a byte of each picture produces two bytes of
-  // codes. A row is made while the row before is driven, so this loop must
-  // be fast.
+  // The caller makes this row while the panel drives another row, so this loop
+  // must be fast.
   const std::size_t wholeBytes = columns / 8;
   for (std::size_t at = 0; at < wholeBytes; ++at) {
     const unsigned fromByte = from[at];
@@ -63,7 +59,7 @@ bool DriveRows::Make(std::span<const std::uint8_t> from, std::span<const std::ui
     out[2 * at] = codes_[(fromByte & 0xF0U) | (toByte >> 4U)];
     out[(2 * at) + 1] = codes_[((fromByte & 0x0FU) << 4U) | (toByte & 0x0FU)];
   }
-  // The rest, fewer than eight pixels, four at a time.
+  // Fewer than eight pixels remain.
   for (std::size_t group = 2 * wholeBytes; group < outBytes; ++group) {
     const std::size_t first = group * 4;
     std::uint8_t byte = codes_[(Nibble(from, first) << 4U) | Nibble(to, first)];

@@ -1,32 +1,26 @@
 #pragma once
 
-// The partition check: a firmware that finds out on a device whether the
-// data partition for fonts in the partition table (partitions.csv) is
-// there, and what reading fonts out of flash costs. Select it when
-// configuring the build:
+// The partition check: a firmware that checks the fonts partition
+// (partitions.csv) at start, and times reading it (docs/fonts.md, The partition
+// check).
 //
 //   tools/idf -DBN_PARTITION_CHECK=ON build flash
 //
-// Flashing it fills the fonts partition with numbers computed from their
-// offsets (partition_pattern.py), in place of any fonts image. At start,
-// before the application, it logs to the console:
+// Flashing this firmware overwrites the fonts partition with a pattern
+// (partition_pattern.py). Flash the fonts image again afterward.
 //
-//   - how large the flash chip reports itself to be, and how large the build
-//     assumes it is;
-//   - the partitions the table has;
-//   - whether the whole of the fonts partition can be mapped into the
-//     processor's address space at once, and if not, the largest part that
-//     can be mapped, and how many pages of that space were free;
-//   - how long mapping and unmapping a window of it takes;
-//   - how fast the whole partition is read through windows of 1 MB, and
-//     whether every word in it is the number it should be;
-//   - how long a read of 64 bytes takes at offsets spread across a large
-//     window, where the cache seldom holds them, and repeated within a small
-//     window, where the cache does hold them.
+// Before the application starts, the check logs to the console:
 //
-// Then the application starts as usual. In a normal build this does nothing
-// and partition_check.cpp is not compiled, so the entry point calls it
-// unconditionally.
+//   - the size that the flash chip reports, and the size that the build assumes;
+//   - the partitions in the table;
+//   - how much of the fonts partition the processor can map at once;
+//   - the time to map and to unmap a window of the partition;
+//   - the speed of reading the whole partition, and whether its words are right;
+//   - the time of a small read if the cache seldom holds the bytes, and if it
+//     nearly always does.
+//
+// A build without BN_PARTITION_CHECK does not compile partition_check.cpp, and
+// RunPartitionCheck() does nothing.
 
 namespace bn::firmware {
 

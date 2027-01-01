@@ -1,10 +1,7 @@
-# Settings for the ESP32-C3 (the Xteink X4 and X3) alone, applied after the
-# settings for every chip (sdkconfig.defaults).
+# Settings for the ESP32-C3, in the Xteink X4 and X3. The build reads them after
+# the settings for every chip (sdkconfig.defaults).
 
-# The flash driver in the chip's ROM, in place of ESP-IDF's, which gives the
-# heap more room (sdkconfig.defaults, on code placed in flash). The firmware
-# uses it at start and to map flash into the processor's address space,
-# which is how fonts are meant to be read. Mapped flash reads as fast as
-# with ESP-IDF's driver (docs/fonts.md, "A partition for fonts"). The
-# ESP32-S31's ROM has no flash driver.
+# Use the flash driver in the chip's ROM instead of ESP-IDF's, which takes RAM
+# from the heap (sdkconfig.defaults, on code kept in flash). Mapped flash, from
+# which the firmware reads its fonts, is as fast with either driver.
 CONFIG_SPI_FLASH_ROM_IMPL=y

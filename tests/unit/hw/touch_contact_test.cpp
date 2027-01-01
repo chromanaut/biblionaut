@@ -43,7 +43,7 @@ TEST(TouchContact, LandsAtOnceAndLiftsAfterReadingsThatShowNoFinger) {
   EXPECT_EQ(c.contact.Read(TouchReading::kUp, 10'000 + TouchContact::kLiftUs - 1), Finger::kUnsure);
   EXPECT_EQ(c.contact.Read(TouchReading::kUp, 10'000 + TouchContact::kLiftUs), Finger::kUp);
   EXPECT_FALSE(c.contact.Lifting());
-  // The lift is dated from the first reading that showed no finger.
+  // The time of the lift is that of the first reading without a finger.
   EXPECT_EQ(c.contact.LiftedUs(), 10'000u);
   EXPECT_EQ(c.contact.Read(TouchReading::kDown, 45'000), Finger::kDown);
 }
@@ -62,7 +62,7 @@ TEST(TouchContact, AFingerThatComesBackInTimeNeverLifted) {
   }
 }
 
-// A GT911 reports a lift once, and then has nothing new.
+// A GT911 reports a lift once, and then reports nothing new.
 TEST(TouchContact, LiftsAfterOneReportOfNoFingerWithNothingNewSince) {
   Contact c;
   EXPECT_EQ(c.contact.Read(TouchReading::kDown, 0), Finger::kDown);
@@ -82,8 +82,9 @@ TEST(TouchContact, GivesUpAFingerThatNothingHasShownForAWhile) {
   EXPECT_EQ(c.contact.LiftedUs(), 10'001u + TouchContact::kLostUs);
 }
 
-// The events and the drawn key that a Metalio board makes of `readings`, one
-// every kReadUs, and how often a finger landed, which is when the board buzzes.
+// The events and the drawn keys that a Metalio board makes from a series of
+// readings, one every kReadUs, and how often a finger landed. The board buzzes
+// at each landing.
 struct Made {
   std::vector<InputEventKind> events;
   std::vector<Button> keys;
@@ -123,8 +124,8 @@ Made Follow(Contact& c, bn::hw::DrawnKeyTouch& finger, const std::vector<TouchRe
   return made;
 }
 
-// A second of a finger that rests where the controller loses it for a scan
-// four times a second.
+// Returns one second of readings of a resting finger, which the controller
+// misses for one scan about four times a second.
 std::vector<TouchReading> Flicker() {
   std::vector<TouchReading> readings(200, TouchReading::kDown);
   for (std::size_t at = 49; at < readings.size(); at += 50) {
@@ -144,8 +145,8 @@ TEST(TouchContact, AFlickeringFingerTurnsOnePageAndBuzzesOnce) {
   EXPECT_EQ(made.landings, 1);
 }
 
-// The hand that wakes the device rests on the page or on a drawn key, before
-// the first page is shown and after.
+// The hand that wakes the device rests on the page or on a drawn key, both
+// before and after the first page appears.
 TEST(TouchContact, AHandOnTheGlassThroughTheStartDoesNothingUntilItLifts) {
   struct Place {
     std::uint16_t x;
@@ -170,7 +171,7 @@ TEST(TouchContact, AHandOnTheGlassThroughTheStartDoesNothingUntilItLifts) {
     EXPECT_EQ(made.landings, 0) << "the hand is still where it was";
     made = follow(away);
     EXPECT_TRUE(made.events.empty());
-    // The next touch is the reader's.
+    // The next touch is a real one.
     made = follow({TouchReading::kDown});
     EXPECT_EQ(made.landings, 1);
     EXPECT_EQ(made.events.size() + made.keys.size(), 1u);

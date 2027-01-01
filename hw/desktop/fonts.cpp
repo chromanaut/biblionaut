@@ -11,10 +11,11 @@ namespace bn::hw {
 
 namespace {
 
-// Returns the contents of the file that BN_CONTROLS names, or else BN_BOOK.
-// Returns nothing if neither names a file, or if the file cannot be read.
+// Returns the contents of the fonts image that BN_CONTROLS names, or BN_BOOK if
+// BN_CONTROLS is not set. Returns an empty vector if neither is set or the file
+// cannot be read.
 std::vector<std::uint8_t> ReadImage() {
-  // NOLINTBEGIN(concurrency-mt-unsafe): read once, the first time the fonts are asked for.
+  // NOLINTBEGIN(concurrency-mt-unsafe): the program reads them once, at the first request for the fonts.
   const char* path = std::getenv("BN_CONTROLS");
   if (path == nullptr) {
     path = std::getenv("BN_BOOK");
@@ -34,7 +35,7 @@ std::vector<std::uint8_t> ReadImage() {
 
 core::ByteMap& SystemFonts() noexcept {
   static const std::vector<std::uint8_t> kImage = ReadImage();
-  // Maps as much of the image at once as the simulated device has room for.
+  // Maps at once only as many pages of the image as the simulated device can.
   static core::MemoryByteMap instance(kImage, kFontPageBytes, ChosenDevice().fontPages);
   return instance;
 }

@@ -4,28 +4,25 @@
 
 #include "core/power.h"
 
-// How a board that sleeps by switching off waits while USB power is present.
-//
-// A computer cannot reach a chip that is off or asleep, so a port whose
-// Sleep() switches the board off keeps the chip awake instead for as long as
-// its ExternalPower() reports USB power, and switches off when that goes.
-// The X4, the Eegoread A4 and the Metalio E-Ink 4 sleep this way.
+// The wait of a board that sleeps by switching off, while USB power is present.
+// A computer cannot reach a chip that is off or asleep, so Sleep() keeps the
+// chip awake until the USB power ends, and then switches the board off. The X4,
+// the Eegoread A4, and the Metalio E-Ink 4 use it (docs/power.md).
 
 namespace bn::hw {
 
-// Waits, awake, until `power.ExternalPower()` returns false, and then
-// returns, for the caller to switch the device off. On its battery it returns
-// at once. It sets the port's mode to kAwake first, and leaves it so: a light
-// sleep during the wait would cut the computer off.
+// Waits until `power.ExternalPower()` returns false. The caller must then
+// switch the device off. This function sets the port's mode to kAwake, because
+// a light sleep would disconnect the computer, and does not restore the mode.
 //
-// Meanwhile it looks at the Power key every 20 ms: `key` is the key's pin,
-// already an input, and `downLevel` the level it reads while the key is down.
-// It first waits for the press that asked for sleep to end. The key then held
-// for core::kHoldUs restarts the chip, which is how the device wakes on USB
-// power.
+// It first waits until the Power key is up, so that the press that put the
+// device to sleep does not count. During the wait, the reader wakes the device
+// by holding the key for core::kHoldUs, which restarts the chip. `key` is the
+// key's pin, which must already be an input, and `downLevel` its level while
+// the key is down.
 //
-// The calling task leaves the watchdog, because the wait has no bound: call
-// it only from a Sleep() that does not return to the loop.
+// It removes the calling task from the watchdog, because the wait has no bound.
+// Call it only from a Sleep() that does not return to the loop.
 void StayAwakeOnUsbPower(core::Power& power, gpio_num_t key, int downLevel) noexcept;
 
 }  // namespace bn::hw

@@ -1,182 +1,135 @@
-# Device build: the ESP-IDF project for the firmware image, built for one
-# board at a time (BN_BOARD, below); device-specific code lives under hw/.
+# The ESP-IDF project for the firmware. It builds the firmware for one board
+# (BN_BOARD, below). docs/building.md explains the build and its switches.
 #
 #   idf.py -C app/firmware build
 #   tools/idf --board t5 build          (in app/firmware/build-t5)
 #
-# ESP-IDF components live under this directory (main, components/bn_hw). The
-# portable parts are the same plain CMake libraries the host build uses,
-# added below, outside any component, so they see no ESP-IDF include paths.
+# The ESP-IDF components are in this directory (main, components/bn_hw). This
+# file adds the portable parts outside any component, as the plain CMake
+# libraries that the host build also uses, so they get no ESP-IDF include
+# paths.
 cmake_minimum_required(VERSION 3.22)
 
 get_filename_component(BN_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 list(APPEND CMAKE_MODULE_PATH "${BN_ROOT}/cmake")
 
-# For checking crash reports on a device: a firmware that crashes on purpose.
+# A firmware that crashes on purpose, to check crash reports on a device
+# (main/crash_test.h).
 #
 #   tools/idf -DBN_CRASH_TEST=fault build flash     (back to normal: -DBN_CRASH_TEST=)
-#
-# It crashes in the named way ten seconds after starting, and does not crash
-# again on the start that follows a crash, so it cannot crash in a loop.
-# `hang` keeps the application's loop from starting another turn, and the
-# watchdog ends the firmware.
 set(BN_CRASH_TEST "" CACHE STRING
     "Crash on purpose after ten seconds: fault, abort, oom, stack or hang. Empty: never.")
 set_property(CACHE BN_CRASH_TEST PROPERTY STRINGS "" fault abort oom stack hang)
 
-# For checking, on a device, that the panel's two planes hold what the code
-# driving them believes (trials/pattern_viewer.h describes the check):
+# A firmware that checks that the panel's two image planes hold what
+# hw::PlanePanel expects (docs/panel-and-buttons.md). It reads both planes back
+# whenever the panel becomes idle after something has changed them.
 #
 #   tools/idf -DBN_PLANE_CHECK=ON build flash    (back to normal: -DBN_PLANE_CHECK=OFF)
-#
-# Such a firmware reads both planes back whenever the panel is idle after
-# something has changed them, which takes about a second each time.
 option(BN_PLANE_CHECK "Read the panel's planes back and check them whenever it comes to rest" OFF)
 
-# For checking, on a device, that the panel's controller accepts windows
-# narrower than whole rows, and for timing them (main/window_check.h
-# describes the check):
+# A firmware that checks at start that the panel's controller accepts windows
+# narrower than whole rows, and times them (main/window_check.h). The
+# application then starts as usual.
 #
 #   tools/idf -DBN_WINDOW_CHECK=ON build flash    (back to normal: -DBN_WINDOW_CHECK=OFF)
-#
-# Such a firmware writes and reads back both planes at start, for a few
-# seconds, and then starts as usual.
 option(BN_WINDOW_CHECK "Check at start that the panel takes windows narrower than whole rows" OFF)
 
-# For viewing, on a device, a picture shown in the panel's grays, and for
-# timing the gray pass (main/gray_check.h describes the check):
+# A firmware that shows a picture in the panel's grays at start, for a person to
+# inspect, and times the gray pass (main/gray_check.h). The application then
+# starts as usual.
 #
 #   tools/idf -DBN_GRAY_CHECK=ON build flash    (back to normal: -DBN_GRAY_CHECK=OFF)
-#
-# Such a firmware shows the picture in stages at start, for about two
-# minutes, and then starts as usual.
 option(BN_GRAY_CHECK "Show a picture in the panel's grays at start, in stages, and time the gray pass" OFF)
 
-# For reading and setting, from a computer, the clock that keeps the date
-# and the time of day (docs/wall-clock.md): a firmware that answers
-# tools/clock-check.py over USB at start, before the application. It goes
-# with any other switch.
+# A firmware that answers tools/clock-check.py over USB at start, before the
+# application, so that a computer can read and set the device's clock
+# (docs/wall-clock.md, The clock check).
 #
 #   tools/idf -DBN_CLOCK_CHECK=ON build flash
 option(BN_CLOCK_CHECK "Let a computer read and set the device's clock over USB at start" OFF)
 
-# For checking, on a device, that the SD card is reliable, and how fast it
-# is (checks/storage_check.h describes the check):
+# The next five switches each add a device check to the application, which runs
+# it at start and again at each press of the Power button. Use one at a time:
+# the build rejects any two of them.
+
+# Tests that the SD card is reliable, and times it (docs/storage.md, The storage
+# check). The check writes to the card.
 #
 #   tools/idf -DBN_STORAGE_CHECK=ON build flash    (back to normal: -DBN_STORAGE_CHECK=OFF)
-#
-# Such a firmware writes to the card at start, and again at each press of
-# the Power button. It can be combined with BN_PLANE_CHECK.
 option(BN_STORAGE_CHECK "Put the SD card through its paces at start and at each press of Power" OFF)
 
-# For checking, on a device, that books can be read from the card, and how
-# fast (checks/book_check.h describes the check):
+# Reads every EPUB in /books on the card from end to end, and times it
+# (docs/book-check.md). The check writes nothing to the card.
 #
 #   tools/idf -DBN_BOOK_CHECK=ON build flash    (back to normal: -DBN_BOOK_CHECK=OFF)
-#
-# Such a firmware reads every EPUB in /books from end to end at start, and
-# again at each press of the Power button. It writes nothing to the card.
-# It cannot be combined with BN_STORAGE_CHECK.
 option(BN_BOOK_CHECK "Read every book on the SD card at start and at each press of Power" OFF)
 
-# With BN_BOOK_CHECK, a check that takes seconds instead of minutes: it
-# opens each book, reads its package and its table of contents, and goes to
-# sixteen places in it, and it reads no book through.
+# Makes the book check take seconds instead of minutes. It reads only each
+# book's package, its table of contents, and a few places in the book.
 #
 #   tools/idf -DBN_BOOK_CHECK=ON -DBN_BOOK_CHECK_BRIEF=ON build flash
 option(BN_BOOK_CHECK_BRIEF "With BN_BOOK_CHECK: open every book and read none through" OFF)
 
-# For timing, on a device, the line breaker, the hyphenator and the
-# paragraph setter, and laying out the text on the card in lines
-# (checks/layout_check.h describes the check):
+# Times the line breaker, the hyphenator, and the paragraph setter, and lays out
+# the text in /layout/paragraphs.txt on the card in lines
+# (docs/layout-check.md). The check writes nothing to the card.
 #
 #   tools/idf -DBN_LAYOUT_CHECK=ON build flash    (back to normal: -DBN_LAYOUT_CHECK=OFF)
-#
-# Such a firmware runs the check at start, and again at each press of the
-# Power button. It reads /layout/paragraphs.txt, and /layout/hyphenation.bnhy
-# if that file exists (otherwise it uses the built-in table for American
-# English), and writes nothing to the card. It cannot be combined with
-# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_PAGES_CHECK or BN_IMPORT_CHECK.
 option(BN_LAYOUT_CHECK "Time the layout code, and set the text on the SD card, at start and at each press of Power" OFF)
 
-# For timing, on a device, the pages of books: the chapter pager lays out
-# every chapter of the bundles in /.biblionaut/bundles on the SD card in pages, in each
-# way that a person reading can arrive at a page (checks/pages_check.h
-# describes the check):
+# Lays out every chapter of the bundles in /.biblionaut/bundles on the card in
+# pages, in each way that a reader can reach a page, and times it
+# (docs/pages-check.md). The check writes nothing to the card, so make the
+# bundles on a computer first (bn-bundle).
 #
 #   tools/idf -DBN_PAGES_CHECK=ON build flash    (back to normal: -DBN_PAGES_CHECK=OFF)
-#
-# Such a firmware runs the check at start, and again at each press of the
-# Power button. A computer makes the bundles (bn-bundle), and the firmware
-# writes nothing to the card. It cannot be combined with BN_STORAGE_CHECK,
-# BN_BOOK_CHECK, BN_LAYOUT_CHECK or BN_IMPORT_CHECK.
 option(BN_PAGES_CHECK "Set the chapters of the bundles on the SD card in pages, and time them, at start and at each press of Power" OFF)
 
-# For importing, on a device, the books on its card: the check makes a
-# bundle of every EPUB under /books on the SD card, and imports, times and
-# reads back every chapter of it (checks/import_check.h describes the check):
+# Imports every chapter of every EPUB under /books on the card, times the
+# imports, and reads the chapters back (docs/import-check.md). The check writes
+# a bundle for each book to /imported on the card, or to the folder that
+# BN_IMPORT_CHECK_FOLDER names. The book viewer and the pages check look for
+# bundles in /.biblionaut/bundles.
 #
 #   tools/idf -DBN_IMPORT_CHECK=ON build flash    (back to normal: -DBN_IMPORT_CHECK=OFF)
-#
-# Such a firmware runs the check at start, and again at each press of the
-# Power button. It writes a bundle for each book to the card, in /imported
-# or in the folder that BN_IMPORT_CHECK_FOLDER names:
-# -DBN_IMPORT_CHECK_FOLDER=/.biblionaut/bundles puts them where the book
-# viewer and the pages check look for bundles. It cannot be combined with
-# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK or BN_PAGES_CHECK.
 option(BN_IMPORT_CHECK "Make a bundle of every book on the SD card and import its chapters, at start and at each press of Power" OFF)
 set(BN_IMPORT_CHECK_FOLDER "" CACHE STRING "With BN_IMPORT_CHECK: the folder of the SD card the bundles are made in, if not /imported")
 
-# A firmware that shows the SVG, PNG, JPEG and GIF files in /drawings on the
-# SD card in place of the test pattern. It draws a drawing with the SVG
-# renderer, and reads, scales and dithers a picture (trials/drawing_viewer.h
-# describes how):
+# The next three switches each add a viewer, which the application shows in
+# place of the test pattern. Use one at a time, and without the five checks
+# above: the build rejects any other combination.
+
+# Shows the SVG, PNG, JPEG, and GIF files in /drawings on the card, one at a time
+# (docs/drawing-viewer.md).
 #
 #   tools/idf -DBN_DRAWING_VIEWER=ON build flash    (back to normal: -DBN_DRAWING_VIEWER=OFF)
 #
-# Down and Up move from one file to the next. It writes one file to the
-# card, in Biblionaut's hidden folder (/.biblionaut/drawing-spool), which holds
-# what the current drawing draws. It cannot be combined with
-# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK or
-# BN_IMPORT_CHECK. With BN_DRAWING_TOUR as well, it shows every file twice
-# by itself, the second time from the cache of what it has shown, to time
-# them with nobody at the buttons:
+# With BN_DRAWING_TOUR, the viewer shows and times every file twice, without
+# button presses. The second time, it reads each from its cache on the card.
 #
 #   tools/idf -DBN_DRAWING_VIEWER=ON -DBN_DRAWING_TOUR=ON build flash
 option(BN_DRAWING_VIEWER "Show the SVG, PNG, JPEG and GIF files in /drawings on the SD card in place of the test pattern"
        OFF)
 option(BN_DRAWING_TOUR "With BN_DRAWING_VIEWER: go round the drawings twice by itself" OFF)
 
-# A firmware that shows a page of two sliders that set nothing, drawn in the
-# faces of the fonts image in the fonts partition, in place of the test
-# pattern, for trying the controls on a panel (trials/controls_viewer.h
-# describes how):
+# Shows a page of two sliders that change no setting, to try the controls on a
+# panel (docs/controls.md). The viewer draws with the faces of the fonts image in
+# the fonts partition, and does not use the card.
 #
 #   tools/idf -DBN_CONTROLS_VIEWER=ON build flash    (back to normal: -DBN_CONTROLS_VIEWER=OFF)
-#
-# Up and Right raise the marked slider, Down and Left lower it, and Confirm
-# marks the other; on a touch screen, a finger sets a slider where it
-# lands and slides. It does not use the card. It cannot be combined with
-# BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
-# BN_IMPORT_CHECK or BN_DRAWING_VIEWER.
 option(BN_CONTROLS_VIEWER "Show a page of sliders drawn in the fonts partition's faces, in place of the test pattern" OFF)
 
-# The firmware for reading books: it shows the books in /books on the SD
-# card. It draws reading glyphs from the built-in TrueType files and
-# uses the installed UI glyphs for menus and page chrome:
+# The firmware for reading books, which opens the EPUBs in /books on the card
+# (docs/book-viewer.md). The card must be writable, because the viewer stores
+# the imported books, the reader's places, and the settings in /.biblionaut.
+# The viewer draws book text from the TrueType files in the fonts partition, and
+# menus with the bitmaps there.
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON build flash    (back to normal: -DBN_BOOK_VIEWER=OFF)
 #
-# In a book, Down and Up turn the page, Right and Left go to the next and
-# the previous chapter, and Confirm opens the menu, where Back returns to
-# the list above or closes the menu. In the library, Down and Up move the
-# mark, and Confirm opens the marked book. It needs a card that it can write
-# to: it keeps what it makes of each book there, with the reader's places
-# and settings, in /.biblionaut (docs/book-viewer.md). It cannot be combined
-# with BN_STORAGE_CHECK, BN_BOOK_CHECK, BN_LAYOUT_CHECK, BN_PAGES_CHECK,
-# BN_IMPORT_CHECK, BN_DRAWING_VIEWER or BN_CONTROLS_VIEWER. With
-# BN_BOOK_TOUR as well, it shows some pages of each book on its own, to
-# time them with nobody at the buttons:
+# With BN_BOOK_TOUR, the viewer shows and times some pages of each book, without
+# button presses (docs/book-tour.md).
 #
 #   tools/idf -DBN_BOOK_VIEWER=ON -DBN_BOOK_TOUR=ON build flash
 option(BN_LIVE_FONTS "Read books on the card with the built-in TrueType files and separate reader data" OFF)
@@ -198,88 +151,84 @@ if(BN_BOOK_RESPONSIVENESS AND (NOT BN_BOOK_VIEWER OR BN_BOOK_TOUR OR NOT BN_TRAC
   message(FATAL_ERROR "Use BN_BOOK_RESPONSIVENESS with BN_BOOK_VIEWER=ON, BN_BOOK_TOUR=OFF and BN_TRACE_LEVEL=3.")
 endif()
 
-# The fonts image that `fonts-flash` writes to the fonts partition: a file
-# made by `fonts` for a book viewer or `raster-fonts` for a raster viewer
-# (docs/fonts.md).
+# The fonts image that `fonts-flash` writes to the fonts partition. The target
+# `fonts` makes one for the book viewer, and `raster-fonts` makes one for the
+# controls viewer (docs/fonts.md).
 #
 #   tools/idf -DBN_FONTS_IMAGE=/a/path/builtin/fonts.bin fonts-flash
 #
-# Flashing a firmware does not write the image: an image occupies megabytes,
-# and stays in the partition from one firmware to the next.
+# Flashing a firmware does not write the image, which takes megabytes and stays
+# in the partition from one firmware to the next.
 set(BN_FONT_CHECKSUMS "" CACHE FILEPATH "Reading font checksums from the host packer, empty for Noto")
 set(BN_FONTS_IMAGE "" CACHE FILEPATH "The fonts image that the target fonts-flash writes to the fonts partition")
 
-# For checking, on a device, the partition for fonts, and what reading it
-# costs (main/partition_check.h describes the check):
+# A firmware that checks the fonts partition at start, and times reading it
+# (main/partition_check.h).
 #
 #   tools/idf -DBN_PARTITION_CHECK=ON build flash    (back to normal: -DBN_PARTITION_CHECK=OFF)
 #
-# Flashing such a build fills the fonts partition with what the check
-# expects to find there (14 MB, about a minute over USB), in place of any
-# fonts image, which must be flashed again afterwards (fonts-flash).
+# Flashing such a build overwrites the whole fonts partition with the pattern
+# that the check expects. Flash the fonts image again afterward (fonts-flash).
 option(BN_PARTITION_CHECK "Fill the fonts partition with a pattern when flashing, and check it at start" OFF)
 
-# For finding out, on a device, what drawing glyphs from font files costs,
-# and what writing to flash costs while the firmware runs
-# (main/render_check.h describes the check):
+# A firmware that measures at start the cost of drawing glyphs from font files,
+# and of writing to flash while the firmware runs (docs/render-check.md).
 #
 #   tools/idf -DBN_RENDER_CHECK=ON "-DBN_RENDER_CHECK_FONTS=/a/Serif.ttf;/a/Sans.otf" build flash
 #
-# Flashing such a build writes the named font files to the start of the fonts
-# partition, in place of any fonts image, which must be flashed again
-# afterwards (fonts-flash). The check also writes to the last megabyte of
-# that partition.
+# Flashing such a build overwrites the start of the fonts partition with the
+# named font files, and the check writes to the partition's last megabyte. Flash
+# the fonts image again afterward (fonts-flash).
 option(BN_RENDER_CHECK "Draw glyphs from font files in the fonts partition, and write to it, at start" OFF)
 set(BN_RENDER_CHECK_FONTS "" CACHE STRING "The font files that the render check draws from, separated by semicolons")
-# What the check does, any of these (docs/render-check.md describes each):
-# check, the check of each font that `bn-font render-check` makes; sets, all,
-# list, spread and profile, the glyph trials; region, a face kept open with
-# FreeType's memory in one block of BN_RENDER_CHECK_REGION bytes; writes,
-# erasing and writing the last megabyte of the fonts partition. And the sizes
-# it draws at, in pixels.
+# The runs that the check makes (docs/render-check.md describes each):
+#   check    the check of each font that `bn-font render-check` makes
+#   sets, all, list, spread, profile    the glyph trials
+#   region   drawing from a face that stays open, with FreeType's memory in one
+#            block of BN_RENDER_CHECK_REGION bytes
+#   writes   erasing and writing the last megabyte of the fonts partition
+# The sizes that it draws at are in pixels.
 #
 #   tools/idf -DBN_RENDER_CHECK=ON "-DBN_RENDER_CHECK_RUNS=sets;profile" "-DBN_RENDER_CHECK_SIZES=30" ... build
 set(BN_RENDER_CHECK_RUNS "check;writes" CACHE STRING "What the render check does, separated by semicolons")
 set(BN_RENDER_CHECK_SIZES "22;30;38" CACHE STRING "The sizes that the render check draws at, in pixels")
 set(BN_RENDER_CHECK_REGION "112640" CACHE STRING "The bytes of the block that the render check's region run gives FreeType")
-# The bytes of stack that FreeType's rasterizer works in, in a render check:
-# empty for FreeType's own 16384 (third_party/freetype/device.cmake).
+# The bytes of stack that FreeType's rasterizer uses in a render check. Empty
+# selects FreeType's own 16384 (third_party/freetype/device.cmake).
 set(BN_FREETYPE_RENDER_POOL "" CACHE STRING "The bytes of stack that FreeType's rasterizer works in; empty for FreeType's own")
-# A render check can run some of its code from RAM, which shows how much of a
-# step's time is the processor fetching that code from flash. The first
-# option places the stem alignment there. The second names source files
-# of FreeType, each by its name without ".c": "autofit" is the hinter,
-# "ftbase" the arithmetic and the outline functions, "smooth" the rasterizer.
-# The RAM comes out of the heap.
+# A render check can run some of its code from RAM, to show how much of a step's
+# time the processor spends fetching that code from flash. The heap shrinks by
+# the size of the code. The first option moves the stem alignment. The second
+# moves source files of FreeType, each named without ".c": "autofit" is the
+# hinter, "ftbase" has the arithmetic and the outline functions, and "smooth" is
+# the rasterizer.
 #
 #   tools/idf -DBN_RENDER_CHECK_STEMS_IN_RAM=ON "-DBN_RENDER_CHECK_FREETYPE_IN_RAM=autofit;ftbase" build
 option(BN_RENDER_CHECK_STEMS_IN_RAM "Run the render check's stem alignment from RAM" OFF)
 set(BN_RENDER_CHECK_FREETYPE_IN_RAM "" CACHE STRING "FreeType source files that the render check runs from RAM")
-# The same for single functions of FreeType, each as its source file's name
-# and its own, "autofit:af_latin_hints_apply".
+# Moves single functions of FreeType to RAM. Write each as its source file's name
+# and its own name: "autofit:af_latin_hints_apply".
 set(BN_RENDER_CHECK_FUNCTIONS_IN_RAM "" CACHE STRING "Functions of FreeType that the render check runs from RAM")
 
-# For finding out, on a device, what its battery is used for
-# (checks/power_check.h describes the record): a firmware that keeps a
-# record on the SD card, in /biblionaut-power, and spends its idle time in
-# the named way. `awake` is the firmware as it normally is; `light` sleeps
-# between turns of its loop; `clock` lowers its clock instead.
+# A firmware that records the battery on the card, in /biblionaut-power, while it
+# spends its idle time in one mode (docs/power.md, Keeping a record of the
+# battery). `awake` keeps the chip awake at full speed, `light` lets it sleep
+# between turns of the loop, and `clock` lowers its clock instead. A board's
+# power port may refuse `light` or `clock`.
 #
 #   tools/idf -B "$PWD/build/fw-power-light" -DSDKCONFIG="$PWD/build/fw-power-light/sdkconfig" \
 #     -DBN_POWER_CHECK=light build flash
 #
 # A build directory keeps the switches it was configured with, so build each
-# kind in its own directory, as above, and leave the ordinary firmware's
-# directory alone. A board's power port may refuse `light` or `clock`
-# (docs/power.md).
+# mode in its own directory, as above.
 #
-# The check switches the device off when the battery has read under
-# BN_POWER_CHECK_STOP_MV millivolts for three minutes in a row. With
-# BN_POWER_CHECK_TURN_S, it alternates 15 minutes with no page turns and 15
-# minutes with the test pattern's page turned every that many seconds.
-# With BN_POWER_CHECK_BUSY, which needs `awake`, a run that measures the
-# battery takes less time (docs/battery-calibration.md): on the battery, it
-# keeps the processor busy for 25 of every 30 minutes.
+# The check writes a line a minute, and switches the device off after three lines
+# in a row with a battery voltage under BN_POWER_CHECK_STOP_MV millivolts. With
+# BN_POWER_CHECK_TURN_S, it alternates 15 minutes without page turns and 15
+# minutes with a page turned every BN_POWER_CHECK_TURN_S seconds.
+# With BN_POWER_CHECK_BUSY, which needs `awake`, it keeps the processor busy most
+# of the time on the battery, so that a measurement of the battery takes less
+# time (docs/battery-calibration.md).
 set(BN_POWER_CHECK "" CACHE STRING
     "Keep a record of the battery on the SD card, spending idle time as named: awake, light or clock. Empty: no.")
 set_property(CACHE BN_POWER_CHECK PROPERTY STRINGS "" awake light clock)
@@ -289,20 +238,20 @@ set(BN_POWER_CHECK_TURN_S "0" CACHE STRING
     "With BN_POWER_CHECK: seconds between page turns in every other 15 minutes. 0: no page turns.")
 option(BN_POWER_CHECK_BUSY "With BN_POWER_CHECK=awake: keep the processor busy for 25 of every 30 minutes on the battery" OFF)
 
-# The board the firmware is built for, which chooses the chip and the
+# The board that the firmware is built for. It selects the chip and the
 # hardware layer's code (app/firmware/components/bn_hw):
 #
-#   xteink  the Xteink X4 and X3: one image for both, which detects at start
-#           which device it is in (an ESP32-C3). The default.
+#   xteink  the Xteink X4 and X3 (an ESP32-C3): one image for both, which
+#           detects its device at start. The default.
 #   t5      LilyGo's T5 S3 Pro Lite (an ESP32-S3).
 #   papers3 M5Stack's PaperS3 (an ESP32-S3).
 #   metalio4plus  Metalio's E-Ink 4 Plus (an ESP32-S31).
 #   eegoreada4  Eegoread's A4 and A4 Lite: one image for both (an ESP32-S3).
 #   metalio4  Metalio's E-Ink 4 (an ESP32-S3).
 #
-# A board other than xteink is built in its own directory and keeps its
-# ESP-IDF settings there (tools/idf --board NAME does both), because ESP-IDF
-# keeps one chip's settings in a build and rejects another chip's.
+# Build every board other than xteink in its own directory, with its ESP-IDF
+# settings there (tools/idf --board NAME does both), because a build directory
+# holds one chip's settings and ESP-IDF rejects another chip's.
 set(BN_BOARD "xteink" CACHE STRING
     "The board the firmware is built for: xteink (the X4 and the X3), t5, papers3, metalio4plus, eegoreada4 or metalio4")
 set_property(CACHE BN_BOARD PROPERTY STRINGS xteink t5 papers3 metalio4plus eegoreada4 metalio4)
@@ -324,31 +273,30 @@ if(NOT BN_BOARD STREQUAL "xteink" AND NOT SDKCONFIG)
   set(SDKCONFIG "${CMAKE_BINARY_DIR}/sdkconfig")
 endif()
 
-# The T5's first light: at start, before the application, it brings up the
-# panel's voltages, then frames, then test pictures, one step at a time,
-# each on a press of the user key (docs/t5.md, First light). It switches on
-# the panel's high voltages: flash it only with its owner watching.
-#
-# BN_T5_VCOM_MV is the panel's VCOM, in millivolts below 0. Its default is
-# the value that the power chip measured on the panel of the T5 this code
-# was written on (first light's step 2). A panel's own value is printed on
-# its flex, which is inside the case, and LilyGo's code for the board uses
-# 1600. A build keeps the value it was first configured with, so a change to
-# the default reaches a build directory only if -DBN_T5_VCOM_MV is given or
-# the directory is made afresh.
+# The T5's first light: before the application starts, the firmware switches on
+# the panel's voltages, then drives frames, and then shows test pictures. Each
+# step waits for a press of the user key (docs/t5.md, First light). It switches
+# on the panel's high voltages: flash it only while the device's owner is
+# watching.
 #
 #   tools/idf --board t5 -DBN_T5_FIRST_LIGHT=ON build
+#
+# BN_T5_VCOM_MV (below) is the panel's VCOM, in millivolts below 0. Its default
+# is the value that the power chip of one T5 measured on its own panel (step 2 of
+# first light). LilyGo's code for the board uses 1600, and each panel's own value
+# is printed on its flex, inside the case. A build directory keeps the value it
+# was first configured with. To use a new default, pass -DBN_T5_VCOM_MV or make
+# a new directory.
 option(BN_T5_FIRST_LIGHT "T5: first light on the panel, a step at a time, at start" OFF)
-# The T5's display driver (docs/t5.md, The panel): without it, the T5's
-# panel acts as a controller that is not there, and nothing drives it. It
-# switches on the panel's high voltages at every refresh: flash it only with
-# its owner watching, until the owner decides otherwise.
+# The T5's display driver (docs/t5.md, The panel). Without it, the panel's
+# controller behaves as if it were absent, and nothing drives the panel. The
+# driver switches on the panel's high voltages at every refresh: flash it only
+# while the device's owner is watching.
 #
 #   tools/idf --board t5 -DBN_T5_PANEL=ON build
 option(BN_T5_PANEL "T5: drive the panel, as the display" OFF)
-# The T5's front light at start, a percentage of its full current: 0, the
-# default, is off. Holding the key below the panel toggles the light at
-# its last nonzero level (docs/t5.md, The light).
+# The level of the T5's front light at start, as a percentage of its full
+# current. At 0, the default, the light is off (docs/t5.md, The light).
 #
 #   tools/idf --board t5 -DBN_T5_LIGHT=2 build
 set(BN_T5_LIGHT "0" CACHE STRING "T5: the front light at start, a percentage of its full current")
@@ -362,48 +310,45 @@ endif()
 if(BN_T5_PANEL AND NOT BN_BOARD STREQUAL "t5")
   message(FATAL_ERROR "BN_T5_PANEL is for the T5 (BN_BOARD=t5) alone")
 endif()
-# The PaperS3's display driver (docs/papers3.md): without it, the PaperS3's
-# panel acts as a controller that is not there, and the board holds the
-# panel's power off. It switches on the panel's high voltages at every
-# refresh: flash it only with its owner watching, until the owner decides
-# otherwise.
+# The PaperS3's display driver (docs/papers3.md). Without it, the panel's
+# controller behaves as if it were absent, and the board holds the panel's power
+# off. The driver switches on the panel's high voltages at every refresh: flash
+# it only while the device's owner is watching.
 #
 #   tools/idf --board papers3 -DBN_PAPERS3_PANEL=ON build
 option(BN_PAPERS3_PANEL "PaperS3: drive the panel, as the display" OFF)
 if(BN_PAPERS3_PANEL AND NOT BN_BOARD STREQUAL "papers3")
   message(FATAL_ERROR "BN_PAPERS3_PANEL is for the PaperS3 (BN_BOARD=papers3) alone")
 endif()
-# The Metalio E-Ink 4 Plus's display driver (docs/metalio4plus.md): without
-# it, the panel acts as a controller that is not there, and the board keeps
-# the TPS65185 asleep. It wakes the TPS65185 and brings the panel's high
-# voltages up at every refresh: flash it only with its owner watching, until
-# the owner decides otherwise.
+# The Metalio E-Ink 4 Plus's display driver (docs/metalio4plus.md). Without it,
+# the panel's controller behaves as if it were absent, and the board keeps the
+# TPS65185 asleep. The driver wakes the TPS65185 and switches on the panel's high
+# voltages at every refresh: flash it only while the device's owner is watching.
 #
 #   tools/idf --board metalio4plus -DBN_METALIO4PLUS_PANEL=ON build
 option(BN_METALIO4PLUS_PANEL "Metalio E-Ink 4 Plus: drive the panel, as the display" OFF)
 if(BN_METALIO4PLUS_PANEL AND NOT BN_BOARD STREQUAL "metalio4plus")
   message(FATAL_ERROR "BN_METALIO4PLUS_PANEL is for the Metalio E-Ink 4 Plus (BN_BOARD=metalio4plus) alone")
 endif()
-# Whether the device has a front light. Metalio sells the E-Ink 4 Plus with one
-# and without, and the firmware cannot tell which it runs on
-# (docs/metalio4plus.md, The front light). For a device without one:
+# Whether the device has a front light. Metalio sells the E-Ink 4 Plus with and
+# without one, and the firmware cannot detect it (docs/metalio4plus.md, The front
+# light). For a device without one:
 #
 #   tools/idf --board metalio4plus -DBN_METALIO4PLUS_LIGHT=OFF build
 option(BN_METALIO4PLUS_LIGHT "Metalio E-Ink 4 Plus: the device has a front light" ON)
 if(NOT BN_METALIO4PLUS_LIGHT AND NOT BN_BOARD STREQUAL "metalio4plus")
   message(FATAL_ERROR "BN_METALIO4PLUS_LIGHT is for the Metalio E-Ink 4 Plus (BN_BOARD=metalio4plus) alone")
 endif()
-# The measurement of that panel's VCOM (docs/metalio4plus.md, Measuring
-# VCOM): at start, before the application, once a volume key is pressed. It
-# switches on the panel's high voltages: flash it only with its owner
-# watching.
+# The measurement of that panel's VCOM (docs/metalio4plus.md, Measuring VCOM).
+# Before the application starts, the firmware waits for a press of a volume key,
+# and then measures. It switches on the panel's high voltages: flash it only
+# while the device's owner is watching.
 #
 #   tools/idf --board metalio4plus -DBN_METALIO4PLUS_MEASURE_VCOM=ON build
 #
 # BN_METALIO4PLUS_VCOM_MV is the VCOM that the display driver sets, in
-# millivolts below 0. Its default is the maker's value. As with
-# BN_T5_VCOM_MV, a build directory keeps the value it was first configured
-# with.
+# millivolts below 0. Its default is the maker's value. A build directory keeps
+# the value it was first configured with.
 option(BN_METALIO4PLUS_MEASURE_VCOM "Metalio E-Ink 4 Plus: measure the panel's VCOM at start" OFF)
 if(BN_METALIO4PLUS_MEASURE_VCOM AND NOT BN_BOARD STREQUAL "metalio4plus")
   message(FATAL_ERROR "BN_METALIO4PLUS_MEASURE_VCOM is for the Metalio E-Ink 4 Plus (BN_BOARD=metalio4plus) alone")
@@ -439,21 +384,20 @@ if(BN_PICTURE_JOB_CHECK AND (BN_BOOK_VIEWER OR BN_IMPORT_CHECK OR BN_PARAGRAPH_C
   message(FATAL_ERROR "BN_PICTURE_JOB_CHECK is a standalone check. Use a separate build directory.")
 endif()
 
-# The settings: those for every chip, then power management's. The book viewer
-# lets every device but the X3 sleep lightly while it waits for a press or a
-# touch, and every firmware has the settings, not only the book viewer's, so
-# that one build directory serves all of a board's firmwares. After each file
-# it is given, ESP-IDF reads the chip's own settings from the file of the same
-# name with the chip's name appended, such as sdkconfig.defaults.esp32s3, where
-# one exists.
+# ESP-IDF's settings for every chip, and then those of its power management.
+# Every firmware has the power management, although only the book viewer and the
+# power check use it, so that all of a board's firmwares can share one build
+# directory. After each of these files, ESP-IDF also reads the file with the same
+# name and the chip's name appended, such as sdkconfig.defaults.esp32s3, if it
+# exists.
 set(SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults" "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.power")
 
 if(BN_PICTURE_JOB_CHECK OR BN_IMPORT_JOB_CHECK)
   list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.jobs")
 endif()
 
-# Build only what main needs (directly or indirectly), not every ESP-IDF
-# component. Keeps WiFi, TLS and the rest out of the build entirely.
+# Build only main and the components it requires, directly or indirectly. This
+# keeps WiFi, TLS, and the rest of ESP-IDF out of the build.
 set(COMPONENTS main)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
@@ -467,10 +411,12 @@ if(BN_GLYPH_TRIAL)
 elseif(BN_RUNTIME_BOOK)
   message(FATAL_ERROR "BN_RUNTIME_BOOK is reserved for BN_GLYPH_TRIAL.")
 endif()
-# Ordinary readers shape text and select book fonts. Keep the isolated
-# font comparisons on their original built-in faces.
-# Drop the old opt-in from existing builds so the size check sees the same
-# switches as a fresh viewer build.
+# The book viewer shapes text and uses the fonts embedded in a book, except in
+# the two builds that compare or try the built-in faces.
+#
+# An older build directory may still have the switch BN_BOOK_SHAPING in its
+# cache. Remove it, so that tools/check-firmware-size.py finds the same switches
+# there as in a new directory.
 unset(BN_BOOK_SHAPING CACHE)
 set(bn_book_shaping OFF)
 if(BN_BOOK_VIEWER AND NOT BN_GLYPH_TRIAL AND NOT BN_LIVE_FONTS)
@@ -489,15 +435,15 @@ endif()
 project(biblionaut)
 include(fatfs.cmake)
 
-# ESP-IDF made this build's settings (sdkconfig) from the defaults the first
-# time it built here, and keeps them: it ignores a change to the defaults, or
-# a different version of ESP-IDF, until the file is deleted. So the build
-# stops when the settings differ from what the defaults specify.
+# ESP-IDF writes this build's settings (sdkconfig) from the defaults on the first
+# build, and then keeps them. It ignores a later change to the defaults, or to
+# its own version, until someone deletes the file. So this check stops the build
+# if the settings differ from the defaults.
 idf_build_get_property(bn_python PYTHON)
 idf_build_get_property(bn_sdkconfig SDKCONFIG)
 idf_build_get_property(bn_sdkconfig_defaults_given SDKCONFIG_DEFAULTS)
-# Every file of settings, in the order ESP-IDF reads them: each one given,
-# then the chip's own beside it.
+# Every file of settings, in the order in which ESP-IDF reads them: each file
+# given, followed by the chip's own file beside it.
 set(bn_sdkconfig_defaults "")
 foreach(bn_defaults IN LISTS bn_sdkconfig_defaults_given)
   list(APPEND bn_sdkconfig_defaults "${bn_defaults}")
@@ -515,13 +461,13 @@ if(NOT bn_sdkconfig_result EQUAL 0)
 endif()
 
 # The portable parts get ESP-IDF's code generation flags (optimization level,
-# section flags, libc selection) but none of its include directories.
+# section flags, and libc selection) but none of its include directories.
 idf_build_get_property(bn_idf_compile_options COMPILE_OPTIONS GENERATOR_EXPRESSION)
 idf_build_get_property(bn_idf_cxx_compile_options CXX_COMPILE_OPTIONS GENERATOR_EXPRESSION)
 idf_build_get_property(bn_idf_c_compile_options C_COMPILE_OPTIONS GENERATOR_EXPRESSION)
 add_compile_options("${bn_idf_compile_options}")
 add_cxx_compile_options("${bn_idf_cxx_compile_options}")
-# For the one thing among them that is C: expat (third_party/expat).
+# These are for expat (third_party/expat), the only C code among the parts.
 add_c_compile_options("${bn_idf_c_compile_options}")
 
 # ESP-IDF's flags already include -Werror (with a few exceptions), so the
@@ -531,18 +477,17 @@ include(BnVersion)
 include(BnOptions)
 include(BnParts)
 
-# The device hardware layer is an ESP-IDF component; this gives it the name
-# that the parts link against.
+# The hardware layer is an ESP-IDF component. This target gives it the name that
+# it has in the host build.
 add_library(bn_hw INTERFACE)
 target_link_libraries(bn_hw INTERFACE idf::bn_hw)
 
-# bn-hyphen generates the table of American English's hyphenation patterns
-# during the build (third_party/hyph-en-us). bn-hyphen is a program for the
-# computer doing the build, not for the device, so this file compiles it a
-# second time with that computer's own C and C++ compilers. The host build's
-# CMake files do this, in a separate build that makes bn-hyphen and nothing
-# else, under this build's directory. That build uses the files this build
-# downloads, and downloads nothing itself.
+# The build runs bn-hyphen to generate the table of hyphenation patterns for
+# American English (third_party/hyph-en-us). bn-hyphen runs on the computer, not
+# on the device, so a separate build in this build's directory compiles it with
+# the computer's own C and C++ compilers (bn_host_tools, below). That build uses
+# the host build's CMake files and the files that this build downloads, and
+# downloads nothing itself.
 set(bn_host_tools "${CMAKE_BINARY_DIR}/host-tools")
 set(BN_HYPHEN "${bn_host_tools}/tools/hyphen/bn-hyphen")
 set(BN_HYPHEN_DEPENDS bn_host_tools)
@@ -552,7 +497,8 @@ if(BN_PARAGRAPH_CHECK AND (NOT BN_BOARD STREQUAL "xteink" OR NOT EXISTS "${BN_PA
                            BN_GLYPH_TRIAL OR BN_PARTITION_CHECK OR BN_RENDER_CHECK OR BN_BOOK_VIEWER))
   message(FATAL_ERROR "BN_PARAGRAPH_CHECK needs a host paragraph.bin and a standalone X4 build.")
 endif()
-# The check replaces app_main.cpp, which runs these, so they would do nothing.
+# The paragraph check replaces app_main.cpp, which runs all of these, so they
+# would have no effect.
 if(BN_PARAGRAPH_CHECK)
   foreach(bn_other IN ITEMS BN_CRASH_TEST BN_PLANE_CHECK BN_WINDOW_CHECK BN_GRAY_CHECK BN_STORAGE_CHECK BN_BOOK_CHECK
                             BN_LAYOUT_CHECK BN_PAGES_CHECK BN_IMPORT_CHECK BN_DRAWING_VIEWER
@@ -584,8 +530,9 @@ if(BN_RENDER_CHECK OR BN_BOOK_VIEWER OR BN_PARAGRAPH_CHECK OR BN_SHAPING_CHECK)
   # after FreeType so the linker can resolve __wrap_longjmp.
   target_link_libraries(bn_freetype_device INTERFACE "$<LINK_ONLY:idf::esp_rom>")
 endif()
-# The render benchmark needs its outline code in the main IDF component
-# so linker fragments can place it in RAM. It builds those files there.
+# The render check does not use the library bn_fonts. It compiles the sources that
+# it needs in the main component, where a linker fragment can place their code in
+# RAM.
 if(BN_BOOK_VIEWER OR BN_PARAGRAPH_CHECK OR BN_SHAPING_CHECK)
   set(BN_FONT_FREETYPE bn_freetype_device)
   if(CONFIG_SPIRAM)
@@ -598,8 +545,8 @@ endif()
 
 include(ExternalProject)
 include(FetchContent)
-# Nothing is installed from that build; this only stops CMake from asking
-# where the installed files would go.
+# That build installs nothing. Setting the policy only prevents CMake's warning
+# about the place for installed files.
 if(POLICY CMP0225)
   cmake_policy(SET CMP0225 NEW)
 endif()
@@ -612,15 +559,14 @@ ExternalProject_Add(bn_host_tools
              "-DFETCHCONTENT_SOURCE_DIR_EXPAT=${bn_expat_source}" "-DBN_HYPH_EN_US_DIR=${BN_HYPH_EN_US_DIR}"
              "-DBN_DOWNLOADS=${BN_DOWNLOADS}"
   BUILD_COMMAND ${CMAKE_COMMAND} --build "${bn_host_tools}" --target bn-hyphen
-  # Built every time, so that a change to bn-hyphen's sources takes effect.
-  # When nothing has changed, the build takes a moment.
+  # Run this build every time, so that a change to bn-hyphen's sources takes
+  # effect. It takes a moment if nothing has changed.
   BUILD_ALWAYS ON
   BUILD_BYPRODUCTS "${BN_HYPHEN}"
   INSTALL_COMMAND "")
 
-# The partition check's pattern for the fonts partition, generated at the
-# size that the partition table assigns it. `flash` writes it to the
-# partition along with everything else.
+# The partition check's pattern, as large as the partition table makes the fonts
+# partition. `flash` writes the pattern to the partition along with the firmware.
 if(BN_PARTITION_CHECK)
   idf_build_get_property(bn_python PYTHON)
   partition_table_get_partition_info(bn_fonts_size "--partition-name fonts" "size")
@@ -636,9 +582,9 @@ if(BN_PARTITION_CHECK)
   add_dependencies(flash bn_fonts_pattern)
 endif()
 
-# The render check's fonts, packed as the check reads them from the start of
-# the fonts partition. `flash` writes them to the partition along with
-# everything else.
+# The render check's fonts, packed in the form in which the check reads them from
+# the start of the fonts partition. `flash` writes them to the partition along
+# with the firmware.
 if(BN_RENDER_CHECK)
   if(NOT BN_BOARD STREQUAL "xteink")
     message(FATAL_ERROR "BN_RENDER_CHECK reads the cache counters and the interrupted address of the X4's and the "
@@ -672,10 +618,9 @@ if(BN_RENDER_CHECK)
   add_dependencies(flash bn_render_fonts)
 endif()
 
-# `fonts-flash`: writes the fonts image to the fonts partition, and nothing
-# else. It flashes a copy made when the target is built, so that the build
-# rejects an image too large for the partition, instead of the problem
-# showing up on the device.
+# `fonts-flash` writes only the fonts image, to the fonts partition. It flashes a
+# copy that fonts_image.cmake makes during the build, so that the build rejects
+# an image that does not fit the partition or the firmware.
 if(BN_FONTS_IMAGE)
   if(NOT EXISTS "${BN_FONTS_IMAGE}")
     message(FATAL_ERROR "BN_FONTS_IMAGE: there is no file ${BN_FONTS_IMAGE}")
@@ -703,11 +648,13 @@ if(BN_FONTS_IMAGE)
   esptool_py_flash_to_partition(fonts-flash fonts "${bn_fonts_image}")
   add_dependencies(fonts-flash bn_fonts_image)
   if(BN_BOOK_VIEWER)
-    # Check the selected pair before either flash action can reset the board.
+    # Check that the firmware and the fonts image match before either target
+    # resets the board.
     add_dependencies(flash bn_fonts_image)
     add_dependencies(app-flash bn_fonts_image)
 
-    # Install a changed pair in one reset on an existing reader.
+    # `reader-flash` writes the firmware and the fonts image with one reset, on a
+    # device that already has the bootloader and the partition table.
     idf_build_get_property(bn_app_bin PROJECT_BIN)
     esptool_py_custom_target(reader-flash reader "app;bn_fonts_image")
     esptool_py_flash_to_partition(reader-flash factory "${CMAKE_BINARY_DIR}/${bn_app_bin}")
@@ -715,9 +662,9 @@ if(BN_FONTS_IMAGE)
   endif()
 endif()
 
-# Keep a copy of every firmware's ELF file, named by its SHA-256. A crash
-# report carries the start of that hash, so tools/bn-symbolize can find the
-# exact build a report came from, however many builds ago it was flashed.
+# Keep a copy of every firmware's ELF file, named by its SHA-256. A crash report
+# has the start of that hash, so tools/bn-symbolize can find the build that the
+# report came from, even after later builds.
 idf_build_get_property(bn_elf EXECUTABLE)
 idf_build_get_property(bn_python PYTHON)
 add_custom_command(TARGET ${bn_elf} POST_BUILD
@@ -725,10 +672,10 @@ add_custom_command(TARGET ${bn_elf} POST_BUILD
           "${BN_VERSION_STRING}"
   VERBATIM)
 
-# biblionaut-notices.txt, beside the firmware: the copyright notices and the
-# license texts of what the firmware and its bootloader hold, which have to go
-# with a firmware that is given to anyone. The script reads both programs'
-# linker maps, and fails the build if a linked file has no notice.
+# The script writes biblionaut-notices.txt beside the firmware: the copyright
+# notices and license texts of everything in the firmware and its bootloader.
+# Anyone who distributes the firmware must include the file. The script reads
+# both programs' linker maps, and fails the build if a linked file has no notice.
 idf_build_get_property(bn_build_dir BUILD_DIR)
 set(bn_notices "${bn_build_dir}/biblionaut-notices.txt")
 file(GLOB bn_licenses CONFIGURE_DEPENDS "${BN_ROOT}/third_party/licenses/*.txt")
@@ -741,8 +688,8 @@ add_custom_command(
   VERBATIM)
 add_custom_target(bn_notices ALL DEPENDS "${bn_notices}")
 
-# The portable parts use the C and C++ runtime libraries. Declaring that, for
+# The portable parts use the C and C++ runtime libraries. This declaration, for
 # linking only, puts the parts ahead of those libraries on the link line.
-# Left undeclared they come last, and a library function that only they call
-# is not found.
+# Without it the parts come last, and the linker does not find a library function
+# that only they call.
 target_link_libraries(bn_core INTERFACE "$<LINK_ONLY:idf::cxx>" "$<LINK_ONLY:idf::esp_libc>")

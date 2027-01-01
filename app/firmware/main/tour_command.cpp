@@ -23,8 +23,8 @@ bool RunTourCommand() noexcept {
   if (hw::WhyStarted() != core::StartCause::kHost) {
     return false;
   }
-  // SystemSerial installs the USB driver. ROM output is safe here, before
-  // the application starts sending frames. No receiver runs during a tour.
+  // SystemSerial() installs the USB driver. ROM output is still safe here, because
+  // the application has not started to send frames.
   (void)hw::SystemSerial();
   if (!usb_serial_jtag_is_driver_installed()) {
     return false;

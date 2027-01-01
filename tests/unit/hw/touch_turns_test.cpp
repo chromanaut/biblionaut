@@ -29,7 +29,8 @@ using bn::hw::TouchReport;
 using bn::hw::TouchTrail;
 
 TEST(TouchTurns, ReadsAFreshReportsFirstPointLowByteFirst) {
-  // Fresh, one point, track 0, x 0x0123, y 0x0345, size and a reserved byte.
+  // A new report with one point: track 0, x 0x0123, y 0x0345, the size, and a
+  // reserved byte.
   const std::array<std::uint8_t, 9> bytes = {0x81, 0x00, 0x23, 0x01, 0x45, 0x03, 0x10, 0x00, 0x00};
   const TouchReport report = ParseTouchReport(bytes);
   EXPECT_TRUE(report.fresh);
@@ -64,7 +65,7 @@ TEST(TouchTurns, ReadsAReportNotYetReadyOrTooShortAsNotFresh) {
 }
 
 TEST(TouchTurns, PlacesAPointOnThePageAsReadWhicheverWayThePanelLies) {
-  // A point a quarter along the panel's x and three quarters along its y.
+  // The point is at a quarter of the panel's x and at three quarters of its y.
   const TouchFrame straight{.xMax = 400, .yMax = 800};
   EXPECT_EQ(PlaceOnPage(100, 600, straight).across, 250);
   EXPECT_EQ(PlaceOnPage(100, 600, straight).down, 750);
@@ -93,8 +94,8 @@ TEST(T5Touch, SendsTheMenuTapOnlyOnReleaseBeforeAHold) {
   EXPECT_FALSE(touch.Read({}, {}, 5'000));
   EXPECT_FALSE(touch.Read(key, {}, 200'000));
   EXPECT_FALSE(touch.Read({}, {}, bn::core::kHoldUs - 2));
-  // The controller reports the release once. It settles after the hold's
-  // time, and still counts from when it came.
+  // The controller reports the release once. The release settles only after the
+  // hold's time, but its own time is that of the report.
   constexpr auto kReleased = bn::core::kHoldUs - 1;
   EXPECT_FALSE(touch.Read(up, {}, kReleased));
   const InputEvent tap = touch.Read({}, {}, kReleased + TouchContact::kLiftUs).value_or(InputEvent{});
@@ -119,7 +120,8 @@ TEST(T5Touch, SendsOneHoldAndNoTapEvenWhenTheKeyStaysDown) {
   EXPECT_FALSE(touch.Read(up, {}, 4 * kHold));
   EXPECT_FALSE(touch.Read({}, {}, (4 * kHold) + TouchContact::kLiftUs));
   EXPECT_FALSE(touch.Read(key, {}, 5 * kHold));
-  // A hold counts even if nothing was read between the press and the release.
+  // A hold counts even if there was no reading between the press and the
+  // release.
   EXPECT_FALSE(touch.Read(up, {}, 6 * kHold));
   EXPECT_EQ(touch.Read({}, {}, (6 * kHold) + TouchContact::kLiftUs).value_or(InputEvent{}).kind,
             InputEventKind::kBezelHold);
@@ -140,7 +142,7 @@ TEST(T5Touch, SendsTheHoldBeforeTheReleaseWhenTheControllerReportsOnlyThePress) 
   EXPECT_FALSE(touch.Read({}, {}, 2 * kHold));
   EXPECT_FALSE(touch.Read(up, {}, 3 * kHold));
   EXPECT_FALSE(touch.Read({}, {}, (3 * kHold) + TouchContact::kLiftUs));
-  // The next press is a gesture of its own.
+  // The next press is a separate gesture.
   EXPECT_FALSE(touch.Read(key, {}, 4 * kHold));
   EXPECT_FALSE(touch.Read(up, {}, (4 * kHold) + 100'000));
   EXPECT_EQ(touch.Read({}, {}, (4 * kHold) + 100'000 + TouchContact::kLiftUs).value_or(InputEvent{}).kind,
@@ -193,7 +195,7 @@ TEST(T5Touch, FollowsAFingerThroughAMissedScanAndLiftsWhereItWasLastSeen) {
   EXPECT_EQ(lift.kind, InputEventKind::kTouchLift);
   EXPECT_EQ(lift.timeUs, 30'000u);
   EXPECT_EQ(lift.across, 250);
-  // With no report at all, a finger counts as lifted later.
+  // Without any report, the finger counts as lifted only after kLostUs.
   EXPECT_TRUE(touch.Read(point, frame, 100'000));
   EXPECT_FALSE(touch.Read({}, frame, 100'000 + TouchContact::kLostUs));
   EXPECT_EQ(touch.Read({}, frame, 100'001 + TouchContact::kLostUs).value_or(InputEvent{}).kind,
@@ -232,7 +234,8 @@ TEST(T5Touch, IgnoresThePageAndTheKeyUntilTheApplicationTakesTouches) {
     EXPECT_FALSE(touch.Read(held, frame, 0));
     EXPECT_FALSE(touch.Read(up, frame, 10'000));
     EXPECT_FALSE(touch.Read({}, frame, 50'000));
-    // Down again, and still down as the application begins to take touches.
+    // The finger is down again, and stays down when the application begins to
+    // take touches.
     EXPECT_FALSE(touch.Read(held, frame, 60'000));
     gate.Open();
     EXPECT_FALSE(touch.Read(held, frame, 60'000 + bn::core::kHoldUs));
@@ -259,7 +262,7 @@ TEST(DebouncedMenuKey, IgnoresStartupAndBounceAndTapsOnlyOnShortRelease) {
 
   EXPECT_FALSE(menu.Read(true, 800'000));
   EXPECT_FALSE(menu.Read(true, 805'000));
-  // The release starts before the hold threshold and settles after it.
+  // The release begins before the threshold of a hold, and settles after it.
   EXPECT_FALSE(menu.Read(false, 1'399'999));
   const InputEvent tap = menu.Read(false, 1'405'000).value_or(InputEvent{});
   EXPECT_EQ(tap.kind, InputEventKind::kBezelTap);
@@ -359,26 +362,27 @@ TEST(TouchTurns, ATrailReportsWhereAFingerLandsSlidesAndLifts) {
     return event ? std::optional(std::tuple(event->kind, event->timeUs, event->across, event->down)) : std::nullopt;
   };
   using Seen = std::optional<std::tuple<InputEventKind, std::uint64_t, std::uint16_t, std::uint16_t>>;
-  EXPECT_EQ(seen(trail.Lift(5)), Seen{});  // Not down: nothing lifts.
+  EXPECT_EQ(seen(trail.Lift(5)), Seen{});  // No finger is down.
   EXPECT_EQ(seen(trail.Down({.across = 500, .down = 500}, 10)), Seen({InputEventKind::kTouch, 10, 500, 500}));
   EXPECT_TRUE(trail.IsDown());
-  // Less than kLeastMove from where the last event placed it, either way:
-  // no move, however many such reports come.
+  // A finger that is less than kLeastMove from the place of the last event
+  // makes no move, even after many such reports.
   constexpr std::uint16_t kLess = TouchTrail::kLeastMove - 1;
   EXPECT_EQ(seen(trail.Down({.across = 500 + kLess, .down = 500 - kLess}, 20)), Seen{});
   EXPECT_EQ(seen(trail.Down({.across = 500 - kLess, .down = 500}, 30)), Seen{});
-  // kLeastMove across, or down, is a move, and the next is measured from it.
+  // A distance of kLeastMove across or down is a move. The next move is
+  // measured from there.
   EXPECT_EQ(seen(trail.Down({.across = 500 + TouchTrail::kLeastMove, .down = 500}, 40)),
             Seen({InputEventKind::kTouchMove, 40, 500 + TouchTrail::kLeastMove, 500}));
   EXPECT_EQ(seen(trail.Down({.across = 500 + TouchTrail::kLeastMove, .down = 500 + kLess}, 50)), Seen{});
   EXPECT_EQ(seen(trail.Down({.across = 506, .down = 500 - TouchTrail::kLeastMove}, 60)),
             Seen({InputEventKind::kTouchMove, 60, 506, 500 - TouchTrail::kLeastMove}));
-  // The lift is where the finger was last seen, moved or not.
+  // The lift is at the finger's last place, even if that place made no move.
   EXPECT_EQ(seen(trail.Down({.across = 508, .down = 496}, 70)), Seen{});
   EXPECT_EQ(seen(trail.Lift(80)), Seen({InputEventKind::kTouchLift, 80, 508, 496}));
   EXPECT_FALSE(trail.IsDown());
   EXPECT_EQ(seen(trail.Lift(90)), Seen{});
-  // Down again is a touch, wherever it is.
+  // The next contact is a new touch, even at the same place.
   EXPECT_EQ(seen(trail.Down({.across = 508, .down = 496}, 100)), Seen({InputEventKind::kTouch, 100, 508, 496}));
 }
 
@@ -404,7 +408,7 @@ TEST(DrawnKeyTouch, FindsTheEInk4sKeysAtTheirPointsAndItsPageAboveThem) {
     EXPECT_FALSE(finger.Lift(4));
     EXPECT_FALSE(finger.Key());
   }
-  // Below the page and on no key.
+  // This point is below the page, but not on a key.
   EXPECT_FALSE(finger.Down(160, 900, 5));
   EXPECT_FALSE(finger.Key());
   EXPECT_FALSE(finger.Lift(6));

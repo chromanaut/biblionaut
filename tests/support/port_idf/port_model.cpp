@@ -83,7 +83,7 @@ std::vector<Later>& Planned() {
   return planned;
 }
 
-// The clock pin of the I2C bus that was made last, and its level.
+// The clock pin of the last I2C bus, and its level.
 int clockPin = -1;
 bool clockHigh = true;
 
@@ -165,8 +165,8 @@ int esp_rom_printf(const char* format, ...) {
   return length;
 }
 
-// A restart ends the program, so the test runs what leads to one as a death
-// test, and reads the events from the error output.
+// Ends the program, so a test that restarts is a death test, which reads the
+// events from the error output.
 void esp_restart() {
   std::string events = "events:";
   for (const std::string& event : Board().events) {
@@ -323,7 +323,8 @@ esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const std::uint8_t
   if (part == nullptr) {
     return ESP_FAIL;
   }
-  // The GT911 has addresses of two bytes, and every other part of one.
+  // The GT911 has register addresses of two bytes, and every other part has
+  // addresses of one byte.
   const bool wide = device->address == 0x5D || device->address == 0x14;
   const std::size_t first = wide ? 2 : 1;
   const unsigned reg = wide ? (unsigned{bytes[0]} << 8U) | unsigned{bytes[1]} : unsigned{bytes[0]};
@@ -390,8 +391,8 @@ i2c_master_bus_handle_t Bus() noexcept {
 
 void WakeLoop() noexcept {}
 
-// The model has no power management, so the chip never sleeps by itself, and
-// there are no locks to hold: it only counts the holds.
+// The model has no power management, so the chip never sleeps, and an AwakeHold
+// only counts.
 void KeepPinThroughSleep(gpio_num_t /*pin*/) noexcept {}
 void KeepPullUpThroughSleep(gpio_num_t /*pin*/) noexcept {}
 bool SetModeAtFullSpeed(core::PowerMode mode, int /*mhz*/, LightSleepCount& /*sleeps*/) noexcept {
@@ -413,7 +414,7 @@ const I2cBoard kMetalio4PlusBoard{Bus};
 const I2cBoard kPaperS3Board{Bus};
 const I2cBoard kT5Board{Bus};
 
-// Of the ports in this program, only the Metalio E-Ink 4 Plus's power port asks.
+// Only the Metalio E-Ink 4 Plus's power port calls this in these tests.
 const DeviceConfig& SystemDevice() noexcept { return kMetalio4PlusConfig; }
 
 bool ReadT5Keys(std::uint8_t& port1) noexcept {

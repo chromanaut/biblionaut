@@ -21,7 +21,7 @@ namespace {
 
 constexpr core::DateTime kEarliest = {.year = core::kFirstYear, .month = 1, .day = 1};
 
-// The time that the BN_CLOCK environment variable starts the clock at.
+// Returns the time at which the environment variable BN_CLOCK starts the clock.
 std::optional<core::DateTime> StartFromEnvironment() noexcept {
   // NOLINTNEXTLINE(concurrency-mt-unsafe): read once; nothing sets the environment as the loop runs.
   const char* const setting = std::getenv("BN_CLOCK");
@@ -64,12 +64,12 @@ core::DateTime SimWallClock::Earliest() noexcept { return kEarliest; }
 
 std::optional<core::DateTime> ComputerTime() noexcept {
   const std::time_t now = std::time(nullptr);
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): only the main thread asks for local time.
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): only the main thread requests local time.
   const std::tm* const local = std::localtime(&now);
   if (local == nullptr) {
     return std::nullopt;
   }
-  // A leap second, which the C library may report as 60, counts as the 59th.
+  // The C library may report a leap second as 60. Count it as second 59.
   const core::DateTime time = {.year = static_cast<std::uint16_t>(local->tm_year + 1900),
                                .month = static_cast<std::uint8_t>(local->tm_mon + 1),
                                .day = static_cast<std::uint8_t>(local->tm_mday),

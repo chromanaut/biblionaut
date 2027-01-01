@@ -12,32 +12,32 @@ namespace bn::hw {
 
 namespace {
 
-// Each core has a task that does nothing useful as fast as it can. It has the
-// priority of the application's loop, so on the loop's core FreeRTOS gives
-// each of them a tick in turn, and everything of a higher priority, such as
-// the timer that reads the buttons, runs as it always does.
+// Each core has a task that keeps it busy with useless work. The task has the
+// priority of the application's loop, so on the loop's core FreeRTOS switches
+// between the two at every tick. Tasks of a higher priority, such as the timer
+// that reads the buttons, run as usual.
 constexpr UBaseType_t kPriority = tskIDLE_PRIORITY + 1;
 constexpr std::uint32_t kStackBytes = 3072;
-// How long the task works before it waits for a tick. The core's idle task
-// runs in that tick. The watchdog monitors the idle task
-// (app/firmware/sdkconfig.defaults).
+// The time that the task works before it waits for a tick. The core's idle
+// task, which the watchdog monitors (app/firmware/sdkconfig.defaults), runs in
+// that tick.
 constexpr TickType_t kWorkTicks = pdMS_TO_TICKS(250);
-// How many times the task goes over its words between two looks at the clock,
-// which takes well under a millisecond.
+// The number of passes over the words between two readings of the clock. They
+// need well under a millisecond.
 constexpr int kPasses = 64;
 
-// The words that the task reads and writes, on its stack, which is internal
+// The words that the task reads and writes. They are on its stack, in internal
 // RAM.
 using Words = std::array<std::uint32_t, 128>;
 
 // Reads and writes every word once.
 void Work(Words& words) noexcept {
 #if CONFIG_IDF_TARGET_ESP32S3
-  // 16 bytes at a time. Of the uses of the processor whose current Espressif
-  // publishes, 128-bit accesses on both cores draw the most: 108 mA with the
-  // peripherals' clocks on, against 81 mA for 32-bit ones and 48 mA for a
-  // processor that waits (ESP32-S3 datasheet, "Current Consumption in
-  // Modem-sleep Mode"). The compiler does not use q0 itself.
+  // Of the loads whose current Espressif publishes, 128-bit accesses on both
+  // cores draw the most: 108 mA with the peripherals' clocks on, compared with
+  // 81 mA for 32-bit accesses and 48 mA for a processor that waits (ESP32-S3
+  // datasheet, "Current Consumption in Modem-sleep Mode"). The compiler does
+  // not use q0 itself.
   std::uint32_t* from = words.data();
   std::uint32_t* to = words.data();
   for (std::size_t i = 0; i < words.size(); i += 16) {
@@ -56,8 +56,8 @@ void Work(Words& words) noexcept {
         : "memory");
   }
 #else
-  // Volatile, or the compiler would leave out work whose results nothing
-  // reads.
+  // Without volatile, the compiler would remove this work, because nothing
+  // reads its results.
   for (volatile std::uint32_t& word : words) {
     word = (word * 1664525U) + 1013904223U;
   }
@@ -79,8 +79,8 @@ void WorkTask(void* /*context*/) noexcept {
 
 }  // namespace
 
-// The tasks share nothing with their caller, and hold nothing that another
-// task waits for, so the caller can suspend them wherever they are.
+// The tasks share nothing with their caller, and hold nothing that another task
+// waits for, so the caller can suspend them at any point.
 bool KeepProcessorBusy(bool busy) noexcept {
   static std::array<TaskHandle_t, portNUM_PROCESSORS> tasks{};
   bool work = busy;
@@ -88,12 +88,12 @@ bool KeepProcessorBusy(bool busy) noexcept {
     if (tasks[core] == nullptr && xTaskCreatePinnedToCore(&WorkTask, "busy", kStackBytes, nullptr, kPriority,
                                                           &tasks[core], static_cast<BaseType_t>(core)) != pdPASS) {
       tasks[core] = nullptr;
-      work = false;  // One core at work is not the load that the caller requested.
+      work = false;  // Without every core, this is not the load that the caller requested.
     }
   }
   for (TaskHandle_t task : tasks) {
     if (task != nullptr && work) {
-      vTaskResume(task);  // Which changes nothing for a task that is not suspended.
+      vTaskResume(task);  // Does nothing if the task is not suspended.
     } else if (task != nullptr) {
       vTaskSuspend(task);
     }

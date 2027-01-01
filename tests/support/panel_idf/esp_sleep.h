@@ -17,6 +17,5 @@ enum esp_sleep_source_t : unsigned { ESP_SLEEP_WAKEUP_TIMER = 4, ESP_SLEEP_WAKEU
 std::uint32_t esp_sleep_get_wakeup_causes();
 esp_err_t esp_sleep_enable_gpio_wakeup();
 esp_err_t esp_sleep_enable_ext0_wakeup(gpio_num_t pin, int level);
-// Calls the test's function for it (Hardware::deepSleep), which must end the
-// program.
+// Calls Hardware::deepSleep, which must end the program.
 [[noreturn]] void esp_deep_sleep_start();

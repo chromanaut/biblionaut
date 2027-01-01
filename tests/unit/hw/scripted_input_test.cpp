@@ -32,7 +32,7 @@ TEST(ScriptedInput, PlaysPressesAtTheirTimesCountedFromStart) {
   ScriptedInput input(clock, "2000:down,2600:confirm");
   EXPECT_TRUE(input.Problems().empty());
 
-  // No events before Start(), however late the clock reads.
+  // There are no events before Start(), at any time on the clock.
   clock.now = 9'000'000;
   EXPECT_TRUE(Drain(input).empty());
 
@@ -51,7 +51,7 @@ TEST(ScriptedInput, PlaysPressesAtTheirTimesCountedFromStart) {
   EXPECT_EQ(events[0].button, Button::kDown);
   EXPECT_EQ(events[0].timeUs, 3'000'000u);
 
-  // The release 80 ms later, then the next press and its release.
+  // The release follows 80 ms later, and then the next press and its release.
   clock.now = 4'000'000;
   events = Drain(input);
   ASSERT_EQ(events.size(), 3u);
@@ -63,7 +63,7 @@ TEST(ScriptedInput, PlaysPressesAtTheirTimesCountedFromStart) {
   EXPECT_EQ(events[2].kind, InputEventKind::kRelease);
 
   EXPECT_TRUE(Drain(input).empty());
-  // Starting again does not move the script.
+  // Another Start() does not change the script's times.
   EXPECT_TRUE(input.Start());
   EXPECT_TRUE(Drain(input).empty());
 }
@@ -75,7 +75,7 @@ TEST(ScriptedInput, ALongPressAlsoProducesAHold) {
   clock.now = 10'000'000;
   const std::vector<InputEvent> events = Drain(input);
   ASSERT_EQ(events.size(), 5u);
-  // In time order, whichever button they belong to.
+  // The events of both buttons are in the order of their times.
   EXPECT_EQ(events[0].button, Button::kPower);
   EXPECT_EQ(events[0].kind, InputEventKind::kPress);
   EXPECT_EQ(events[1].button, Button::kUp);
@@ -83,7 +83,7 @@ TEST(ScriptedInput, ALongPressAlsoProducesAHold) {
   EXPECT_EQ(events[2].button, Button::kPower);
   EXPECT_EQ(events[2].kind, InputEventKind::kHold);
   EXPECT_EQ(events[2].timeUs, 700'000u);
-  EXPECT_EQ(events[3].button, Button::kUp);  // 599 ms: not quite a hold.
+  EXPECT_EQ(events[3].button, Button::kUp);  // 599 ms is just too short for a hold.
   EXPECT_EQ(events[3].kind, InputEventKind::kRelease);
   EXPECT_EQ(events[3].timeUs, 799'000u);
   EXPECT_EQ(events[4].button, Button::kPower);
@@ -195,12 +195,12 @@ TEST(ScriptedInput, LeavesOutEachRunsFingersUntilTheApplicationTakesTouches) {
     return events;
   };
   using Events = std::vector<std::pair<InputEventKind, std::uint16_t>>;
-  // The buttons count from the start. The finger that lands at 300 ms is down
-  // as the application begins to take touches, so it stays unseen.
+  // The buttons work from the start. The finger that lands at 300 ms is down
+  // when the application begins to take touches, so the input never reports it.
   EXPECT_EQ(played(400), (Events{{InputEventKind::kPress, 0}, {InputEventKind::kRelease, 0}}));
   input.TakeTouches();
   EXPECT_EQ(played(1000), (Events{{InputEventKind::kTouch, 100}, {InputEventKind::kTouchLift, 100}}));
-  // The next run begins as a device does.
+  // After another Start(), the input again ignores fingers.
   ASSERT_TRUE(input.Start());
   EXPECT_EQ(played(1200), Events{});
   input.TakeTouches();

@@ -9,10 +9,10 @@ namespace bn::hw {
 
 namespace {
 
-// The width of the device's edge where it has no buttons; the gap between
-// the panel and a strip of buttons; the depth of a strip; and how far a
-// button is inset in its strip. Across a strip, a button is 60 deep, enough
-// for "Confirm", which needs 56.
+// In order: the width of an edge without buttons, the gap between the panel and
+// a strip of buttons, the depth of a strip, and the inset of a button in its
+// strip. A button is therefore 60 deep across its strip, and the label
+// "Confirm" needs 56.
 constexpr int kEdge = 16;
 constexpr int kGap = 8;
 constexpr int kStrip = 72;
@@ -66,9 +66,8 @@ DeviceLayout::DeviceLayout(const DeviceProfile& device, ViewTurn turn) noexcept 
   }
 
   if (turn == ViewTurn::kAsPanel) {
-    // Turns the layout back to the panel's own orientation, by as many
-    // quarter-turns clockwise as make a whole turn together with the reading
-    // turn.
+    // Turn the layout back to the panel's own orientation. The reading turn and
+    // this turn together make a whole turn.
     const unsigned turns = (4 - unsigned{std::to_underlying(device.turn)}) % 4;
     turns_ = turns;
     for (unsigned i = 0; i < turns; ++i) {
@@ -104,12 +103,12 @@ std::optional<PagePlace> DeviceLayout::PlaceAt(float x, float y, bool nearest) c
   if (!nearest && !panel_.Contains(x, y)) {
     return std::nullopt;
   }
-  // How far across and down the laid-out panel the point is, from 0 to 1.
+  // The point's place across and down the panel in the layout, from 0 to 1.
   float across = (x - static_cast<float>(panel_.x)) / static_cast<float>(panel_.width);
   float down = (y - static_cast<float>(panel_.y)) / static_cast<float>(panel_.height);
-  // Turns the point back to the page in reading orientation, a quarter-turn
-  // counterclockwise at a time. What is across a turned picture was down the
-  // picture before the turn, and what is down it was across, from its right.
+  // Turn the point back to the page in reading orientation, a quarter-turn
+  // counterclockwise at a time. Each quarter-turn exchanges the two
+  // coordinates, and the new distance down is measured from the old right edge.
   for (unsigned i = 0; i < turns_; ++i) {
     const float before = across;
     across = down;

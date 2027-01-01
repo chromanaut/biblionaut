@@ -57,7 +57,8 @@ TEST(SimWallClock, TakesItsFirstTimeFromTheSetting) {
   EXPECT_EQ(ClockSetting("2026-12-31 23:59:58"), std::optional(kNewYearsEve));
   EXPECT_EQ(ClockSetting("2026-12-31"), std::nullopt);
   EXPECT_EQ(ClockSetting(""), std::nullopt);
-  // The computer's own time, which has moved on by a second at most.
+  // "now" gives the computer's own time, which advances by at most a second
+  // between the two calls.
   const std::optional<DateTime> before = bn::hw::ComputerTime();
   const std::optional<DateTime> now = ClockSetting("now");
   if (!before || !now) {
@@ -70,7 +71,7 @@ TEST(SimWallClock, IsOnEveryDeviceButTheX4) {
   for (const bn::hw::DeviceProfile& device : bn::hw::Devices()) {
     EXPECT_EQ(device.wallClock, &device != &bn::hw::X4()) << device.name;
   }
-  // The device that the desktop simulates without being told which is an X4.
+  // By default, the desktop simulates an X4.
   EXPECT_EQ(bn::hw::SystemWallClock(), nullptr);
 }
 

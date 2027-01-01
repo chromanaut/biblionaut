@@ -5,38 +5,37 @@
 #include "core/power.h"
 #include "device_power.h"
 
-// The desktop's stand-in for a device that sleeps and has a battery.
+// The desktop's replacement for a device's battery and its sleep.
 
 namespace bn::hw {
 
-// The desktop cannot sleep, so this class records that the device is
-// asleep, and the code that runs the application's loop does the rest. The
-// desktop application ends the run and begins a new one after the wake
-// gesture, as after a deep sleep (app/desktop/main.cpp).
+// Simulates a device's sleep and battery. docs/power.md describes the devices'.
 //
-// The desktop also has no battery, and saves nothing by idling in one way
-// rather than another. This class stands in for a battery, so that code that
-// queries the power can run and be tested here. The battery reads 4,000 mV,
-// or the value of the environment variable BN_BATTERY_MV, and the device is
-// on external power unless BN_ON_BATTERY is set. It has no gauge unless
-// BN_BATTERY_MA sets the current the gauge measures, in milliamps, negative
-// for a battery that is discharging. The gauge then counts 1,000 mAh
-// remaining of the 2,000 mAh it counts a full battery as holding, 50
-// percent. Start() reads all of these variables.
+// Sleep() only records that the device is asleep. The desktop application then
+// ends the run, and begins a new run after the wake gesture, as after a deep
+// sleep (app/desktop/main.cpp).
 //
-// Its battery has a made-up model (Model()): 2,000 mAh, and a voltage that
-// rises evenly from 3,400 mV empty to 4,100 mV full. So the application
-// works out a level on the desktop when the stand-in runs on the battery: 84%
-// at 3,987 mV, and 86% at the default 4,000 mV. With a gauge it counts from
-// that level, and without one it follows the voltage.
+// Start() reads three environment variables:
 //
-// The application switches it off as it does a device with a low battery
-// (SwitchOffUnderMv()): on the battery, with BN_BATTERY_MV below 3,400, a
-// little more than two minutes after the start.
+//   - BN_BATTERY_MV sets the battery's voltage, in millivolts (4,000 by
+//     default).
+//   - BN_ON_BATTERY removes the external power.
+//   - BN_BATTERY_MA adds a gauge that measures this current, in milliamps,
+//     negative while the battery discharges. The gauge reports a half-full
+//     battery of 2,000 mAh.
+//
+// Model() returns an invented model, in which the voltage rises evenly from
+// 3,400 mV empty to 4,100 mV full. So the application shows a battery level
+// when the device runs on the battery. It calculates the first level from the
+// voltage. With a gauge, it then adjusts that level by the charge that the
+// gauge counts.
+//
+// With BN_ON_BATTERY and a voltage below SwitchOffUnderMv(), the application
+// switches the device off after several low readings, as on a device.
 class SimPower final : public DevicePower {
  public:
   [[nodiscard]] bool Start() noexcept override;
-  // Every mode is the same here.
+  // Accepts every mode, and none has an effect.
   [[nodiscard]] bool SetMode(core::PowerMode /*mode*/) noexcept override { return true; }
   [[nodiscard]] core::BatteryReading Battery() noexcept override;
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return current_; }
@@ -44,14 +43,14 @@ class SimPower final : public DevicePower {
   [[nodiscard]] bool ConfirmOnBattery() noexcept override { return onBattery_; }
   [[nodiscard]] bool ChargeDone() noexcept override { return false; }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override;
-  // The voltage at which its model's battery is empty.
+  // Returns the voltage at which the model's battery is empty.
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override;
   [[nodiscard]] core::SleepStats Sleeping() noexcept override { return {}; }
 
   bool CanSleep() noexcept override { return true; }
   void Sleep() noexcept override { asleep_ = true; }
 
-  // Ends the program, because a device that is switched off runs nothing.
+  // Ends the program, because nothing runs on a device that is switched off.
   void SwitchOff() noexcept override;
 
   bool Asleep() const noexcept { return asleep_; }
@@ -65,7 +64,7 @@ class SimPower final : public DevicePower {
   bool asleep_ = false;
 };
 
-// The desktop's power, as its concrete type: the object SystemPower() returns.
+// Returns the object that SystemPower() returns, with its concrete type.
 SimPower& SystemSimPower() noexcept;
 
 }  // namespace bn::hw

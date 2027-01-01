@@ -7,11 +7,14 @@
 
 namespace bn::hw {
 
-// A short press opens the menu on release. A hold toggles the light once,
-// even if the first report after the threshold is the release itself.
-// Without a light, every clean press opens the menu on release.
+// A key that opens the book menu on a short press and toggles the front light
+// on a hold (docs/panel-and-buttons.md, Front light shortcuts). It reports the
+// press as kBezelTap and the hold as kBezelHold. A hold counts even if the
+// release is the first reading after core::kHoldUs. Without a light, every
+// press opens the menu on release.
 class MenuLightKey {
  public:
+  // Returns the event that a reading at `now` completes, if any.
   [[nodiscard]] std::optional<core::InputEvent> Read(bool down, std::uint64_t now, bool hasLight = true) noexcept {
     if (state_ == State::kUp && down) {
       state_ = State::kPressed;
@@ -31,7 +34,7 @@ class MenuLightKey {
   }
 
   bool IsDown() const noexcept { return state_ != State::kUp; }
-  // Ignore an ambiguous contact until the controller reports a release.
+  // Ignores the key until the reader releases it.
   void Cancel() noexcept { state_ = State::kConsumed; }
 
  private:

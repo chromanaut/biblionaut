@@ -82,7 +82,7 @@ TEST(DeviceProfile, NamesTheMakerAndTheModelOfEachDevice) {
   names.emplace_back(bn::hw::kPaperS3Config.name);
   names.emplace_back(bn::hw::kMetalio4PlusConfig.name);
   std::ranges::sort(names);
-  // The About list fits 38 characters on a line.
+  // A line of the About list has space for 38 characters.
   EXPECT_EQ(names,
             (std::vector<std::string>{"Eegoread A4", "Eegoread A4 Lite", "LilyGo T5 S3 Pro Lite", "M5Stack PaperS3",
                                       "Metalio E-Ink 4", "Metalio E-Ink 4 Plus", "Xteink X3", "Xteink X4"}));
@@ -114,7 +114,7 @@ TEST(DeviceProfile, PlacesEachDevicesButtonsWithinItsEdgesAndApart) {
     EXPECT_GT(device.times.fastRefreshUs, 0u) << device.name;
     ASSERT_LE(device.buttons.size(), bn::hw::kMaxButtonSpots) << device.name;
 
-    // When the device is held for reading, the panel is this wide and high.
+    // The panel's width and height in the reading orientation.
     const bool sideways = unsigned{std::to_underlying(device.turn)} % 2 == 1;
     const int across = sideways ? device.panel.height : device.panel.width;
     const int down = sideways ? device.panel.width : device.panel.height;
@@ -123,11 +123,11 @@ TEST(DeviceProfile, PlacesEachDevicesButtonsWithinItsEdgesAndApart) {
       const int edgeLength = spot.edge == Edge::kTop || spot.edge == Edge::kBottom ? across : down;
       EXPECT_GE(spot.start, 0) << spot.label;
       EXPECT_LE(spot.start + spot.length, edgeLength) << spot.label;
-      // Long enough along its edge, and the strip deep enough across it,
-      // for its label in 8 by 8 letters.
+      // The button must have space for its label in letters of 8 by 8, both
+      // along its edge and across it.
       EXPECT_GE(spot.length, static_cast<int>(std::strlen(spot.label) * 8) + 4) << spot.label;
       EXPECT_LE(std::strlen(spot.label), 7u) << spot.label;
-      // No two spots on an edge overlap, whatever buttons they are.
+      // The spots on an edge must not overlap, even those of the same button.
       for (std::size_t j = i + 1; j < device.buttons.size(); ++j) {
         const ButtonSpot& other = device.buttons[j];
         if (other.edge == spot.edge) {
@@ -161,7 +161,7 @@ TEST(DeviceProfile, DescribesTheX4AsItWasMeasured) {
   EXPECT_EQ(x4.times.halfRefreshUs, 1'571'000u);
   EXPECT_EQ(x4.times.fastRefreshUs, 418'000u);
   EXPECT_EQ(x4.times.powerOffUs, 139'000u);
-  // Its seven buttons, each at one spot.
+  // The X4 has seven buttons, each at one spot.
   std::set<bn::core::Button> buttons;
   for (const ButtonSpot& spot : x4.buttons) {
     EXPECT_TRUE(buttons.insert(spot.button).second) << spot.label;
@@ -180,17 +180,18 @@ TEST(DeviceProfile, DescribesTheT5WithTheWaitForEachRefresh) {
   EXPECT_EQ(t5.times.fullRefreshUs, 876'000u);
   EXPECT_EQ(t5.times.halfRefreshUs, 501'000u);
   EXPECT_EQ(t5.times.fastRefreshUs, 307'000u);
-  // No gray pass: the grays are part of the single refresh. And every refresh
-  // powers the voltages down itself.
+  // The T5 has no gray pass, because each refresh also draws the grays.
+  // Every refresh switches the voltages off itself.
   EXPECT_EQ(t5.times.grayRefreshUs, 0u);
   EXPECT_EQ(t5.times.powerOffUs, 0u);
-  // BOOT and the user key; touch stands in for the other buttons.
+  // The T5 has BOOT and the user key. Touch replaces the other buttons.
   std::set<bn::core::Button> buttons;
   for (const ButtonSpot& spot : t5.buttons) {
     buttons.insert(spot.button);
   }
   EXPECT_EQ(buttons, (std::set<bn::core::Button>{bn::core::Button::kLeft, bn::core::Button::kRight}));
-  // Both on the left edge, in its lower half, BOOT (Right) above the key.
+  // Both are in the lower half of the left edge, BOOT (Right) above the user
+  // key.
   ASSERT_EQ(t5.buttons.size(), 2u);
   const ButtonSpot& boot = t5.buttons[0];
   const ButtonSpot& key = t5.buttons[1];
@@ -203,11 +204,11 @@ TEST(DeviceProfile, DescribesTheT5WithTheWaitForEachRefresh) {
   EXPECT_LT(boot.start + boot.length, key.start);
   EXPECT_TRUE(t5.touch);
   EXPECT_EQ(t5.heapPsramBytes, 8388608u);
-  // The whole of the fonts partition, 14 MB, mapped at once.
+  // The firmware maps the whole fonts partition, 14 MiB, at once.
   EXPECT_GE(t5.fontPages * bn::hw::kFontPageBytes, 14680064u);
 }
 
-// The menus draw what a finger needs on each device without the row
+// The menus draw controls for a finger on each device without a row of buttons
 // (ui::MenuDrawer::Frame::ForFinger()).
 TEST(DeviceProfile, EachDeviceHasEitherARowOfButtonsOrATouchScreen) {
   for (const DeviceProfile& device : bn::hw::Devices()) {
@@ -235,16 +236,17 @@ TEST(DeviceProfile, DescribesTheEegoreadButtonsAndMemory) {
 TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
   const DeviceProfile& device = bn::hw::Metalio4();
   EXPECT_STREQ(device.name, "metalio4");
-  // The X4's panel and controller: the same size, turn, grays and planes.
+  // The E-Ink 4 has the X4's panel and controller, so the size, turn, grays,
+  // and planes are the same.
   EXPECT_EQ(device.panel.width, X4().panel.width);
   EXPECT_EQ(device.panel.height, X4().panel.height);
   EXPECT_EQ(device.turn, ReadingTurn::kClockwise);
   EXPECT_EQ(device.levels, 4u);
   EXPECT_EQ(device.config.traits.kind, bn::hw::PanelKind::kPlanes);
   EXPECT_EQ(device.planes, X4().planes);
-  // What the device took with its voltages off at the start: 871 ms for a
-  // full or a half refresh and 338 for a fast one. With the voltages already
-  // on, a gray pass with the switch-off after it took 208.
+  // These times were measured on the device. From voltages off, a full or a
+  // half refresh takes 871 ms, and a fast refresh takes 338 ms. From voltages
+  // on, a gray pass takes 208 ms, which includes switching the voltages off.
   const bn::hw::PanelTimes& times = device.times;
   EXPECT_EQ(times.powerOnUs + times.fullRefreshUs, 871'000u);
   EXPECT_EQ(times.powerOnUs + times.halfRefreshUs, 871'000u);
@@ -252,8 +254,8 @@ TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
   EXPECT_EQ(times.powerOnUs, 80'000u);
   EXPECT_EQ(times.grayRefreshUs + times.powerOffUs, 208'000u);
   EXPECT_EQ(times.powerOffUs, 138'000u);
-  // The keys on the case first, then the keys drawn below the page from the
-  // left: Home, Previous and Next, which are Back, Up and Down.
+  // The keys on the case are first. The keys drawn below the page follow from
+  // the left: Home, Previous, and Next, which are Back, Up, and Down.
   ASSERT_EQ(device.buttons.size(), 6u);
   const auto onCase = device.buttons.first(3);
   EXPECT_EQ(onCase[0].button, bn::core::Button::kUp);
@@ -267,8 +269,8 @@ TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
   EXPECT_EQ(drawn[0].button, bn::core::Button::kBack);
   EXPECT_EQ(drawn[1].button, bn::core::Button::kUp);
   EXPECT_EQ(drawn[2].button, bn::core::Button::kDown);
-  // Each drawn key is centered where the touch panel reports it, across a
-  // page of 480.
+  // The touch panel reports the drawn keys at these positions, on a page 480
+  // wide.
   constexpr std::array<int, 3> kCenters = {80, 240, 400};
   for (std::size_t i = 0; i < drawn.size(); ++i) {
     EXPECT_EQ(drawn[i].edge, Edge::kBottom) << drawn[i].label;
@@ -279,7 +281,7 @@ TEST(DeviceProfile, DescribesTheMetalioEInk4AsItWasMeasured) {
   EXPECT_FALSE(device.light);
   EXPECT_TRUE(device.haptics);
   EXPECT_EQ(device.heapPsramBytes, 8388608u);
-  // The whole of the fonts partition, 14 MB, mapped at once.
+  // The firmware maps the whole fonts partition, 14 MiB, at once.
   EXPECT_GE(device.fontPages * bn::hw::kFontPageBytes, 14680064u);
 }
 

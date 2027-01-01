@@ -1,10 +1,9 @@
 #pragma once
 
-// A stand-in for ESP-IDF's header of the same name, for tests that run a
-// device's driver on the desktop. The headers in this folder declare only
-// what hw/parts/ssd1677.cpp and the link that it sends through use, and the
-// test that runs the driver defines the functions
-// (tests/unit/hw/ssd1677_test.cpp).
+// The headers in this folder replace ESP-IDF's headers of the same names, so
+// that a test can run the SSD1677's driver on the desktop. They declare only
+// what hw/parts/ssd1677.cpp and hw/parts/spi_panel_link.cpp use.
+// tests/unit/hw/ssd1677_test.cpp defines the functions.
 
 using esp_err_t = int;
 

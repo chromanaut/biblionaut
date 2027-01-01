@@ -1,4 +1,6 @@
-// Standalone timing check. No board startup, panel, SD card or font image.
+// Compares making a picture on one core and on two (docs/pictures.md, Dithering on
+// the second core). This is a whole firmware (BN_PICTURE_JOB_CHECK). It embeds two
+// covers, and uses no panel, card, or fonts image.
 #include <esp_ipc.h>
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
@@ -22,7 +24,7 @@ namespace core = bn::core;
 namespace draw = bn::draw;
 namespace hw = bn::hw;
 using Bytes = std::span<const std::uint8_t>;
-// NOLINTBEGIN(portability-no-assembler): labels of embedded data.
+// NOLINTBEGIN(portability-no-assembler): the labels of the embedded files.
 extern const std::uint8_t kJpeg[] asm("sample_jpg");
 extern const std::uint32_t kJpegBytes asm("sample_jpg_length");
 extern const std::uint8_t kPng[] asm("sample_png");
@@ -61,8 +63,8 @@ struct Sample {
 };
 
 Sample Read() noexcept {
-  // An idle task's counter is charged when it switches out. Force that
-  // switch on core 1 even during the single-task reference run.
+  // FreeRTOS adds to an idle task's counter only when the task stops running. The
+  // call makes core 1's idle task stop even in a run that uses only core 0.
   ESP_ERROR_CHECK(esp_ipc_call_blocking(1, [](void*) {}, nullptr));
   return {static_cast<std::uint32_t>(esp_timer_get_time()),
           static_cast<std::uint32_t>(ulTaskGetIdleRunTimeCounterForCore(0)),

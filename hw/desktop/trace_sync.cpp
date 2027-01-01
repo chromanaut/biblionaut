@@ -13,7 +13,7 @@ class DesktopTraceSync final : public core::TraceSync {
   void Lock() noexcept override { mutex_.lock(); }
   void Unlock() noexcept override { mutex_.unlock(); }
 
-  // Threads are numbered in the order they first record something.
+  // Numbers the threads in the order in which they first record something.
   std::uint8_t CurrentTask() noexcept override {
     thread_local const std::uint8_t kThreadNumber = NextNumber();
     return kThreadNumber;

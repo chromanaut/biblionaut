@@ -13,15 +13,15 @@ namespace {
 constexpr std::uint8_t kTemperature = 0x00;  // TMST_VALUE, degrees, signed.
 constexpr std::uint8_t kEnable = 0x01;
 constexpr std::uint8_t kVcom1 = 0x03;  // VCOM's low eight bits, in 10 mV.
-constexpr std::uint8_t kVcom2 = 0x04;  // VCOM's ninth bit, and the bits the firmware never sets.
+constexpr std::uint8_t kVcom2 = 0x04;  // VCOM's ninth bit, the bits of the measurement, and PROG.
 constexpr std::uint8_t kInterrupts1 = 0x07;
 constexpr std::uint8_t kInterrupts2 = 0x08;
 constexpr std::uint8_t kThermistor = 0x0D;  // TMST1.
 constexpr std::uint8_t kPowerGood = 0x0F;
 constexpr std::uint8_t kRevision = 0x10;
 
-constexpr std::uint8_t kEnableAll = 0x3F;       // ENABLE: V3P3_EN and every rail's.
-constexpr unsigned kVcom2Kept = 0x1EU;          // AVG and the unused bits; ACQ, PROG and HiZ cleared.
+constexpr std::uint8_t kEnableAll = 0x3F;       // ENABLE: V3P3_EN, and the enable of every rail.
+constexpr unsigned kVcom2Kept = 0x1EU;          // AVG and the unused bits. Clears ACQ, PROG, and HiZ.
 constexpr unsigned kVcomHigh = 0x01U;           // VCOM2's VCOM[8].
 constexpr unsigned kVcomAcquire = 0x80U;        // VCOM2's ACQ: measure the kick-back voltage.
 constexpr unsigned kVcomFloat = 0x20U;          // VCOM2's HiZ.
@@ -29,21 +29,21 @@ constexpr unsigned kVcomAverageEight = 0x18U;   // VCOM2's AVG: eight conversion
 constexpr unsigned kVcomAcquired = 0x02U;       // INT1's ACQC.
 constexpr std::uint8_t kReadThermistor = 0x80;  // TMST1's READ_THERM.
 constexpr unsigned kEndOfConversion = 0x01U;    // INT2's EOC.
-constexpr unsigned kEveryRailGood = 0xFAU;      // VB, VDDH, VN, VPOS, VEE and VNEG.
+constexpr unsigned kEveryRailGood = 0xFAU;      // VB, VDDH, VN, VPOS, VEE, and VNEG.
 constexpr unsigned kMostVcomSteps = 0x1FFU;     // VCOM's nine bits.
 
 constexpr std::array<std::uint8_t, 4> kRevisions = {0x45, 0x55, 0x65, 0x66};
 
-// The timeout for each wait. The rails come up in four steps of about 6 ms
-// after the boost converters; they go down in four, and the negative
-// converter stays up 100 ms afterward to discharge them.
+// The timeouts. The rails rise in four steps of about 6 ms after the boost
+// converters. They fall in four steps, and the negative converter then stays on
+// for 100 ms to discharge them.
 constexpr std::uint64_t kWakeUs = 50'000;
 constexpr std::uint64_t kConversionUs = 20'000;
 constexpr std::uint64_t kRailsUpUs = 200'000;
 constexpr std::uint64_t kRailsDownUs = 400'000;
 constexpr std::uint32_t kPollUs = 1'000;
 
-// A register's value as unsigned, for masking.
+// Returns a register's value as an unsigned number, for masking.
 constexpr unsigned Bits(std::uint8_t value) noexcept { return value; }
 
 constexpr std::uint16_t Millivolts(std::uint8_t low, std::uint8_t high) noexcept {
@@ -53,7 +53,7 @@ constexpr std::uint16_t Millivolts(std::uint8_t low, std::uint8_t high) noexcept
 }  // namespace
 
 bool Tps65185::Raise(unsigned lines) noexcept {
-  // Whether or not the expander confirms the change, it may have made it.
+  // The expander may have made the change even if it does not confirm it.
   awake_ = true;
   if (!port_.SetLines(lines)) {
     return false;
@@ -76,9 +76,8 @@ bool Tps65185::Fail(Report& report, const char* step) noexcept {
   return false;
 }
 
-// Reads the chip's revision until it is one of a TPS65185's. On an E-Ink 4
-// Plus, one wake in about 200 answered with another byte at first, so a byte
-// that is no revision is read again until the chip has had its time to wake.
+// Reads the chip's revision until it is a TPS65185's, for at most kWakeUs. On
+// an E-Ink 4 Plus, about one wake in 200 first returned another byte.
 bool Tps65185::Wake(Report& report) noexcept {
   const std::uint64_t woke = port_.NowUs();
   for (;;) {
@@ -95,7 +94,7 @@ bool Tps65185::Wake(Report& report) noexcept {
   }
 }
 
-// Sets VCOM, in nine bits of 10 mV steps, and keeps VCOM2's other bits.
+// Sets VCOM, in steps of 10 mV, and keeps AVG and the unused bits of VCOM2.
 bool Tps65185::SendVcom(Report& report) noexcept {
   const unsigned steps = (static_cast<unsigned>(vcomMv_) + 5U) / 10U;
   std::uint8_t vcom2 = 0;
@@ -115,10 +114,11 @@ bool Tps65185::SendVcom(Report& report) noexcept {
   return true;
 }
 
-// Reads the chip's thermistor input. It requests a conversion and waits for
-// INT2's end of conversion, which is latched (TMST1's CONV_END reads 1 before
-// a conversion has begun as well as after it). It reads INT2 first, which
-// clears it. A failure leaves the temperature unread and nothing else.
+// Reads the chip's thermistor input. It starts a conversion and waits for
+// INT2's end-of-conversion bit, which is latched, so it first reads INT2 to
+// clear it. It does not use TMST1's CONV_END, which also reads 1 before a
+// conversion has begun. If this fails, the power-up continues without a
+// temperature.
 void Tps65185::ReadTemperature(Report& report) noexcept {
   std::uint8_t flags = 0;
   if (!port_.Read(kInterrupts2, flags) || !port_.Write(kThermistor, kReadThermistor)) {
@@ -132,7 +132,7 @@ void Tps65185::ReadTemperature(Report& report) noexcept {
   }
   std::uint8_t degrees = 0;
   if ((Bits(flags) & kEndOfConversion) != 0 && port_.Read(kTemperature, degrees)) {
-    // Degrees, in two's complement.
+    // The register holds degrees in two's complement.
     report.temperatureC = degrees < 0x80 ? static_cast<int>(degrees) : static_cast<int>(degrees) - 256;
     report.temperatureRead = true;
   }
@@ -157,8 +157,9 @@ bool Tps65185::Up(Report& report, bool driveVcom) noexcept {
     ReadTemperature(report);
   }
 
-  // Bring up the rails with a rising edge on PWRUP; then switch on the
-  // panel's 3.3 V and every rail's own enable at once.
+  // A rising edge on PWRUP brings the rails up. Then switch on the panel's 3.3
+  // V and the enable of every rail in one write, as the makers of both boards
+  // do.
   if (!Raise(kWakeUp | kPowerUp)) {
     return Fail(report, "PWRUP");
   }
@@ -174,7 +175,7 @@ bool Tps65185::Up(Report& report, bool driveVcom) noexcept {
   }
   report.railsUpUs = static_cast<std::uint32_t>(port_.NowUs() - raised);
 
-  // Drive VCOM, unless it is to be measured.
+  // Drive VCOM, except for a measurement.
   if (driveVcom) {
     if (!Raise(kWakeUp | kPowerUp | kVcomControl)) {
       return Fail(report, "VCOM_CTRL");
@@ -189,8 +190,8 @@ bool Tps65185::UpToMeasureVcom(Report& report) noexcept {
   if (!Up(report, false)) {
     return false;
   }
-  // Even a write that fails may have reached the chip, so Down() stops VCOM
-  // floating from here on.
+  // Set this before the write, because a write that fails may still have
+  // reached the chip. Down() then ends the floating.
   floating_ = true;
   std::uint8_t vcom2 = 0;
   if (!port_.Read(kVcom2, vcom2) ||
@@ -204,8 +205,7 @@ bool Tps65185::UpToMeasureVcom(Report& report) noexcept {
 bool Tps65185::StartVcomMeasurement() noexcept {
   std::uint8_t flags = 0;
   std::uint8_t vcom2 = 0;
-  // Read INT1 first, which clears it, so that ACQC belongs to this
-  // measurement.
+  // Read INT1 first to clear it, so that ACQC belongs to this measurement.
   return floating_ && port_.Read(kInterrupts1, flags) && port_.Read(kVcom2, vcom2) &&
          port_.Write(kVcom2, static_cast<std::uint8_t>((Bits(vcom2) & (kVcom2Kept | kVcomHigh)) | kVcomFloat |
                                                        kVcomAverageEight | kVcomAcquire));
@@ -241,8 +241,8 @@ bool Tps65185::Down(Report& report) noexcept {
     (void)Lower(lines_ & (kWakeUp | kPowerUp));
     const bool lowered = Lower(kWakeUp);
     const std::uint64_t since = port_.NowUs();
-    // The rails fall only once PWRUP has: without that, waiting for them
-    // would only keep them up for longer.
+    // The rails fall only after PWRUP falls. If the expander did not lower
+    // PWRUP, waiting here would only keep the rails up for longer.
     while (lowered && port_.NowUs() - since <= kRailsDownUs) {
       if (port_.Read(kPowerGood, report.powerGood) && (Bits(report.powerGood) & kEveryRailGood) == 0) {
         report.railsSeenDown = true;
@@ -251,7 +251,8 @@ bool Tps65185::Down(Report& report) noexcept {
       port_.WaitUs(kPollUs);
     }
     report.railsDownUs = static_cast<std::uint32_t>(port_.NowUs() - since);
-    // Stop VCOM floating, as the datasheet's calibration procedure ends.
+    // Stop VCOM from floating, as at the end of the datasheet's calibration
+    // procedure.
     if (floating_) {
       std::uint8_t vcom2 = 0;
       if (port_.Read(kVcom2, vcom2)) {
@@ -263,8 +264,8 @@ bool Tps65185::Down(Report& report) noexcept {
     }
   }
   floating_ = false;
-  // Put the chip to sleep, whatever the rails reported: asleep, it switches
-  // everything off itself, including the panel's 3.3 V.
+  // Put the chip to sleep even if the rails did not fall. A sleeping chip
+  // switches everything off itself, including the panel's 3.3 V.
   if (!Lower(0)) {
     report.failed = "putting the chip to sleep";
     return false;

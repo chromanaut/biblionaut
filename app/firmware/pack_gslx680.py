@@ -1,4 +1,7 @@
-"""Pack the A4 touch program into numbered pages for the I2C port."""
+"""Packs the A4's touch program into numbered pages for the controller's I2C port.
+
+usage: pack_gslx680.py CODE OUT
+"""
 
 import struct
 import sys
@@ -10,7 +13,8 @@ PAGES = 22
 def pack(code: bytes) -> bytes:
     if not 0 < len(code) <= PAGES * 128 or len(code) % 4:
         raise ValueError("expected whole SPARC words fitting in 22 pages")
-    # SPARC instructions are big-endian. The port takes each word low byte first.
+    # SPARC instructions are big-endian, and the port expects each word with its
+    # low byte first.
     pages = struct.iter_unpack(">32I", code.ljust(PAGES * 128, b"\0"))
     return b"".join(struct.pack("<B32I", number, *words) for number, words in enumerate(pages))
 

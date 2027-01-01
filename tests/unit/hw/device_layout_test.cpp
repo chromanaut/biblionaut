@@ -23,8 +23,8 @@ using bn::hw::ReadingTurn;
 using bn::hw::Rect;
 using bn::hw::ViewTurn;
 
-// A made-up device for these tests, with a button on each edge, that can be
-// held in any orientation.
+// The buttons of a made-up device, one on each edge. The tests hold it in every
+// orientation.
 constexpr std::array<ButtonSpot, 4> kMadeUpButtons = {{
     {.button = Button::kUp, .label = "Up", .edge = Edge::kTop, .start = 10, .length = 100},
     {.button = Button::kPower, .label = "Power", .edge = Edge::kRight, .start = 150, .length = 100},
@@ -32,7 +32,8 @@ constexpr std::array<ButtonSpot, 4> kMadeUpButtons = {{
     {.button = Button::kBack, .label = "Back", .edge = Edge::kLeft, .start = 50, .length = 100},
 }};
 
-// Another, with Up and Down on both sides, each pair wired as one.
+// The buttons of another made-up device, with Up and Down on both sides. The
+// two spots of a button share one wire.
 constexpr std::array<ButtonSpot, 5> kBothSidesButtons = {{
     {.button = Button::kUp, .label = "Up", .edge = Edge::kLeft, .start = 40, .length = 80},
     {.button = Button::kDown, .label = "Down", .edge = Edge::kLeft, .start = 130, .length = 80},
@@ -60,7 +61,8 @@ DeviceProfile MadeUp(ReadingTurn turn) {
 constexpr std::array<ReadingTurn, 4> kTurns = {ReadingTurn::kNone, ReadingTurn::kClockwise, ReadingTurn::kHalf,
                                                ReadingTurn::kAnticlockwise};
 
-// Every device the desktop knows, and the made-up one held each way.
+// Returns every device that the desktop simulates, and the made-up device in
+// each orientation.
 std::vector<DeviceProfile> EveryDevice() {
   std::vector<DeviceProfile> devices(bn::hw::Devices().begin(), bn::hw::Devices().end());
   for (const ReadingTurn turn : kTurns) {
@@ -71,7 +73,7 @@ std::vector<DeviceProfile> EveryDevice() {
   return devices;
 }
 
-// The first place where `button` is.
+// Returns the first place of `button`.
 const Rect& PlaceOf(const DeviceLayout& layout, Button button) {
   for (const ButtonPlace& place : layout.Places()) {
     if (place.button == button) {
@@ -140,8 +142,8 @@ TEST(DeviceLayout, TurnsTheX4AQuarterTurnCounterclockwiseToThePanelsOwnOrientati
   EXPECT_EQ(turned.Size().width, read.Size().height);
   EXPECT_EQ(turned.Size().height, read.Size().width);
 
-  // The row of buttons under the panel runs down its right edge, with Back at
-  // the bottom.
+  // The row of buttons from below the panel is along the right edge, with Back
+  // at the bottom.
   const Rect panel = turned.Panel();
   const Button order[] = {Button::kBack, Button::kConfirm, Button::kLeft, Button::kRight};
   int lastY = turned.Size().height;
@@ -151,8 +153,8 @@ TEST(DeviceLayout, TurnsTheX4AQuarterTurnCounterclockwiseToThePanelsOwnOrientati
     EXPECT_LT(rect.y, lastY);
     lastY = rect.y;
   }
-  // And the three buttons on the right edge run along the top, with Power on
-  // the left.
+  // The three buttons from the right edge are along the top, with Power on the
+  // left.
   const Rect& power = PlaceOf(turned, Button::kPower);
   const Rect& up = PlaceOf(turned, Button::kUp);
   const Rect& down = PlaceOf(turned, Button::kDown);
@@ -174,8 +176,8 @@ TEST(DeviceLayout, PlacesButtonsOnWhicheverEdgesTheDeviceHasThem) {
   EXPECT_GE(right.x, panel.x + panel.width);
   EXPECT_GE(bottom.y, panel.y + panel.height);
   EXPECT_LE(left.x + left.width, panel.x);
-  // Each button lies as far along its edge as the device states, measured from
-  // the panel's left or top.
+  // The device states each button's distance along its edge, from the panel's
+  // left or top.
   EXPECT_EQ(top.x, panel.x + 10);
   EXPECT_EQ(right.y, panel.y + 150);
   EXPECT_EQ(bottom.x, panel.x + 180);
@@ -196,11 +198,11 @@ TEST(DeviceLayout, PlacesAButtonAtEverySpotItIsWiredTo) {
       }
     }
     ASSERT_EQ(places.size(), 2u) << int{std::to_underlying(button)};
-    // One on each side of the panel, level with each other.
+    // One place is on each side of the panel, at the same height.
     EXPECT_LE(places[0].x + places[0].width, panel.x);
     EXPECT_GE(places[1].x, panel.x + panel.width);
     EXPECT_EQ(places[0].y, places[1].y);
-    // Both places are the same button.
+    // Both places belong to the same button.
     for (const Rect& rect : places) {
       const float x = static_cast<float>(rect.x) + (static_cast<float>(rect.width) / 2);
       const float y = static_cast<float>(rect.y) + (static_cast<float>(rect.height) / 2);
@@ -220,8 +222,8 @@ TEST(DeviceLayout, HasOnlyTheButtonsTheDeviceHas) {
   EXPECT_FALSE(layout.Has(Button::kLeft));
 }
 
-// The center of `rect`, in something `width` wide, turned a quarter-turn
-// counterclockwise with it.
+// Turns the point `centre` a quarter-turn counterclockwise, with the area of
+// width `width` that contains it.
 std::pair<double, double> CentreTurnedAnticlockwise(std::pair<double, double> centre, double width) {
   return {centre.second, width - centre.first};
 }
@@ -239,9 +241,9 @@ TEST(DeviceLayout, TurnsToThePanelsOwnOrientationByUndoingTheReadingTurn) {
     EXPECT_EQ(own.Panel().width, device.panel.width) << int{std::to_underlying(turn)};
     EXPECT_EQ(own.Panel().height, device.panel.height) << int{std::to_underlying(turn)};
 
-    // Each item's center, turned back as many quarter-turns counterclockwise as
-    // reading turns it clockwise, lands where the item is in the panel's own
-    // orientation.
+    // Reading turns the device clockwise. The same number of quarter-turns
+    // counterclockwise moves each item's center back to its place in the
+    // panel's own orientation.
     const auto expectTurnedBack = [&](const Rect& asRead, const Rect& asOwn, const char* what) {
       std::pair<double, double> centre{asRead.x + (asRead.width / 2.0), asRead.y + (asRead.height / 2.0)};
       double width = read.Size().width;
@@ -292,8 +294,8 @@ TEST(DeviceLayout, KeepsEveryButtonInsideSeparateAndLargeEnoughForItsLabel) {
         EXPECT_LE(rect.x + rect.width, layout.Size().width) << device.name << " " << place.label;
         EXPECT_LE(rect.y + rect.height, layout.Size().height) << device.name << " " << place.label;
         EXPECT_FALSE(Overlap(rect, panel)) << device.name << " " << place.label;
-        // Room for the label in 8-by-8 letters, with a little space on either
-        // side.
+        // The button has space for its label in letters of 8 by 8, and for a
+        // small margin on each side.
         EXPECT_GE(rect.width, static_cast<int>(std::strlen(place.label) * 8) + 4) << device.name << " " << place.label;
         EXPECT_GE(rect.height, 8 + 4) << device.name << " " << place.label;
         for (const ButtonPlace& other : layout.Places()) {
@@ -314,8 +316,8 @@ TEST(DeviceLayout, FindsEachButtonWhereItIsAndNoneElsewhere) {
         const float x = static_cast<float>(place.rect.x) + (static_cast<float>(place.rect.width) / 2);
         const float y = static_cast<float>(place.rect.y) + (static_cast<float>(place.rect.height) / 2);
         EXPECT_EQ(layout.ButtonAt(x, y), std::optional<Button>(place.button)) << device.name << " " << place.label;
-        // Its edges: the first column and row are in it, and the column and row
-        // after the last are not.
+        // A button includes its first column and row, but not the column and
+        // row after its last.
         EXPECT_EQ(layout.ButtonAt(static_cast<float>(place.rect.x), y), std::optional<Button>(place.button));
         EXPECT_NE(layout.ButtonAt(static_cast<float>(place.rect.x + place.rect.width), y),
                   std::optional<Button>(place.button));
@@ -327,9 +329,8 @@ TEST(DeviceLayout, FindsEachButtonWhereItIsAndNoneElsewhere) {
   }
 }
 
-// The place on the page where a point is. If the point is not on the page,
-// records a failure and returns a place off the page, so that any check made on
-// it fails too.
+// Returns `place`. If it is empty, records a failure and returns a place off
+// the page, so that later checks of the place fail too.
 PagePlace Placed(const std::optional<PagePlace>& place, const char* what) {
   if (!place) {
     ADD_FAILURE() << what << ": the point is not on the page";
@@ -341,21 +342,21 @@ PagePlace Placed(const std::optional<PagePlace>& place, const char* what) {
 TEST(DeviceLayout, MapsAPointOnThePanelToThePageAsRead) {
   const DeviceLayout layout(bn::hw::T5(), ViewTurn::kAsRead);
   const Rect panel = layout.Panel();
-  // When the T5 is held for reading, its page is 540 across and 960 down.
+  // In the reading orientation, the T5's page is 540 wide and 960 high.
   EXPECT_EQ((std::array{panel.width, panel.height}), (std::array{540, 960}));
   const PagePlace place =
       Placed(layout.PlaceAt(static_cast<float>(panel.x) + 135.0F, static_cast<float>(panel.y) + 720.0F), "t5");
   EXPECT_EQ(place.across, 250);
   EXPECT_EQ(place.down, 750);
-  // A point off the panel, on a button or not, is nowhere on the page.
+  // A point outside the panel has no place on the page, even on a button.
   EXPECT_EQ(layout.PlaceAt(static_cast<float>(panel.x) - 1.0F, static_cast<float>(panel.y)), std::nullopt);
   const Rect& left = PlaceOf(layout, Button::kLeft);
   EXPECT_EQ(layout.PlaceAt(static_cast<float>(left.x) + 1.0F, static_cast<float>(left.y) + 1.0F), std::nullopt);
 }
 
 TEST(DeviceLayout, MapsAPointOnThePanelInItsOwnOrientationToThePageAsRead) {
-  // A panel turned a quarter-turn clockwise to be read has its own first pixel
-  // at the top right of the page, and its last at the bottom left.
+  // The reader turns these panels a quarter-turn clockwise, so a panel's first
+  // pixel is at the top right of the page, and its last is at the bottom left.
   for (const DeviceProfile* device :
        {&bn::hw::X4(), &bn::hw::T5(), &bn::hw::A4(), &bn::hw::A4Lite(), &bn::hw::Metalio4()}) {
     const DeviceLayout layout(*device, ViewTurn::kAsPanel);
@@ -370,7 +371,8 @@ TEST(DeviceLayout, MapsAPointOnThePanelInItsOwnOrientationToThePageAsRead) {
     const PagePlace last = Placed(layout.PlaceAt(x + width - 0.001F, y + height - 0.001F), device->name);
     EXPECT_LE(last.across, 1) << device->name;
     EXPECT_GE(last.down, 999) << device->name;
-    // A quarter along the panel's first row is a quarter down the page.
+    // A quarter of the way along the panel's first row is a quarter of the way
+    // down the page.
     const PagePlace along = Placed(layout.PlaceAt(x + (width / 4.0F), y), device->name);
     EXPECT_EQ(along.across, 1000) << device->name;
     EXPECT_EQ(along.down, 250) << device->name;
@@ -388,9 +390,8 @@ TEST(DeviceLayout, MapsAPointToTheSamePlaceOnThePageWhicheverWayTheLayoutIsTurne
                device.name);
     EXPECT_EQ(place.across, 300) << device.name;
     EXPECT_EQ(place.down, 600) << device.name;
-    // The same place, found in the turned layout by turning it the way the
-    // layout was turned: a quarter-turn clockwise maps across to down, and
-    // down to across from the right.
+    // Turn the place as the layout was turned. A quarter-turn clockwise maps
+    // `across` to `down`, and `down` to `across`, measured from the right.
     const unsigned turns = (4 - unsigned{std::to_underlying(device.turn)}) % 4;
     float across = 0.3F;
     float down = 0.6F;

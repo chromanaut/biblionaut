@@ -6,29 +6,25 @@
 
 #include "core/light.h"
 
-// The T5 and Metalio use this to keep the front light's level and the
-// last nonzero level to restore when the reader toggles it on.
+// Keeps the level of a front light, and the level to restore when the reader
+// toggles it on. The T5 and the Metalio E-Ink 4 Plus use it.
 //
-// Each change holds a lock while it drives the light and records the new
-// level, so the light ends at the level that the last change recorded, and
-// a toggle reads the level that the change before it left. The level is an
-// atomic as well, so that Level() reads it without the lock. `lock` provides
-// Lock() and Unlock(), and every call must pass the same lock. `drive` sets
-// the light to the thousandths it is given and returns false if it could
-// not, in which case the level stays as it was.
-//
-// Its tests set and toggle one light from two threads at once, under
-// ThreadSanitizer (docs/checks.md).
+// Each change holds a lock while it drives the light and records the level, so
+// the light ends at the level that the last change recorded. Level() reads an
+// atomic, without the lock. `lock` provides Lock() and Unlock(), and every call
+// must pass the same lock. `drive` sets the light to a number of thousandths.
+// If `drive` returns false, the recorded level does not change. thread_tests
+// changes one light from two threads (docs/checks.md).
 
 namespace bn::hw {
 
 class LightLevel {
  public:
-  // `firstOn` is the level that Toggle() turns the light on at, until the
-  // light has been set above 0.
+  // Toggle() turns the light on at `firstOn` until Set() or SetToggleLevel()
+  // gives another level above 0.
   explicit LightLevel(std::uint16_t firstOn) noexcept : lastOn_(std::min(firstOn, core::kLightWhole)) {}
 
-  // The level the light was last set to, in thousandths of its full current.
+  // Returns the light's level, in thousandths of its full current.
   [[nodiscard]] std::uint16_t Level() const noexcept { return level_.load(std::memory_order_relaxed); }
 
   // Sets the light to `thousandths`, at most core::kLightWhole. Returns false
@@ -42,9 +38,8 @@ class LightLevel {
     return driven;
   }
 
-  // Turns the light off if it is on. If it is off, turns it on again at the
-  // last level above 0 that it was set to. Returns the level it leaves the
-  // light at.
+  // Turns the light off if it is on, and otherwise on at its last level above
+  // 0. Returns the resulting level.
   template <typename Lock, typename Drive>
   std::uint16_t Toggle(Lock& lock, Drive drive) noexcept {
     lock.Lock();
@@ -55,8 +50,8 @@ class LightLevel {
     return level;
   }
 
-  // Sets the level that Toggle() turns the light on at, at most
-  // core::kLightWhole, and drives nothing. Ignores 0.
+  // Sets the level at which Toggle() turns the light on, without changing the
+  // light. Ignores 0.
   template <typename Lock>
   void SetToggleLevel(std::uint16_t thousandths, Lock& lock) noexcept {
     if (thousandths == 0) {
@@ -81,7 +76,7 @@ class LightLevel {
   }
 
   std::atomic<std::uint16_t> level_{0};
-  std::uint16_t lastOn_;  // Under the lock.
+  std::uint16_t lastOn_;  // The lock guards this.
 };
 
 }  // namespace bn::hw

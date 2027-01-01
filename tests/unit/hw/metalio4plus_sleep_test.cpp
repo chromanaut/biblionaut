@@ -11,9 +11,9 @@
 #include "metalio4plus/power.h"
 #include "port_model.h"
 
-// The E-Ink 4 Plus's power port and its input, compiled as the firmware
-// compiles them, over a model of the board. The port's Sleep() ends with a
-// restart, which ends the program, so the tests of it are death tests.
+// Tests the E-Ink 4 Plus's power port and its input over a model of the board
+// (port_model.h). Sleep() ends with a restart, which ends the program, so its
+// tests are death tests.
 
 namespace bn::hw {
 
@@ -38,10 +38,11 @@ constexpr unsigned kGauge = 0x55;
 constexpr unsigned kTouch = 0x38;
 constexpr unsigned kTouchChipId = 0xA3;
 
-// What the board's own functions, below, do in place of the expander.
+// The state of the expander, for the replacements of the board's functions
+// below.
 struct Expander {
   std::uint8_t keys = 0xFF;    // Each key reads low while it is down.
-  bool usbAfterSleep = false;  // USB power is there when the chip wakes.
+  bool usbAfterSleep = false;  // Whether USB power is present when the chip wakes.
   std::uint8_t keyThatWakes = static_cast<std::uint8_t>(kKeyPower);
   std::int64_t askedForSleepUs = 0;
   int sleeps = 0;
@@ -63,7 +64,8 @@ void PutFinger(int x, int y) {
 
 void LiftFinger() { Board().parts[kTouch].registers[0x02] = 0; }
 
-// The board with every part answering, no key down and USB power as given.
+// Makes a board on which every part answers and no key is down. `usb` is
+// whether USB power is present.
 void SetUpBoard(bool usb) {
   Board().parts[kGauge] = {};
   Board().parts[kCharger] = {};
@@ -71,8 +73,8 @@ void SetUpBoard(bool usb) {
   SetUsb(usb);
 }
 
-// Starts the power port and the input, and lets the reader use the device for
-// a while.
+// Starts the power port and the input, and lets some time pass, as if the
+// reader used the device.
 void StartBoard(bool usb) {
   SetUpBoard(usb);
   ASSERT_TRUE(bn::hw::Metalio4PlusPower().Start());
@@ -82,9 +84,9 @@ void StartBoard(bool usb) {
   Board().events.clear();
 }
 
-// Puts the device to sleep. A port that neither sleeps nor wakes would run
-// forever, so the test ends after a minute of the model's time. A port that
-// sleeps again and again ends it too (LightSleepUntilExpanderChanges()).
+// Puts the device to sleep. The program ends after a minute of the model's
+// time, because a faulty port might run forever. It also ends if the port
+// sleeps repeatedly (LightSleepUntilExpanderChanges()).
 void Sleep() {
   expander.askedForSleepUs = Board().nowUs;
   At(60'000'000, [] {
@@ -102,7 +104,7 @@ TEST(Metalio4PlusTouch, WorksOnceItsControllerAnswersIfItDoesNotAtTheStart) {
   input.TakeTouches();
   Board().transfers.clear();
   Pass(1'600'000);
-  EXPECT_EQ(Board().transfers[kTouch], 16);  // Ten looks a second, not one at each reading.
+  EXPECT_EQ(Board().transfers[kTouch], 16);  // The input tries ten times a second, not at every reading.
   EXPECT_EQ(Board().awakeHolds, 0) << "the search keeps the chip awake";
   Board().parts[kTouch].answers = true;
   Pass(200'000);
@@ -117,11 +119,11 @@ TEST(Metalio4PlusTouch, WorksOnceItsControllerAnswersIfItDoesNotAtTheStart) {
   EXPECT_EQ(event.down, 500);
 }
 
-// A wake resets the controller, which can still be starting when the first page
-// is shown. The hand that woke the device may rest on the glass.
+// A wake resets the controller, which may still be starting when the first page
+// appears. The hand that woke the device may rest on the glass.
 TEST(Metalio4PlusTouchDeathTest, IgnoresAFingerThatIsDownWhenItsControllerFirstAnswers) {
-  // Runs in a process of its own: the port has one input, and another test may
-  // have used it.
+  // Runs in a separate process, because another test may have used the port's
+  // only input.
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_EXIT(
       {
@@ -204,7 +206,8 @@ TEST(Metalio4PlusSleepDeathTest, SwitchesTheUsbSocketAsUsbPowerComesAndGoes) {
 
 }  // namespace
 
-// The board's functions that the port and the input call (metalio4plus/board.cpp).
+// Replaces the board's functions that the port and the input call
+// (metalio4plus/board.cpp).
 namespace bn::hw {
 
 bool SetMetalio4PlusMotor(bool on) noexcept {
@@ -227,8 +230,8 @@ void ConnectMetalio4PlusUsb(bool connect) noexcept { Note(connect ? "socket on" 
 
 void PulseMetalio4PlusOff() noexcept { Note("switched off"); }
 
-// The real one takes about this long, in which it waits for the touch
-// controller to go into hibernation. No timer may use the bus from here on.
+// Takes about as long as the board's own function, which waits for the touch
+// controller to enter hibernation. From this call on, no timer may use the bus.
 ParkedBoard ParkMetalio4PlusForSleep() noexcept {
   static bool parked = false;
   if (!parked) {

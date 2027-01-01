@@ -11,8 +11,9 @@
 
 namespace bn::hw {
 
-// Only the shared simulator worker wakes the application loop. Tests and
-// other clients can make their own worker without interrupting that loop.
+// Runs jobs on a second thread of the desktop application. Only the worker that
+// ForLoop() returns wakes the application's loop, so tests and other clients
+// can construct their own workers without disturbing it.
 class DesktopJobWorker final : public core::JobWorker {
  public:
   DesktopJobWorker();
@@ -21,8 +22,10 @@ class DesktopJobWorker final : public core::JobWorker {
   ~DesktopJobWorker();
 
   bool WakesLoop() const noexcept override;
-  // Wait only on the producer thread. A signal can be left from a
-  // previous job. Advance() still decides if the result is ready.
+  // Waits for at most `timeout` until the worker signals that it has finished a
+  // job, and returns whether it did. Call it only on the thread that submits
+  // the jobs. The signal may be a previous job's, so use Advance() to find out
+  // whether the result is ready.
   bool WaitForCompletion(std::chrono::milliseconds timeout) noexcept;
   static DesktopJobWorker* ForLoop() noexcept;
 

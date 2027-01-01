@@ -18,8 +18,9 @@ bool DesktopInput::Next(core::InputEvent& event) noexcept {
     if (!core::IsButton(event.kind) || event.button != core::Button::kPower) {
       return true;
     }
-    // A script can still have the waking press's hold and release queued.
-    // The window drops them on restart, so either source can resume with a press.
+    // A script may still have the hold and the release of the press that woke
+    // the device. Ignore them until the next press. The window drops them
+    // itself when the device restarts.
     if (event.kind == core::InputEventKind::kPress) {
       waking_ = false;
     }

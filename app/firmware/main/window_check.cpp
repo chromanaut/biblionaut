@@ -15,22 +15,19 @@
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
 
-// Only compiled into a build with BN_WINDOW_CHECK.
-
 namespace bn::firmware {
 
 namespace {
 
-// How many rows the check reads back, or writes as whole rows, at a time.
+// How many whole rows the check writes or reads back at a time.
 constexpr std::size_t kBandRows = 80;
-// The most bytes a row of a supported panel occupies: the X4's 100.
+// The most bytes in a row of a panel that the check supports, the X4's.
 constexpr std::size_t kMostRowBytes = 100;
 
 using Windows = std::array<hw::DisplayWindow, 8>;
 
-// The odd windows, written over a plane already filled: each corner, one
-// across the middle of every row, one down the whole height, and a few in
-// between.
+// The windows that the check writes over a filled plane: the four corners, a
+// column of bytes as tall as the panel, and a few others.
 Windows OddWindows(core::DisplaySize size) noexcept {
   const auto lastRow = static_cast<std::uint16_t>(size.height - 1);
   const auto lastByte = static_cast<std::uint16_t>(size.RowBytes() - 1);
@@ -48,8 +45,7 @@ Windows OddWindows(core::DisplaySize size) noexcept {
 
 alignas(4) std::array<std::uint8_t, kBandRows * kMostRowBytes> buffer{};
 
-// The byte that a pattern has at a position. Each byte of a plane differs
-// from its neighbors, and no two patterns are alike.
+// Returns the byte of `seed`'s pattern at a position.
 std::uint8_t PatternAt(std::uint32_t seed, std::size_t row, std::size_t byte) noexcept {
   std::uint32_t x = (static_cast<std::uint32_t>(row) * 131U) + (static_cast<std::uint32_t>(byte) * 7919U) + seed;
   x ^= x >> 7U;
@@ -65,8 +61,8 @@ bool Inside(const hw::DisplayWindow& window, std::size_t row, std::size_t byte) 
 
 const char* PlaneName(hw::DisplayPlane plane) noexcept { return plane == hw::DisplayPlane::kNew ? "new" : "old"; }
 
-// Lets the other tasks run: the watchdog watches the idle task, and ends the
-// firmware if the idle task gets no turn for a few seconds.
+// Lets the other tasks run. The watchdog stops the firmware if the idle task does
+// not run for a few seconds.
 void LetOthersRun() noexcept { vTaskDelay(1); }
 
 void WaitForPanel(hw::PlaneController& display) noexcept {
@@ -90,13 +86,13 @@ bool WriteWindow(hw::PlaneController& display, hw::DisplayPlane plane, hw::Displ
   return display.WriteWindow(plane, window, data);
 }
 
-// Fills a whole plane with `seed`'s pattern by whole rows, a band at a time.
+// Fills a plane with `seed`'s pattern in whole rows. Returns false if the panel
+// rejects a write, as the other two functions do.
 bool FillByRows(hw::PlaneController& display, hw::DisplayPlane plane, std::uint32_t seed) noexcept {
   const core::DisplaySize size = display.Size();
   const std::size_t rowBytes = size.RowBytes();
   for (std::size_t first = 0; first < size.height; first += kBandRows) {
-    // The last band is shorter where the height is not a whole number of
-    // bands, as the X3's is not.
+    // The X3's height is not a multiple of kBandRows, so its last band is shorter.
     const std::size_t rows = std::min(kBandRows, size.height - first);
     const std::span<std::uint8_t> band = std::span(buffer).first(rows * rowBytes);
     for (std::size_t row = 0; row < rows; ++row) {
@@ -111,8 +107,7 @@ bool FillByRows(hw::PlaneController& display, hw::DisplayPlane plane, std::uint3
   return true;
 }
 
-// Fills a whole plane with `seed`'s pattern by windows one byte wide and
-// the panel's height.
+// Fills a plane in windows one byte wide and as tall as the panel.
 bool FillByColumns(hw::PlaneController& display, hw::DisplayPlane plane, std::uint32_t seed) noexcept {
   const core::DisplaySize size = display.Size();
   for (std::size_t byte = 0; byte < size.RowBytes(); ++byte) {
@@ -125,8 +120,7 @@ bool FillByColumns(hw::PlaneController& display, hw::DisplayPlane plane, std::ui
   return true;
 }
 
-// Fills a whole plane with `seed`'s pattern by windows of eight rows the
-// panel's width.
+// Fills a plane in windows of eight rows, as wide as the panel.
 bool FillByEights(hw::PlaneController& display, hw::DisplayPlane plane, std::uint32_t seed) noexcept {
   const core::DisplaySize size = display.Size();
   for (std::size_t row = 0; row < size.height; row += 8) {
@@ -142,8 +136,8 @@ bool FillByEights(hw::PlaneController& display, hw::DisplayPlane plane, std::uin
   return true;
 }
 
-// Reads a plane back and logs to the console whether it holds `seed`'s
-// pattern, with `oddSeed`'s in the odd windows if `odd`.
+// Reads a plane back, and logs to the console whether it holds `seed`'s pattern.
+// If `odd` is true, OddWindows() must hold the pattern of `oddSeed` instead.
 void Check(hw::PlaneController& display, hw::DisplayPlane plane, const char* how, std::uint32_t seed, bool odd,
            std::uint32_t oddSeed, std::int64_t writeUs) noexcept {
   const core::DisplaySize size = display.Size();
@@ -181,9 +175,8 @@ void Check(hw::PlaneController& display, hw::DisplayPlane plane, const char* how
     }
   }
   if (!read) {
-    // As on the X3, whose controller's memory is not read back: the check
-    // cannot verify what was written, only that the panel accepted it, and
-    // how long that took.
+    // The X3's driver cannot read the controller's memory. The check then reports
+    // only that the driver accepted the write, and its time.
     esp_rom_printf("window check: %s plane, %s: written in %u us; the check cannot read the plane back\n",
                    PlaneName(plane), how, static_cast<unsigned>(writeUs));
     return;
@@ -233,14 +226,13 @@ void RunWindowCheck() noexcept {
   const Windows oddWindows = OddWindows(size);
   std::uint32_t seed = 1;
   for (const hw::DisplayPlane plane : {hw::DisplayPlane::kNew, hw::DisplayPlane::kOld}) {
-    // Tries each way twice, with a different pattern each time, so that what
-    // one write left behind cannot pass for what the next one wrote.
+    // Use another pattern for each write, so that the check notices a write that
+    // changed nothing.
     for (int round = 0; round < 2; ++round) {
       Try(display, plane, "whole rows", FillByRows, seed++);
       Try(display, plane, "columns one byte wide", FillByColumns, seed++);
       Try(display, plane, "eight rows at a time", FillByEights, seed++);
     }
-    // The odd windows, over a plane filled by whole rows.
     WaitForPanel(display);
     const std::uint32_t base = seed++;
     const std::uint32_t over = seed++;

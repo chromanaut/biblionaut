@@ -11,8 +11,8 @@ namespace bn::hw {
 
 namespace {
 
-// What two digits of BCD hold; a number no field can hold if either is not a
-// decimal digit.
+// FromBcd() returns kNotDigits if either digit is not decimal. No field of a
+// time can hold that number, so core::IsRealTime() rejects it.
 constexpr unsigned kNotDigits = 255;
 constexpr unsigned FromBcd(std::uint8_t digits) noexcept {
   const unsigned tens = unsigned{digits} >> 4U;
@@ -34,8 +34,8 @@ std::optional<core::DateTime> TimeOfDigits(const ClockDigits& digits) noexcept {
 
 std::expected<core::DateTime, core::WallClockStatus> RegisterClock::Read() noexcept {
   const std::expected<core::DateTime, core::WallClockStatus> time = Fetch();
-  // A chip can lose its time without setting its flag, so the date must also
-  // be one that this firmware can be running on.
+  // A chip can lose its time without setting its flag, so the date must also be
+  // one on which this firmware can be running.
   if (time && *time < earliest_) {
     return std::unexpected(core::WallClockStatus::kNotSet);
   }
@@ -53,8 +53,8 @@ core::WallClockStatus RegisterClock::Set(const core::DateTime& time) noexcept {
   if (!kept) {
     return kept.error();
   }
-  // The chip may have counted a second since the write. A time before the
-  // one written wraps round to a large number here.
+  // The chip may have counted a second since the write. If it returns an
+  // earlier time, this difference wraps to a large number.
   const std::uint32_t since = core::SecondsSince2000(*kept) - core::SecondsSince2000(time);
   return since <= 1 ? core::WallClockStatus::kOk : core::WallClockStatus::kNotSet;
 }

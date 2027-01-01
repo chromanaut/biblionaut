@@ -16,14 +16,27 @@
 
 namespace bn::firmware {
 
-// Test firmware only. The timer owns input generation, the main task owns
-// the scenario, the reader and all trace output.
+// The responsiveness workload: opens a sample book, presses buttons as the
+// computer requests, and reports when it is done (docs/x4-responsiveness.md,
+// BN_BOOK_RESPONSIVENESS). If a function returns false, except Finished(), do not
+// continue with the workload.
+//
+// The timer's task calls Sample(), which delivers the presses on time even during
+// a long turn of the loop. The loop's task calls everything else.
 class Responsiveness {
  public:
+  // Reads the request from the computer, and prepares the card for it. Call it
+  // before the application exists.
   bool Prepare() noexcept;
+  // The input to give the application in place of the buttons.
   core::Input& Input() noexcept { return input_; }
+  // Opens the sample book in `switcher`, and starts the timer.
   bool Attach(reader::App& app, reader::ScreenSwitcher* switcher) noexcept;
+  // Fills the heap with small blocks if the request includes `pressure`. Call it
+  // after App::Start().
   bool ApplyPressure(reader::App& app) noexcept;
+  // Runs the next step of the scenario. Call it after each turn of the loop.
+  // Returns true once the workload has finished or failed.
   bool Finished(reader::App& app) noexcept;
 
  private:

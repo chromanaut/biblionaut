@@ -2,17 +2,17 @@
 
 namespace bn::hw {
 
-// Gives the crash handler (esp32/crash.cpp) something to do first when the
-// firmware crashes, before it saves the report: a board whose panel's
-// voltages outlast a restart of the processor takes them down here. A board
-// gives one action, once it has detected itself.
+// Sets an action that the crash handler (esp32/crash.cpp) runs before it saves
+// its report. A board uses it to switch off panel voltages that would stay on
+// while the processor restarts (docs/panel-and-buttons.md, Crashes during a
+// refresh). Each board sets one action at most, after it has detected itself.
 //
-// The action runs inside ESP-IDF's panic handler, on whichever core crashed,
-// with interrupts off and the other core stopped anywhere, even inside a
-// driver. So it takes no lock, allocates nothing, uses no driver, reads only
-// atomics and constants, and ends within a few tens of milliseconds. It runs
-// once at most: if it faults itself, the handler goes on to the report
-// without it.
+// The action runs inside ESP-IDF's panic handler, on the core that crashed,
+// with interrupts off. The other core may have stopped anywhere, even inside a
+// driver. The action must therefore take no lock, allocate nothing, use no
+// driver, read only atomics and constants, and end within a few tens of
+// milliseconds. It runs once at most. If it faults, the handler continues with
+// the report.
 void SetCrashAction(void (*action)() noexcept) noexcept;
 
 }  // namespace bn::hw

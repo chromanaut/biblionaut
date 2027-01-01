@@ -10,45 +10,33 @@
 
 namespace bn::hw {
 
-// A panel whose controller keeps the picture it shows and the next picture
-// in four levels (hw/level_controller.h). It shows pictures through the
-// interface in core/display.h. The T5's panel is one.
+// Shows pictures on a panel without a controller chip (hw/level_controller.h).
+// docs/panel-and-buttons.md (Panels driven by the processor) explains the
+// design.
 //
-// The panel asks a picture for its strips once. It converts each strip into
-// the panel's four levels, with each pixel at the nearest one, and writes it
-// into the next image. Then one refresh shows the picture, including its
-// grays. The panel writes nothing again afterwards: the refresh leaves the
-// picture in the image shown, which the next fast refresh drives from.
+// Callers use core::Display. The panel requests a picture's strips once, and
+// releases the picture when the refresh ends. One refresh shows the picture
+// with its grays.
 //
-// A fast refresh is correct only while the image shown holds what the panel
-// shows, which is from the first half or full refresh after Start(). Until
-// then, and after a refresh some of whose rows did not reach the panel in
-// time (LevelController::LastExact()), the panel makes a half refresh
-// instead of a requested fast one.
+// A fast refresh needs an exact image of what the panel shows. LevelPanel has
+// none after Start(), or after a refresh with late rows
+// (LevelController::LastExact()). Until a half or full refresh succeeds, it
+// makes a half refresh instead of a fast one, and Prepare() fails.
 //
-// The panel can write a picture into the next image ahead of showing it
-// (Prepare()). Every refresh shows the next image, so a Show() of that picture
-// by any refresh starts the refresh at once, or, while the panel is still
-// writing the picture, continues the writing from the strip it had reached.
+// Unlike PlanePanel, LevelPanel ignores the `restAfterUs` of Show(), because
+// the controller switches the drive voltages off after every refresh. Its
+// Hurry() does nothing, because there is no gray pass to skip.
 //
-// If the controller rejects a refresh, could not send one (LevelController::
-// LastSent()), or does not finish one within kGiveUpUs, the panel has failed
-// (Failed()). It makes no further call to the picture, which is not on the
-// panel, and does nothing more until Start(). It has also failed if Sleep()
-// could not switch the drive voltages off.
-//
-// The controller manages the drive voltages: a panel driven frame by frame
-// switches them off after every refresh, once it has reported the refresh
-// finished. So the panel ignores how long Show() asks for them to be kept up,
-// and a picture has no grays to leave out when it is hurried. No method waits
-// except Sleep(): Tick() writes strips until the time it is given.
+// The panel fails if the controller rejects a refresh, could not send it in
+// full, or does not finish it within kGiveUpUs. It also fails if Sleep() could
+// not switch the voltages off. It then reports Failed() and does nothing more
+// until Start(). Only Start() and Sleep() can wait.
 class LevelPanel final : public core::Display {
  public:
-  // If a refresh is still under way after this long, the panel treats it as
-  // failed.
+  // How long the panel waits for the end of a refresh before it fails.
   static constexpr std::uint64_t kGiveUpUs = 20'000'000;
 
-  // Both must outlive this object.
+  // `controller` and `clock` must outlive this object.
   LevelPanel(LevelController& controller, core::Clock& clock) noexcept;
 
   core::DisplaySize Size() const noexcept override { return controller_.Size(); }
@@ -70,39 +58,34 @@ class LevelPanel final : public core::Display {
   [[nodiscard]] bool Sleep() noexcept override;
 
  private:
-  // What the panel is doing.
   enum class Phase : std::uint8_t {
-    kIdle,        // Nothing; the picture last shown is on the panel.
-    kWriting,     // The picture's strips, into the next image.
-    kRefreshing,  // The refresh that shows it.
-    kPreparing,   // Another picture's strips, into the next image, ahead.
+    kIdle,        // Nothing.
+    kWriting,     // Writing the picture's strips into the next image.
+    kRefreshing,  // Waiting for the refresh that shows it.
+    kPreparing,   // Writing another picture ahead of its Show().
     kFailed,
   };
 
-  // A pass of a picture's strips under way.
+  // A pass over a picture's strips.
   struct PassState {
     core::PanelPicture* picture = nullptr;
-    bool ahead = false;    // Written ahead (Prepare()), not to be shown now.
+    bool ahead = false;    // Whether Prepare() began it, not Show().
     std::size_t next = 0;  // The strip to request next.
     std::uint64_t startedUs = 0;
     std::uint32_t traceStartUs = 0;
   };
 
-  // Starts a pass of `picture`'s strips.
   void BeginPass(core::PanelPicture& picture, bool ahead) noexcept;
-  // Whether the pass's next strip can be written now: the picture has it
-  // ready, or the pass is over.
+  // Returns whether WriteNextStrip() can continue: the picture has the next
+  // strip ready, or the pass is over.
   bool NextStripReady() const noexcept;
-  // Writes the pass's next strip. Returns true when the pass is over (or has
-  // failed, or was given up).
+  // Writes the pass's next strip. Returns true if the pass is over or has
+  // failed.
   bool WriteNextStrip() noexcept;
-  // Converts a row of a picture's pixels into the panel's levels, and writes
-  // them into `out`.
+  // Converts a row of a picture's pixels into the panel's levels.
   void TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t levels, std::span<std::uint8_t> out) const noexcept;
   void EndPass(std::uint64_t now) noexcept;
-  // Called when a strip could not be produced or did not fit: abandons the
-  // pass, and with it the picture, or whatever the pass was writing the
-  // picture for.
+  // Ends a pass whose picture could not supply a strip.
   void GiveUpPass() noexcept;
   void StartRefresh(std::uint64_t now) noexcept;
   void Fail() noexcept;
@@ -112,18 +95,17 @@ class LevelPanel final : public core::Display {
 
   Phase phase_ = Phase::kIdle;
   bool started_ = false;
-  // Whether the image shown holds what the panel shows, so that a fast
+  // Whether the controller's image matches what the panel shows, so that a fast
   // refresh is correct.
   bool shownKnown_ = false;
 
-  // The picture being shown, while the panel holds it, and the refresh that
-  // shows it.
+  // The picture that Show() received, until the panel releases it.
   core::PanelPicture* showing_ = nullptr;
   core::RefreshMode mode_ = core::RefreshMode::kFull;
-  // Whether the picture written into the next image has a gray in it.
+  // Whether the current pass has found a gray.
   bool graysSeen_ = false;
 
-  // A picture written ahead into the next image, and whether it has grays.
+  // The picture that Prepare() received.
   core::PanelPicture* prepared_ = nullptr;
   bool preparedGrays_ = false;
 

@@ -2,9 +2,9 @@
 
 namespace bn::hw {
 
-// Calls `attempt` until it returns true, `tries` times at most, with a call of
-// `wait` before each time but the first. Returns whether it did. For a
-// transfer on a bus that must not be given up after one glitch.
+// Calls `attempt` until it returns true, at most `tries` times, and calls
+// `wait` between two attempts. Returns whether an attempt succeeded. Use it for
+// a bus transfer that must succeed even if one attempt is lost.
 template <typename Attempt, typename Wait>
 bool TryAgain(int tries, Attempt attempt, Wait wait) noexcept {
   for (int tried = 0; tried < tries; ++tried) {

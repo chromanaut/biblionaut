@@ -1,49 +1,38 @@
 #!/usr/bin/env python3
-"""Works out a battery's model from a power check's record of one discharge.
+"""Calculates a battery's model from a power check's record of one discharge.
 
-The firmware shows how much charge a battery has left on a device whose port
-has a model of the battery (core::BatteryModel, core/power.h): how much
-charge it gives from full until its voltage is too low, and its voltage
-when each tenth of that charge is left. One run of the power check on the
-device measures them (docs/battery-calibration.md). This script reads the
-record of that run and prints the model as the port's code has it.
+The script prints the model in the form that the port's code needs
+(core::BatteryModel, core/power.h). docs/battery-calibration.md explains how to
+make the record.
 
-The run begins at the last time the charge was reported done, or at the
-last line on USB power after that, and ends at the record's last line. A
-device that cannot tell whether USB power is present is on its battery from
-the first line whose current is out of the battery. Each voltage is the
-median of the five lines around its point.
+The run begins when the charger last reported the charge done, or at the last
+line on USB power after that, and ends at the record's last line. If the device
+cannot detect USB power, the run begins at the first line with a current out of
+the battery.
 
-Where the device's gauge counts charge, the charge comes from that count
-(counted_mah), which depends on none of the gauge's settings. On any other
-device, give the battery's capacity with --capacity. The script then takes
-the charge to fall evenly with time, as it does where the device stays awake
-and does the same thing throughout.
+The charge comes from the gauge's count (counted_mah), which does not depend on
+the gauge's settings. Without a count, give the battery's capacity with
+--capacity. The script then assumes that the charge falls evenly with time.
 
-A check that keeps the processor busy for part of the time
-(BN_POWER_CHECK_BUSY) lowers the battery's voltage while it does so. From its
-record the script takes only the voltages of a device whose processor has been
-idle for two minutes, and works out the ones between from their neighbors on
-both sides. The charge still falls evenly enough with time: the busy and the
-idle phases take turns every half hour.
+A busy processor (BN_POWER_CHECK_BUSY) lowers the battery's voltage. The script
+therefore uses only the voltages that the check measured after the processor had
+been idle for two minutes, and interpolates between them.
 
-The script fails, and says why, if the record does not show such a run: no
-charge done before it, USB power in the middle of it, a battery that did
-not reach the voltage at which the check stops, a device that slept in a run
-without a count, or voltages that do not fall with the charge. It also
-compares the gauge's count with the sum of the currents it measured, and
-fails if the two are more than 5 percent apart.
+The script fails, and prints the reason, if the record does not show such a run,
+if the device slept in a run with --capacity, if the voltages do not fall with
+the charge, or if the gauge's count and the sum of its currents differ by more
+than 5 percent.
 
-If the record has the level that the firmware worked out during the run, the
-script also prints how far that level was from the charge left, at worst. It
-does not for a level that comes from the voltage alone in a run with a busy
-processor, whose load changes that level.
+If the record has the firmware's level, the script also prints the largest
+difference between that level and the charge left. It leaves out a level that
+comes from the voltage alone in a run with a busy processor, whose load changes
+that level.
 
 Usage: tools/battery-model.py [--from-start] [--capacity MAH] RECORD...
-  RECORD is a file of /biblionaut-power on the card. Where the device
-  started again during the run, name each file, in order.
-  --from-start takes the record's first line on the battery as full, for a
-  device that does not report the charge done.
+  RECORD is a file of /biblionaut-power on the card. If the device started
+  again during the run, name each file, in order.
+  --from-start assumes that the battery was full at the record's first line on
+  battery power, for a device that does not report the charge done.
   --capacity gives the battery's capacity, for a device whose gauge counts no
   charge, or that has no gauge.
 """
@@ -66,14 +55,14 @@ USB = re.compile(r"^t=(\d+) USB power (connected|disconnected)$")
 DONE = re.compile(r"^t=\d+ the charger reports the charge done$")
 LOAD = re.compile(r"^t=(\d+) the check (keeps the processor busy|leaves the processor idle) from now$")
 
-# The median of this many lines gives each voltage, or of fewer where the
-# processor was not idle for as long.
+# Each voltage is the median of this many lines, or of fewer if the processor
+# was not idle for as long.
 LINES_AROUND = 5
-# The voltage counts again once the processor has been idle for this many
-# seconds: it rises for a while after a load.
+# The voltage rises for a while after a load, so the script ignores it until the
+# processor has been idle for this many seconds.
 SETTLES_IN = 120
-# How far the gauge's count may be from the sum of its currents, as a share
-# of the count.
+# The largest accepted difference between the gauge's count and the sum of its
+# currents, as a share of the count.
 MOST_APART = 0.05
 # The gauge's count has 16 bits, and wraps.
 COUNTS = 65536
@@ -85,22 +74,25 @@ class Unusable(Exception):
 
 @dataclass
 class Line:
-    """A line of the record at its interval, with the one after it."""
+    """A line that the check writes at each interval, with the gauge's line and
+    the level that belong to it."""
 
     seconds: int  # Since the start of its file.
     millivolts: int
     file: int
-    milliamps: int = 0  # The gauge's, where it counts charge.
+    milliamps: int = 0  # From the gauge, if it counts charge.
     counted: int = 0
-    level: int | None = None  # What the firmware worked out,
-    from_voltage: bool = False  # and whether from the voltage alone.
-    settled: bool = True  # At the load of a device whose processor is idle.
+    level: int | None = None  # The firmware's level.
+    from_voltage: bool = False  # Whether the level is from the voltage alone.
+    settled: bool = True  # Whether the voltage is that of an idle processor.
 
 
 def discharge(paths: list[Path], from_start: bool, counts: bool) -> tuple[list[Line], int]:
-    """Read the final discharge and its stop voltage. Track USB even when
-    the gauge missed an interval or the cable came and went between lines.
-    With `counts`, a line needs the gauge's count; without, its voltage."""
+    """Returns the lines of the last discharge, and its stop voltage.
+
+    Detects USB power even if the gauge missed an interval, or if someone
+    connected and disconnected the cable between two lines. With `counts`, each
+    line needs the gauge's count. Without it, each line needs a voltage."""
     run: list[Line] = []
     gauge_seen = False
     slept: int | None = None
@@ -166,7 +158,7 @@ def discharge(paths: list[Path], from_start: bool, counts: bool) -> tuple[list[L
                 milliamps = int(found[2])
                 if counts and int(found[1]) == interval[0] and interval[1] != 0:
                     if milliamps >= 0 and not run:
-                        # USB power still runs a device that cannot tell so.
+                        # USB power still runs the device, which cannot detect it.
                         first = last = None
                     else:
                         if milliamps > 0 and reconnected is None:
@@ -200,7 +192,8 @@ def discharge(paths: list[Path], from_start: bool, counts: bool) -> tuple[list[L
 
 
 def counted_out(run: list[Line]) -> list[int]:
-    """The charge out of the battery since the run's first line, at each."""
+    """Returns the charge that had left the battery at each line, in mAh, by the
+    gauge's count."""
     out = [0]
     for before, line in zip(run, run[1:]):
         step = (line.counted - before.counted + COUNTS // 2) % COUNTS - COUNTS // 2
@@ -209,8 +202,9 @@ def counted_out(run: list[Line]) -> list[int]:
 
 
 def elapsed(run: list[Line]) -> list[int]:
-    """The seconds since the run's first line, at each. The time between two
-    files, while the device started again, is unknown and counts as none."""
+    """Returns the seconds from the run's first line to each line. The time
+    between two files, while the device started again, is unknown and counts as
+    zero."""
     seconds = [0]
     for before, line in zip(run, run[1:]):
         seconds.append(seconds[-1] + (line.seconds - before.seconds if line.file == before.file else 0))
@@ -218,7 +212,8 @@ def elapsed(run: list[Line]) -> list[int]:
 
 
 def summed(run: list[Line]) -> float:
-    """The same over the whole run, summed from the gauge's currents."""
+    """Returns the charge that left the battery over the whole run, in mAh, as
+    the sum of the gauge's currents."""
     total = 0.0
     for before, line in zip(run, run[1:]):
         if line.file == before.file:
@@ -227,8 +222,8 @@ def summed(run: list[Line]) -> float:
 
 
 def voltage_at(run: list[Line], at: int) -> int:
-    """The median voltage of the lines around line `at`, a settled one, among
-    those that no unsettled line parts from it."""
+    """Returns the median voltage of the settled lines around line `at`, which
+    must be settled. Ignores lines beyond an unsettled line."""
     first, end = at, at + 1
     while first > 0 and first > at - LINES_AROUND and run[first - 1].settled:
         first -= 1
@@ -239,8 +234,8 @@ def voltage_at(run: list[Line], at: int) -> int:
 
 
 def charge_out(run: list[Line], stop: int, capacity: int | None) -> list[float]:
-    """The charge out of the battery at each line, in mAh: by the gauge's
-    count, or in proportion to the time if `capacity` is given."""
+    """Returns the charge that had left the battery at each line, in mAh: by the
+    gauge's count, or in proportion to the time if `capacity` is given."""
     if run[-1].millivolts >= stop:
         raise Unusable(f"the run ends at {run[-1].millivolts} mV, and the check switches off under {stop} mV")
     if capacity is not None:
@@ -258,15 +253,14 @@ def charge_out(run: list[Line], stop: int, capacity: int | None) -> list[float]:
 
 
 def voltages_at_tenths(run: list[Line], out: list[float]) -> list[int]:
-    """The voltage at 0%, 10% and so on to 100%."""
+    """Returns the voltages at 0%, 10%, and so on to 100%."""
     settled = [index for index, line in enumerate(run) if line.settled]
     if not settled:
         raise Unusable("the processor was never idle for long enough to read a voltage")
     voltages = []
     for tenth in range(11):
         wanted = out[-1] * (10 - tenth) / 10
-        # The settled lines nearest to that charge on both sides, and the
-        # voltage between theirs, in proportion.
+        # Interpolates between the nearest settled lines on both sides.
         before = max((index for index in settled if out[index] <= wanted), default=settled[0])
         after = min((index for index in settled if out[index] >= wanted), default=settled[-1])
         share = (wanted - out[before]) / (out[after] - out[before]) if out[after] > out[before] else 0
@@ -282,9 +276,9 @@ def voltages_at_tenths(run: list[Line], out: list[float]) -> list[int]:
 
 
 def worst_level(run: list[Line], out: list[float]) -> tuple[int, int, int] | None:
-    """Where the firmware's level was furthest from the charge left: how far,
-    the level, and the percentage left. None if the record has no level, or
-    none at the load of an idle processor."""
+    """Finds the largest difference between the firmware's level and the charge
+    left. Returns the difference, the level, and the percentage left, or None if
+    the record has no level that the script can compare."""
     busy = any(not line.settled for line in run)
     apart = []
     for line, used in zip(run, out):

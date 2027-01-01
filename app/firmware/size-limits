@@ -1,41 +1,41 @@
-# The most flash and RAM each firmware that CI builds may take, in bytes.
-# tools/check-firmware-size.py fails a build that takes more
+# The limits on the flash and the RAM, in bytes, of each firmware that CI builds.
+# tools/check-firmware-size.py fails a build that is over a limit
 # (docs/checks.md, The firmware's size).
 #
-# Each limit is one line: the figure, the limit, and the switches the build
-# uses, written as they are passed to tools/idf.
+# Each limit is one line: the figure, the limit, and the build's switches,
+# written as for tools/idf.
 #   image  the app image, which goes in the app partition (partitions.csv)
-#   dram   the RAM the image occupies before anything runs, which is not
-#          available to the heap
-# A pull request that needs more raises the limit to the size rounded up to
-# a whole step, plus one more step: 32768 bytes for image, 2048 for dram.
-# The check's message gives the line.
+#   dram   the RAM that the image occupies before anything runs, which the heap
+#          cannot use
+# If your change needs more, raise the limit to the size rounded up to a whole
+# step, plus one more step. A step is 32768 bytes for image and 2048 for dram.
+# The check's message gives the line to write.
 #
-# A line that is not a limit separates any two limits. Git treats changes to
-# two adjacent lines as one change, so two pull requests that raise
-# different limits would otherwise conflict.
+# Keep a blank line or a comment between any two limits. Git treats changes to two
+# adjacent lines as one change, so two pull requests that raise different limits
+# would otherwise conflict.
 
-# The firmware with no switches, which shows the test pattern.
+# The X4 and X3's firmware with no switches, which shows the test pattern.
 image 393216
 
 dram 79872
 
-# With the book viewer, which is how a book is read on a device, and which
-# imports chapters, shapes text with HarfBuzz and SheenBidi, and draws
-# glyphs from TrueType files with FreeType.
+# The X4 and X3's firmware with the book viewer, which includes HarfBuzz,
+# SheenBidi, and FreeType.
 image 1867776 -DBN_BOOK_VIEWER=ON
 
 dram 90112 -DBN_BOOK_VIEWER=ON
 
-# The T5's firmware (tools/idf --board t5), for a different chip, the
-# ESP32-S3. That chip's instruction cache is 16384 bytes larger than
-# ESP-IDF's default (sdkconfig.defaults.esp32s3) and takes them from the
-# memory for code kept in RAM, so dram counts that much more of the code.
+# The T5's firmware (tools/idf --board t5), for the ESP32-S3. That chip's
+# instruction cache is 16384 bytes larger than ESP-IDF's default
+# (sdkconfig.defaults.esp32s3), and takes them from the memory for code kept in
+# RAM, so dram includes 16384 bytes more of that code.
 image 360448 -DBN_BOARD=t5
 
 dram 94208 -DBN_BOARD=t5
 
-# The T5's firmware with the book viewer and its panel.
+# The T5's firmware with the book viewer and the panel, and the same with jobs on
+# the second core.
 image 1769472 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON
 
 image 1769472 -DBN_BOARD=t5 -DBN_BOOK_VIEWER=ON -DBN_T5_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
@@ -76,13 +76,14 @@ image 1736704 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
 
 dram 137216 -DBN_BOARD=metalio4 -DBN_BOOK_VIEWER=ON
 
-# The Metalio E-Ink 4 Plus's firmware (tools/idf --board metalio4plus), for
-# the ESP32-S31, which lays out its RAM differently.
+# The Metalio E-Ink 4 Plus's firmware (tools/idf --board metalio4plus), for the
+# ESP32-S31, whose RAM has another layout.
 image 458752 -DBN_BOARD=metalio4plus
 
 dram 102400 -DBN_BOARD=metalio4plus
 
-# The Metalio E-Ink 4 Plus's firmware with the book viewer and its panel.
+# The Metalio E-Ink 4 Plus's firmware with the book viewer and the panel, and the
+# same with jobs on the second core.
 image 1900544 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON
 
 image 1900544 -DBN_BOARD=metalio4plus -DBN_BOOK_VIEWER=ON -DBN_METALIO4PLUS_PANEL=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON

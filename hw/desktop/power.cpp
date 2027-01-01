@@ -8,14 +8,13 @@ namespace bn::hw {
 
 namespace {
 
-// The charge that the stand-in's gauge counts as remaining in its battery,
-// and as a full battery's.
+// The remaining charge and the full charge that the simulated gauge reports.
 constexpr std::uint16_t kSimRemainingMah = 1000;
 constexpr std::uint16_t kSimFullMah = 2000;
 constexpr std::uint16_t kSimPercent = 50;
 
-// The stand-in's battery: made up, not measured, with the capacity that its
-// gauge counts a full battery as holding.
+// An invented battery, with the full charge that the gauge reports as its
+// capacity.
 constexpr core::BatteryModel kSimBattery = {
     .capacityMah = kSimFullMah,
     .millivoltsAtTenths = {3400, 3470, 3540, 3610, 3680, 3750, 3820, 3890, 3960, 4030, 4100},
@@ -24,7 +23,7 @@ constexpr core::BatteryModel kSimBattery = {
 }  // namespace
 
 bool SimPower::Start() noexcept {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, by the one thread that asks about power.
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, by the one thread that uses SystemPower().
   if (const char* text = std::getenv("BN_BATTERY_MV"); text != nullptr) {
     char* end = nullptr;
     const long value = std::strtol(text, &end, 10);

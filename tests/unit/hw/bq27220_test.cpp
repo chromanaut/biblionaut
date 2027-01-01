@@ -13,9 +13,9 @@
 #include "xteink/board.h"
 #include "xteink/power.h"
 
-// The driver of the BQ27220 battery gauge, compiled as the firmware compiles
-// it (idf_model.h), over a model of the gauge, by itself and through the X3's
-// power port. The other ports that read this gauge have tests of their own.
+// Tests the driver of the BQ27220 battery gauge over a model of the gauge, both
+// directly and through the X3's power port. idf_model.h replaces ESP-IDF. The
+// tests of the other ports that read this gauge are in separate files.
 
 namespace bn::hw {
 namespace {
@@ -28,14 +28,14 @@ i2c_master_bus_handle_t Bus() { return reinterpret_cast<i2c_master_bus_handle_t>
 constexpr std::uint8_t kGauge = 0x55;
 constexpr std::uint8_t kVoltage = 0x08;
 
-// Each value that the driver reads, by its command (SLUUBD4A, table 2-1). No
-// two are alike, and the current and the charge counted out are below zero.
+// Each value that the driver reads, with its command (SLUUBD4A, table 2-1). All
+// the values differ, and the current and the counted charge are negative.
 constexpr std::array<std::pair<std::uint8_t, std::uint16_t>, 6> kValues = {{
     {kVoltage, 3987},
     {0x0C, 65513},  // -23 mA.
-    {0x10, 412},    // The charge that remains,
-    {0x12, 645},    // and that of a full battery.
-    {0x22, 63812},  // -1,724 mAh counted out.
+    {0x10, 412},    // The remaining charge.
+    {0x12, 645},    // The charge of a full battery.
+    {0x22, 63812},  // -1,724 mAh, the counted charge.
     {0x2C, 64},
 }};
 
@@ -61,7 +61,7 @@ class Bq27220Test : public ::testing::Test {
  public:
   Bq27220 gauge;
   bool answers = true;
-  std::optional<std::uint8_t> silent;  // The command that gets no answer.
+  std::optional<std::uint8_t> silent;  // The command that the gauge does not answer.
   unsigned bytesRead = 0;
 };
 
@@ -148,7 +148,8 @@ TEST_F(Bq27220Test, GivesTheX3sPowerPortItsReadings) {
 
 }  // namespace
 
-// The X3's bus. The port uses nothing else of the board's own code.
+// Replaces the X3's function, the only one of the board's code that the port
+// uses.
 i2c_master_bus_handle_t X3Bus() noexcept { return Bus(); }
 
 }  // namespace bn::hw

@@ -32,8 +32,8 @@ constexpr std::array<std::string_view, 15> kCases = {"idle",   "forward", "rever
                                                      "reflow", "sleep",   "wake",     "advance", "retreat",
                                                      "rock",   "paced",   "boundary", "cover",   "follow"};
 
-// Chapter two of the fixture at the default Noto size and margins.
-// The runner checks the individual page starts for each device.
+// Returns the number of pages in chapter 2 of the sample book, at the default
+// text size and margins. tools/x4-responsiveness.py checks where each page starts.
 unsigned TextPages(core::DisplaySize panel) noexcept {
   if (panel.width == 1216 && panel.height == 684) {
     return 4;
@@ -57,8 +57,8 @@ std::string_view Turns(std::string_view scenario, unsigned pages) noexcept {
   return scenario == "burst" ? "DDUU" : scenario == "reverse" ? "U" : "D";
 }
 
-// Warm trials can finish before the first periodic metrics sample.
-// Check loss even on those short runs, without delaying the next reset.
+// Sends the counts of lost trace records and frames. A warm run can finish before
+// the application first sends its metrics.
 bool SendLoss(reader::App& app) noexcept {
   auto* tracer = core::ActiveTracer();
   if (tracer == nullptr) {
@@ -189,9 +189,9 @@ bool Responsiveness::Prepare() noexcept {
   return true;
 }
 
-// Start after the viewer has reserved the workspace and before it opens
-// the first book. The odd blocks go away together on return. The others
-// stay live across imports, book changes and sleep until the next reset.
+// Allocates pairs of small blocks and frees one of each pair on return, so that
+// the heap has small gaps. The other blocks stay allocated until the next reset.
+// The viewer has already reserved its workspace, and has not opened a book yet.
 bool Responsiveness::ApplyPressure(reader::App& app) noexcept {
   if (!pressure_) {
     return true;
@@ -225,8 +225,8 @@ bool Responsiveness::Attach(reader::App& app, reader::ScreenSwitcher* switcher) 
   if (switcher == nullptr) {
     return false;
   }
-  // A normal reader can fall back to serial work. A benchmark labeled
-  // with a missing client would compare the wrong configurations.
+  // Without its worker, the viewer would do the work on one core, and the run would
+  // measure another configuration than the one it reports.
 #ifdef BN_PICTURE_JOBS
   if (app.Device().jobs == nullptr) {
     esp_rom_printf("BN-RESP rejected: picture worker unavailable\n");
@@ -295,7 +295,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
   if (now - started_ > 65'000'000 || book.CurrentState() == reader::BookViewer::State::kFailed) {
     return fail();
   }
-  // Sample on every turn, including while the timer still has taps to send.
+  // Check this in every turn, even while the timer still has presses to deliver.
   const bool waiting = app.Device().display.WaitingForTurn();
   if (waiting != waiting_) {
     waiting_ = waiting;
@@ -333,8 +333,8 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       if (scenario_ == "reverse" && book.Shown() < 3) {
         return false;
       }
-      // Visit the remaining text pages individually to populate the
-      // history before measuring the trip back.
+      // Visit the other pages of the chapter first, so that the viewer has them in
+      // its history for the way back.
       if (scenario_ == "retreat" && book.Shown() < textPages_ + 1) {
         if (switcher_->Idle() && !Arm("D", 100'000)) {
           return fail();
@@ -350,8 +350,8 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       app.Stream().SendText(line.View());
       before_ = book.Shown();
       if (scenario_ == "sleep") {
-        // Sleep never returns to Finished(). Take a sample before arming
-        // the hold, which may put the reader to sleep before five seconds.
+        // Send the counts before the hold, because Finished() does not run again
+        // after the device sleeps.
         if (!SendLoss(app)) {
           return fail();
         }
@@ -380,8 +380,8 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       return Arm(Turns(scenario_, textPages_), delayUs_, scenario_ == "paced" ? 300'000 : 40'000) ? false : fail();
     }
     case Phase::kFollow:
-      // After the reversal, allow the same time for preparation on each
-      // reader, regardless of how long its display took to turn back.
+      // Press 30 ms after the viewer shows the page again, so that every device has
+      // the same time to prepare the next page, however long its refresh takes.
       if (book.Shown() < before_ + 2) {
         return false;
       }
@@ -393,8 +393,9 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         return false;
       }
       if (sequence_.empty()) {
-        // Only the switch case pauses for a menu. Approach Books from
-        // the end, past any clock or Sleep row. Verify before choosing.
+        // Only the switch scenario gets here, with the book's menu open. Find the
+        // Books row from the end of the menu, because a clock row or a Sleep row
+        // may follow it.
         if (!book.MenuOpen() || book.ShownMenuMark() != 0) {
           return fail();
         }
@@ -413,8 +414,9 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       }
       break;
     case Phase::kResult: {
-      // A forward turn can show the prepared page and leave the importer
-      // paused. Capture its resumption and the eventual memory restoration.
+      // Wait until the viewer has finished importing ahead. A turn to the kept page
+      // only pauses the import, and the trace must include the rest of it and the
+      // return of the page memory.
       if (book.ImportingAhead() || !switcher_->Idle() || book.MenuOpen() || switcher_->Library() != nullptr ||
           book.Shown() <= before_) {
         return false;

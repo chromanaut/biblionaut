@@ -7,8 +7,8 @@ namespace bn::hw {
 
 namespace {
 
-// Room for several of the largest frames, so a burst of trace does not have
-// to wait for the host to read.
+// Large enough for several of the largest frames, so that a burst of trace fits
+// before the host reads it.
 constexpr std::uint32_t kTxBufferSize = 2048;
 constexpr std::uint32_t kRxBufferSize = 256;
 
@@ -26,9 +26,9 @@ class UsbSerial final : public core::ByteSink {
     ready_ = usb_serial_jtag_driver_install(&config) == ESP_OK;
   }
 
-  // The driver copies the bytes into its transmit buffer whole or not at
-  // all. With a timeout of zero, it rejects the write when the buffer is
-  // full, which is also what happens when no host is reading.
+  // The driver copies either all the bytes into its transmit buffer or none.
+  // With a timeout of zero, it rejects the write if the buffer is full, which
+  // also happens when no host reads.
   [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) noexcept override {
     if (!ready_) {
       return false;

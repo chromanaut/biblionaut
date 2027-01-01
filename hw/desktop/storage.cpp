@@ -6,7 +6,7 @@
 namespace bn::hw {
 
 core::Storage& SystemStorage() noexcept {
-  // NOLINTNEXTLINE(concurrency-mt-unsafe): read once, the first time storage is asked for.
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): nothing sets the environment during a run.
   const char* folder = std::getenv("BN_STORAGE");
   static FolderStorage instance(folder != nullptr ? folder : "");
   return instance;

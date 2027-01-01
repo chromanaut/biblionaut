@@ -21,10 +21,10 @@ constexpr std::uint8_t kInputs = 0x00;
 constexpr std::uint8_t kOutputs = 0x02;
 constexpr std::uint8_t kConfiguration = 0x06;
 
-// How many times RestorePort() tries to write a port back.
+// The most times that RestorePort() tries to write a port back.
 constexpr int kRestoreTries = 3;
 
-// The register of port `port` in the pair that starts at `first`.
+// Returns the register of port `port` in the pair that starts at `first`.
 constexpr std::uint8_t Register(std::uint8_t first, unsigned port) noexcept {
   return static_cast<std::uint8_t>(first + (port & 1U));
 }

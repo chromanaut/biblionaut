@@ -30,7 +30,7 @@ void Load(ClockChip& chip, const std::array<std::uint8_t, kRegisters>& regs) {
   std::ranges::copy(regs, chip.regs.begin());
 }
 
-// A chip that keeps kTime, with nothing else on.
+// Returns a chip that holds kTime, with its other functions off.
 ClockChip SetChip() {
   ClockChip chip(kRegisters);
   Load(chip, {0x00, 0x00, 0x09, 0x45, 0x13, 0x24, 0x04, 0x12, 0x26, 0x80, 0x80, 0x80, 0x80, 0x00, 0x03, 0x00});
@@ -47,7 +47,7 @@ TEST(Pcf8563, ReadsTheTimeInOneTransfer) {
 
 TEST(Pcf8563, IgnoresTheBitsThatAreNotPartOfANumber) {
   ClockChip chip = SetChip();
-  // Every unused bit of the time, and the century.
+  // Set every unused bit of the time's registers, and the century bit.
   chip.regs[3] |= 0x80U;
   chip.regs[4] |= 0xC0U;
   chip.regs[5] |= 0xC0U;
@@ -74,7 +74,8 @@ TEST(Pcf8563, SaysThatAClockThatDoesNotCountIsNotSet) {
 }
 
 TEST(Pcf8563, BelievesNoTimeFromBeforeTheEarliestEvenWithTheFlagClear) {
-  // What a T5's clock read: its flag is clear, and its time wrong.
+  // A T5's clock returned these registers: its flag is clear, but its time is
+  // wrong.
   ClockChip chip(kRegisters);
   Load(chip, {0x00, 0x00, 0x14, 0x32, 0x02, 0x23, 0x04, 0x01, 0x25, 0x80, 0x80, 0x80, 0x80, 0x80, 0x03, 0x00});
   Pcf8563 clock(chip, kEarliest);
@@ -114,12 +115,13 @@ TEST(Pcf8563, ReportsAChipThatDoesNotAnswer) {
 
 TEST(Pcf8563, SetsTheTimeInOneTransferAndClearsTheFlag) {
   ClockChip chip(kRegisters);
-  // As the chip starts: the override on, the flag set, and no date.
+  // The chip's registers after power-on: the override is on, the flag is set,
+  // and there is no date.
   Load(chip, {0x08, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x80, 0x80, 0x80, 0x80, 0x03, 0x00});
   Pcf8563 clock(chip, kEarliest);
   EXPECT_EQ(clock.Read(), Time(std::unexpect, WallClockStatus::kNotSet));
   EXPECT_EQ(clock.Set(kTime), WallClockStatus::kOk);
-  // The weekday is 4: the chip counts from Sunday at 0.
+  // The weekday is 4, because Sunday is 0 for this chip.
   EXPECT_EQ(
       chip.writes,
       (std::vector<ClockChip::Written>{{.reg = 0, .bytes = {0x00, 0x00, 0x09, 0x45, 0x13, 0x24, 0x04, 0x12, 0x26}}}));
@@ -138,12 +140,13 @@ TEST(Pcf8563, WritesNothingForATimeThatItWouldNotShow) {
 }
 
 TEST(Pcf8563, NoticesAChipThatDoesNotKeepTheTime) {
-  // It goes on reading a time, but not the one it was given.
+  // The chip returns a valid time, but not the one that the driver wrote.
   ClockChip chip = SetChip();
   chip.keeps = false;
   Pcf8563 clock(chip, kEarliest);
   EXPECT_EQ(clock.Set({.year = 2026, .month = 12, .day = 25}), WallClockStatus::kNotSet);
-  // One second later is a clock that counts, and two is another time.
+  // The driver accepts a time one second later, because the clock counts, but
+  // not one that is two seconds later.
   DateTime before = kTime;
   before.second = 8;
   EXPECT_EQ(clock.Set(before), WallClockStatus::kOk);
@@ -156,7 +159,7 @@ TEST(Pcf8563, NoticesAChipThatDoesNotKeepTheTime) {
 
 TEST(Pcf8563, SwitchesOffWhatNothingUsesAndLeavesTheTime) {
   ClockChip chip = SetChip();
-  chip.regs[1] = 0x1F;  // Both interrupts on, and both flags raised.
+  chip.regs[1] = 0x1F;  // Both interrupts are on, and both flags are set.
   chip.regs[0x0D] = 0x80;
   chip.regs[0x0E] = 0x82;
   const auto before = chip.regs;
@@ -168,7 +171,7 @@ TEST(Pcf8563, SwitchesOffWhatNothingUsesAndLeavesTheTime) {
   EXPECT_TRUE(std::equal(chip.regs.begin() + 2, chip.regs.begin() + 0x0D, before.begin() + 2));
   EXPECT_EQ(chip.regs[0], before[0]);
 
-  // At the next start there is nothing left to write.
+  // At the next start, the driver has nothing to write.
   chip.writes.clear();
   EXPECT_TRUE(clock.Start());
   EXPECT_TRUE(chip.writes.empty());

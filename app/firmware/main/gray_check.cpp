@@ -16,13 +16,11 @@
 #include "hw/plane_controller.h"
 #include "hw/platform.h"
 
-// Only compiled into a build with BN_GRAY_CHECK.
-
 namespace bn::firmware {
 
 namespace {
 
-// The widest panel the check is made for, the X4's. The X3's is 792.
+// The width of the widest panel that the check supports, the X4's.
 constexpr std::size_t kMostWidth = 800;
 constexpr std::size_t kBandRows = 16;
 constexpr std::uint32_t kLevels = 4;
@@ -31,20 +29,19 @@ alignas(4) std::array<std::uint8_t, kBandRows*(kMostWidth / 8)> band{};
 std::array<std::uint8_t, kMostWidth> row{};
 std::array<std::int16_t, draw::Ditherer::ErrorsFor(kMostWidth)> errors{};
 
-// The panel's size, read as the check starts.
+// The panel's size. RunGrayCheck() sets these four.
 std::size_t width = 0;
 std::size_t height = 0;
-// Where the picture's thirds begin: the patches, the ramp in four levels,
-// the ramp in two.
+// The first rows of the ramp in four levels and of the ramp in two. The patches
+// are above both.
 std::size_t fourRampRow = 0;
 std::size_t twoRampRow = 0;
 
-// Lets the other tasks run: the watchdog watches the idle task, and ends the
-// firmware if the idle task gets no turn for a few seconds.
+// Lets the other tasks run. The watchdog stops the firmware if the idle task does
+// not run for a few seconds.
 void LetOthersRun() noexcept { vTaskDelay(1); }
 
-// Waits for the panel to be idle, and returns how long that took, in
-// microseconds.
+// Waits until the panel is idle, and returns the time that took in microseconds.
 std::int64_t WaitForPanel(hw::PlaneController& display) noexcept {
   const std::int64_t began = esp_timer_get_time();
   while (display.Busy() && esp_timer_get_time() - began < 10000000) {
@@ -63,23 +60,23 @@ void Hold(const char* what, unsigned seconds) noexcept {
   }
 }
 
-// Which pixels a plane marks, by their level (0 black to 3 white): a set
-// bit for each pixel whose level `marks` returns true for.
+// Returns whether a plane has a set bit for a pixel of this level, from 0 (black)
+// to 3 (white).
 using Marks = bool (*)(unsigned level) noexcept;
 
 bool WhiteOnly(unsigned level) noexcept { return level == 3; }
 bool DarkGray(unsigned level) noexcept { return level == 1; }
 bool EitherGray(unsigned level) noexcept { return level == 1 || level == 2; }
 
-// The squares of stage 3, 80 pixels a side: each crosses patches and
-// ramps alike, so grays left behind show inside the squares.
+// Returns whether a pixel is in a white square of stage 3. Squares of both colors
+// cover the patches and the ramps, so that remaining grays show against them.
 bool Square(std::size_t y, std::size_t x) noexcept { return ((y / 80) + (x / 80)) % 2 == 0; }
 
 draw::Ditherer ditherer;
 bool dithering = false;
 
-// Writes the levels of the picture's row `y` into `row`. Callers request
-// rows in order from the top, so that the ramps can be dithered row by row.
+// Writes the levels of the picture's row `y` into `row`. Request the rows in
+// order from the top, because the ditherer carries errors from row to row.
 void LevelsOf(std::size_t y) noexcept {
   if (y < fourRampRow) {
     for (std::size_t x = 0; x < width; ++x) {
@@ -97,14 +94,16 @@ void LevelsOf(std::size_t y) noexcept {
     row.fill(0);
     return;
   }
-  // Each pixel is now the gray of its level: 0, 85, 170 or 255 in four, 0
-  // or 255 in two.
+  // The ditherer writes each pixel as a gray: 0, 85, 170, or 255 with four levels,
+  // and 0 or 255 with two.
   for (std::uint8_t& pixel : row) {
     pixel = static_cast<std::uint8_t>(pixel / 85);
   }
 }
 
-// Writes the whole plane: the picture, marked by `marks`; or the squares.
+// Writes a whole plane. If `squares` is true, the plane holds the squares, and
+// otherwise a set bit for each pixel of the picture that `marks` selects. Returns
+// false if the panel rejects a write.
 bool WritePlane(hw::PlaneController& display, hw::DisplayPlane plane, Marks marks, bool squares) noexcept {
   const std::size_t rowBytes = (width + 7) / 8;
   for (std::size_t first = 0; first < height; first += kBandRows) {
@@ -148,7 +147,7 @@ bool Refreshed(hw::PlaneController& display, bool started, const char* what) noe
   return true;
 }
 
-// Stages 1 and 2: the picture in black and white, then the gray pass.
+// Runs stages 1 and 2. Returns false if the panel rejects a write or a refresh.
 bool ShowInGrays(hw::PlaneController& display, hw::AfterRefresh afterHalf, const char* how) noexcept {
   esp_rom_printf("gray check: the picture, %s\n", how);
   std::int64_t began = esp_timer_get_time();
@@ -203,7 +202,6 @@ void RunGrayCheck() noexcept {
                    "with the drive voltages on from one refresh to the next")) {
     return;
   }
-  // The application begins with its own full refresh.
   esp_rom_printf("gray check: done\n");
 }
 

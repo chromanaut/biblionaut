@@ -13,8 +13,8 @@ using ReleaseResult = FlashMappingPool::ReleaseResult;
 TEST(FlashMapping, MapsAllStretchesAndReturnsTheTemporaryList) {
   FlashMappingPool pool;
   std::array<void*, FlashMappingPool::kMappings> records{};
-  // Lists of six pages or fewer share the record slots. Longer lists use
-  // the separate buffer, which must be available again on the next call.
+  // A list of six pages or fewer uses a record slot. A longer list uses the
+  // separate buffer, which must be free again at the next call.
   constexpr std::array<std::size_t, 5> kListSizes = {4, 20, 24, 28, FlashMappingPool::kListBytes};
   for (std::size_t i = 0; i < records.size(); ++i) {
     void* list = pool.Allocate(kListSizes[i % kListSizes.size()]);
@@ -28,8 +28,8 @@ TEST(FlashMapping, MapsAllStretchesAndReturnsTheTemporaryList) {
   }
   EXPECT_EQ(pool.Stats().live, records.size());
   EXPECT_EQ(pool.Stats().peak, records.size() + 1);
-  // A further mapping gets its list but cannot get a record. The ROM
-  // returns the list on failure. Unmapping one record makes a retry fit.
+  // Another mapping gets its list but no record, and the ROM then frees the
+  // list. After one record is unmapped, a second try succeeds.
   void* list = pool.Allocate(24);
   ASSERT_NE(list, nullptr);
   EXPECT_EQ(pool.Allocate(20), nullptr);

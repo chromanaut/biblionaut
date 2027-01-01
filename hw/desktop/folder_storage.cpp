@@ -20,7 +20,7 @@ using core::StorageStatus;
 
 constexpr std::uint64_t kLargestFile = std::numeric_limits<std::uint32_t>::max();
 
-// Maps an error that the computer reported to a storage status.
+// Converts an errno value to a storage status.
 StorageStatus FromErrno(int error) noexcept {
   switch (error) {
     case ENOENT:
@@ -63,7 +63,8 @@ StorageStatus FolderStorage::Locate(std::string_view path, std::string& hostPath
   if (!started_) {
     return StorageStatus::kAbsent;
   }
-  // The rule also keeps a path inside the folder: no part can be "..".
+  // IsStoragePath() also keeps a path inside the folder, because it rejects
+  // "..".
   if (!core::IsStoragePath(path)) {
     return StorageStatus::kBadPath;
   }
@@ -130,15 +131,16 @@ std::expected<core::FileHandle, StorageStatus> FolderStorage::Open(std::string_v
   }
   const int descriptor = host::Open(hostPath, how);
   if (descriptor < 0) {
-    // A directory is not a file to read or change. When a caller requests a
-    // new file where a directory is, this returns the computer's own error.
+    // Open() reports a directory as a missing file if the caller wants to read
+    // or change it. If the caller wants to create a file there, Open() reports
+    // the computer's error.
     return std::unexpected(errno == EISDIR && mode != core::OpenMode::kCreate ? StorageStatus::kNotFound
                                                                               : FromErrno(errno));
   }
   host::Entry found;
   if (host::Describe(descriptor, found) != 0 || !found.isFile) {
     host::Close(descriptor);
-    return std::unexpected(StorageStatus::kNotFound);  // Only a regular file can be opened.
+    return std::unexpected(StorageStatus::kNotFound);  // Open() accepts only regular files.
   }
   if (found.size > kLargestFile) {
     host::Close(descriptor);
@@ -177,8 +179,7 @@ std::expected<std::size_t, StorageStatus> FolderStorage::ReadAt(core::FileHandle
     }
     descriptor = found->descriptor;
   }
-  // From here on, the file belongs to its single user, so this does not
-  // hold the lock while reading.
+  // Each open file has one user, so reading it does not need the lock.
   BN_TRACE_SCOPE_ARG(kSpanSdRead, static_cast<std::uint32_t>(dst.size()));
   const std::int64_t count = host::ReadAt(descriptor, dst, offset);
   if (count < 0) {
@@ -200,7 +201,7 @@ StorageStatus FolderStorage::WriteAt(core::FileHandle file, std::uint32_t offset
   }
   host::Entry entry;
   if (host::Describe(descriptor, entry) != 0 || offset > entry.size) {
-    return StorageStatus::kFailed;  // No gaps.
+    return StorageStatus::kFailed;  // A write cannot leave a gap after the end of the file.
   }
   if (src.size() > std::numeric_limits<std::uint32_t>::max() - offset) {
     return StorageStatus::kTooBig;
@@ -256,7 +257,7 @@ StorageStatus FolderStorage::Remove(std::string_view path) noexcept {
   }
   const int result = found.isDirectory ? host::RemoveEmptyDirectory(hostPath) : host::RemoveFile(hostPath);
   if (result != 0) {
-    // A directory that still has something in it.
+    // The directory is not empty.
     return errno == ENOTEMPTY || errno == EEXIST ? StorageStatus::kFailed : FromErrno(errno);
   }
   return StorageStatus::kOk;
@@ -279,7 +280,7 @@ StorageStatus FolderStorage::Rename(std::string_view from, std::string_view to) 
   if (host::Describe(hostFrom, found) != 0) {
     return FromErrno(errno);
   }
-  // The computer would replace what is at `to`; a card would not.
+  // The computer would replace the file at `to`, and a card would not.
   if (host::Describe(hostTo, found) == 0) {
     return StorageStatus::kExists;
   }
@@ -332,12 +333,12 @@ StorageStatus FolderStorage::NextInDirectory(core::DirectoryHandle directory, st
   if (listing == nullptr) {
     return StorageStatus::kFailed;
   }
-  // From here on, the listing belongs to its single user, like an open file.
+  // Each listing has one user, like an open file, so this does not need the
+  // lock.
   std::string itemName;
   host::Entry found;
   while (listing->Next(itemName, found)) {
-    // This drops "." and "..", along with every other name a card could not
-    // hold.
+    // Skip "." and "..", and every other name that a card cannot hold.
     if (itemName.size() > name.size() || !core::IsStorageName(itemName)) {
       continue;
     }
@@ -348,7 +349,7 @@ StorageStatus FolderStorage::NextInDirectory(core::DirectoryHandle directory, st
               .isDirectory = false,
               .modified = static_cast<std::uint32_t>(found.modified)};
     } else {
-      continue;  // Nothing Open() would open: removed since listed, a link to nothing, or not a regular file.
+      continue;  // Open() would reject it: a removed entry, a broken link, a special file, or too large a file.
     }
     std::memcpy(name.data(), itemName.data(), itemName.size());
     length = itemName.size();

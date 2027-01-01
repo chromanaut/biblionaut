@@ -17,18 +17,18 @@ using bn::hw::FrameTiming;
 using bn::hw::PanelLines;
 
 constexpr std::size_t kRowBytes = 6;
-constexpr std::uint64_t kShiftUs = 3;  // How long shifting a row takes, in the model.
+constexpr std::uint64_t kShiftUs = 3;  // The time that the model needs to shift a row.
 
-// What a row of the panel was driven with, and for how long.
+// A row that the model drove, with its codes and its time.
 struct Driven {
   int output = 0;  // The gate driver's output.
   std::vector<std::uint8_t> codes;
   std::uint64_t us = 0;
 };
 
-// A model of the two drivers, as frame_clock.h describes them, on a clock that
-// advances only when code waits on it. The model records anything that breaks
-// the description in `faults`.
+// A model of the two drivers that frame_clock.h describes. Its clock advances
+// only when code waits on it. The model records each violation of the
+// description in `faults`.
 class DriverModel final : public PanelLines {
  public:
   explicit DriverModel(int outputs) : gate_(static_cast<std::size_t>(outputs), false) {}
@@ -37,8 +37,8 @@ class DriverModel final : public PanelLines {
 
   void SetGateClock(bool high) noexcept override {
     if (high && !clock_) {
-      // The rising edge: the start signal enters at the first output, and the
-      // other outputs shift along by one.
+      // At the rising edge, the start signal enters the first output, and every
+      // output's state moves to the next one.
       for (std::size_t output = gate_.size() - 1; output > 0; --output) {
         gate_[output] = gate_[output - 1];
       }
@@ -97,7 +97,7 @@ class DriverModel final : public PanelLines {
     return true;
   }
 
-  // Whether the gate clock is high.
+  // Returns whether the gate clock is high.
   bool Driving() const { return clock_; }
 
   std::uint64_t NowUs() noexcept override { return now_; }
@@ -105,10 +105,10 @@ class DriverModel final : public PanelLines {
 
   std::vector<Driven> driven;
   std::vector<std::string> faults;
-  // For each row whose sending began while a row was driven, how long after
-  // that row's rise it began.
+  // For each row that began to shift while another row was driven, the time
+  // since the other row's rising edge.
   std::vector<std::uint64_t> shiftsAfterRise;
-  // The lines stop at this many waits for a row, and at every one after it.
+  // The number of waits for a row after which every wait fails.
   std::size_t stopAfter = SIZE_MAX;
   std::size_t waits = 0;
 
@@ -121,13 +121,13 @@ class DriverModel final : public PanelLines {
   std::uint64_t rose_ = 0;
   std::span<const std::uint8_t> source_;
   std::vector<std::uint8_t> copy_;
-  std::vector<std::uint8_t> shifted_ = std::vector<std::uint8_t>(kRowBytes, 0xEE);  // Whatever was there.
+  std::vector<std::uint8_t> shifted_ = std::vector<std::uint8_t>(kRowBytes, 0xEE);  // Arbitrary initial contents.
   std::vector<std::uint8_t> latched_ = std::vector<std::uint8_t>(kRowBytes, 0xEE);
   bool shifting_ = false;
   std::uint64_t shiftEnds_ = 0;
 };
 
-// Row `row`'s codes: its number, in every byte.
+// Returns the codes of row `row`, whose number is in every byte.
 std::vector<std::uint8_t> CodesOf(std::uint16_t row) {
   return std::vector<std::uint8_t>(kRowBytes, static_cast<std::uint8_t>(0x10 + row));
 }
@@ -156,7 +156,7 @@ struct Frame {
   }
 };
 
-// Rows that take `us` to make, on the model's clock.
+// Makes each row in `us` microseconds of the model's clock.
 class SlowRows final : public FrameRows {
  public:
   SlowRows(DriverModel& model, std::uint64_t us) : model_(model), us_(us) {}
@@ -177,7 +177,7 @@ TEST(FrameClock, SummarizesPreparationOverrunsAcrossFramesAndKeepsTheFirstPeak) 
   for (const auto extra : {0U, 1U, 2U, 3U, 10U, 11U, 11U}) {
     Frame frame(8);
     SlowRows slow(frame.model, timing.rowUs + extra);
-    // The last two rows have no more codes to make.
+    // The frame makes no codes while it drives its last two rows.
     EXPECT_EQ(ClockFrame(frame.model, slow, 5, frame.first, frame.second, frame.idle, timing, &summary),
               extra == 0 ? 0U : 3U);
     EXPECT_TRUE(frame.model.faults.empty());
@@ -252,8 +252,8 @@ TEST(FrameClock, NeverLatchesWhileARowIsShiftingOrDrivenOrChangesARowWhileItShif
 }
 
 TEST(FrameClock, CountsRowsDrivenTooLongBecauseTheRowTwoAfterItWasSlowToMake) {
-  // Each row is driven while the row two after it is made: with rows that
-  // take 15 us to make and 10 us to drive, every row but the last two is
+  // ClockFrame makes a row while it drives the row two before it. A row takes
+  // 15 us to make and 10 us to drive, so every row except the last two is
   // driven too long.
   Frame frame(8);
   SlowRows slow(frame.model, 15);
@@ -273,8 +273,8 @@ TEST(FrameClock, CountsRowsDrivenTooLongBecauseTheRowTwoAfterItWasSlowToMake) {
 TEST(FrameClock, EndsAtOnceWithNoRowDrivenWhereverTheLinesStop) {
   constexpr std::uint16_t kRows = 5;
   const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 2};
-  // A frame waits for the codes that drive nothing, for each row, and for the
-  // codes that drive nothing again.
+  // A frame waits once for each row, and also for the codes that drive nothing,
+  // before the first row and after the last.
   constexpr std::size_t kWaits = kRows + 2;
   for (std::size_t stop = 0; stop < kWaits; ++stop) {
     Frame frame(10);
@@ -283,7 +283,8 @@ TEST(FrameClock, EndsAtOnceWithNoRowDrivenWhereverTheLinesStop) {
     EXPECT_EQ(frame.model.waits, stop + 1) << stop;
     EXPECT_FALSE(frame.model.Driving()) << stop;
     EXPECT_TRUE(frame.model.faults.empty()) << stop;
-    // Every row whose codes were in by then was driven, for its time.
+    // The frame drove every row whose codes had arrived before the stop, for
+    // the row's whole time.
     const std::size_t rowsIn = stop == 0 ? 0 : stop - 1;
     std::size_t driven = 0;
     for (const Driven& row : frame.model.driven) {
@@ -297,8 +298,8 @@ TEST(FrameClock, EndsAtOnceWithNoRowDrivenWhereverTheLinesStop) {
 }
 
 TEST(FrameClock, BeginsSendingTheNextRowAsSoonAsARowIsDrivenHoweverLongRowsTakeToMake) {
-  // Rows that take most of a row's time to make: ClockFrame still begins
-  // sending each row at the rise of the row before, so the port's signal that
+  // Making a row takes most of a row's time. ClockFrame still begins to send
+  // each row at the rising edge of the previous row, so the port's signal that
   // the row has shifted in comes at the same point of every row.
   Frame frame(8);
   SlowRows slow(frame.model, 7);
@@ -315,8 +316,8 @@ TEST(FrameClock, ClocksAFrameInItsRowsTimesAndGapsPlusAFewShifts) {
   Frame frame(600);
   const FrameTiming timing{.rowUs = 10, .gapUs = 1, .rowsBeforeFirst = 0};
   EXPECT_EQ(frame.Clock(540, timing), 0U);
-  // Each row takes its time and its gap. Before the first row, the frame shifts
-  // a row of nothing and then the first row.
+  // Each row takes its time and its gap. Before that, the frame shifts codes
+  // that drive nothing, and then the first row.
   const std::uint64_t ends = frame.model.NowUs();
   const std::uint64_t rows = std::uint64_t{540} * (timing.rowUs + timing.gapUs);
   EXPECT_GE(ends, rows);

@@ -11,8 +11,8 @@
 #include "metalio4/board.h"
 #include "metalio4/power.h"
 
-// The Metalio E-Ink 4's power port, compiled as the firmware compiles it with
-// power management (idf_model.h), over a model of the gauge.
+// Tests the Metalio E-Ink 4's power port, with power management, over a model
+// of the gauge. idf_model.h replaces ESP-IDF.
 
 namespace bn::hw {
 namespace {
@@ -36,7 +36,7 @@ class Metalio4PowerAtStart : public ::testing::Test {
         value = reg == kCurrentLow ? milliamps : 0;
         return true;
       }
-      // 3,800 mV, whichever of the gauge's other values is read.
+      // Every other value of the gauge reads as 3,800 mV.
       value = reg % 2 == 0 ? 0xD8 : 0x0E;
       return true;
     };
@@ -60,13 +60,14 @@ class Metalio4PowerTest : public Metalio4PowerAtStart {
   void SetUp() override {
     Metalio4PowerAtStart::SetUp();
     ASSERT_TRUE(power.Start());
-    // The port is one object for the whole program. After this long, it asks
-    // the gauge again.
+    // All the tests in a run share one port. After this time, it reads the
+    // gauge again.
     idf::WaitUs(10'000'000);
   }
 };
 
-// The first of the port's tests: the port keeps a gauge that has answered.
+// This test must be the first, because the port remembers that a gauge has
+// answered.
 TEST_F(Metalio4PowerAtStart, ConfirmsTheBatteryOnceAGaugeThatWasSilentAnswers) {
   gaugeAnswers = false;
   ASSERT_FALSE(power.Start());
@@ -113,7 +114,8 @@ TEST_F(Metalio4PowerTest, CountsEachLightSleep) {
   EXPECT_EQ(after.asleepUs - before.asleepUs, 28'000U);
 }
 
-// The application asks at every turn, also while the chip sleeps between them.
+// The application calls ExternalPower() at every turn of its loop, even when
+// the chip sleeps between turns.
 TEST_F(Metalio4PowerTest, NoticesAChargerWithinAQuarterOfASecondHoweverOftenItIsAsked) {
   EXPECT_FALSE(power.ExternalPower());
   const unsigned once = currentReadings;
@@ -142,7 +144,7 @@ TEST_F(Metalio4PowerTest, ConfirmsTheBatteryOnlyByAnAnswerFromTheGauge) {
 
 TEST_F(Metalio4PowerTest, AsksTheGaugeAgainBeforeItConfirmsTheBattery) {
   EXPECT_FALSE(power.ExternalPower());
-  // A charger is plugged in just after the loop has asked.
+  // Somebody connects a charger just after the loop has called ExternalPower().
   milliamps = 100;
   idf::WaitUs(10'000);
   EXPECT_FALSE(power.ConfirmOnBattery());
@@ -153,11 +155,11 @@ TEST_F(Metalio4PowerTest, DoesNotConfirmTheBatteryWhileAComputerIsConnected) {
   EXPECT_FALSE(power.ConfirmOnBattery());
 }
 
-// Sleep() does not return: it ends in the pulses that switch the board off, and
-// the board below ends the program there.
+// Sleep() does not return. It ends with the pulses that switch the board off,
+// and the board below then ends the program.
 TEST_F(Metalio4PowerTest, StaysAwakeOnAComputerBeforeItSwitchesTheBoardOff) {
-  // Runs the test again in a process of its own, without the tasks that other
-  // tests have left.
+  // Runs the test again in a separate process, without the tasks of other
+  // tests.
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
   idf::ComputerConnected() = true;
@@ -170,7 +172,7 @@ TEST_F(Metalio4PowerTest, StaysAwakeOnAComputerBeforeItSwitchesTheBoardOff) {
   EXPECT_EXIT(power.Sleep(), ::testing::ExitedWithCode(EXIT_SUCCESS), "");
 }
 
-// The power check switches the device off itself, while light sleep is on.
+// The power check switches the device off while light sleep is enabled.
 TEST_F(Metalio4PowerTest, LeavesLightSleepBeforeItSwitchesTheBoardOff) {
   GTEST_FLAG_SET(death_test_style, "threadsafe");
   ASSERT_TRUE(power.SetMode(core::PowerMode::kLightSleep));
@@ -179,7 +181,7 @@ TEST_F(Metalio4PowerTest, LeavesLightSleepBeforeItSwitchesTheBoardOff) {
 
 }  // namespace
 
-// The rest of the board, as far as the power port uses it.
+// The rest of the board's code that the power port uses.
 
 const I2cBoard kMetalio4Board{[]() noexcept {
   static std::byte bus{};

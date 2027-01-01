@@ -9,9 +9,8 @@
 #include "t5/light.h"
 #include "t5/power.h"
 
-// The T5's power port and its front light, compiled as the firmware compiles
-// them with power management (idf_model.h), over a model of the gauge, the
-// charger and the PWM.
+// Tests the T5's power port and its front light, with power management, over a
+// model of the gauge, the charger, and the PWM. idf_model.h replaces ESP-IDF.
 
 namespace bn::hw {
 namespace {
@@ -30,7 +29,7 @@ class T5PowerTest : public ::testing::Test {
     idf::InT5() = true;
     idf::Hw().i2cRead = [this](std::uint8_t reg, std::uint8_t& value) {
       if (idf::I2cAddress() == kGauge) {
-        // 3,800 mV, whichever of the gauge's values is read.
+        // Every value of the gauge reads as 3,800 mV.
         value = reg % 2 == 0 ? 0xD8 : 0x0E;
         return true;
       }
@@ -42,8 +41,8 @@ class T5PowerTest : public ::testing::Test {
       return true;
     };
     ASSERT_TRUE(power.Start());
-    // The port is one object for the whole program. After this long, it asks
-    // the charger again.
+    // All the tests in a run share one port. After this time, it reads the
+    // charger again.
     idf::WaitUs(10'000'000);
   }
   void TearDown() override {
@@ -98,7 +97,7 @@ TEST_F(T5PowerTest, CountsEachLightSleepAndMarksTheChipAsAsleepOnlyDuringIt) {
   idf::SleepLightly(28'000);
   EXPECT_TRUE(idf::WasMarkedAsleep());
   EXPECT_FALSE(idf::MarkedAsleep());
-  // ESP-IDF reports an attempt in which the chip did not sleep as 0.
+  // ESP-IDF reports 0 for an attempt in which the chip did not sleep.
   idf::SleepLightly(0);
   const core::SleepStats after = power.Sleeping();
   EXPECT_EQ(after.sleeps - before.sleeps, 1U);

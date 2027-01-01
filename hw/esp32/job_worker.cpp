@@ -20,13 +20,14 @@ static_assert(configNUMBER_OF_CORES == 2);
 core::Counter startFailures{"job_start_failures"};
 
 #ifdef BN_XML_WORKER
-// Expat callbacks and the inflater run on this stack.
+// Expat's callbacks and the inflater run on this stack.
 constexpr unsigned kWorkerStack = 12288;
 #else
 constexpr unsigned kWorkerStack = 4096;
 #endif
 
-// Below touch and panel refresh. Block on every handoff when idle.
+// The worker's task, on core 1. Its priority is below those of the touch task
+// and the panel's refresh task. It blocks while it has no work.
 class DeviceWorker final : public core::JobWorker {
  public:
   bool WakesLoop() const noexcept override { return true; }

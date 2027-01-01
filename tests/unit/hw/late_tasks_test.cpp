@@ -11,8 +11,8 @@
 namespace bn::hw {
 namespace {
 
-// Sends the messages in which ESP-IDF's esp_task_wdt_print_triggered_tasks()
-// lists `names`.
+// Gives `late` the messages with which ESP-IDF's
+// esp_task_wdt_print_triggered_tasks() lists `names`.
 void List(LateTasks& late, std::initializer_list<std::string_view> names) {
   late.Take("Task watchdog got triggered. The following tasks/users did not reset the watchdog in time:");
   for (const std::string_view name : names) {

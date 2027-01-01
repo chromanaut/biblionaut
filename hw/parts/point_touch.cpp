@@ -16,7 +16,7 @@ namespace {
 
 constexpr std::uint8_t kReport = 0x02;
 constexpr std::size_t kReportBytes = 5;
-// A point's event: 1 is a lift.
+// The event of a finger that has lifted.
 constexpr unsigned kLifted = 1;
 
 }  // namespace

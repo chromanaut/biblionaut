@@ -4,8 +4,8 @@
 
 #include <cstdint>
 
-// A stand-in for ESP-IDF's header (idf_model.h). The model's queue never makes
-// a task wait: it is given no time to.
+// A stand-in for ESP-IDF's header (idf_model.h). The model's queue ignores the
+// time to wait, and never blocks a task.
 
 struct StaticQueue_t {
   std::uint8_t* storage = nullptr;

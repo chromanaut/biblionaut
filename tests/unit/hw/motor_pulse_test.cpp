@@ -14,7 +14,7 @@ using bn::hw::MotorPulse;
 constexpr std::uint64_t kLengthUs = 28'000;
 constexpr std::uint64_t kReadUs = 5'000;
 
-// A motor's line: it records every write, and fails the next `failures`
+// The line of a motor. It records every write, and fails the next `failures`
 // writes.
 struct Line {
   std::vector<bool> writes;
@@ -59,7 +59,7 @@ TEST(MotorPulse, BuzzesFromTheTouchUntilTheFirstReadingAfterItsLength) {
   pulse.Touch(1'000, drive);
   EXPECT_TRUE(line.running);
   EXPECT_TRUE(pulse.Running());
-  // The readings every 5 ms leave the motor running until 28 ms have passed.
+  // A reading every 5 ms does not stop the motor until kLengthUs has passed.
   std::uint64_t now = 1'000;
   while (now + kReadUs - 1'000 < kLengthUs) {
     now += kReadUs;
@@ -71,7 +71,8 @@ TEST(MotorPulse, BuzzesFromTheTouchUntilTheFirstReadingAfterItsLength) {
   EXPECT_FALSE(line.running);
   EXPECT_FALSE(pulse.Running());
   EXPECT_EQ(now, 31'000U);
-  // One write switched it on and one off; the readings after write nothing.
+  // One write switched the motor on and one switched it off. Later readings
+  // write nothing.
   pulse.Tick(now + kReadUs, drive);
   EXPECT_EQ(line.writes, (std::vector<bool>{true, false}));
 }
@@ -99,7 +100,7 @@ TEST(MotorPulse, LeavesTheMotorStillWhileTheBuzzIsOff) {
   pulse.Tick(kLengthUs, drive);
   EXPECT_TRUE(line.writes.empty());
   EXPECT_FALSE(pulse.Running());
-  // Turned on again, a touch buzzes.
+  // After SetOn(true), a touch starts a buzz again.
   pulse.SetOn(true);
   pulse.Touch(100'000, drive);
   EXPECT_TRUE(line.running);
@@ -144,7 +145,8 @@ TEST(MotorPulse, SwitchesTheMotorOffAtEachReadingUntilAWriteSucceeds) {
   line.failures = 2;
   pulse.Tick(kLengthUs, drive);
   EXPECT_TRUE(pulse.Running());
-  // A touch while the motor is to be switched off does not switch it on.
+  // A touch does not start the motor while a write to switch it off is
+  // outstanding.
   pulse.Touch(kLengthUs + 1'000, drive);
   pulse.Tick(kLengthUs + kReadUs, drive);
   EXPECT_TRUE(pulse.Running());
@@ -158,7 +160,7 @@ TEST(MotorPulse, SwitchesTheMotorOffAfterAWriteThatFailedToSwitchItOn) {
   MotorPulse pulse(kLengthUs);
   Line line;
   const auto drive = [&line](bool on) { return line.Write(on); };
-  // The write failed, but the line may have taken it.
+  // The write failed, but the line may have changed.
   line.failures = 1;
   pulse.Touch(0, drive);
   EXPECT_TRUE(pulse.Running());
@@ -167,9 +169,10 @@ TEST(MotorPulse, SwitchesTheMotorOffAfterAWriteThatFailedToSwitchItOn) {
   EXPECT_EQ(line.writes, (std::vector<bool>{true, false}));
 }
 
-// One thread turns the buzz on and off while another touches and reads, as
-// the application's task and the input's do on two cores. Whatever the order,
-// the motor ends switched off once the touches stop and the buzz has run out.
+// One thread turns the buzz on and off while another thread makes touches and
+// readings, as the application's task and the input's task do on two cores. In
+// any order, the motor must be off after the touches have stopped and the buzz
+// has ended.
 TEST(MotorPulse, EndsWithTheMotorOffWhileAnotherThreadTurnsTheBuzzOnAndOff) {
   MotorPulse pulse(kLengthUs);
   Line line;

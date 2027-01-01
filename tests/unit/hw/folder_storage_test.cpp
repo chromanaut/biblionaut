@@ -35,8 +35,8 @@ using Bytes = std::vector<std::uint8_t>;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 
-// A separate folder for each test, removed afterward, with a started storage
-// over it.
+// Makes a separate folder for each test, and starts a storage over it. Removes
+// the folder afterward.
 struct FolderFixture {
   FolderFixture() {
     folder = bn::test::MakeTempFolder("bn-storage-");
@@ -52,11 +52,11 @@ struct FolderFixture {
   FolderFixture(const FolderFixture&) = delete;
   FolderFixture& operator=(const FolderFixture&) = delete;
 
-  // Writes a file straight into the folder, bypassing the storage.
+  // Writes a file directly into the folder, without the storage.
   void Put(const std::string& name, const std::string& contents) const {
     std::ofstream(folder / name, std::ios::binary) << contents;
   }
-  // What a file in the folder really holds.
+  // Returns the contents of a file in the folder, without the storage.
   std::string OnDisk(const std::string& name) const {
     std::ifstream file(folder / name, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
@@ -117,14 +117,14 @@ TEST(FolderStorage, ReportsAbsentUntilItsFolderExists) {
   EXPECT_EQ(storage.Rename("/a", "/b"), StorageStatus::kAbsent);
   EXPECT_EQ(storage.MakeDirectory("/d"), StorageStatus::kAbsent);
 
-  // The card goes in.
+  // Insert the card.
   std::filesystem::create_directory(later);
   EXPECT_EQ(storage.Start(), StorageStatus::kOk);
   const std::expected<FileInfo, StorageStatus> top = storage.Stat("/");
   ASSERT_TRUE(top.has_value());
   EXPECT_TRUE(top->isDirectory);
 
-  // A file is not a card, and neither is an empty path.
+  // A file or an empty path does not work as a card.
   fixture.Put("plain", "x");
   FolderStorage overAFile((fixture.folder / "plain").string());
   EXPECT_EQ(overAFile.Start(), StorageStatus::kAbsent);
@@ -144,14 +144,14 @@ TEST(FolderStorage, CreatesWritesReadsAndSizesAFile) {
   EXPECT_EQ(fixture.storage->Sync(file), StorageStatus::kOk);
   EXPECT_EQ(fixture.OnDisk("a.bin"), "Jello world");
 
-  // A file being written can be read back.
+  // A handle that writes a file can also read it.
   Bytes got(5);
   ASSERT_EQ(fixture.storage->ReadAt(file, 6, got), 5u);
   EXPECT_EQ(got, BytesOf("world"));
   fixture.storage->Close(file);
 
-  // And again once it is closed: a read that reaches the end comes back short,
-  // and one past the end returns nothing.
+  // A read that reaches the end of the file returns fewer bytes, and a read
+  // past the end returns none.
   const FileHandle again = fixture.MustOpen("/a.bin", OpenMode::kRead);
   Bytes more(20);
   ASSERT_EQ(fixture.storage->ReadAt(again, 6, more), 5u);
@@ -161,7 +161,7 @@ TEST(FolderStorage, CreatesWritesReadsAndSizesAFile) {
   EXPECT_EQ(fixture.OnDisk("a.bin"), "Jello world");
   fixture.storage->Close(again);
 
-  // Creating it again empties it.
+  // Creating the file again empties it.
   const FileHandle emptied = fixture.MustOpen("/a.bin", OpenMode::kCreate);
   EXPECT_EQ(fixture.storage->Size(emptied), 0U);
   fixture.storage->Close(emptied);
@@ -173,8 +173,8 @@ TEST(FolderStorage, OpensAnExistingFileForUpdateAndKeepsItsContents) {
   const FileHandle file = fixture.MustOpen("/a.bin", OpenMode::kUpdate);
   EXPECT_EQ(fixture.storage->Size(file), 11U);
 
-  // Writes over existing bytes and past the end, and reads them back through
-  // the same handle.
+  // Write over existing bytes and at the end, and read them back through the
+  // same handle.
   ASSERT_EQ(fixture.storage->WriteAt(file, 0, BytesOf("H")), StorageStatus::kOk);
   ASSERT_EQ(fixture.storage->WriteAt(file, 11, BytesOf(", again")), StorageStatus::kOk);
   EXPECT_EQ(fixture.storage->WriteAt(file, 19, BytesOf("x")), StorageStatus::kFailed) << "no gaps";
@@ -186,7 +186,7 @@ TEST(FolderStorage, OpensAnExistingFileForUpdateAndKeepsItsContents) {
   fixture.storage->Close(file);
   EXPECT_EQ(fixture.OnDisk("a.bin"), "Hello world, again");
 
-  // Opening for update does not create a file, and a directory is not a file.
+  // Opening for update does not create a file, and does not open a directory.
   EXPECT_EQ(fixture.storage->Open("/b.bin", OpenMode::kUpdate), std::unexpected(StorageStatus::kNotFound));
   EXPECT_FALSE(std::filesystem::exists(fixture.folder / "b.bin"));
   ASSERT_EQ(fixture.storage->MakeDirectory("/d"), StorageStatus::kOk);
@@ -208,7 +208,7 @@ TEST(FolderStorage, AllowsOneWriterOrAnyNumberOfReadersOfAFile) {
   fixture.storage->Close(reader);
 
   // While the file is open for writing, in either mode, no other handle can
-  // open it at all.
+  // open it.
   for (const OpenMode writing : {OpenMode::kUpdate, OpenMode::kCreate}) {
     const FileHandle writer = fixture.MustOpen("/a", writing);
     for (const OpenMode mode : {OpenMode::kRead, OpenMode::kUpdate, OpenMode::kCreate}) {
@@ -266,7 +266,7 @@ TEST(FolderStorage, AllowsOnlyAFewFilesOpenAtOnce) {
   EXPECT_NE(extra, kNoFile);
   EXPECT_EQ(extra, files[1]) << "the storage reuses the freed slot";
 
-  // A file in use is not emptied under its reader.
+  // The storage does not empty a file that is open for reading.
   EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kCreate), std::unexpected(StorageStatus::kTooManyOpen));
   fixture.storage->Close(files[2]);
   EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kCreate), std::unexpected(StorageStatus::kFailed));
@@ -290,8 +290,8 @@ TEST(FolderStorage, ReportsWhatIsAtAPath) {
 }
 
 TEST(FolderStorage, ReportsWhenAFileWasLastWritten) {
-  // The time is in seconds, as the folder's own times record it, both from
-  // Stat() and from a listing, and it is later once the file is written again.
+  // Stat() and a listing both return the folder's time for the file, in
+  // seconds.
   FolderFixture fixture;
   fixture.Put("a.svg", "<svg/>");
   const auto at = std::filesystem::file_time_type::clock::now() - std::chrono::hours(48);
@@ -313,8 +313,8 @@ TEST(FolderStorage, ReportsWhenAFileWasLastWritten) {
   EXPECT_GE(after->modified, before->modified + (47 * 3600));
 }
 
-// Everything a listing of `path` returns, as "name" for a directory and
-// "name=size" for a file, in the order of the names.
+// Returns every entry that a listing of `path` returns, sorted by name: "name"
+// for a directory, and "name=size" for a file.
 std::vector<std::string> Listed(FolderStorage& storage, const std::string& path, std::size_t room = 255) {
   std::vector<std::string> found;
   const DirectoryHandle directory = storage.OpenDirectory(path).value_or(kNoDirectory);
@@ -356,7 +356,7 @@ TEST(FolderStorage, ListsWhatIsInADirectory) {
             (std::vector<std::string>{"War and Peace (vol. 1).epub=5", "caf\xC3\xA9.epub=2", "more"}));
   EXPECT_EQ(Listed(*fixture.storage, "/books/more"), std::vector<std::string>{});
 
-  // Every name the listing returns is one that Stat() finds.
+  // Stat() finds every name that the listing returns.
   for (const std::string& item : Listed(*fixture.storage, "/books")) {
     const std::string name = item.substr(0, item.find('='));
     EXPECT_TRUE(fixture.storage->Stat("/books/" + name).has_value()) << name;
@@ -373,8 +373,8 @@ TEST(FolderStorage, ListsOnlyDirectoriesThatExist) {
   EXPECT_EQ(fixture.storage->OpenDirectory("books"), std::unexpected(StorageStatus::kBadPath));
   EXPECT_EQ(fixture.storage->OpenDirectory("/.."), std::unexpected(StorageStatus::kBadPath));
 
-  // A handle that is not a listing's returns nothing, and closing one does no
-  // harm.
+  // A handle that does not belong to a listing returns no entry, and closing it
+  // has no effect.
   std::array<char, 255> name{};
   std::size_t length = 99;
   FileInfo info;
@@ -393,16 +393,16 @@ TEST(FolderStorage, ListsOnlyNamesACardCanHoldAndTheCallerHasRoomFor) {
   FolderFixture fixture;
   fixture.Put("good", "x");
 #ifndef _WIN32
-  // Names that the computer's file system allows and a card's does not. Windows
-  // allows none of them either.
+  // The computer's file system allows these names, but a card's does not.
+  // Windows does not allow them.
   fixture.Put("a:b", "x");
   fixture.Put("ends with a dot.", "x");
   fixture.Put("tab\there", "x");
 #endif
   fixture.Put("a name of thirty bytes exactly", "x");
-  // The listing follows a link and skips one that points to nothing. Windows
-  // lets a program make links only in its developer mode or as an
-  // administrator, and without either, the test runs the listing without links.
+  // The listing follows a link, and skips one whose target does not exist.
+  // Windows lets a program make links only in its developer mode or as an
+  // administrator. Without either, the test runs the listing without links.
   std::error_code noLinks;
   std::filesystem::create_symlink(fixture.folder / "no such file", fixture.folder / "dangling", noLinks);
   if (!noLinks) {
@@ -419,8 +419,8 @@ TEST(FolderStorage, ListsOnlyNamesACardCanHoldAndTheCallerHasRoomFor) {
   }
 
   EXPECT_EQ(Listed(*fixture.storage, "/"), everything);
-  // With room for 29 bytes, the listing skips the 30-byte name and still
-  // returns the rest.
+  // With space for 29 bytes, the listing skips the name of 30 bytes, and
+  // returns the others.
   EXPECT_EQ(Listed(*fixture.storage, "/", 29), shortNames);
   EXPECT_EQ(Listed(*fixture.storage, "/", 30).size(), everything.size());
 }
@@ -437,7 +437,7 @@ TEST(FolderStorage, AllowsOnlyAFewListingsAtOnceAndCountsThemAsOpenFiles) {
   }
   EXPECT_EQ(fixture.storage->OpenDirectory("/"), std::unexpected(StorageStatus::kTooManyOpen));
 
-  // Two listings leave room for six files, not eight.
+  // With two open listings, only six files can be open, not eight.
   ASSERT_EQ(FolderStorage::kMaxOpen, 8u);
   ASSERT_EQ(FolderStorage::kMaxListed, 2u);
   std::array<FileHandle, 6> files{};
@@ -449,8 +449,7 @@ TEST(FolderStorage, AllowsOnlyAFewListingsAtOnceAndCountsThemAsOpenFiles) {
   const FileHandle seventh = fixture.storage->Open("/a", OpenMode::kRead).value_or(kNoFile);
   EXPECT_NE(seventh, kNoFile);
 
-  // And eight open files and listings leave no room for another listing, though
-  // a listing's place is free.
+  // With eight open files and listings, the storage opens no second listing.
   EXPECT_EQ(fixture.storage->OpenDirectory("/"), std::unexpected(StorageStatus::kTooManyOpen));
   fixture.storage->Close(files[0]);
   const DirectoryHandle extra = fixture.storage->OpenDirectory("/").value_or(kNoDirectory);
@@ -461,7 +460,7 @@ TEST(FolderStorage, AllowsOnlyAFewListingsAtOnceAndCountsThemAsOpenFiles) {
   }
   fixture.storage->Close(seventh);
 
-  // A listing that is under way is not disturbed by another of the same directory.
+  // A new listing of a directory does not affect an open one.
   fixture.storage->CloseDirectory(extra);
   fixture.storage->CloseDirectory(listings[1]);
   EXPECT_EQ(Listed(*fixture.storage, "/"), (std::vector<std::string>{"a=1", "d"}));
@@ -532,7 +531,7 @@ TEST(FolderStorage, MakesDirectoriesOneLevelAtATime) {
 
 TEST(FolderStorage, RejectsPathsACardCouldNotHoldAndStaysInItsFolder) {
   FolderFixture fixture;
-  // Something next to the folder that must never be reached.
+  // No path may reach this file next to the folder.
   const std::filesystem::path outside =
       fixture.folder.parent_path() / (fixture.folder.filename().string() + "-outside");
   std::ofstream(outside) << "keep";
@@ -551,8 +550,8 @@ TEST(FolderStorage, RejectsPathsACardCouldNotHoldAndStaysInItsFolder) {
   EXPECT_EQ(fixture.storage->Rename("/a", escape), StorageStatus::kBadPath);
 
   {
-    // Closed before the file is removed, because Windows does not remove a file
-    // that is open.
+    // The block closes the file before the test removes it, because Windows
+    // does not remove an open file.
     std::ifstream kept(outside);
     const std::string contents{std::istreambuf_iterator<char>(kept), std::istreambuf_iterator<char>()};
     EXPECT_EQ(contents, "keep");
@@ -600,15 +599,15 @@ TEST(FolderStorage, CommitsAndRecoversAFileReplacementEndToEnd) {
     ASSERT_EQ(replacement.Commit(), StorageStatus::kOk);
     EXPECT_EQ(fixture.OnDisk("state/settings"), contents);
   }
-  // Nothing else is left in the directory.
+  // The directory contains no other file.
   std::vector<std::string> names;
   for (const auto& entry : std::filesystem::directory_iterator(fixture.folder / "state")) {
     names.push_back(entry.path().filename().string());
   }
   EXPECT_EQ(names, std::vector<std::string>{"settings"});
 
-  // Recovery finishes a replacement cut short after its contents were complete,
-  // and discards one cut short before.
+  // Recovery finishes a replacement that was interrupted after its contents
+  // were complete, and discards one that was interrupted earlier.
   fixture.Put("state/settings.new", "third");
   fixture.Put("state/settings.tmp", "partial");
   ASSERT_EQ(bn::core::RecoverReplacement(*fixture.storage, "/state/settings"), StorageStatus::kOk);

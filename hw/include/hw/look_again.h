@@ -2,22 +2,21 @@
 
 #include <cstdint>
 
-// When a board's input looks again for a touch controller that did not answer
-// as the firmware started. A controller answers only some time after it gets
-// its power or a reset: the Metalio E-Ink 4 Plus's took 1.58 s after a reset.
-// The timer that reads the input looks for it until it answers, so a slow
-// controller does not leave the device without touch until its next start.
+// Decides when a board's input looks again for a touch controller that did not
+// answer at the start. A controller answers only some time after it gets power
+// or a reset: the Metalio E-Ink 4 Plus's took about 1.6 s. Without further
+// looks, the device would have no touch until its next start.
 
 namespace bn::hw {
 
 class LookAgain {
  public:
-  // A look at a part that does not answer costs one short transfer for each
-  // address at which it could be.
+  // The time between looks. Each look costs one short transfer for each address
+  // that the controller can have.
   static constexpr std::uint64_t kEveryUs = 100'000;
 
-  // Whether to look at `nowUs`: at the first call, and then at the first call
-  // after each kEveryUs.
+  // Returns whether to look at `nowUs`: at the first call, and then every
+  // kEveryUs.
   [[nodiscard]] bool Due(std::uint64_t nowUs) noexcept {
     if (nowUs < nextUs_) {
       return false;

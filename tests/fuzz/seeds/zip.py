@@ -83,4 +83,4 @@ def make() -> None:
     seed("entries-that-are-not-what-the-directory-says", 3, wrong.finish())
 
     seed("more-entries-than-it-has", 7, book.finish(count=9))
-    seed("as-many-entries-as-a-field-holds", 5, book.finish(count=0xFFFF))  # What a ZIP64 file records.
+    seed("as-many-entries-as-a-field-holds", 5, book.finish(count=0xFFFF))  # A ZIP64 file records this count.

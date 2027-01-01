@@ -52,10 +52,10 @@ class GlyphPanel {
     kAnew,  // Anything else, such as another chapter or book: a half refresh.
   };
 
-  // What requested a page, for the trace and the times below. `atUs` is when
-  // the button went down, on the clock that the constructor received. If
-  // `asked` is true, no button requested the page (a tour did, for example),
-  // and `atUs` is the time of the request. If `atUs` is 0, this class measures
+  // The source of a request for a page, for the trace and the times below. `atUs`
+  // is when the button went down, on the clock that the constructor received. If
+  // `asked` is true, no button requested the page (a tour did, for example), and
+  // `atUs` is the time of the request. If `atUs` is 0, this class measures
   // nothing.
   struct Press {
     std::uint64_t atUs = 0;

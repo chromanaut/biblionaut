@@ -39,7 +39,7 @@ enum class JpegReduction : std::uint8_t {
   kEighth = 8,
 };
 
-// Which scans of a progressive picture JpegReader decodes. The choice has no
+// The scans of a progressive picture that JpegReader decodes. The choice has no
 // effect on other pictures.
 enum class JpegScans : std::uint8_t {
   kFirst,  // Only the first scan with Y's DC coefficients, which gives the picture at an eighth of its size.

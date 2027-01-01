@@ -26,7 +26,7 @@
 #   namespaces                         snake_case
 #   classes, structs, aliases, functions, methods, template parameters   PascalCase
 #   variables, parameters, members     camelCase (private members end in '_')
-#   constants (constexpr, and const at namespace, class or static scope)   kPascalCase
+#   constants (constexpr, and const at namespace, class, or static scope)   kPascalCase
 #   enum values                        kPascalCase
 #   macros                             UPPER_CASE
 Checks: >

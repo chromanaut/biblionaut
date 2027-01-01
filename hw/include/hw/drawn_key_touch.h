@@ -20,7 +20,7 @@ struct DrawnKey {
   core::Button button = core::Button::kBack;
 };
 
-// What a board states about its touch panel.
+// A board's description of its touch panel.
 struct DrawnKeyLayout {
   // Maps the panel's axes to the page. A report past its yMax is below the
   // page.

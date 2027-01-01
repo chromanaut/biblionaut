@@ -21,7 +21,7 @@
 
 namespace bn::reader {
 
-// What the library shows of a book (library/library_screen.h).
+// The contents of a book's row in the library (library/library_screen.h).
 struct BookRow {
   // Whether the index has a record of the book. The title is empty if the EPUB
   // names none or is damaged, or if the record is for an EPUB of another size.

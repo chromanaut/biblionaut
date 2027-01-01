@@ -191,9 +191,8 @@ class PlanePanel final : public core::Display {
   bool started_ = false;
   std::uint32_t panelLevels_ = 2;
 
-  // What each of the controller's two memories holds, and the index of the
-  // memory that is the new-image plane: the current one, and the one when the
-  // voltages came on.
+  // The contents of each of the controller's two memories, and the index of the
+  // memory that is the new-image plane: now, and when the voltages came on.
   std::array<Content, 2> memory_{kUnknown, kUnknown};
   std::size_t newIs_ = 0;
   std::size_t newIsAtPowerOn_ = 0;

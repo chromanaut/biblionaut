@@ -169,7 +169,7 @@ class MenuOwner final : public reader::BookMenu::Owner {
   std::uint16_t mostMargin_;
 };
 
-// What each function that draws a screen receives.
+// The argument of each function that draws a screen.
 struct Drawing {
   const ScreenSource& source;
   ImageDesk& desk;

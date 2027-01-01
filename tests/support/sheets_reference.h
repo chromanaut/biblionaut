@@ -43,7 +43,7 @@
 
 namespace bn::test {
 
-// What a document should receive.
+// The sheets that a document should receive.
 struct SheetsExpected {
   bool document = false;  // Whether the book has the document.
   bool whole = true;      // Whether the class followed every chain. If not, the other members mean nothing.

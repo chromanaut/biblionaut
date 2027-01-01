@@ -1093,8 +1093,8 @@ void ChapterImporter::Collapsed(std::string_view text) noexcept {
 void ChapterImporter::LineEnd() noexcept {
   if (HoldsLinePicture()) {
     // The picture is alone on its line, so it becomes a separate block, and the
-    // importer does not write the line end. What follows is another block of
-    // the element, which waits as the element's first block did.
+    // importer does not write the line end. The rest of the element is another
+    // block, which waits as the element's first block did.
     WriteLinePicture();
     hand_.waiting = Waiting::kAlone;
     hand_.began = hand_.tag;

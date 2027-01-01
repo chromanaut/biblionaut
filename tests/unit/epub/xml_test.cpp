@@ -598,7 +598,8 @@ class TagCounter final : public bn::epub::XmlHandler {
   }
 };
 
-// What the handler received for a document, and what each step did.
+// The events that the handler received for a document, and the work of each
+// step.
 struct Stepped {
   std::string events;
   std::vector<std::string> pieces;     // The text, in the pieces in which the handler received it.

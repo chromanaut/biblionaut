@@ -151,7 +151,7 @@ TEST(BlockCursor, ReadsOnFromTheLastBlockThatTheIndexLists) {
   ASSERT_EQ(f.Go(cursor, kIndexed + 2), Going::kThere);
   EXPECT_EQ(cursor.BlocksFound(), 1U);
   EXPECT_EQ(cursor.BlocksPassed(), 3U);
-  EXPECT_EQ(cursor.Source(), kIndexed * 100U);  // Of the last block in the index.
+  EXPECT_EQ(cursor.Source(), kIndexed * 100U);  // The position of the last block in the index.
   EXPECT_EQ(f.ReadHead(cursor), kIndexed + 2);
 
   // The cursor keeps the locations of the blocks that it reads on the way.

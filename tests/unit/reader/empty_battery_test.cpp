@@ -27,8 +27,8 @@
 #include "ui/screen.h"
 #include "viewer_fixture.h"
 
-// What each screen shows when the application switches the device off because
-// its battery is empty.
+// The page that each screen shows when the application switches the device off
+// because its battery is empty.
 
 namespace {
 

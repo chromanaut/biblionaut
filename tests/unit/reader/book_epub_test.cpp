@@ -26,7 +26,7 @@ using Search = BookEpub::Search;
 
 constexpr const char* kPath = "/books/a.epub";
 
-// An EPUB with one file named `name`, and what its bundle records of it.
+// An EPUB with one file named `name`, and its bundle's record of it.
 struct Fixture {
   explicit Fixture(const std::string& name = "a.png") : contents(20000) {
     for (std::size_t i = 0; i < contents.size(); ++i) {
@@ -51,7 +51,7 @@ struct Fixture {
     }
     return search;
   }
-  // The bytes of the EPUB's file, or as many as it can read.
+  // Returns the contents of the file in the EPUB, up to the first failed read.
   Bytes Read() {
     Bytes read;
     if (!epub.OpenEntry(entry, reader)) {
@@ -112,7 +112,7 @@ TEST(BookEpub, LeavesNoFileOpenWhereTheFileAtThePathIsNotTheEpub) {
     EXPECT_FALSE(f.epub.Found()) << test.what;
     EXPECT_EQ(f.epub.Path(), "") << test.what;
     EXPECT_EQ(f.storage.OpenCount(), 0) << test.what;
-    // It does not look again for each picture.
+    // Another step does not read the card again.
     const std::size_t reads = f.storage.reads.size();
     EXPECT_EQ(f.epub.Step(f.identity, f.page), Search::kAbsent) << test.what;
     EXPECT_EQ(f.storage.reads.size(), reads) << test.what;
@@ -134,7 +134,7 @@ TEST(BookEpub, StillReportsTheEpubAfterItReleasesTheFileAndChecksItAgain) {
   f.epub.Book(kPath);
   ASSERT_TRUE(f.epub.Allocate(nullptr, nullptr));
   ASSERT_EQ(f.Find(), Search::kOpen);
-  f.epub.Forget();  // Only what Release() left.
+  f.epub.Forget();  // Has no effect while the file is open.
   EXPECT_TRUE(f.epub.Found());
 
   f.epub.Release();
@@ -143,14 +143,14 @@ TEST(BookEpub, StillReportsTheEpubAfterItReleasesTheFileAndChecksItAgain) {
   EXPECT_TRUE(f.epub.Found());
   EXPECT_EQ(f.epub.Path(), kPath);
 
-  // Another EPUB took its place while the file was closed.
+  // Another EPUB replaces the file while it is closed.
   const Bytes same = f.storage.Contents(kPath);
   f.storage.Put(kPath, Fixture("b.png").storage.Contents(kPath));
   ASSERT_TRUE(f.epub.Allocate(nullptr, nullptr));
   EXPECT_EQ(f.Find(), Search::kAbsent);
   EXPECT_FALSE(f.epub.Found());
 
-  // And it looks again once its memory has gone and come back.
+  // After another Release() and Allocate(), Step() looks for the file again.
   f.epub.Release();
   f.storage.Put(kPath, same);
   ASSERT_TRUE(f.epub.Allocate(nullptr, nullptr));

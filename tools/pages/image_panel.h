@@ -35,7 +35,7 @@ struct PanelImage {
   std::size_t glyphsLeftOut = 0;
 };
 
-// What the firmware's drawing code needs to run in a tool: a glyph panel that
+// An environment for the firmware's drawing code in a tool: a glyph panel that
 // draws to memory, a clock, and a stream that discards its log lines.
 class ImageDesk {
  public:

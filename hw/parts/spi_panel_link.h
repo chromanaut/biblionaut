@@ -45,8 +45,8 @@ struct SpiPanelWiring {
   std::size_t mostTransferBytes = 0;
 };
 
-// Not for use from two tasks at once. The interrupt handler of BUSY shares only
-// the watch and the semaphore with the task (hw/busy_watch.h).
+// Used by one task at a time. The interrupt handler of BUSY shares only the watch
+// and the semaphore with the task (hw/busy_watch.h).
 class SpiPanelLink {
  public:
   // The level of BUSY while the controller works, which depends on the kind of

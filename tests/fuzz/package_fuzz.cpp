@@ -109,7 +109,7 @@ void CheckText(std::string_view text, std::size_t most) {
                 "a piece of what the book says of itself has a run of spaces or line ends left in it");
 }
 
-// What a pass reported, to compare two passes.
+// The results of a pass, to compare two passes.
 struct Said {
   PackageStatus status = PackageStatus::kOk;
   std::size_t documents = 0;

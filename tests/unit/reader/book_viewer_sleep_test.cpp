@@ -21,7 +21,7 @@
 #include "test_books.h"
 #include "viewer_fixture.h"
 
-// What the viewer shows while the device sleeps.
+// The pages that the viewer shows while the device sleeps.
 
 namespace {
 
@@ -343,8 +343,8 @@ TEST(BookViewer, PutsTheBandOverThePageShownWhenItSleepsWithTheMenuOpen) {
   EXPECT_EQ(fixture.display.Count(Op::kSleep), 1U);
 }
 
-// What the viewer does when the device goes to sleep: nothing, or the import of
-// the next chapter, which Right or an entry of the contents requested.
+// The viewer's work when the device goes to sleep: none, or the import of the
+// next chapter, which Right or an entry of the contents requested.
 enum class Meanwhile : std::uint8_t { kNothing, kImportForRight, kImportForEntry };
 
 // Returns the glyphs on the panel after the device goes to sleep with the band,

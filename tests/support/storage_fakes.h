@@ -44,8 +44,8 @@ class FakeStorage final : public core::Storage {
 
   struct Entry {
     bool isDirectory = false;
-    Bytes data;     // What a read sees.
-    Bytes durable;  // What a loss of power leaves.
+    Bytes data;     // The contents that a read returns.
+    Bytes durable;  // The contents after a loss of power.
     // When a caller last wrote the file, as a count of the writes to all files.
     std::uint32_t modified = 0;
     // The last write since the last sync, if any.
@@ -93,9 +93,9 @@ class FakeStorage final : public core::Storage {
     return static_cast<int>(std::count_if(listed_.begin(), listed_.end(), [](const Listing& l) { return l.inUse; }));
   }
 
-  // What a loss of power leaves of a file's unsynced writes.
+  // The unsynced writes that a file keeps after a loss of power.
   enum class Unsynced : std::uint8_t {
-    kLost,      // Nothing: the file returns to its last synced state.
+    kLost,      // None: the file returns to its last synced state.
     kKept,      // Every write, and the file's current length.
     kInPlace,   // Only writes over bytes of the last synced state, and the length of that state.
     kLastOnly,  // As kInPlace, but only the last write.
@@ -473,10 +473,10 @@ class FakeStorage final : public core::Storage {
   // or renamed. -1: the power does not fail.
   int changesUntilPowerOff = -1;
   int changes = 0;  // Changes made so far.
-  // What a loss of power leaves of unsynced writes. If it happens during a
-  // write, `tornBytes` is the number of that write's first bytes that reach the
-  // file, and `tornSpoilsSectors` is whether the rest of each sector that it
-  // touches then holds kRubbish.
+  // The unsynced writes that a file keeps after a loss of power. If the power
+  // fails during a write, `tornBytes` is the number of that write's first bytes
+  // that reach the file, and `tornSpoilsSectors` is whether the rest of each
+  // sector that it touches then holds kRubbish.
   Unsynced unsynced = Unsynced::kLost;
   std::size_t tornBytes = 0;
   bool tornSpoilsSectors = false;

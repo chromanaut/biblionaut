@@ -13,8 +13,9 @@
 
 // The menu's About list (docs/book-menu.md): the version and the commit
 // (settings/version.h), the device, its serial number, and its fonts, and then
-// credits for other projects. One heading is for the projects that Biblionaut
-// includes, and another for those that we learned from.
+// credits for other projects. One heading is for the projects whose code or
+// tables Biblionaut includes, and another for the projects from which it uses
+// only a method or a value.
 //
 // A screen with this list in its menu forwards each ui::MenuSource call about
 // it to the functions below. All rows are plain text. LicensePage
@@ -22,24 +23,23 @@
 
 namespace bn::reader {
 
-// A project whose code or tables ship in a firmware, or that taught us a method
-// or a value.
+// A project whose code or tables ship in a firmware, or from which Biblionaut
+// uses a method or a value.
 struct Acknowledgement {
   // Part of the heading of its entry in THIRD_PARTY.md. A test compares the
   // two.
   std::string_view name;
-  std::string_view use;  // Its purpose here, or what we learned from it.
-  // Empty for a project that we only learned from: naming a license would imply
-  // that the firmware contains its code.
+  std::string_view use;  // Its purpose in Biblionaut.
+  // Empty if a firmware contains none of the project's code or tables, because a
+  // license would imply that it does.
   std::string_view license;
   std::string_view holder;  // The copyright holder or the authors.
   // The next two members have a redundant initializer. Without it, GCC warns
   // about each credit that omits the member.
   // NOLINTBEGIN(readability-redundant-member-init)
   // The names of its license texts (settings/license_texts.h), separated by
-  // spaces, in the order that its page shows them. Empty for a project that
-  // we only learned from. A test compares them with the table of
-  // tools/firmware-notices.py.
+  // spaces, in the order that its page shows them. Empty if `license` is empty. A
+  // test compares them with the table of tools/firmware-notices.py.
   std::string_view texts = {};
   // A paragraph for its page after the texts, if they are only a part of the
   // project's terms.
@@ -73,8 +73,8 @@ class AboutLicense final {
 };
 
 // Returns the licensed projects in THIRD_PARTY.md that ship in a firmware, and
-// then the projects that we learned from. The list omits the fonts, because the
-// firmware cannot identify those in its image.
+// then the projects from which Biblionaut uses only a method or a value. The list
+// omits the fonts, because the firmware cannot identify those in its image.
 std::span<const Acknowledgement> Acknowledgements() noexcept;
 
 // The facts about the device in the list. An empty value, or a fonts image that

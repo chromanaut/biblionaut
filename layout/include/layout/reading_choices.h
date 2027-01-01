@@ -60,10 +60,9 @@ enum class Justification : std::uint8_t {
 // "ragged", "as in the book", or "justified".
 const char* JustificationName(Justification justification) noexcept;
 
-// What the line breaker charges for lines that end with hyphens
+// The line breaker's costs for lines that end with hyphens
 // (layout/line_breaker.h). Each value is the gap at the end of a line that has
-// the same cost, in thousandths of the size of the block's text. 0 charges
-// nothing.
+// the same cost, in thousandths of the size of the block's text. 0 is no cost.
 struct HyphenGaps {
   // For a line that ends with a hyphen, or inside a web address
   // (ParagraphSettings::hyphenPenalty).

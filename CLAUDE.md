@@ -504,6 +504,8 @@ The desktop application and the controls viewer use another raster image (`docs/
   - After `ASSERT_TRUE(x.has_value())`, `*x` is a finding, because GoogleTest's macro hides the check.
     Compare with the optional itself (`EXPECT_EQ(cost, x)`), or end the test with `if (!x) { FAIL() << ...; }`.
   - To ignore a `std::expected`, read its `.has_value()`, because clang-tidy also reports a result that you cast to `void`.
+  - Keep a `NOLINTNEXTLINE` comment on one line, directly above the code.
+    It applies only to the next line, even if that line continues the comment.
 - **Some errors appear in only one build**:
   - Use a feature newer than C++20 only after CI has built it on every compiler, and use nothing from C++26 (`docs/architecture.md`, The rules of the portable parts).
     ESP-IDF compiles the firmware as GNU C++26, so a feature that C++26 removed fails only in the firmware build.

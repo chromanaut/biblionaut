@@ -247,7 +247,7 @@ Each board's [PanelSupply](../hw/s3panel/panel_supply.h) raises and lowers the p
 - The T5 and the Metalio E-Ink 4 Plus release the lines first, and then switch off the TPS65185, the power chip that supplies the logic.
   The task returns the images before the voltages have fallen, so the loop can already write the next image.
   The next refresh waits until the voltages are down.
-- If the T5's expander refuses to [switch the panel's drivers off](t5.md#first-light), the firmware holds the lines low, and releases them only after the power is down.
+- If the T5's expander refuses to [switch the panel's drivers off](t5.md#the-panels-voltages), the firmware holds the lines low, and releases them only after the power is down.
 
 The high voltages must not stay on, so the [TPS65185's driver](../hw/parts/tps65185.cpp) lowers them even if only part of the start succeeded.
 It tries each line of the expander several times (`kLowerTries`).
@@ -268,7 +268,7 @@ The crash handler does not run after the reset button, a USB reset, a brownout, 
 The voltages can then stay on until the firmware detects the board again.
 
 The PaperS3 switches its panel's power with pins of the processor.
-A reset of the whole chip releases them, but a crash restarts only the processor, so the [PaperS3's crash handler](papers3.md#the-panel) lowers them.
+A reset of the whole chip releases them, but a crash restarts only the processor, so the [PaperS3's crash handler](papers3.md#crashes-during-a-refresh) lowers them.
 
 The tests are `level_panel_test.cpp`, `level_frames_test.cpp`, `panel_refresh_test.cpp`, `panel_power_order_test.cpp`, and `bare_i2c_test.cpp` in `tests/unit/hw/`.
 

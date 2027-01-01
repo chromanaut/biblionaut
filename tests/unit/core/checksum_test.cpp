@@ -54,8 +54,7 @@ TEST(Crc32, MatchesTheBitwiseDefinitionAtAnyOffsetAndLength) {
   // Tests every length up to the size of the buffer, at eight offsets, both
   // from the start and as a continuation of an earlier checksum. This covers
   // implementations that read several bytes at a time.
-  // NOLINTNEXTLINE(bugprone-random-generator-seed): a fixed seed makes a
-  // failure reproducible.
+  // NOLINTNEXTLINE(bugprone-random-generator-seed): a fixed seed makes a failure reproducible.
   std::mt19937 random(1988);
   alignas(8) std::array<std::uint8_t, 96> bytes{};
   for (std::uint8_t& byte : bytes) {

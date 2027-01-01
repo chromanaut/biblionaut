@@ -89,9 +89,10 @@ enum class CssProperty : std::uint8_t {
   // A plain number: 0 if the value is 0 or less, and 1 for any other value,
   // because only an opacity of 0 hides the element.
   kOpacity,
-  // What a `::before` or an `::after` generates: none, normal, open-quote,
-  // close-quote, no-open-quote, no-close-quote. CssReader reports an empty
-  // string as none. CssCascade returns this property as one of the next two.
+  // The content that a `::before` or an `::after` generates: none, normal,
+  // open-quote, close-quote, no-open-quote, or no-close-quote. CssReader reports
+  // an empty string as none. CssCascade returns this property as one of the next
+  // two.
   kContent,
   // The `content` of the element's `::before` and of its `::after`. Only
   // CssCascade sets these, and CssReader never reports them.
@@ -533,7 +534,7 @@ std::string_view CssNextFamily(std::string_view& rest, std::span<char> name) noe
 inline constexpr std::size_t kCssMostFamilyName = 128;
 inline constexpr std::size_t kCssMostFamilyLetters = 64;
 
-// What decided the family class of a name.
+// The rule that decided the family class of a name.
 enum class CssFamilyHow : std::uint8_t {
   kNothing,  // The name is unknown.
   kKeyword,  // The name is one of CSS's generic family keywords, such as "monospace".
@@ -541,8 +542,8 @@ enum class CssFamilyHow : std::uint8_t {
 };
 
 // Returns the family class of one name, or kUnset if the name is unknown. Sets
-// `how` to what decided it. `name` must be in lowercase, as CssNextFamily()
-// returns it, because the function ignores uppercase letters.
+// `how` to the rule that decided it. `name` must be in lowercase, as
+// CssNextFamily() returns it, because the function ignores uppercase letters.
 //
 // The function looks for a generic family keyword, and then for the longest
 // known name (CssKnownFamilies()) among the letters of `name`.

@@ -10,10 +10,6 @@ THIRD_PARTY.md
 docs/building.md
 docs/limits.md
 
-# The core:
-
-# Reading an EPUB:
-
 # Importing a book:
 tools/bundle/chapter.h
 
@@ -23,26 +19,12 @@ docs/face-setting.md
 # Pages:
 docs/pages.md
 
-# Pictures:
-
 # Fonts:
 docs/fonts.md
 docs/render-check.md
 
-# Screens and menus:
-
-# Books:
-
-# The library and the settings:
-
 # The book viewer:
 docs/book-viewer.md
 
-# Boards:
-
 # The hardware layer and the firmware:
 hw/parts/uc82xx.h
-
-# Device checks:
-
-# Fuzzing:

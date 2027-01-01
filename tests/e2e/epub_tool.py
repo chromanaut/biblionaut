@@ -382,12 +382,12 @@ def main() -> int:
                f"bn-epub does not reject many-chapters.epub in too little memory: "
                f"{result.stderr!r} {result.stdout[:80]!r}")
 
-        # Where BN_DEVICE names an X4 or an X3, bn-epub must reject a book whose
+        # If BN_DEVICE names an X4 or an X3, bn-epub must reject a book whose
         # package needs more memory than that device provides, which is its
         # package budget and the memory that its importer lends. The first book
         # needs exactly that much. One more chapter needs 24 bytes more. bn-epub
-        # must read that book where BN_DEVICE is unset or names one of the other
-        # devices below, or where --memory provides enough.
+        # must read that book if BN_DEVICE is unset or names one of the other
+        # devices below, or if --memory provides enough.
         package, files = novel(2110, "3.0")
         write_book(work / "all-of-an-x4.epub", "OEBPS/content.opf", package, files, None)
         result = info(tool, work / "all-of-an-x4.epub", device="x4")

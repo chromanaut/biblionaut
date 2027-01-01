@@ -37,8 +37,8 @@ enum class SvgStatus : std::uint8_t {
 // Returns a status's name for diagnostics, such as "not svg".
 const char* SvgStatusName(SvgStatus status) noexcept;
 
-// What the renderer leaves out of a drawing, or draws differently. A report has
-// one bit for each.
+// The content that the renderer leaves out of a drawing, or draws differently. A
+// report has one bit for each value.
 enum class SvgLeftOut : std::uint32_t {
   kText = 1U << 0U,   // `text`, which the renderer does not draw.
   kImage = 1U << 1U,  // `image`, which the renderer does not draw.

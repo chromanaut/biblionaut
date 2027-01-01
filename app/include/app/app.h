@@ -69,8 +69,8 @@ struct Services {
   const char* serialNumber = "";
   // Why this run began. Start() sends it in the stream's hello.
   core::StartCause startCause = core::StartCause::kUnknown;
-  // What else the hardware reports about the start (hw::StartDetail()).
-  // Start() logs it, unless it is empty.
+  // More detail about the start from the hardware (hw::StartDetail()). Start()
+  // logs it, unless it is empty.
   const char* startDetail = "";
   // How much PSRAM the heap uses for ordinary requests (hw::HeapPsramBytes()).
   // It selects the memory budget of an import (epub/memory_budget.h).

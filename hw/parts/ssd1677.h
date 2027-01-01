@@ -70,7 +70,7 @@ struct Ssd1677Waveform {
 // for less time, to a dark gray. Each board states the voltages for its panel.
 extern const std::array<std::uint8_t, 105> kSsd1677GrayTable;
 
-// What a board states about its panel.
+// A board's description of its panel.
 struct Ssd1677Panel {
   SpiPanelWiring wiring;
 

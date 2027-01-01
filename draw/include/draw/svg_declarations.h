@@ -22,7 +22,7 @@ class SvgCssString {
 // Finds the comments, `/* ... */`, in CSS that arrives a byte at a time.
 class SvgCssComments {
  public:
-  // What the caller must handle after a byte, in this order.
+  // The results of a byte, in the order in which the caller must handle them.
   struct Found {
     bool ended = false;  // A comment ended before this byte. It separates the text on its two sides.
     bool slash = false;  // The previous byte, a `/` that was held back, does not begin a comment.

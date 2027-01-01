@@ -47,7 +47,7 @@ A page of the file is 4,096 bytes, numbers are little-endian, and checksums are 
 When you change the bytes that a bundle or a segment holds, raise `kBundleFormat`.
 `Bundle` rejects a file of any other version (`kOtherVersion`).
 When the reader next opens the book, the book viewer makes the bundle again if the EPUB is still on the card, and imports the chapters again.
-When you change what the importer writes but not the format of the bytes, raise one of the importer's versions instead, which the header page also records ([Importing a chapter](chapter-import.md#what-goes-wrong)).
+When you change what the importer writes but not the format of the bytes, raise one of the importer's versions instead, which the header page also records ([The versions](chapter-import.md#the-versions)).
 
 ## Adding a chapter
 

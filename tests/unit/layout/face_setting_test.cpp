@@ -750,7 +750,7 @@ TEST_F(FaceSettingTest, SetsARunGivenUpInItsBlocksOwnFaceWhicheverNumberThatFace
   // This makes the least recently used number a number other than 0.
   const std::uint16_t first = NumberFor(block, runs[0]);
 
-  // The own face of this block is not one of the faces so far.
+  // The text of this block is larger, so its face is not one of the faces above.
   const SegmentBlock large = BlockOfSize(1500);
   BlockOf(large);
   const std::uint16_t own = NumberFor(large, RunOf(CssFamilyClass::kUnset));
@@ -3025,9 +3025,9 @@ TEST_F(MarkerTest, MovesTheItemInForTheMarkerThatReachesFurthest) {
 
 TEST_F(MarkerTest, PlacesTheMarkerOfAnItemWithADropCapASpaceOutsideTheCapital) {
   Open(true);
-  // The indent of the first line is 25 or -25 pixels. A dropped capital removes
-  // the indent, and begins at 50 like the later lines. Otherwise the capital is
-  // in the first line.
+  // The indent of the first line is 25 or -25 pixels. A drop cap removes the
+  // indent, and begins at 50 like the later lines. Otherwise the capital is in
+  // the first line.
   for (const int indent : {25, -25}) {
     SegmentBlock block = Item(StyleMarker::kDecimal, 3);
     block.style.has =

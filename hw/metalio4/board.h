@@ -7,40 +7,16 @@
 #include "esp32/i2c_board.h"
 #include "hw/plane_controller.h"
 
-// Metalio's E-Ink 4: the parts of the board that the rest of its code
-// shares. Its pins and parts are those of the maker's firmware for the board
-// (CloudZao/Metalio-E-INK4, main/boards/metalio-e-ink-4/config.h) and of
-// FreeInk's notes on it (docs/metalio4.md, THIRD_PARTY.md).
+// The board of Metalio's E-Ink 4: its detection, and the functions and pins
+// that several of its drivers use. docs/metalio4.md lists all pins and parts.
 //
-// Its parts on I2C (data on GPIO41, clock on GPIO42): a TCA9555 expander
-// (0x20), a PCF8563 clock (0x51), a BQ27220 battery gauge (0x55), a
-// CST816S touch controller (0x15), an SC7A20H motion sensor (0x19 or 0x18)
-// and, on newer boards, a CX25601N charger (0x6B).
+// WARNING: Never drive the expander's P00 low. It connects the USB socket to
+// the chip, and with the line low, no computer can reach the chip to flash it.
 //
-// The expander's lines, as the maker's firmware names them:
-// - P00 selects what the USB socket reaches: the chip while it is high, a
-//   camera while it is low. This firmware never changes it: with the line
-//   low, no computer can reach the chip to flash it.
-// - P01 routes the amplifier, and P04 switches it on.
-// - P05 switches the power of the panel and the card.
-// - P06 switches the main rail, which powers the modem, the Bluetooth audio
-//   module and the vibration motor. The maker's firmware switches it off
-//   while the board stands by. This firmware uses only the motor, and
-//   switches the rail on only while the motor runs (SetMetalio4Motor()):
-//   with it off, every part on the I2C bus still answers and the card still
-//   reads.
-// - P07 and P10 read the two volume keys, low while a key is down.
-// - P11 resets the touch controller while it is low.
-// - P13 carries the pulses that switch the board off.
-// - P14 carries the motion sensor's interrupt.
-//
-// The expander keeps its registers while the processor restarts, so its
-// lines are as the firmware that ran before left them.
-//
-// Each change to the expander's lines reads a port and writes it back with
-// its own lines changed, and holds the expander's lock from the read to the
-// write (parts/tca9555.h), so that no change undoes another. The timer that reads the keys takes no
-// lock: ESP-IDF's driver takes the bus for each transfer.
+// The functions that change the expander's lines hold its lock from the read of
+// a port to the write (parts/tca9555.h), so that no change undoes another.
+// ReadMetalio4Inputs() takes no lock, because ESP-IDF's driver acquires the bus
+// for each transfer.
 
 namespace bn::hw {
 
@@ -49,70 +25,55 @@ namespace bn::hw {
 inline constexpr gpio_num_t kMetalio4Boot = GPIO_NUM_0;
 inline constexpr gpio_num_t kMetalio4Power = GPIO_NUM_3;
 
-// Whether this processor is in a Metalio E-Ink 4. It detects the board on
-// the first call and returns the same result on every later call. It looks
-// for the expander and the clock on the board's I2C pins, and the board is
-// an E-Ink 4 if both answer plausibly, twice, 2 ms apart. It drives nothing
-// else until it has looked: on another board those pins may be anything,
-// and on a PaperS3, whose I2C bus is on the same two pins, GPIO46 switches
-// on the panel's high voltages.
+// Detects a Metalio E-Ink 4 on the first call to Found() or Bus(), and returns
+// the same result on every later call. Detection drives only the I2C pins until
+// it has found the board. A PaperS3 has its I2C bus on the same two pins, and
+// there GPIO46 switches on the panel's high voltages.
 //
-// When it detects the board, it stops the vibration motor (GPIO44),
-// switches the amplifier (P04) and the main rail (P06) off, and switches the
-// power of the panel and the card on (P05). It changes no other line of the
-// expander. Call it first
-// from one task, before other tasks can call it.
+// When it finds the board, it stops the vibration motor, switches the amplifier
+// and the main rail off, and switches the power of the panel and the card on.
+// Make the first call from one task, before other tasks can call it.
 extern const I2cBoard kMetalio4Board;
 
-// Makes BOOT and the power key inputs with the chip's pull-ups. Only on an
-// E-Ink 4; calling it again changes nothing.
+// Makes BOOT and the power key inputs with the chip's pull-ups. Does nothing on
+// another board, or if it is called again.
 void ReadyMetalio4Keys() noexcept;
 
-// Switches the vibration motor (GPIO44) on or off. The main rail powers the
-// motor, so it switches the rail on before the motor and off after it; on a
-// device the motor runs at once, with no wait after the rail. Returns false
-// if the board was not detected, if the expander did not take the change, or
-// if `on` asks to switch the motor on once PulseMetalio4Off() has begun,
-// which keeps the rail on and the motor off. The input calls it before
-// starting its timer and then only from the timer (metalio4/input.cpp).
+// Switches the vibration motor on or off, and with it the main rail, which
+// powers the motor. Returns false if the board was not detected, if the
+// expander did not accept the change, or if `on` is true after
+// PulseMetalio4Off() has begun, which keeps the motor off and the rail on.
 [[nodiscard]] bool SetMetalio4Motor(bool on) noexcept;
 
 // The touch controller's address on the I2C bus: a CST816S.
 inline constexpr std::uint8_t kMetalio4TouchAddress = 0x15;
 
-// Resets the touch controller, which wakes it if it sleeps: holds its reset
-// line (P11) low for 10 ms and leaves it high. The controller answers about
-// a tenth of a second later. The calling task waits those 10 ms, so call it
-// from no timer. Only on an E-Ink 4.
+// Resets the touch controller, which also wakes it from sleep. The controller
+// answers about a tenth of a second later. The calling task waits for 10 ms, so
+// do not call this from a timer. Does nothing on another board.
 void ResetMetalio4Touch() noexcept;
 
-// The volume keys among the expander's inputs, as ReadMetalio4Inputs()
-// returns them: bit n for P0n, and bit 8 + n for P1n. Each reads low while
-// its key is down.
+// The bits of the volume keys in the inputs that ReadMetalio4Inputs() returns:
+// bit n is P0n, and bit 8 + n is P1n. Each is 0 while its key is down.
 inline constexpr unsigned kMetalio4VolumeDown = 0x0080U;  // P07.
 inline constexpr unsigned kMetalio4VolumeUp = 0x0100U;    // P10.
 
 // Reads the expander's sixteen inputs. Returns false if the board was not
-// detected or the expander did not answer. The input's timer
-// (metalio4/input.cpp) calls it.
+// detected or the expander did not answer.
 [[nodiscard]] bool ReadMetalio4Inputs(std::uint16_t& inputs) noexcept;
 
-// Switches the board off, as the maker's firmware does: with both rails on,
-// pulses on the expander's P13, high for 100 ms and low for 100 ms, until the board's
-// switch cuts the power. Nothing runs again until the power key is pressed.
-// If it returns, after 5 s, the board is still on, as it is while USB power
-// keeps it on, and P13 is an output at high.
+// Switches the board off with pulses on the expander's P13, as the maker's
+// firmware does. This function returns only if the board is still on after 5 s,
+// for example because USB power keeps it on. P13 is then an output at high, and
+// the main rail is on.
 void PulseMetalio4Off() noexcept;
 
-// The board's panel, on an SSD1677 (metalio4/display.cpp).
+// Returns the board's panel (docs/metalio4.md, The panel). On another board,
+// its Start() fails without touching a pin.
 PlaneController& Metalio4Panel() noexcept;
 
-// Logs to the console what the board has, by reading only: which addresses
-// answer on I2C, the expander's registers as the firmware found them and as
-// they are now, the clock's registers, the motion sensor's ID, the touch
-// controller's ID if it answers, the battery as the gauge measures it, the
-// charger's registers, the keys, the levels of the card's lines, and how
-// much PSRAM there is and whether it can be written and read back.
+// Logs the startup report to the console (docs/metalio4.md, The startup
+// report).
 void SayMetalio4Board() noexcept;
 
 }  // namespace bn::hw

@@ -26,8 +26,8 @@ core::WallClock* started = nullptr;
 void StartX3Clock() noexcept {
   static I2cRegisters port;
   static Ds1307 clock(port, core::EarliestWallTime());
-  // The registers as they are, which identify a chip that the driver does
-  // not know.
+  // The log shows the registers, to identify a chip that the driver does not
+  // know.
   std::array<std::uint8_t, Ds1307::kLookBytes> registers{};
   if (!port.Start(X3Bus(), Ds1307::kAddress, Ds1307::kBusHz) || !port.Read(0, registers)) {
     esp_rom_printf("%s: clock: the read failed\n", kBoard);

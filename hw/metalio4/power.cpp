@@ -19,29 +19,13 @@
 #include "parts/bq27220.h"
 #include "parts/gauge_charge.h"
 
-// The power of the Metalio E-Ink 4.
+// The power port of the Metalio E-Ink 4 (docs/metalio4.md, Power).
 //
-// A BQ27220 gauge (parts/bq27220.h) measures the battery: its voltage, the
-// current through it, and the charge it counts as left.
-//
-// The port reads no pin or register that shows whether USB power is present.
-// The chip's USB unit can tell whether a computer is at the other end of the
-// cable, and the gauge measures a current into the battery while it charges,
-// so the port counts either as USB power. With a full battery on a wall
-// charger it therefore reports none. While the battery charges, the gauge
-// also shows when the charge is done (parts/gauge_charge.h).
-//
-// The board's own switch keeps its power on, and a train of pulses on the
-// expander's P13 makes the switch cut it (PulseMetalio4Off(),
-// metalio4/board.h). The power key then starts the board again through the
-// board's own wiring. That is how the port switches the device off, and also
-// how the device sleeps (Sleep()), as the X4 does. After a start from power-off,
-// the firmware switches the device off again unless the key stays down long
-// enough (Metalio4StartPress()).
-//
-// Between turns of the application's loop the chip can sleep lightly, once
-// the application asks for it (SetMode()). While it is awake, its clock stays
-// at full speed.
+// The port reads no pin or register that shows USB power, so it reports USB
+// power while the gauge measures a current into the battery, or while a
+// computer is connected. The device sleeps by switching off: pulses on the
+// expander's P13 make the board's own switch cut the power
+// (PulseMetalio4Off()).
 
 namespace bn::hw {
 
@@ -49,20 +33,20 @@ namespace {
 
 constexpr int kFullSpeedMhz = 240;
 
-// How long the card gets to finish its last command before the power goes.
+// The time for the card to finish its last command before the power goes off.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
-// An estimate, not a measurement (docs/battery-calibration.md): the E-Ink 4
-// Plus's table, because the maker charges both to 4.4 V and gives both the
-// same curve, and 97% of the 1,000 mAh that the maker's firmware states.
+// An estimate (docs/battery-calibration.md): 97% of the 1,000 mAh that the
+// maker's firmware states, and the E-Ink 4 Plus's table, because the maker
+// charges both batteries to 4.4 V and uses the same curve for both.
 constexpr core::BatteryModel kMetalio4Battery = {
     .capacityMah = 970,
     .millivoltsAtTenths = {3400, 3580, 3665, 3725, 3765, 3810, 3870, 3950, 4050, 4190, 4370},
 };
-// The least that the full battery reads while USB power runs the device. The
-// charger keeps the settings that the maker's firmware gave it, which charge
-// to 4.4 V: an E-Ink 4 read 4,383 mV with 20 mA still going in. A battery that
-// rests lower was not charged that far, and is not full by the model above.
+// The lowest voltage of a full battery while USB power runs the device. The
+// charger keeps the maker's settings, which charge to 4.4 V: an E-Ink 4 read
+// 4,383 mV with 20 mA still charging it. A battery that rests at a lower
+// voltage is not full by the model above.
 constexpr std::uint16_t kFullMv = 4300;
 
 class Metalio4PowerPortImpl final : public DevicePower {
@@ -79,9 +63,9 @@ class Metalio4PowerPortImpl final : public DevicePower {
     return gauge_.Start(bus);
   }
 
-  // Nobody has tried a lowered clock on this board, so the port refuses it.
-  // Each part's code exempts its own pins from being switched off in light
-  // sleep. The board's power depends on none of the chip's pins.
+  // Refuses a lowered clock, which has not been tried on this board. Each
+  // part's code keeps its own pins on through light sleep. None of the chip's
+  // pins keeps the board's power on.
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
     return kMetalio4Board.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_) : mode == core::PowerMode::kAwake;
   }
@@ -93,14 +77,15 @@ class Metalio4PowerPortImpl final : public DevicePower {
     if (!kMetalio4Board.Found()) {
       return false;
     }
-    // The loop calls this at every turn, so the gauge's answer serves for a
-    // while (SupplyPoll).
+    // The loop calls this function in every turn, so SupplyPoll limits how often
+    // it reads the gauge.
     return usb_serial_jtag_is_connected() ||
            (gauge_.Started() && supply_.Present(esp_timer_get_time(), [this] { return AskGauge(); }));
   }
 
-  // Asks the gauge afresh, and starts it first if it did not answer at the
-  // start: without an answer, nothing shows that a charger is not connected.
+  // Reads the gauge again, and first starts it if an earlier start failed.
+  // Returns false if the gauge does not answer, because a charger may be
+  // connected.
   [[nodiscard]] bool ConfirmOnBattery() noexcept override {
     return Start() && !usb_serial_jtag_is_connected() &&
            supply_.AskNow(esp_timer_get_time(), [this] { return AskGauge(); }) == Supply::kBattery;
@@ -108,8 +93,8 @@ class Metalio4PowerPortImpl final : public DevicePower {
 
   [[nodiscard]] bool ChargeDone() noexcept override { return gauge_.Started() && charge_.Done(gauge_); }
   [[nodiscard]] const core::BatteryModel* Model() noexcept override { return &kMetalio4Battery; }
-  // The application does not switch an E-Ink 4 off by itself: that needs the
-  // voltage at which its battery is empty, which no full discharge has shown yet
+  // The application does not switch this board off when the battery is low,
+  // because the voltage of its empty battery has not been measured
   // (docs/battery-calibration.md, The full discharge).
   [[nodiscard]] std::uint16_t SwitchOffUnderMv() noexcept override { return 0; }
 
@@ -117,10 +102,9 @@ class Metalio4PowerPortImpl final : public DevicePower {
 
   bool CanSleep() noexcept override { return kMetalio4Board.Found(); }
 
-  // On USB power the chip stays awake, so that a computer can still reach it,
-  // and the power key, held, restarts the chip (esp32/usb_wait.h). If USB
-  // power goes meanwhile, the port switches the device off. On its battery,
-  // the port switches it off at once.
+  // Switches the device off. On USB power, it first waits, awake, until USB
+  // power ends, so that a computer can still reach the chip. Meanwhile, holding
+  // the power key restarts the chip (esp32/usb_wait.h).
   void Sleep() noexcept override {
     if (!kMetalio4Board.Found()) {
       return;
@@ -134,21 +118,21 @@ class Metalio4PowerPortImpl final : public DevicePower {
     if (!kMetalio4Board.Found()) {
       return;
     }
-    // Light sleep would stretch the pulses that switch the board off.
+    // Light sleep would lengthen the pulses that switch the board off.
     (void)SetMode(core::PowerMode::kAwake);
     ReadyMetalio4Keys();
     (void)esp_task_wdt_delete(nullptr);
     vTaskDelay(kBeforeOff);
     PulseMetalio4Off();
-    // The board is still on, as it is while USB power keeps it on. This is
-    // the chip's deepest sleep, which the power key ends, and the firmware
-    // next starts from the beginning.
+    // The board is still on, as it is while USB power keeps it on. The chip
+    // enters deep sleep, which the power key ends. The firmware then starts
+    // from the beginning.
     (void)esp_sleep_enable_ext0_wakeup(kMetalio4Power, 0);
     esp_deep_sleep_start();
   }
 
  private:
-  // USB power, if the gauge measures a current into the battery.
+  // Returns Supply::kUsb if the gauge measures a current into the battery.
   Supply AskGauge() noexcept {
     std::int16_t milliamps = 0;
     if (!gauge_.Milliamps(milliamps)) {

@@ -37,95 +37,81 @@ namespace {
 
 constexpr gpio_num_t kPinData = GPIO_NUM_0;
 constexpr gpio_num_t kPinClock = GPIO_NUM_1;
-// The board's name, which the shared functions put at the start of each
-// line they log (esp32/bring_up.h).
+// The board's name, with which every line of the startup report begins
+// (esp32/bring_up.h).
 constexpr const char* kBoard = "Metalio 4 Plus";
 
-// The expander's interrupt line, which it pulls low when any of its inputs
-// changes until its inputs are read, as the maker's firmware has it.
+// The expander's interrupt line, low from a change of an input until the
+// firmware reads the inputs.
 constexpr gpio_num_t kPinExpanderInterrupt = GPIO_NUM_2;
 
-// The lines of the expander's port 0 and port 1 that ParkMetalio4PlusForSleep()
-// makes outputs at low (board.h): on port 0, the motor (P03), the amplifier
-// (P04), the camera's and the screen's power (P05) and the audio's route
-// (P06); on port 1, the pulses that switch the board off (P13), the power of
-// the modem, Bluetooth and the amplifier (P14), and the clock's interrupt
-// (P16). Each reads low on the device while it is an input.
+// The lines of port 0 and port 1 that ParkMetalio4PlusForSleep() makes outputs
+// at low: the motor (P03), the amplifier (P04), the power of the camera and the
+// screen (P05), the audio's route (P06), the pulses that switch the board off
+// (P13), the power of the modem, Bluetooth, and the amplifier (P14), and the
+// clock's interrupt (P16). The board pulls each of them low while it is an
+// input, as measured on a device.
 constexpr std::array<unsigned, 2> kParkedLow = {0x78U, 0x58U};
 
-// P13, on port 1, whose pulses switch the board off, and the pulses, as the
-// maker's firmware sends them (PulseMetalio4PlusOff()).
+// P13, on port 1, and the pulses on it that switch the board off, as the
+// maker's firmware sends them.
 constexpr unsigned kSwitchOffPulse = 0x08U;
 constexpr int kSwitchOffPulses = 15;
 constexpr std::uint32_t kSwitchOffPulseMs = 100;
 
-// The BOOT key, which the maker's firmware reads on GPIO61.
+// The Menu key, which the maker calls BOOT.
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
 
-// The analog switch between the USB socket and the S31's two USB units, as
-// the maker's firmware drives it: high connects the socket to the
-// USB-Serial-JTAG unit, through which the console and flashing pass; low
-// connects it to the high-speed unit, which the maker's firmware uses only
-// to offer the card to a computer as a disk.
+// Switches the USB socket between the S31's two USB units: high for the
+// USB-Serial-JTAG unit, and low for the high-speed unit. With the high-speed
+// unit, the maker's firmware offers the card to a computer as a disk.
 //
-// While this line is high and no USB power reaches the board, the board
-// leaves a voltage on the socket's VBUS. A computer's USB-C port supplies
-// power only to a device whose VBUS starts at zero, so after an unplug the
-// computer neither attaches the board nor powers it again, and the board
-// stays on its battery until it restarts. A charger with a USB-A socket
-// supplies power without that check, and charges it. So the firmware drives
-// the line low, and turns off the USB-Serial-JTAG unit's pad, while the
-// charger reports no USB power, and connects the socket again when power
-// comes (ConnectMetalio4PlusUsb(), called by metalio4plus/power.cpp). On the
-// device, turning off the pad alone let no computer attach in 45 seconds;
-// driving this line low as well let a Mac attach within a second. Whether
-// driving the line low alone would do has not been tried.
+// The line must be low while no USB power is present, because the board
+// otherwise leaves a voltage on the socket's VBUS, and a computer's USB-C port
+// then does not attach the board (docs/metalio4plus.md, The USB socket). On a
+// device, a Mac did not attach within 45 seconds if the firmware turned off
+// only the unit's pad, and attached within a second if it also drove this line
+// low. Nobody has tried this line alone.
 constexpr gpio_num_t kPinUsbSwitch = GPIO_NUM_36;
 
-// The expander: a TCA9555 (parts/tca9555.h), at the first of these
-// addresses that answers, as the maker's firmware looks for it.
+// The addresses at which the firmware looks for the expander, in the order that
+// the maker's firmware uses.
 constexpr std::array<std::uint8_t, 8> kExpanderAddresses = {0x20, 0x24, 0x21, 0x22, 0x23, 0x25, 0x26, 0x27};
 
-// The TPS65185's PWR_GOOD on the expander's port 0 (board.h): P07, an
-// input.
+// The TPS65185's PWR_GOOD, P07.
 constexpr unsigned kPowerGood = 0x80U;
-// How long the TPS65185 gets between PWRUP falling and WAKEUP falling, as
-// the maker's firmware waits.
+// The time between the fall of PWRUP and the fall of WAKEUP, as in the maker's
+// firmware.
 constexpr TickType_t kBeforeSleep = pdMS_TO_TICKS(50);
 
 // The clock: a PCF8563.
 constexpr std::uint8_t kClock = 0x51;
-// The motion sensor is an SC7A20H, whose WHO_AM_I register the startup
-// report shows. The maker's firmware knows four values of it: 0x11, 0x33,
-// 0x32 and 0x44.
-// The touch controller, an FT6336U (metalio4plus/touch_sleep.h), has its
-// firmware's version in this register.
+// The register with the firmware version of the touch controller, an FT6336U.
 constexpr std::uint8_t kTouchFirmware = 0xA6;
 
 i2c_master_bus_handle_t bus = nullptr;
 // The address at which an expander answered.
 std::uint8_t expanderAddress = 0;
-// The expander, which starts once the board is detected. Each change to its
-// lines holds its lock from the read of a port to the write (board.h).
+// Look() starts it once it has detected the board.
 Tca9555 expander;
 // The expander's registers before the firmware changed them.
 Tca9555::Registers expanderFound{};
 bool expanderFoundRead = false;
-// Its two ports' outputs and configuration before
-// ParkMetalio4PlusForSleep() changed them, and what that did.
+// The outputs and configuration of both ports before ParkMetalio4PlusForSleep()
+// changed them.
 std::array<Tca9555::PortLines, 2> linesBeforeSleep{};
-bool savedBeforeSleep = false;  // Both were read.
-// Set by the power port's task, and read by the input's timer
-// (SetMetalio4PlusMotor()).
+bool savedBeforeSleep = false;  // Whether the park read both ports.
+// Whether the board is parked. The power port's task sets it, and the input's
+// timer reads it (SetMetalio4PlusMotor()).
 std::atomic<bool> parked{false};
 ParkedBoard parkedBoard;
-// What the park did to the expander's lines: to the TPS65185's, and to the
-// others.
+// Whether the expander accepted the park's change to the TPS65185's lines, and
+// its changes to the others.
 bool panelParked = false;
 bool othersParked = false;
 // Whether any of the TPS65185's lines may be high: set before a change raises
-// one, and cleared once a change has lowered them all. A crash reads it, on
-// either core.
+// one, and cleared after a change has lowered them all. The crash action reads
+// it, on either core.
 std::atomic<bool> panelLinesHigh{false};
 
 // Reads `count` bytes from register `reg` of the device at `address`.
@@ -133,8 +119,8 @@ bool Read(std::uint8_t address, std::uint8_t reg, std::uint8_t* out, std::size_t
   return ReadI2cPart(bus, address, reg, out, count);
 }
 
-// Finds the expander, and records its address, if one answers with a
-// readable configuration.
+// Returns whether an expander answers with a readable configuration, and
+// records its address.
 bool ExpanderAnswers() noexcept {
   for (const std::uint8_t address : kExpanderAddresses) {
     if (Tca9555::Answers(bus, address)) {
@@ -147,17 +133,17 @@ bool ExpanderAnswers() noexcept {
 
 bool LooksLikeMetalio4Plus() noexcept { return ExpanderAnswers() && I2cClockAnswers(bus, kClock); }
 
-// Lowers `lines` of the expander's port 0, and leaves the port's others as
-// they are.
+// Lowers `lines` of the expander's port 0. The port's other lines stay as they
+// are.
 bool LowerPort0(unsigned lines) noexcept { return expander.Set(0, lines, 0); }
 
 void WaitATick() noexcept { vTaskDelay(1); }
 
-// Puts the TPS65185 to sleep, and switches the motor off (board.h).
+// Puts the TPS65185 to sleep, and switches the motor off.
 void HoldPanelOff() noexcept {
   expanderFoundRead = expander.Read(expanderFound);
-  // WAKEUP counts as high unless the expander drives it low: the TCA9555
-  // pulls a line that is an input up.
+  // WAKEUP counts as high unless the expander drives it low, because the
+  // TCA9555 pulls an input up.
   const unsigned outputs = expanderFound[2];
   const unsigned configuration = expanderFound[6];
   const bool awake = !expanderFoundRead || (configuration & kTpsWakeUp) != 0 || (outputs & kTpsWakeUp) != 0;
@@ -166,16 +152,16 @@ void HoldPanelOff() noexcept {
   }
 }
 
-// Lowers the TPS65185's lines before the board sleeps (board.h). It leaves
-// panelLinesHigh to the task that raises the lines: a mark that stays set
-// costs a crash one write that changes nothing.
+// Lowers the TPS65185's lines before the board sleeps. Leaves panelLinesHigh to
+// the task that raises the lines: if the flag stays set, a crash only makes one
+// write that changes nothing.
 bool LowerPanelLines() noexcept { return metalio4plus::LowerPanelLines(&LowerPort0, &WaitATick); }
 
-// Lowers the TPS65185's lines in a crash (esp32/crash_action.h), if one may
-// be high: the expander keeps them through the restart, and the panel would
-// stay driven until the firmware starts again. The panel's drivers go off
-// first. Then one write lowers the three lines: VCOM goes off at once, and
-// the chip takes its rails down in its own order, as whenever WAKEUP falls
+// Lowers the TPS65185's lines in a crash (esp32/crash_action.h), if one may be
+// high. The expander would otherwise keep them through the restart, and the
+// panel would stay driven until the firmware starts again. The panel's drivers
+// go off first. One write then lowers the three lines: VCOM goes off
+// immediately, and the chip lowers its rails in its own order
 // (parts/tps65185.h).
 void LowerPanelLinesInCrash() noexcept {
   if (!panelLinesHigh.load(std::memory_order_acquire)) {
@@ -189,8 +175,8 @@ void LowerPanelLinesInCrash() noexcept {
 }
 
 // Makes kPinUsbSwitch an output that connects the USB socket to the
-// USB-Serial-JTAG unit. It sets the level before it enables the output, as
-// the maker's firmware does, so that the line never drops low in between.
+// USB-Serial-JTAG unit. Sets the level before it enables the output, so that
+// the line never drops low in between.
 void SelectUsbSerialJtag() noexcept {
   gpio_hold_dis(kPinUsbSwitch);
   gpio_set_level(kPinUsbSwitch, 1);
@@ -199,13 +185,13 @@ void SelectUsbSerialJtag() noexcept {
   config.mode = GPIO_MODE_OUTPUT;
   (void)gpio_config(&config);
   gpio_set_level(kPinUsbSwitch, 1);
-  // The socket must stay disconnected through a light sleep on the battery.
+  // The line must keep its level through a light sleep on the battery.
   KeepPinThroughSleep(kPinUsbSwitch);
 }
 
 i2c_master_bus_handle_t Look() noexcept {
-  // The maker's firmware holds these pins while it sleeps, and a hold
-  // outlasts a restart of the processor.
+  // The maker's firmware holds these pins while it sleeps, and a hold outlasts
+  // a restart of the processor.
   gpio_hold_dis(kPinData);
   gpio_hold_dis(kPinClock);
   bus = NewBoardI2cBus(kPinData, kPinClock);
@@ -216,7 +202,7 @@ i2c_master_bus_handle_t Look() noexcept {
   esp_rom_delay_us(2000);
   metalio = metalio && LooksLikeMetalio4Plus();
   if (!metalio || !expander.Start(bus, expanderAddress)) {
-    // Not an E-Ink 4 Plus: release the pins, and do nothing more with them.
+    // Not an E-Ink 4 Plus: release the pins.
     i2c_del_master_bus(bus);
     bus = nullptr;
     return nullptr;
@@ -229,7 +215,7 @@ i2c_master_bus_handle_t Look() noexcept {
   return bus;
 }
 
-// A line of the expander's port 0, as the TPS65185 sees it.
+// Describes `line` of the expander's port 0 as the TPS65185 sees it.
 const char* LineState(const Tca9555::Registers& registers, unsigned line) noexcept {
   if ((unsigned{registers[6]} & line) != 0) {
     return "an input (pulled up)";
@@ -261,8 +247,8 @@ void SayExpander() noexcept {
 void SayTouch() noexcept {
   std::uint8_t id = 0;
   std::uint8_t firmware = 0;
-  // After a wake the controller has only just been reset, and does not return
-  // its chip ID yet (metalio4plus/touch_sleep.h).
+  // After a wake, the controller is still starting, and does not return its
+  // chip ID yet (metalio4plus/touch_sleep.h).
   if (!Read(metalio4plus::kTouch, metalio4plus::kTouchChipId, &id, 1) ||
       !Read(metalio4plus::kTouch, kTouchFirmware, &firmware, 1)) {
     esp_rom_printf("Metalio 4 Plus: touch: no answer at 0x38, as while the controller starts\n");
@@ -282,8 +268,8 @@ void SayPower() noexcept {
         static_cast<unsigned long>(sleep.startsAgo), static_cast<unsigned long>(sleep.ms / 1000),
         sleep.onUsb ? " partly on USB power" : "", static_cast<unsigned long>(sleep.wakes));
     if (sleep.chargeKnown) {
-      // The charge it gave, at the gauge's resolution of 1 mAh, over the time
-      // asleep, as an average in microamps. USB power can charge it meanwhile.
+      // The average current, from the charge that the battery lost, in the
+      // gauge's whole mAh. USB power may have charged the battery meanwhile.
       const std::int32_t mah = std::int32_t{sleep.mahBefore} - std::int32_t{sleep.mahAfter};
       char average[48] = "";
       if (!sleep.onUsb && sleep.ms != 0 && mah >= 0) {
@@ -295,7 +281,8 @@ void SayPower() noexcept {
     } else {
       esp_rom_printf("change in charge unavailable\n");
     }
-    // Which inputs the wakes found changed, by name where the board says.
+    // The inputs that had changed at the wakes, with the names of those that
+    // the board uses.
     char changed[200] = "";
     std::size_t length = 0;
     for (std::size_t input = 0; input < sleep.changes.size(); ++input) {
@@ -343,7 +330,7 @@ void SayPower() noexcept {
                  charger.setUp ? "set up as the maker's firmware sets it up" : "its setup failed");
 }
 
-// Only a device whose menu has no Light has this line.
+// Logs a line only if the device's menu has no light.
 void SayNoLight() noexcept {
   if (Metalio4PlusLight() == nullptr) {
     esp_rom_printf("Metalio 4 Plus: front light: %s\n",
@@ -355,7 +342,7 @@ void SayBoot() noexcept {
   gpio_config_t config = {};
   config.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBoot)};
   config.mode = GPIO_MODE_INPUT;
-  // The board has no pull-up of its own on BOOT (metalio4plus/input.cpp).
+  // The board has no pull-up on BOOT.
   config.pull_up_en = GPIO_PULLUP_ENABLE;
   if (gpio_config(&config) != ESP_OK) {
     esp_rom_printf("Metalio 4 Plus: BOOT key (GPIO61): cannot be read\n");
@@ -386,8 +373,9 @@ bool SetMetalio4PlusMotor(bool on) noexcept {
   if (!kMetalio4PlusBoard.Found()) {
     return false;
   }
-  // The park sets `parked` before it takes the lock to drive the motor's
-  // line low, so a change that holds the lock after that sees it.
+  // The park sets `parked` before it locks the expander to lower the motor's
+  // line. If this function gets the lock after the park, it therefore sees the
+  // flag. If it gets the lock first, the park then lowers the line again.
   const Tca9555::Lock lock(expander);
   if (on && parked.load(std::memory_order_acquire)) {
     return false;
@@ -402,8 +390,9 @@ bool ReadMetalio4PlusKeys(std::uint8_t& inputs) noexcept {
 }
 
 ParkedBoard ParkMetalio4PlusForSleep() noexcept {
-  // The sleep parks the board again after each wake that is not for the
-  // power button: only the first park finds the board as it was.
+  // Sleep() calls this again after each wake that no hold of the power key
+  // caused. Only the first call may save the expander's lines, because later
+  // calls find them parked.
   if (!kMetalio4PlusBoard.Found()) {
     return parkedBoard;
   }
@@ -414,16 +403,16 @@ ParkedBoard ParkMetalio4PlusForSleep() noexcept {
   }
   parked.store(true, std::memory_order_release);
   parkedBoard = {};
-  // First, and whatever else fails: the panel must not keep its voltages
-  // through a sleep of days.
+  // Lower the TPS65185's lines first, whether or not the later steps succeed:
+  // the panel must not keep its voltages through a sleep of days.
   panelParked = LowerPanelLines();
   metalio4plus::HibernateTouch(bus, expander, parkedBoard);
   {
     const Tca9555::Lock lock(expander);
     savedBeforeSleep =
         expander.ReadPort(lock, 0, linesBeforeSleep[0]) && expander.ReadPort(lock, 1, linesBeforeSleep[1]);
-    // Neither a buzz nor a power-up under way when the board parks may start
-    // again as the board wakes.
+    // Clear the motor's and the TPS65185's lines in the saved state, so that
+    // neither starts again when the board wakes.
     linesBeforeSleep[0].outputs = metalio4plus::OutputsAfterSleep(linesBeforeSleep[0].outputs);
     linesBeforeSleep[0].configuration = metalio4plus::ConfigurationAfterSleep(linesBeforeSleep[0].configuration);
     othersParked =
@@ -443,12 +432,12 @@ bool UnparkMetalio4PlusAfterSleep() noexcept {
   {
     const Tca9555::Lock lock(expander);
     parked.store(false, std::memory_order_release);
-    // Without a reading of the registers, the park changed none of them.
+    // If the park could not read the registers, it changed none of them.
     restored = !savedBeforeSleep || (expander.RestorePort(lock, 0, linesBeforeSleep[0]) &&
                                      expander.RestorePort(lock, 1, linesBeforeSleep[1]));
   }
-  // Only a reset wakes the touch controller from hibernation. The restart does
-  // not wait for it to start (metalio4plus/touch_sleep.h).
+  // Only a reset wakes the touch controller from hibernation. Do not wait for
+  // the controller to start (metalio4plus/touch_sleep.h).
   const bool reset = metalio4plus::ResetTouch(expander);
   return reset && restored;
 }
@@ -463,7 +452,7 @@ LightSleepTry LightSleepUntilExpanderChanges() noexcept {
   config.mode = GPIO_MODE_INPUT;
   config.pull_up_en = GPIO_PULLUP_ENABLE;
   (void)gpio_config(&config);
-  // Reading both input registers releases the line.
+  // Reading the inputs of both ports releases the line.
   std::uint16_t inputs = 0;
   bool high = false;
   for (int waited = 0; waited <= kWakeLineWaitMs && !high; waited += 20) {
@@ -484,7 +473,7 @@ LightSleepTry LightSleepUntilExpanderChanges() noexcept {
   }
   tried.error = esp_light_sleep_start();
   tried.slept = tried.error == ESP_OK;
-  // At once, while the key that woke the chip is still down.
+  // Read the keys immediately, while the key that woke the chip is still down.
   std::uint16_t after = 0;
   tried.keysRead = expander.Inputs(after);
   if (tried.keysRead) {

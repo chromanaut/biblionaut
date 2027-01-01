@@ -13,26 +13,14 @@
 #include "metalio4plus/power.h"
 #include "s3panel/absent_panel.h"
 
-// The E-Ink 4 Plus's panel, and the parts of the board that the firmware
-// does not drive yet, which this file reports as absent.
+// What the E-Ink 4 Plus provides to the rest of the firmware (hw/platform.h).
+// Its input and its vibration motor are in metalio4plus/input.cpp.
 //
-// Its panel, an E0470A14-AF of 1216 by 684 pixels, has no controller: the
-// processor generates every frame of a refresh itself, as on the T5 and the
-// PaperS3, with a TPS65185 making its voltages. metalio4plus/panel.h does
-// this, in a firmware built with -DBN_METALIO4PLUS_PANEL=ON, under a
-// LevelPanel (hw/level_panel.h). Without that option the panel is an absent
-// controller (s3panel/absent_panel.h): the drawing code finds that the panel
-// cannot be set up, and the rest runs as on any device whose panel did not
-// start. The board keeps the TPS65185 asleep (metalio4plus/board.h).
-//
-// The board also has no controller with two planes of one bit per pixel,
-// which only the X4's and the X3's controller checks use, so that controller
-// is absent too.
-//
-// Its power port is the one in metalio4plus/power.h, its front light, if the
-// device has one, the one in metalio4plus/light.h, and the switch for its
-// vibration motor (SystemHaptics()) is in metalio4plus/input.cpp, beside the
-// input that buzzes the motor.
+// Without -DBN_METALIO4PLUS_PANEL=ON, the panel is an absent controller
+// (s3panel/absent_panel.h), which fails to start, and the board keeps the
+// TPS65185 asleep (metalio4plus/board.h). SystemPlaneController() is always
+// absent, because this panel has no controller that stores two image planes.
+// Only the checks of such controllers use it.
 
 namespace bn::hw {
 
@@ -72,9 +60,8 @@ const DeviceConfig& SystemDevice() noexcept {
   return kMetalio4PlusBoard.Found() ? kMetalio4PlusConfig : kUnknownConfig;
 }
 
-// The power port starts first, so that the report finds the charger set up
-// and the USB socket following USB power (metalio4plus/power.cpp). The front
-// light starts off (metalio4plus/light.h).
+// Starts the power port first, so that the startup report finds the charger set
+// up and the USB socket following USB power (metalio4plus/power.cpp).
 void BringUpBoard() noexcept {
   (void)Metalio4PlusPower().Start();
   (void)StartMetalio4PlusLight(/*fitted=*/BN_METALIO4PLUS_LIGHT != 0);

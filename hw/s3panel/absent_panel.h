@@ -7,19 +7,15 @@
 #include "hw/level_controller.h"
 #include "hw/plane_controller.h"
 
-// Stand-ins for a panel that a firmware does not drive. Each has the panel's
-// size, fails to start, and accepts nothing, so the drawing code finds that
-// the panel cannot be set up, and the rest of the firmware runs as on any
-// device whose panel did not start.
-//
-// The T5, the PaperS3 and the Metalio E-Ink 4 Plus have no controller with
-// two planes of one bit per pixel, which only the checks of such a
-// controller use, so on those boards AbsentPlanes is always that
-// controller. AbsentLevels takes the panel's place in a firmware built
-// without the board's panel option.
+// Controllers for a panel that a firmware does not drive. Start() fails, and
+// the other functions accept nothing, so the firmware runs as on a device whose
+// panel does not start.
 
 namespace bn::hw {
 
+// The result of SystemPlaneController() (hw/platform.h) on the T5, the PaperS3,
+// and the Metalio E-Ink 4 Plus, whose panels have no controller with two image
+// planes. Only the checks of such a controller use it.
 class AbsentPlanes final : public PlaneController {
  public:
   explicit constexpr AbsentPlanes(core::DisplaySize size) noexcept : size_(size) {}
@@ -51,6 +47,8 @@ class AbsentPlanes final : public PlaneController {
   core::DisplaySize size_;
 };
 
+// The controller of the display on one of those boards, in a firmware built
+// without the board's panel option.
 class AbsentLevels final : public LevelController {
  public:
   explicit constexpr AbsentLevels(core::DisplaySize size) noexcept : size_(size) {}

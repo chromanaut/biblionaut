@@ -3,35 +3,31 @@
 #include "core/power.h"
 #include "esp32/start_press.h"
 
-// The power ports of the two Xteink devices, one for each. One firmware runs
-// on both, and SystemPower() returns the port for the device it runs on
-// (hw/xteink/platform.cpp, using xteink/board.h).
+// The power ports of the two Xteink devices. One firmware runs on both, and
+// SystemPower() returns the port for the device (xteink/platform.cpp).
 
 namespace bn::hw {
 
-// The X4's port: the battery's voltage, whether USB power is present, the
-// ways to spend idle time, and switching off (hw/x4/power.cpp). Never start
-// it on an X3, where the pins it reads are the I2C wires.
+// Returns the X4's port (x4/power.cpp). Never start it on an X3, where the pins
+// that it reads are the I2C bus.
 core::Power& X4Power() noexcept;
 
-// The X3's port reads its battery gauge only (hw/x3/power.cpp).
+// Returns the X3's port, which only reads the battery gauge (x3/power.cpp).
 core::Power& X3Power() noexcept;
 
-// Releases the pin that keeps an X4's battery connected. Switching off pulls
-// that pin low and holds it there, and the hold outlasts the restart that
-// follows if USB power keeps the chip running. The device would then lose its
-// power as soon as the USB cable was unplugged. Released, the pin is as it is
-// at any other start. Does nothing where no hold is left. Call it on an X4
-// only, at every start (BringUpBoard()).
+// Releases any hold on the pin that keeps an X4's battery connected. Call it at
+// every start, and only on an X4. Switching off holds the pin low, and the hold
+// outlasts a restart on USB power. Without this call, the device would then
+// lose its power as soon as someone unplugs the cable.
 void X4ReleaseHoldPin() noexcept;
 
-// The press of Power that started an X4 (esp32/start_press.h). Nothing watches
-// it on an X3, so there it settles nothing.
+// Returns the press of Power that started an X4 (esp32/start_press.h). On an
+// X3, its functions do nothing, because nothing calls Watch().
 StartPress& X4StartPress() noexcept;
 
-// Begins to watch that press, unless USB power is present, which can start the
-// device by itself. Call it on an X4 only, before anything else uses its pins
-// (BringUpBoard()).
+// Begins to watch the press of Power that started an X4. Does nothing if USB
+// power is present, because USB power can start the device without a press. Call
+// it only on an X4, before other code uses the pins of Power and USB power.
 void X4WatchPowerOn() noexcept;
 
 }  // namespace bn::hw

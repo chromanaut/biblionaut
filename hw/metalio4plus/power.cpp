@@ -30,37 +30,17 @@
 #include "metalio4plus/light_sleep_gate.h"
 #include "parts/bq27220.h"
 
-// The E-Ink 4 Plus's power.
+// The E-Ink 4 Plus's power port. docs/metalio4plus.md (Power) explains the
+// battery, the charger, the USB socket, and the device's sleep.
 //
-// A BQ27220 gauge (parts/bq27220.h) measures its battery, and a
-// CX25601N charges it. The charger also reports whether USB power is
-// present. Both are on the board's I2C bus (metalio4plus/board.h). The
-// charger's registers are as the maker's firmware reads and writes them
-// (main/boards/common/power/cx25601n/cx25601n.cc): its part in register
-// 0x38, and in its status register, 0x1E, its input in bits 0 to 2 and its
-// charging in bits 3 and 4.
+// The registers of the CX25601N charger are as the maker's firmware uses them
+// (main/boards/common/power/cx25601n/cx25601n.cc).
 //
-// Start() sets the charger up as the maker's firmware does at every start
-// (kChargerFieldsBefore and the rest), and starts a timer that asks the
-// charger four times a second whether USB power is present. The timer
-// connects the USB socket while power is present and disconnects it while
-// it is not, without which a computer's USB-C port would not attach the
-// board again after an unplug (metalio4plus/board.h).
-//
-// Between turns of the application's loop the chip can sleep lightly, once
-// the application asks for it (SetMode()), with the front light on or off
-// (esp32/light_pwm.h). While it is awake, its clock stays at full speed.
-//
-// Sleep() stops the timer that asks the charger and the input's timer, waits
-// for the power button and restarts the chip, sleeping lightly meanwhile on
-// the battery (Sleep(), below).
-//
-// SwitchOff() sends the train of pulses on the expander's P13 with which the
-// maker's firmware switches the board off, after which the power key starts
-// it. The maker's firmware uses the charger instead when the battery is low
-// (register 0x18). This port does not: the charger is register-compatible
-// with TI's BQ25620 where the two have been compared, and that chip's
-// shutdown mode ends only when USB power arrives (its datasheet, 8.3.9.1).
+// SwitchOff() sends pulses on the expander's P13. The maker's firmware uses the
+// charger instead when the battery is low (register 0x18). This port does not,
+// because the charger may leave that shutdown mode only when USB power arrives.
+// TI's BQ25620 behaves so (its datasheet, 8.3.9.1), and its registers match the
+// charger's as far as the two have been compared.
 
 namespace bn::hw {
 
@@ -77,61 +57,58 @@ constexpr unsigned kInputOtg = 7;
 constexpr unsigned kChargingShift = 3;
 constexpr unsigned kChargingMask = 0x03U;
 
-// The voltage the charger charges the battery to, in 10 mV steps: the low
-// five bits in register 0x04's bits 3 to 7, the high four in register 0x05's
-// bits 0 to 3, as the maker's driver reads it.
+// The registers of the voltage to which the charger charges the battery, in
+// steps of 10 mV: its low five bits are bits 3 to 7 of 0x04, and its high four
+// are bits 0 to 3 of 0x05.
 constexpr std::uint8_t kChargeVoltageLow = 0x04;
 constexpr std::uint8_t kChargeVoltageHigh = 0x05;
 constexpr unsigned kChargeVoltageStepMv = 10;
-// The charger has no state that means only "done": it reports 0 both when it
-// has ended the charge and when it does not charge. So the port takes the
-// charge as done when USB power is present, the charger has reported 0 for
-// kIdleAsks readings in a row (10 s), and the battery reads no more than
-// kRechargeMv under the voltage it is charged to. TI's BQ25620 begins to
-// charge again once the battery falls further than that, with the setting
-// that the port gives register 0x14's bit 0 (below). No charge to the end has
-// been watched on the device yet.
+// The limits by which ChargeDone() decides that the charge is done
+// (docs/metalio4plus.md, The charger). The charger reports state 0 when it has
+// ended the charge, and also when it does not charge for another reason. The
+// port therefore requires kIdleAsks such readings in a row (10 s) on USB power,
+// and a battery at most kRechargeMv below the charging voltage. Below that,
+// TI's BQ25620 starts to charge again, with the value that the port writes to
+// bit 0 of register 0x14.
 constexpr unsigned kIdleAsks = 40;
 constexpr unsigned kRechargeMv = 200;
 
-// An estimate, not a measurement (docs/battery-calibration.md): the maker's
-// table, measured on this battery at about 1,000 mA from a charge to 4.3 V
-// (THIRD_PARTY.md, Metalio's firmware for the E-Ink 4 Plus), raised by 95 mV
-// for this firmware's much lighter load and stretched to the 4.4 V that the
-// maker charges to. The capacity is 97% of the rated 2,000 mAh. This port does
-// not set the charging voltage (below), so the model is wrong for a charger
-// that has gone back to a lower default.
+// An estimate (docs/battery-calibration.md) from the maker's table, which was
+// measured at about 1,000 mA from a charge to 4.3 V (THIRD_PARTY.md, Metalio's
+// firmware for the E-Ink 4 Plus). The model raises the table by 95 mV for this
+// firmware's lighter load, and stretches it to the maker's charging voltage of
+// 4.4 V. The capacity is 97% of the rated 2,000 mAh. The port does not set the
+// charging voltage, so the model is wrong if the charger has returned to a
+// lower default.
 constexpr core::BatteryModel kMetalio4PlusBattery = {
     .capacityMah = 1950,
     .millivoltsAtTenths = {3400, 3580, 3665, 3725, 3765, 3810, 3870, 3950, 4050, 4190, 4370},
 };
 
-// The battery voltage under which the application switches the device off.
-// The maker's firmware counts 3,300 mV as empty, from a discharge at about
-// 1,000 mA. An awake device draws far less, so its battery reads higher at
-// the same charge.
+// The battery voltage below which the application switches the device off. The
+// maker's firmware counts 3,300 mV as empty, at about 1,000 mA. This firmware
+// draws far less, so the battery reads higher at the same charge.
 constexpr std::uint16_t kSwitchOffUnderMv = 3400;
-// How long the card gets to finish its last command before the power goes
-// (as on the X4).
+// The time that the card has to finish its last command before the power goes,
+// as on the X4.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
 
-// The charger sets bit 7 of register 0x1F while no USB power reaches it: on
-// the device the register reads 0x80 on the battery and 0x00 on a
-// computer's port. The maker's driver does not read it. The input bits of
-// the status register (kInputMask) are no sign of USB power once the setup
-// below has turned off D+ and D- detection: they read "none" while the
+// The charger sets bit 7 of this register while no USB power reaches it, as
+// measured on a device. The maker's driver does not read it. Do not use the
+// input bits of the status register (kInputMask) for this: once SetUpCharger()
+// has turned off the detection on D+ and D-, they read "none" even while the
 // charger charges from a computer's port.
 constexpr std::uint8_t kChargerInputFlags = 0x1F;
 constexpr unsigned kNoInput = 0x80U;
 
-// How often the port looks at the power button and asks the charger while it
-// waits awake, and how long it waits before it looks again when the chip
-// would not sleep.
+// The pause between two looks at the power key and the charger while the port
+// waits awake, and after a light sleep that failed.
 constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
 
-// The record of the last sleep, in memory that a restart keeps (SleepReport,
-// power.h). `magic` marks it as written.
-constexpr std::uint32_t kSleepMagic = 0x534C5048;  // "SLPH". Earlier records lack the charge validity flag.
+// The record of the last sleep (SleepReport, power.h), in memory that a restart
+// keeps. `magic` marks it as written. Records of older firmware, which lack
+// chargeKnown, have another value.
+constexpr std::uint32_t kSleepMagic = 0x534C5048;  // "SLPH".
 struct SleepRecord {
   std::uint32_t magic;
   std::uint32_t ms;
@@ -140,16 +117,16 @@ struct SleepRecord {
   std::uint16_t mahAfter;
   std::uint8_t onUsb;
   std::uint8_t chargeKnown;
-  std::uint32_t starts;                   // Starts since the device woke.
-  std::uint32_t tries;                    // Light sleeps tried,
-  std::uint32_t failed;                   // and of those, how many did not sleep;
-  std::int32_t lastError;                 // what the last one returned,
-  std::uint32_t lastCauses;               // and what woke it.
-  std::array<std::uint16_t, 16> changes;  // Wakes that found each input changed,
-  std::uint32_t unchanged;                // and none.
-  // Whether the board was parked, and what the park did (ParkedBoard, whose
-  // own default values would give this record a constructor, which would
-  // clear it at every start).
+  std::uint32_t starts;                   // Starts since the one with which the device woke.
+  std::uint32_t tries;                    // Light sleeps that the port tried.
+  std::uint32_t failed;                   // Those that failed.
+  std::int32_t lastError;                 // The result of the last.
+  std::uint32_t lastCauses;               // What woke the chip from the last.
+  std::array<std::uint16_t, 16> changes;  // Wakes at which each input had changed.
+  std::uint32_t unchanged;                // Wakes at which none had.
+  // Whether the port parked the board, and the fields of ParkedBoard. A
+  // ParkedBoard would give this record a constructor, which would clear it at
+  // every start.
   std::uint8_t parked;
   std::uint8_t linesLow;
   std::uint8_t touch;
@@ -161,39 +138,37 @@ RTC_NOINIT_ATTR SleepRecord sleepRecord;
 // How often the port's timer asks the charger whether USB power is present.
 constexpr std::uint64_t kAskChargerEveryUs = 250000;
 
-// The charger's setup, as the maker's firmware applies it at every start
-// (cx25601n.cc, hw_init_defaults()), in the same order, except that this
-// code leaves the charging voltage and currents at the charger's own
-// defaults. A change to a field of a register, written in one write: the
-// register, the field's lowest bit, its mask (before shifting), and the
-// value it takes.
+// The setup of the charger that the maker's firmware applies at every start
+// (cx25601n.cc, hw_init_defaults()), in the same order, except that this code
+// does not set the charging voltage and currents. Each ChargerField is one
+// write: a register, the lowest bit of a field, the field's mask before the
+// shift, and its new value.
 struct ChargerField {
   std::uint8_t reg;
   std::uint8_t shift;
   std::uint8_t mask;
   std::uint8_t value;
 };
-// Before the private registers: D+ and D- detection off (0x15 bit 6), as
-// the maker turns it off so that a computer's port does not limit the
-// charging current to 500 mA; the input not in high impedance (0x16 bit 4);
-// and the charger's I2C watchdog off (0x16 bits 0 and 1), which would
-// otherwise return every register to its default whenever no write had
-// come for a while.
+// Before the private registers: turn off the detection on D+ and D- (0x15 bit
+// 6), which would limit the charging current to 500 mA on a computer's port;
+// take the input out of high impedance (0x16 bit 4); and turn off the I2C
+// watchdog (0x16 bits 0 and 1), which would otherwise reset every register to
+// its default after a time without a write.
 constexpr std::array kChargerFieldsBefore = {
     ChargerField{.reg = 0x15, .shift = 6, .mask = 0x01, .value = 0},
     ChargerField{.reg = 0x16, .shift = 4, .mask = 0x01, .value = 0},
     ChargerField{.reg = 0x16, .shift = 0, .mask = 0x03, .value = 0},
 };
-// Three private registers, which the charger accepts only after its unlock
-// sequence: the register and the value the maker writes. What they do is
-// not documented anywhere this project has found.
+// Three private registers, with the values that the maker writes. The charger
+// accepts them only after its unlock sequence. This project has found no
+// documentation of them.
 constexpr std::uint8_t kChargerUnlock = 0x70;
 constexpr std::array<std::uint8_t, 4> kChargerUnlockSequence = {0x00, 0x50, 0x57, 0x44};
 constexpr std::uint8_t kChargerUnlocked = 0x03;
 constexpr int kChargerUnlockTries = 10;
 constexpr std::array<std::array<std::uint8_t, 2>, 3> kChargerPrivate = {{{0x86, 0x06}, {0x3A, 0x10}, {0x46, 0x20}}};
-// After them, fields whose meaning is not documented either, then charging
-// enabled (0x16 bit 5).
+// After the private registers: five fields for which this project has found no
+// documentation of this charger, and then enable charging (0x16 bit 5).
 constexpr std::array kChargerFieldsAfter = {
     ChargerField{.reg = 0x14, .shift = 0, .mask = 0x01, .value = 1},
     ChargerField{.reg = 0x18, .shift = 2, .mask = 0x01, .value = 0},
@@ -213,7 +188,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
     if (bus == nullptr) {
       return false;
     }
-    // Retrying the gauge must leave a running charger alone.
+    // A second call, which retries the gauge, must leave a running charger
+    // alone.
     if (charger_ == nullptr && AddI2cPart(bus, kCharger, charger_)) {
       chargerSetUp_ = SetUpCharger();
       ReadChargeVoltage();
@@ -222,9 +198,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
     return gauge_.Start(bus);
   }
 
-  // Nobody has tried a lowered clock on this board, so the port refuses it.
-  // Each part's code exempts its own pins from being switched off in light
-  // sleep.
+  // Refuses a lowered clock, because nobody has tried one on this board. The
+  // code of each part keeps its own pins on in light sleep.
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
     return kMetalio4PlusBoard.Found() ? SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_)
                                       : mode == core::PowerMode::kAwake;
@@ -233,15 +208,17 @@ class Metalio4PlusPowerPort final : public DevicePower {
   [[nodiscard]] core::BatteryReading Battery() noexcept override { return gauge_.Battery(); }
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return gauge_.Current(); }
 
-  // What the timer last read (AskCharger()).
+  // Returns what the timer last read (AskCharger()).
   [[nodiscard]] bool ExternalPower() noexcept override { return external_.load(std::memory_order_relaxed); }
 
-  // A failed read leaves the timer's last answer in place. Ask the charger
-  // directly before putting an unattended device to sleep.
+  // Reads the charger again. The timer's last answer is not enough, because it
+  // stays in place after a failed read, and a device on USB power must not go
+  // to sleep by itself.
   [[nodiscard]] bool ConfirmOnBattery() noexcept override { return ReadSupply() == Supply::kBattery; }
 
-  // kIdleAsks says how the port tells that the charge is done. Once it is, it
-  // stays done until the charger charges again or USB power goes.
+  // Returns whether the charge is done (kIdleAsks explains the rule). It stays
+  // done until the charger charges again, USB power goes, or the charger does
+  // not answer.
   [[nodiscard]] bool ChargeDone() noexcept override {
     if (!idle_.load(std::memory_order_relaxed)) {
       chargeDone_ = false;
@@ -267,31 +244,24 @@ class Metalio4PlusPowerPort final : public DevicePower {
 
   bool CanSleep() noexcept override { return kMetalio4PlusBoard.Found(); }
 
-  // Waits for the power button, and then restarts the chip, which is how the
-  // device wakes (core/power.h). On USB power the chip stays awake, so that a
-  // computer can still reach it, and looks at the button every 20 ms. It does
-  // the same while the charger does not say whether USB power is present, for
-  // up to a second (LightSleepGate). On its battery it sleeps lightly with the
-  // board parked (ParkMetalio4PlusForSleep()) until the expander's inputs
-  // change, and goes back to sleep unless the power button is down as it
-  // wakes: a volume key, or a key released, does not wake the device. Either
-  // way, the button must stay down for core::kHoldUs, or the port waits or
-  // sleeps again, so that a bump of the button does not wake the device.
-  // Before it restarts it records what the sleep cost
-  // (Metalio4PlusLastSleep()). The front light goes off first, on USB power
-  // as well.
+  // Waits until someone holds the power key for core::kHoldUs, and then
+  // restarts the chip, which wakes the device (core/power.h). On the battery,
+  // it parks the board, and keeps the chip in light sleep while it waits. On
+  // USB power, and for a second after the charger stops answering
+  // (LightSleepGate), it keeps the chip awake. docs/metalio4plus.md (Sleep)
+  // gives the reasons.
   //
-  // The input's timer and the charger's stop before anything is parked. They
+  // Stops the input's timer and the charger's before it parks anything. They
   // would otherwise use the I2C bus while the park changes the board's lines
-  // and as the chip goes to sleep, which can cut a transfer short and leave a
-  // part holding the bus. From then on this task asks the charger itself, so
-  // the USB socket still follows USB power (AskCharger()).
+  // and while the chip goes to sleep, which can cut a transfer short and leave
+  // a part holding the bus. From then on, this task asks the charger itself
+  // (AskCharger()), so the USB socket still follows USB power.
   void Sleep() noexcept override {
     // This call does not return, so the loop's task leaves the watchdog.
     (void)esp_task_wdt_delete(nullptr);
-    // From here on, the chip sleeps only where this function says so: a light
-    // sleep between two of its steps would cut a computer off, and could come
-    // while the board is half parked.
+    // From here on, the chip sleeps only where this function puts it to sleep.
+    // A light sleep between two steps would disconnect a computer, or could
+    // come while the board is only half parked.
     (void)SetMode(core::PowerMode::kAwake);
     HoldMetalio4PlusLightLow();
     StopMetalio4PlusInput();
@@ -301,7 +271,7 @@ class Metalio4PlusPowerPort final : public DevicePower {
     std::uint32_t wakes = 0;
     bool usbSeen = false;
     LightSleepGate gate;
-    // The press that asked for sleep ends first.
+    // Wait until the press that requested the sleep ends.
     std::uint8_t keys = 0;
     while (ReadMetalio4PlusKeys(keys) && (unsigned{keys} & kKeyPower) == 0) {
       vTaskDelay(kKeyLookTicks);
@@ -336,7 +306,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
       } else {
         ++failed_;
       }
-      // The keys as the chip woke, or, where it did not sleep, as they are.
+      // If the chip slept, use the keys that were read as it woke. Otherwise,
+      // read them now.
       keys = 0xFF;
       if (((tried.slept && tried.keysRead && (unsigned{tried.keys} & kKeyPower) == 0) ||
            (!tried.slept && ReadMetalio4PlusKeys(keys) && (unsigned{keys} & kKeyPower) == 0)) &&
@@ -349,8 +320,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
     }
   }
 
-  // Leaves the device on while USB power is present, as the T5's port does:
-  // the battery is then charging.
+  // Leaves the device on while USB power is present, because the battery is
+  // charging.
   void SwitchOff() noexcept override {
     vTaskDelay(kBeforeOff);
     if (!kMetalio4PlusBoard.Found() || !ConfirmOnBattery()) {
@@ -403,9 +374,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
     return mah;
   }
 
-  // Whether the power button, down now, stays down for core::kHoldUs from
-  // now: as long as any button takes to count as held, which also puts the
-  // device to sleep.
+  // Returns whether the power key, which is down, stays down for core::kHoldUs
+  // from now, like the hold that puts the device to sleep.
   bool PowerHeld() noexcept {
     const std::int64_t from = esp_timer_get_time();
     std::uint8_t keys = 0;
@@ -418,11 +388,11 @@ class Metalio4PlusPowerPort final : public DevicePower {
     return true;
   }
 
-  // Records what the sleep cost, restores the board, and restarts the chip.
-  // The sleep counts as partly on USB power if the port saw USB power while
-  // it waited awake (`usbSeen`) or finds it now: USB power that arrives
-  // during a light sleep changes none of the expander's inputs, so the chip
-  // sleeps on until a key wakes it.
+  // Records the sleep, restores the board, and restarts the chip. The sleep
+  // counts as partly on USB power if the port saw USB power while it waited
+  // awake (`usbSeen`) or finds it now. USB power that arrives during a light
+  // sleep changes no input of the expander, so the chip stays asleep until a
+  // key wakes it.
   [[noreturn]] void Wake(std::int64_t began, std::optional<std::uint16_t> mahBefore, std::uint32_t wakes,
                          bool usbSeen) noexcept {
     const auto mahAfter = Charge();
@@ -463,8 +433,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
     return (unsigned{flags} & kNoInput) == 0 ? Supply::kUsb : Supply::kBattery;
   }
 
-  // Reads the voltage the charger charges the battery to; 0 if it does not
-  // answer.
+  // Reads the voltage to which the charger charges the battery. It stays 0 if
+  // the charger does not answer.
   void ReadChargeVoltage() noexcept {
     std::uint8_t low = 0;
     std::uint8_t high = 0;
@@ -490,9 +460,9 @@ class Metalio4PlusPowerPort final : public DevicePower {
     return changed == value || WriteCharger(change.reg, static_cast<std::uint8_t>(changed));
   }
 
-  // Applies the maker's setup to the charger (kChargerFieldsBefore and the
-  // rest). Returns false if any step failed; the steps after a failure are
-  // still tried.
+  // Applies the maker's setup to the charger. Returns false if a step failed,
+  // but tries the later steps all the same, except that it writes the private
+  // registers only if the charger accepted the unlock sequence.
   bool SetUpCharger() noexcept {
     bool ok = true;
     for (const ChargerField& change : kChargerFieldsBefore) {
@@ -518,9 +488,9 @@ class Metalio4PlusPowerPort final : public DevicePower {
     return ok;
   }
 
-  // Asks the charger once, then every kAskChargerEveryUs on a timer, which
-  // runs in ESP-IDF's timer task. The I2C driver serializes the timer's
-  // transfers with the loop's (Charger()).
+  // Asks the charger once, and then every kAskChargerEveryUs from a timer,
+  // which runs in ESP-IDF's timer task. The I2C driver serializes the timer's
+  // transfers with the loop's.
   void StartAskingCharger() noexcept {
     if (charger_ == nullptr) {
       return;
@@ -539,10 +509,10 @@ class Metalio4PlusPowerPort final : public DevicePower {
 
   static void OnTimer(void* self) noexcept { (void)static_cast<Metalio4PlusPowerPort*>(self)->AskCharger(); }
 
-  // Asks the charger whether USB power is present, keeps the answer for the
-  // loop, and connects or disconnects the USB socket if it has changed.
-  // Returns the answer. A failed read of either the input flags or the
-  // charging status breaks the run of consecutive idle readings on USB power.
+  // Asks the charger whether USB power is present, records the answer for the
+  // loop, and connects or disconnects the USB socket if the answer changed.
+  // Returns the answer. A failed read of the input flags or the charging status
+  // restarts the count of idle readings.
   Supply AskCharger() noexcept {
     const Supply supply = ReadSupply();
     const bool present = supply == Supply::kUsb;
@@ -552,8 +522,8 @@ class Metalio4PlusPowerPort final : public DevicePower {
     idleAsks_ = idle ? std::min(idleAsks_ + 1, kIdleAsks) : 0;
     idle_.store(idleAsks_ == kIdleAsks, std::memory_order_relaxed);
 
-    // Leave the USB socket and the last known power source alone if the
-    // charger could not tell us whether USB power is present.
+    // If the charger did not answer, keep the last known state and leave the
+    // USB socket as it is.
     if (supply == Supply::kUnknown) {
       return supply;
     }
@@ -563,12 +533,11 @@ class Metalio4PlusPowerPort final : public DevicePower {
       usbConnected_ = present;
       hostAwaited_ = present;
     }
-    // ESP-IDF's driver for the USB-Serial-JTAG unit moves the next part of
-    // its buffer into the unit only when the host has collected the last
-    // one. On the device, after the cable went back in, the driver moved
-    // nothing more and the console stayed silent. A line written straight
-    // into the unit, as the ROM writes it, gives the host something to
-    // collect, after which the driver goes on.
+    // ESP-IDF's driver for the USB-Serial-JTAG unit moves the next part of its
+    // buffer into the unit only when the host has collected the last part. On a
+    // device, the driver moved nothing more after a replug, and the console
+    // stayed silent. A line that the ROM writes directly into the unit gives
+    // the host something to collect, and the driver then continues.
     if (hostAwaited_ && usb_serial_jtag_is_connected()) {
       hostAwaited_ = false;
       esp_rom_printf("Metalio 4 Plus: USB power is back, and a host is connected\n");
@@ -580,29 +549,28 @@ class Metalio4PlusPowerPort final : public DevicePower {
   LightSleepCount sleeps_;
   i2c_master_dev_handle_t charger_ = nullptr;
   esp_timer_handle_t timer_ = nullptr;
-  // Written by the timer's task and read by the loop's. Nothing else depends
-  // on it, so it needs no ordering.
+  // Whether USB power is present. The timer's task writes it, and the loop's
+  // task reads it. No other data depends on it, so it needs no memory ordering.
   std::atomic<bool> external_{false};
-  // The same, for whether the charger has reported on USB power that it does
-  // not charge for kIdleAsks readings in a row, and how many it has been.
-  // Only AskCharger() reads or changes the count.
+  // Whether the charger has reported for kIdleAsks readings in a row, on USB
+  // power, that it does not charge. Shared like external_.
   std::atomic<bool> idle_{false};
-  unsigned idleAsks_ = 0;
-  // ChargeDone()'s: its answer, when it reads the battery next, and the
-  // voltage the charger charges to, which Start() reads.
+  unsigned idleAsks_ = 0;  // The number of those readings. Only AskCharger() uses it.
+  // For ChargeDone(): its last answer, when it next reads the battery, and the
+  // voltage to which the charger charges, which Start() reads.
   bool chargeDone_ = false;
   std::int64_t nextDoneLookUs_ = 0;
   unsigned chargeVoltageMv_ = 0;
-  // Whether the socket is connected. kMetalio4PlusBoard.Found() connected it; after
-  // that, only AskCharger() reads or changes it, first in the task that
-  // calls Start(), then in the timer's task, which starts after that call,
-  // and at last in the task that calls Sleep(), which stops the timer first.
+  // Whether the USB socket is connected. kMetalio4PlusBoard.Found() connects
+  // it. After that, only AskCharger() uses this, in one task at a time: the
+  // task that calls Start(), then the timer's task, and then the task that
+  // calls Sleep(), which stops the timer first.
   bool usbConnected_ = true;
-  // Whether the socket was connected again and no host has connected since.
-  // Only AskCharger() reads or changes it.
+  // Whether the port has connected the socket again and no host has connected
+  // since. Only AskCharger() uses it.
   bool hostAwaited_ = false;
   bool chargerSetUp_ = false;
-  // The light sleeps that Sleep() tried, for its record.
+  // The light sleeps that Sleep() tried, for the record.
   std::uint32_t tries_ = 0;
   std::uint32_t failed_ = 0;
   std::int32_t lastError_ = -1;

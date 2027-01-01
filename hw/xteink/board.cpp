@@ -11,16 +11,15 @@
 #include "esp32/bring_up.h"
 #include "hw/platform.h"
 
-// The way this code distinguishes an X3 from an X4, which chips it looks for
-// and what each must answer to count, follows CrossPoint (see THIRD_PARTY.md),
-// which distinguishes them the same way. The code is our own.
+// The chips that identify an X3, and the values that they must return, come
+// from CrossPoint (THIRD_PARTY.md). The code is this project's own.
 
 namespace bn::hw {
 
 namespace {
 
-// The X3's I2C wires. On an X4 the first is the line that reports USB
-// attached, and the second carries the battery's voltage, halved.
+// The X3's I2C pins. On an X4, the first shows USB power, and the second is
+// half the battery's voltage.
 constexpr gpio_num_t kPinData = GPIO_NUM_20;
 constexpr gpio_num_t kPinClock = GPIO_NUM_0;
 constexpr std::uint8_t kGauge = 0x55;                          // Fuel gauge.
@@ -65,7 +64,7 @@ bool MotionAnswers(i2c_master_bus_handle_t bus) noexcept {
   return false;
 }
 
-// How many of the three chips answer, in one look.
+// Returns how many of the three chips return plausible values.
 int Look() noexcept {
   i2c_master_bus_handle_t bus = NewBoardI2cBus(kPinData, kPinClock);
   int answered = 0;
@@ -73,8 +72,8 @@ int Look() noexcept {
     answered = (GaugeAnswers(bus) ? 1 : 0) + (ClockAnswers(bus) ? 1 : 0) + (MotionAnswers(bus) ? 1 : 0);
     i2c_del_master_bus(bus);
   }
-  // Returns the pins to plain inputs, as they were: on an X4 the firmware
-  // reads them as levels.
+  // Make the pins plain inputs again, because an X4 uses them for USB power and
+  // the battery's voltage.
   for (const gpio_num_t pin : {kPinData, kPinClock}) {
     gpio_reset_pin(pin);
     gpio_set_direction(pin, GPIO_MODE_INPUT);
@@ -84,8 +83,7 @@ int Look() noexcept {
 }
 
 Board Decide() noexcept {
-  // On an X4 every read fails, and the I2C driver would log each failure to
-  // the console.
+  // On an X4, every read fails, and the I2C driver would log each failure.
   esp_log_level_set("i2c.master", ESP_LOG_NONE);
   const int first = Look();
   esp_rom_delay_us(2000);

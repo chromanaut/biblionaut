@@ -23,11 +23,11 @@ namespace {
 
 constexpr gpio_num_t kPinData = GPIO_NUM_2;
 constexpr gpio_num_t kPinClock = GPIO_NUM_1;
-// The board's name, which the shared functions put at the start of each
-// line they log (esp32/bring_up.h).
+// The start of each line of the startup report.
 constexpr const char* kBoard = "Eegoread A4";
 
-// The card's power or the battery's divider, by the unit (board.h).
+// The card's power on a newer unit, and the battery's divider on an older one
+// (docs/eegoreada4.md, Two kinds of unit).
 constexpr gpio_num_t kPinCardPower = GPIO_NUM_6;
 
 // The clock: a PCF8563.
@@ -42,9 +42,10 @@ constexpr std::uint64_t Bit(gpio_num_t pin) noexcept { return 1ULL << static_cas
 
 bool Answers(std::uint8_t address) noexcept { return i2c_master_probe(bus, address, kBoardI2cTimeoutMs) == ESP_OK; }
 
-// The touch controller may not answer while the maker's firmware holds it in
-// reset, as it does while it sleeps, and older units have no gauge. So either
-// of the two will do.
+// Returns whether the clock and either the gauge or the touch controller
+// answer, and sets `gauge` to the result of the gauge's probe. Either part is
+// enough. Older units have no gauge, and the touch controller may not answer if
+// the maker's firmware has put it in reset for sleep.
 bool LooksLikeEegoreadA4(esp_err_t& gauge) noexcept {
   if (!I2cClockAnswers(bus, kClock)) {
     return false;
@@ -53,8 +54,9 @@ bool LooksLikeEegoreadA4(esp_err_t& gauge) noexcept {
   return gauge == ESP_OK || Answers(kEegoreadTouchAddress);
 }
 
-// Drives a pin, whose level can also be read back, and then releases any hold
-// on it, so that the pin goes straight from the held level to this one.
+// Drives a pin whose level the firmware also reads. It releases any hold last,
+// so that the pin changes directly from the held level to this one. The maker's
+// firmware holds pins while the device sleeps, and a hold outlasts a restart.
 void Drive(gpio_num_t pin, bool high) noexcept {
   gpio_set_level(pin, high ? 1 : 0);
   gpio_config_t config = {};
@@ -75,15 +77,15 @@ i2c_master_bus_handle_t Look() noexcept {
   const bool eegoread = LooksLikeEegoreadA4(first);
   esp_rom_delay_us(2000);
   if (!eegoread || !LooksLikeEegoreadA4(second)) {
-    // Not an A4: release the pins, and do nothing more with them.
+    // On another board, these pins may be connected to anything.
     i2c_del_master_bus(bus);
     bus = nullptr;
     return nullptr;
   }
   Drive(kEegoreadA4PowerHold, true);
-  // Either reply identifies a newer unit. Only two negative acknowledgements
-  // identify an older one. On a bus error, low keeps a newer unit's card on
-  // and leaves an older unit's unused battery divider off.
+  // One reply identifies a newer unit. Only two negative acknowledgements
+  // identify an older one. After a bus error, GPIO6 stays low, which keeps a
+  // newer unit's card on and an older unit's battery divider off.
   if (first == ESP_OK || second == ESP_OK) {
     gaugeState = Gauge::kPresent;
   } else if (first == ESP_ERR_NOT_FOUND && second == ESP_ERR_NOT_FOUND) {
@@ -94,9 +96,9 @@ i2c_master_bus_handle_t Look() noexcept {
   // Light sleep must not switch the card's power. The power port keeps the
   // board's own power on (eegoreada4/power.cpp).
   KeepPinThroughSleep(kPinCardPower);
-  // The bus rests with both lines high, partly by the chip's own pull-ups,
-  // which light sleep would switch off. A line that then sank would look to
-  // the parts on the bus like the start of a transfer.
+  // Light sleep would switch off the chip's pull-ups, which help to keep both
+  // lines high. The parts on the bus would take a falling line for the start of
+  // a transfer.
   KeepPinThroughSleep(kPinData);
   KeepPinThroughSleep(kPinClock);
   return bus;
@@ -172,8 +174,8 @@ void ReadyEegoreadA4Keys() noexcept {
   high.mode = GPIO_MODE_INPUT;
   high.pull_down_en = GPIO_PULLDOWN_ENABLE;
   gpio_config(&high);
-  // Light sleep must not switch the pulls off: a reading just after the chip
-  // wakes could then find a key down, or the battery charging.
+  // Without these, a reading just after the chip wakes could find a key down,
+  // or the battery charging.
   KeepPullUpThroughSleep(kEegoreadA4Up);
   KeepPullUpThroughSleep(kEegoreadA4Down);
   KeepPullDownThroughSleep(kEegoreadA4Power);
@@ -187,8 +189,7 @@ void SayEegoreadA4Board() noexcept {
     esp_rom_printf("%s: this is not an A4 (no PCF8563 with a CW2015 or a GSLX680 on GPIO 1 and 2)\n", kBoard);
     return;
   }
-  // The keys are inputs before the report reads them, as the input sets them
-  // up later (eegoreada4/input.cpp).
+  // The report reads the keys before the input starts (eegoreada4/input.cpp).
   ReadyEegoreadA4Keys();
   SayI2cAnswering(kBoard, bus);
   StartBoardClock(kBoard, bus);

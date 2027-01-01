@@ -23,38 +23,12 @@
 #include "hw/usb_supply.h"
 #include "papers3/board.h"
 
-// The PaperS3's power, as M5Stack's schematic for the board shows it
-// (papers3/board.h).
+// docs/papers3.md (Power, Light sleep while reading) describes the PaperS3's
+// power.
 //
-// The battery's voltage reaches GPIO3 halved by two resistors of 22 kΩ. It
-// is the voltage of MPWR_EN, the line on which the board's power
-// microcontroller switches the main supply on, which carries the battery's
-// voltage.
-//
-// USB power reaches GPIO5 (USB_DET) through a divider. The schematic shows
-// two resistors of 5.1 kΩ, which would put 2.5 V on the pin, but the board
-// puts far less there: about 0.29 V with USB power present and 0 V without,
-// as measured on a PaperS3. M5Stack's pin map counts USB as present above
-// 0.2 V. A digital read of the pin always returns low, so the port measures
-// the pin's voltage with the converter and compares it with a threshold
-// between the two.
-//
-// The charger, an LGS4056H, pulls GPIO4 low while it charges; a resistor
-// pulls the pin high otherwise. So the charge is done once USB power is
-// present, the charger no longer charges, and the battery reads close to the
-// 4.2 V it is charged to (hw/charge_end.h).
-//
-// The board has no battery gauge, so the port reports no current, and the
-// battery's level comes from its voltage alone (settings/battery_level.h).
-//
-// Between turns the chip sleeps lightly while the application is idle, if
-// the application asks for it (SetMode()). Its pins keep their state in light
-// sleep where something outside the chip depends on them: the panel's power
-// and the I2C bus (papers3/board.cpp), the card (papers3/card_bus.cpp), and
-// GPIO44 here.
-//
-// The PaperS3 sleeps by switching off on battery. Its button belongs to the
-// PMS150G, which also accepts a power-off request on GPIO44.
+// Each file keeps its own pins on in light sleep: papers3/board.cpp for the
+// panel's power and the I2C bus, papers3/card_bus.cpp for the card, and this
+// file for GPIO44.
 
 namespace bn::hw {
 
@@ -62,46 +36,44 @@ namespace {
 
 constexpr adc_channel_t kBattery = ADC_CHANNEL_2;    // GPIO 3, ADC1: half the battery's voltage.
 constexpr adc_channel_t kUsbPower = ADC_CHANNEL_4;   // GPIO 5, ADC1: USB_DET.
-constexpr gpio_num_t kPinPowerOff = GPIO_NUM_44;     // PMS150G power-off input.
+constexpr gpio_num_t kPinPowerOff = GPIO_NUM_44;     // Pulses make the PMS150G switch the board off.
 constexpr gpio_num_t kPinChargeStatus = GPIO_NUM_4;  // Low while the charger charges.
-// Give the card time to finish its last write before the power goes.
+// The time for the card to finish its last write before the power goes off.
 constexpr TickType_t kBeforeOff = pdMS_TO_TICKS(200);
-// M5Stack's M5Unified gives the count and timing (THIRD_PARTY.md).
+// The count and the timing of the pulses, from M5Stack's M5Unified
+// (THIRD_PARTY.md).
 constexpr int kPulses = 5;
 constexpr TickType_t kHalfPulse = pdMS_TO_TICKS(50);
 
 // The chip's clock, which the port never lowers.
 constexpr int kFullSpeedMhz = 240;
 
-// The number of readings averaged into one voltage.
+// The number of readings in one average of the battery's voltage.
 constexpr int kReadings = 64;
-// The number of readings averaged into USB_DET's voltage, which only needs
-// to tell USB power from none.
+// The number of readings in one average of USB_DET, which needs less precision.
 constexpr int kUsbReadings = 8;
-// The voltage that the converter's full reading represents where the chip
-// has no calibration of its own to apply: its nominal range at this
-// setting.
+// The voltage of the converter's highest reading, on a chip that has no
+// calibration. It is the nominal range at this attenuation.
 constexpr int kNominalFullScaleMv = 3100;
 constexpr int kFullReading = 4095;
 
-// An estimate, not a measurement (docs/battery-calibration.md): a published
-// curve of a battery at rest (THIRD_PARTY.md, FreeInk, for the batteries),
-// 15 mV lower for the load of a device that is awake, down to 3,400 mV. A full
-// PaperS3 on USB power read 4,130 mV. The capacity is 97% of the rated
-// 1,800 mAh.
+// An estimate (docs/battery-calibration.md). It starts from a published curve
+// of a battery at rest (THIRD_PARTY.md, FreeInk, for the batteries). The values
+// are 15 mV lower than that curve, for the load of a device that is awake, and
+// end at 3,400 mV. A full PaperS3 on USB power read 4,130 mV. The capacity is
+// 97% of the rated 1,800 mAh.
 constexpr core::BatteryModel kPaperS3Battery = {
     .capacityMah = 1750,
     .millivoltsAtTenths = {3400, 3645, 3720, 3755, 3775, 3805, 3855, 3905, 3965, 4045, 4130},
 };
-// Where the model above puts an empty battery, and where the T5 and the
-// E-Ink 4 Plus switch off.
+// The voltage of an empty battery in the model above. The T5 and the E-Ink 4
+// Plus switch off at the same voltage.
 constexpr std::uint16_t kSwitchOffUnderMv = 3400;
-// The least that the full battery reads while USB power runs the device. The
-// charger begins again once a full battery has fallen to 4.0 V (its
-// datasheet).
+// The least voltage that a full battery reads on USB power. The charger starts
+// again once the battery has fallen to 4.0 V (its datasheet).
 constexpr std::uint16_t kFullMv = 4050;
-// The power check asks whether the charge is done at every turn of the loop,
-// but the port measures only this often.
+// The shortest time between two measurements for ChargeDone(), which the power
+// check calls at every turn of the loop.
 constexpr std::uint64_t kLookAtChargeEveryUs = 1'000'000;
 
 class PaperS3PowerPort final : public DevicePower {
@@ -111,7 +83,7 @@ class PaperS3PowerPort final : public DevicePower {
       return true;
     }
     if (!kPaperS3Board.Found()) {
-      return false;  // On another board these pins serve other purposes.
+      return false;  // On another board, these pins have other uses.
     }
     gpio_config_t pins = {};
     pins.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinChargeStatus)};
@@ -142,12 +114,12 @@ class PaperS3PowerPort final : public DevicePower {
       return mode == core::PowerMode::kAwake;
     }
     if (mode == core::PowerMode::kLightSleep) {
-      // The PMS150G switches the board off at pulses on this pin. The chip's
+      // Pulses on this pin make the PMS150G switch the board off. The chip's
       // own pull-up holds the pin high, and light sleep would switch the
       // pull-up off and on again at every turn.
       KeepPinThroughSleep(kPinPowerOff);
     }
-    // Nobody has tried a lowered clock on this board.
+    // Refuses a lower clock, which nobody has tried on this board.
     return SetModeAtFullSpeed(mode, kFullSpeedMhz, sleeps_);
   }
 
@@ -185,11 +157,9 @@ class PaperS3PowerPort final : public DevicePower {
   // The board has no gauge.
   [[nodiscard]] core::BatteryCurrent Current() noexcept override { return {}; }
 
-  // The loop calls this several times a turn, so one measurement serves for a
-  // while (SupplyPoll), and a chip that sleeps between turns does not spend
-  // much of each turn on it. If the converter fails, the answer stays as it
-  // was, so a failure does not let the chip sleep while a computer is
-  // connected.
+  // The loop calls this several times a turn, so SupplyPoll limits how often
+  // the port measures. If the converter fails, SupplyPoll keeps the last
+  // result, so that the chip does not sleep while a computer is connected.
   [[nodiscard]] bool ExternalPower() noexcept override {
     return ready_ && supply_.Present(esp_timer_get_time(), [this] {
       const int mv = UsbDetectMillivolts();
@@ -200,8 +170,8 @@ class PaperS3PowerPort final : public DevicePower {
     });
   }
 
-  // A mean is enough for the status report. To cut power, require every
-  // sample to succeed and show no USB, even if a cable just arrived.
+  // Before the port cuts the power, every reading must succeed and show no USB
+  // power. An average could hide a cable that someone has just connected.
   [[nodiscard]] bool ConfirmOnBattery() noexcept override {
     if (!ready_ || Charging()) {
       return false;
@@ -235,8 +205,9 @@ class PaperS3PowerPort final : public DevicePower {
 
   bool CanSleep() noexcept override { return kPaperS3Board.Found() && ready_; }
 
-  // Sleep restarts the processor if USB keeps it powered. Avoid restarting
-  // a power check that just tried to switch the board off.
+  // Sleep() restarts the processor if the board stays on, and that restart
+  // would end a power check that has just tried to switch the board off. So
+  // this function returns true only if a new check confirms battery power.
   [[nodiscard]] bool CanSleepAfterFailedShutdown() noexcept override { return CanSleep() && ConfirmOnBattery(); }
 
   void Sleep() noexcept override {
@@ -244,8 +215,9 @@ class PaperS3PowerPort final : public DevicePower {
       return;
     }
     SwitchOff();
-    // USB may have arrived during the last refresh. The reader has
-    // stopped and cannot read the power button, so start it again.
+    // The board is still powered, for example because USB power arrived during
+    // the last refresh. The application has stopped, and the firmware cannot
+    // read the power button, so only a restart makes the device usable again.
     esp_rom_printf("PaperS3: still powered after sleep request, restarting\n");
     esp_restart();
   }
@@ -259,7 +231,7 @@ class PaperS3PowerPort final : public DevicePower {
       return;
     }
 
-    // Start high so enabling the output does not begin a pulse.
+    // Set the level high first, so that the output does not begin with a pulse.
     gpio_config_t pin = {};
     pin.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinPowerOff)};
     pin.mode = GPIO_MODE_OUTPUT;
@@ -277,15 +249,15 @@ class PaperS3PowerPort final : public DevicePower {
       }
       vTaskDelay(kHalfPulse);
     }
-    // Still powered. Release the line even if the cable came back.
+    // The board is still powered, so release the line.
     (void)gpio_set_direction(kPinPowerOff, GPIO_MODE_INPUT);
     esp_rom_printf("PaperS3: still powered after the shutdown request\n");
   }
 
   bool Charging() const noexcept { return ready_ && gpio_get_level(kPinChargeStatus) == 0; }
 
-  // USB_DET's voltage, averaged over a few readings, or -1 if the converter
-  // cannot read it.
+  // Returns the average of a few readings of USB_DET in millivolts, or -1 if
+  // all of them fail.
   int UsbDetectMillivolts() noexcept {
     if (!ready_) {
       return -1;
@@ -303,7 +275,8 @@ class PaperS3PowerPort final : public DevicePower {
   }
 
  private:
-  // Reuse the unit if only the setup of one of its channels failed.
+  // Sets up the converter and its two channels. If only a channel fails, the
+  // next call keeps the converter.
   bool PrepareConverter() noexcept {
     if (adc_ == nullptr) {
       adc_oneshot_unit_init_cfg_t unit = {};
@@ -320,8 +293,8 @@ class PaperS3PowerPort final : public DevicePower {
            adc_oneshot_config_channel(adc_, kUsbPower, &channel) == ESP_OK;
   }
 
-  // One reading of a channel's pin, in millivolts, or -1 if the converter
-  // fails.
+  // Returns one reading of a channel's pin in millivolts, or -1 if the
+  // converter fails.
   int PinMillivolts(adc_channel_t channel) noexcept {
     int raw = 0;
     if (adc_oneshot_read(adc_, channel, &raw) != ESP_OK) {
@@ -339,8 +312,8 @@ class PaperS3PowerPort final : public DevicePower {
   bool ready_ = false;
   LightSleepCount sleeps_;
   SupplyPoll supply_;
-  // Whether the charge is done, and when the port last looked.
   ChargeEnd charge_{kFullMv};
+  // Whether ChargeDone() has measured, and when it last did.
   bool lookedAtCharge_ = false;
   std::uint64_t lookedAtChargeUs_ = 0;
 };

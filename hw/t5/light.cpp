@@ -17,6 +17,7 @@ namespace bn::hw {
 namespace {
 
 constexpr gpio_num_t kPinLight = GPIO_NUM_11;
+// The most that LilyGo's pin map allows (THIRD_PARTY.md).
 constexpr std::uint32_t kLightHz = 1'000;
 constexpr ledc_timer_bit_t kResolution = LEDC_TIMER_10_BIT;
 constexpr std::uint32_t kFullDuty = (1U << 10U) - 1U;
@@ -26,13 +27,14 @@ std::uint32_t DutyOf(std::uint16_t thousandths) noexcept {
   return (kFullDuty * std::min(thousandths, core::kLightWhole)) / core::kLightWhole;
 }
 
-// Guarded by `mutex`. Once this is set, a toggle that has already read
-// `started` cannot turn the light back on while the charger disconnects the
-// battery.
+// Whether StopT5Light() has stopped the light. Guarded by `mutex`. Another task
+// may have read `started` just before StopT5Light() cleared it, and must not
+// switch the light on again while the charger disconnects the battery.
 bool stopped = false;
 
 LightLevel level(core::kFirstLightLevel);
-// Each change holds this mutex while it writes the duty and records the level.
+// Each change holds this mutex while it writes the duty and records the level,
+// so that the two match.
 Mutex mutex;
 // Guarded by `mutex` once StartT5Light() has started it.
 LightPwm pwm(kLightHz, kResolution, /*lowPowerPins=*/false, kOutputs);
@@ -45,7 +47,7 @@ bool Drive(std::uint16_t thousandths) noexcept {
   return pwm.Drive(std::array{DutyOf(thousandths)});
 }
 
-// Set at startup and cleared when the power port stops the light.
+// Whether StartT5Light() has succeeded and StopT5Light() has not run.
 std::atomic<bool> started{false};
 
 class Light final : public core::Light {
@@ -64,7 +66,7 @@ class Light final : public core::Light {
       level.SetToggleLevel(thousandths, mutex);
     }
   }
-  // The T5's light is warm only.
+  // The light has one color, a warm one.
   bool HasWarmth() noexcept override { return false; }
   std::uint8_t Warmth() noexcept override { return 0; }
   void SetWarmth(std::uint8_t warmth) noexcept override { static_cast<void>(warmth); }
@@ -76,7 +78,7 @@ Light light;
 
 bool StartT5Light(std::uint16_t thousandths) noexcept {
   if (!pwm.Start() || !level.Set(thousandths, mutex, Drive)) {
-    // If the PWM cannot be set up, holds the pin low, with the light off.
+    // Drive the pin low, so that the light is off without the PWM.
     static_cast<void>(pwm.Off());
     gpio_set_level(kPinLight, 0);
     gpio_set_direction(kPinLight, GPIO_MODE_OUTPUT);

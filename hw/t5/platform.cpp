@@ -24,21 +24,10 @@
 #include "t5/panel_controller.h"
 #include "t5/power.h"
 
-// The parts of the T5 that the firmware does not drive yet, which this file
-// reports as absent.
-//
-// Its panel has no controller: the processor generates every frame of a
-// refresh itself. t5/panel_controller.h does this, in a firmware built with
-// -DBN_T5_PANEL=ON, under a LevelPanel (hw/level_panel.h). Without that
-// option the panel is an absent controller (s3panel/absent_panel.h), so the
-// drawing code finds that the panel cannot be set up, and the rest (the
-// card, the buttons, the checks) runs as on any device.
-//
-// The T5 also has no controller with two planes of one bit per pixel, which
-// only the X4's and the X3's controller checks use, so that controller
-// is absent too.
-//
-// Its power port is the one in t5/power.h.
+// The T5's implementation of hw/platform.h. Levels() returns the controller that
+// the display uses. -DBN_T5_PANEL=ON selects the real panel, and the scripted
+// font check selects one that exists only in memory. In any other build, the
+// controller fails to start (s3panel/absent_panel.h).
 
 namespace bn::hw {
 
@@ -47,9 +36,10 @@ namespace {
 constexpr core::DisplaySize kPanelSize = {.width = 960, .height = 540};
 
 #ifdef BN_MEMORY_PANEL
-// The font workload still passes every strip through LevelPanel at the
-// T5's reading orientation. Reserve both frame buffers but never touch
-// the panel power supply or start a scan.
+// A controller for the scripted font check, which draws without the panel
+// (docs/render-check.md, T5 font checks in memory). It keeps the two images in
+// memory, as the panel's controller does, and never switches on the panel's
+// power.
 class MemoryLevels final : public LevelController {
  public:
   core::DisplaySize Size() const noexcept override { return kPanelSize; }
@@ -71,8 +61,8 @@ class MemoryLevels final : public LevelController {
       return false;
     }
     std::copy_n(frames_.get(), kFrame, frames_.get() + kFrame);
-    // The reader saves SD records only while the controller is busy.
-    // Allow work on later turns without sleeping or starting a scan.
+    // The viewer writes its font records to the card only while the panel is
+    // busy, so the simulated refresh takes some time.
     until_ = SystemClock().NowUs() + 250'000;
     return true;
   }
@@ -128,7 +118,7 @@ const DeviceConfig& SystemDevice() noexcept { return kT5Board.Found() ? kT5Confi
 void BringUpBoard() noexcept {
   SayT5Board();
   if (kT5Board.Found()) {
-    // The build's percent, converted to thousandths.
+    // Thousandths, from the build's percentage.
     (void)StartT5Light(static_cast<std::uint16_t>(BN_T5_LIGHT * 10));
   }
 #if BN_T5_FIRST_LIGHT

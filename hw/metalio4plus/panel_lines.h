@@ -5,10 +5,10 @@
 #include "parts/tps65185.h"
 #include "parts/try_again.h"
 
-// The lines of the Metalio E-Ink 4 Plus's expander that must be low while
-// nothing drives the panel, and how the board lowers them at start and before
-// it sleeps (metalio4plus/board.h). It has no ESP-IDF in it, so the desktop
-// tests run it (tests/unit/hw/metalio4plus_panel_lines_test.cpp).
+// The lines of the expander that must be low while nothing drives the panel,
+// and how the board lowers them at start and before it sleeps
+// (metalio4plus/board.h). Uses no ESP-IDF, so desktop tests run it
+// (tests/unit/hw/metalio4plus_panel_lines_test.cpp).
 
 namespace bn::hw {
 
@@ -18,26 +18,25 @@ inline constexpr unsigned kTpsPowerUp = 0x02U;      // P01.
 inline constexpr unsigned kTpsWakeUp = 0x04U;       // P02.
 inline constexpr unsigned kTpsLines = kTpsVcomControl | kTpsPowerUp | kTpsWakeUp;
 
-// The vibration motor's line on the expander's port 0, high while the motor
-// runs, as the maker's firmware drives it.
+// The vibration motor's line on port 0. The motor runs while it is high.
 inline constexpr unsigned kMotor = 0x08U;  // P03.
 
 namespace metalio4plus {
 
-// Lowers the TPS65185's three lines. `lower` lowers the lines it is given on
-// port 0 and returns whether the expander accepted the change; `wait` waits
-// between two tries, on the device until the next tick. Returns whether they
-// are low.
+// Lowers the TPS65185's three lines, in up to Tps65185::kLowerTries tries.
+// `lower` lowers the lines that it receives on port 0, and returns whether the
+// expander accepted the change. `wait` runs between two tries. Returns whether
+// the expander accepted the change in any try.
 template <typename Lower, typename Wait>
 bool LowerPanelLines(Lower lower, Wait wait) noexcept {
   return TryAgain(Tps65185::kLowerTries, [&lower] { return lower(kTpsLines); }, wait);
 }
 
-// Puts the TPS65185 to sleep at start, and switches the motor off. If the
-// chip may be `awake`, it lowers VCOM_CTRL and PWRUP, calls `beforeSleep`,
-// which gives the rails their time to fall, and then lowers WAKEUP, as the
-// maker's firmware does. The second change lowers every line again, in case
-// the first was lost. Returns whether every line is low.
+// Puts the TPS65185 to sleep at start, and switches the motor off. Lowers
+// VCOM_CTRL and PWRUP. If the chip may be `awake`, calls `beforeSleep`, which
+// waits while the rails fall. Then lowers WAKEUP, and the other lines again in
+// case the first change was lost. Returns whether the expander accepted the
+// second change.
 template <typename Lower, typename Wait, typename BeforeSleep>
 bool HoldPanelOff(bool awake, Lower lower, Wait wait, BeforeSleep beforeSleep) noexcept {
   (void)TryAgain(Tps65185::kLowerTries, [&lower] { return lower(kTpsVcomControl | kTpsPowerUp | kMotor); }, wait);
@@ -47,14 +46,14 @@ bool HoldPanelOff(bool awake, Lower lower, Wait wait, BeforeSleep beforeSleep) n
   return TryAgain(Tps65185::kLowerTries, [&lower] { return lower(kTpsLines | kMotor); }, wait);
 }
 
-// What the board writes back to port 0's outputs and configuration as it
-// leaves its sleep, given what it found there: neither the TPS65185 nor the
-// motor starts again, whatever either was doing.
+// Returns what the board writes to port 0's outputs when its sleep ends, given
+// the outputs before the sleep. The TPS65185 and the motor stay off.
 constexpr std::uint8_t OutputsAfterSleep(std::uint8_t found) noexcept {
   return static_cast<std::uint8_t>(unsigned{found} & ~(kTpsLines | kMotor));
 }
-// The expander pulls a line that is an input up, so the TPS65185's lines
-// stay outputs.
+// Returns what the board writes to port 0's configuration when its sleep ends,
+// given the configuration before the sleep. The TPS65185's lines stay outputs,
+// because the expander pulls an input up.
 constexpr std::uint8_t ConfigurationAfterSleep(std::uint8_t found) noexcept {
   return static_cast<std::uint8_t>(unsigned{found} & ~kTpsLines);
 }

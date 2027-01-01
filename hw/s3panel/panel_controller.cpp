@@ -20,18 +20,17 @@ namespace {
 // Four pixels of white.
 constexpr std::uint8_t kWhiteByte = 0xFF;
 
-// The refresh task runs on the second core, at a higher priority than
-// everything else the firmware runs there, so that nothing delays it past a
-// row's time.
+// The refresh task has a higher priority than the firmware's other tasks on its
+// core, so that none of them delays a row.
 constexpr BaseType_t kRefreshCore = 1;
 constexpr UBaseType_t kRefreshPriority = 20;
 constexpr std::uint32_t kRefreshStackBytes = 6144;
 
-// When the power could not be taken down: how long the refresh task waits
-// before it tries again by itself, and how many times Sleep() asks it to,
-// and how far apart. Each try also repeats every change that fails
-// (parts/tps65185.h).
+// The time between two tries of the refresh task to switch off power that
+// stayed up. Within a try, the power chip's driver repeats each change that
+// fails (parts/tps65185.h).
 constexpr TickType_t kDownAgainTicks = pdMS_TO_TICKS(1000);
+// The number of tries that Sleep() requests, and the time between them.
 constexpr int kSleepTries = 5;
 constexpr TickType_t kSleepTryTicks = pdMS_TO_TICKS(100);
 
@@ -47,9 +46,8 @@ core::SpanId SpanFor(core::RefreshMode mode) noexcept {
   return kSpanRefreshFull;
 }
 
-// Allocates a row in the form it is sent, in memory the bus can send from.
-// Every byte starts as a code that drives nothing, and the bytes after the
-// codes stay that way.
+// Allocates a row with its padding, in memory that the bus can send from, and
+// fills it with codes that drive nothing. The padding keeps them.
 std::uint8_t* TakeRow(std::size_t bytes) noexcept {
   auto* row = static_cast<std::uint8_t*>(heap_caps_malloc(bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
   if (row != nullptr) {
@@ -65,12 +63,12 @@ bool S3PanelController::Start() noexcept {
     BN_TRACE_INSTANT(kInstantWrongDevice, 0);
     return false;
   }
-  // Only a refresh that this program started can be in progress: wait for
-  // it to finish, which takes a second at most.
+  // If Start() runs again during a refresh, wait for the refresh to end, which
+  // takes about a second at most.
   while (refresh_.Busy()) {
     vTaskDelay(1);
   }
-  (void)Busy();  // Records its trace span, if its end has not been seen yet.
+  (void)Busy();  // Records the trace span of that refresh.
   const std::uint32_t began = BN_TRACE_NOW();
   if (imageMemory_ == nullptr) {
     imageMemory_ = static_cast<std::uint8_t*>(heap_caps_malloc(2 * imageBytes_, MALLOC_CAP_SPIRAM));
@@ -119,12 +117,12 @@ bool S3PanelController::Busy() noexcept {
   }
   if (spanOpen_) {
     spanOpen_ = false;
-    // The power goes down after every refresh, and the span's argument
-    // records that. The span itself ends before the power goes down.
+    // The argument 1 means that the power goes off after the refresh. The span
+    // ends before that.
     BN_TRACE_TOP_SPAN_SINCE(busySpan_, busySince_, 1);
 #if BN_TRACE_LEVEL >= 3
-    // Report only after the refresh task has handed both images back.
-    // The bus and trace clocks use the same microsecond timer.
+    // The bus and the trace use the same microsecond timer, so the two times
+    // can be subtracted.
     const auto& late = refresh_.LastResult().lateness;
     BN_TRACE_INSTANT(kInstantPanelLateUs, late.totalUs);
     BN_TRACE_INSTANT(kInstantPanelMaxLateUs, late.maxUs);
@@ -146,9 +144,9 @@ bool S3PanelController::Sleep() noexcept {
   if (Busy()) {
     return false;
   }
-  // The task may still be taking the power down after the last refresh:
-  // waits until it has, which takes half a second at most. If it could not,
-  // has it try again a few times.
+  // The task may still be switching the power off after the last refresh. A
+  // request without a refresh comes back after that. If the power stays up,
+  // each further request makes the task try again.
   bool powerDown = true;
   for (int tried = 0; started_ && tried < kSleepTries; ++tried) {
     if (tried > 0) {
@@ -166,8 +164,8 @@ bool S3PanelController::Sleep() noexcept {
       break;
     }
   }
-  // The images are abandoned, and Start() fills them with white again. The
-  // task goes on trying to take down what is still up.
+  // Start() fills the images with white again. If the power is still up, the
+  // task continues to try to switch it off.
   started_ = false;
   return powerDown;
 }
@@ -178,24 +176,22 @@ void S3PanelController::Work(void* self) noexcept {
     (void)ulTaskNotifyTake(pdTRUE, panel->powerUp_ ? kDownAgainTicks : portMAX_DELAY);
     // Does nothing unless the power stayed up after the last refresh.
     panel->PowerDown();
-    // Takes the request, if one was passed: the request and the images
-    // belong to this task until it hands the request back.
     const std::optional<Request> request = panel->refresh_.Take();
     if (!request.has_value()) {
       continue;
     }
     if (request->refresh) {
-      // Without control over the power, no refresh begins.
+      // No refresh may begin while the last one's power is still up.
       panel->lastResult_ = panel->powerUp_ ? RefreshResult{} : panel->Refresh(request->mode);
     }
     panel->lastResult_.powerStuck = !request->refresh && panel->powerUp_;
     panel->refresh_.Done(panel->lastResult_);
-    // The loop learns that the refresh has finished when its wait ends.
-    // Waking the loop lets it continue with the panel at once, not after
-    // the rest of its pause.
+    // End the loop's pause, so that it finds the result immediately.
     WakeLoop();
-    // Taking the power down needs neither the images nor the rows of codes,
-    // which the loop may be using again by now.
+    // The loop may already use the images again. PowerDown() needs neither them
+    // nor the rows of codes. The power goes off after every refresh: when it
+    // stayed up for the next one, the E-Ink 4 Plus drew a grainy picture
+    // (docs/metalio4plus.md).
     panel->PowerDown();
   }
 }
@@ -203,8 +199,8 @@ void S3PanelController::Work(void* self) noexcept {
 S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mode) noexcept {
   RefreshResult result;
   const auto up = [this] {
-    // Set before the power comes up: a start that fails partway may leave some
-    // of it up, which PowerDown() finds out.
+    // Set this before the power comes up, because a failed start may leave some
+    // of it up.
     powerUp_ = true;
     awake_.Hold();
     const std::uint32_t upSince = BN_TRACE_NOW();
@@ -221,17 +217,16 @@ S3PanelController::RefreshResult S3PanelController::Refresh(core::RefreshMode mo
     result.lostRows = bus_.LateShifts() + bus_.RefusedShifts();
     return !bus_.Failed();
   };
-  // Puts the bus's interrupt on the other core, so that it never holds the
-  // gate clock high past a row's time (docs/t5.md).
+  // The bus's interrupt runs on the other core, where it cannot delay the end
+  // of a row (docs/t5.md, Row timing).
   const PanelDrive drive = DrivePanel(supply_, bus_, shape_.clockHz, S3PanelBus::InterruptCore::kOther, up, sendFrames);
   if (drive == PanelDrive::kBusHeld) {
-    // The rows that the bus lost when it stopped.
+    // The bus still has the counts from the refresh in which it stopped.
     result.lostRows = bus_.LateShifts() + bus_.RefusedShifts();
   }
   result.sent = drive == PanelDrive::kSent;
   if (result.sent) {
-    // The panel now shows the next image. A refresh that was not sent
-    // leaves both images unchanged.
+    // The panel now shows the next image.
     std::copy_n(imageMemory_ + imageBytes_, imageBytes_, imageMemory_);
   }
   return result;
@@ -266,12 +261,10 @@ std::uint32_t S3PanelController::SendPhases(std::span<const LevelPhase> phases, 
                              std::span<std::uint8_t>(rows_[1], sentBytes),
                              std::span<const std::uint8_t>(rows_[2], sentBytes), shape_.timing, summary);
       if (bus_.Failed()) {
-        // Ending partway leaves pixels between two levels, which is right
-        // here. The refresh does not count as shown however it goes on, and
-        // the next one drives every pixel, whatever the panel shows
-        // (hw/level_panel.h). Until then, each further row would be driven
-        // with codes that are not its own, so a long drive would leave the
-        // panel worse than a short one.
+        // Stop here, although pixels are left between two levels. The next
+        // refresh drives every pixel, regardless of what the panel shows
+        // (hw/level_panel.h). The remaining frames could drive rows with the
+        // codes of other rows, and so leave the panel in a worse state.
         return lateRows;
       }
     }

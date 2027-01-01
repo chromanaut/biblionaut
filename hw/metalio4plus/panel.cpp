@@ -43,28 +43,24 @@ constexpr S3PanelPins kPins{
     .gateStart = GPIO_NUM_35,
 };
 
-// The panel's lines that the processor sets directly (panel.h).
+// The panel's lines that the processor sets directly.
 constexpr gpio_num_t kPinOutputEnable = kMetalio4PlusOutputEnable;
 constexpr gpio_num_t kPinMode = kMetalio4PlusMode;
 constexpr gpio_num_t kPinBorder = GPIO_NUM_37;
 
-// XOE falls at least 12 us before the rails go down (panel.h).
+// XOE must fall at least 12 us before the rails.
 constexpr std::uint32_t kDriversOffUs = 20;
 
-// The measurement of VCOM (MeasureMetalio4PlusVcom()). On the T5, whose
-// VCOM line has 4.7 uF on it, the floating line took about 22 s to settle.
-// What this board has on its line is not known, so the line floats for
-// longer, and the readings show whether that was long enough. As on the T5,
-// a result counts only if the last three readings are within 10 mV of each
-// other and between 0.5 and 3 V.
+// The VCOM measurement (MeasureMetalio4PlusVcom()) succeeds only if the last
+// kVcomSettledReadings readings are within kVcomSettledMv of each other, and
+// between kVcomLeastMv and kVcomMostMv, as on the T5.
 constexpr std::size_t kVcomSettledReadings = 3;
 constexpr unsigned kVcomSettledMv = 10;
 constexpr unsigned kVcomLeastMv = 500;
 constexpr unsigned kVcomMostMv = 3000;
 constexpr TickType_t kKeyLookTicks = pdMS_TO_TICKS(20);
 
-// Calls `each` with every pin of the panel's, those of its bus and those the
-// processor sets directly.
+// Calls `each` with every pin of the panel.
 template <typename Each>
 void ForEachPin(Each each) noexcept {
   for (const gpio_num_t pin : kPins.data) {
@@ -80,11 +76,10 @@ std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_t
 
 constexpr unsigned Bits(std::uint8_t value) noexcept { return value; }
 
-// The TPS65185 as a refresh uses it (panel.h), and as the measurement of
-// VCOM does.
+// The TPS65185, as a refresh and the VCOM measurement use it.
 //
-// The refresh task calls it, so it logs with SayLine(), which any task may
-// call while the loop sends the diagnostic stream.
+// The refresh task calls it, so it logs with SayLine(), which any task may call
+// while the loop sends the diagnostic stream.
 class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port {
  public:
   [[nodiscard]] bool Up() noexcept override {
@@ -121,15 +116,14 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
   [[nodiscard]] bool VcomMeasured(bool& done, std::uint16_t& mv) noexcept { return chip_.VcomMeasured(done, mv); }
 
  private:
-  // The maker's firmware and this firmware's sleep (board.h,
-  // HoldMetalio4PlusPanelLow()) hold the panel's pins low, and a hold
-  // outlasts a restart of the processor: a held pin keeps its level whatever
-  // the bus drives.
+  // The maker's firmware and this firmware's sleep (HoldMetalio4PlusPanelLow())
+  // hold the panel's pins low. A hold outlasts a restart of the processor, and
+  // the bus cannot change a held pin.
   static void ReleaseHolds() noexcept {
     ForEachPin([](gpio_num_t pin) { gpio_hold_dis(pin); });
   }
 
-  // XOE, MODE and the border, as outputs held low.
+  // Makes XOE, MODE, and the border outputs at low.
   static void HoldControlsLow() noexcept {
     gpio_config_t config = {};
     config.pin_bit_mask = (1ULL << unsigned{std::to_underlying(kPinOutputEnable)}) |
@@ -143,13 +137,14 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
     gpio_set_level(kPinOutputEnable, 0);
     gpio_set_level(kPinMode, 0);
     gpio_set_level(kPinBorder, 0);
-    // They stay low while the chip sleeps lightly between refreshes too.
+    // They must also stay low while the chip sleeps lightly between refreshes.
     for (const gpio_num_t pin : {kPinOutputEnable, kPinMode, kPinBorder}) {
       KeepPinThroughSleep(pin);
     }
   }
 
-  // Everything that comes before the chip's first line rises.
+  // Prepares the pins and the I2C device. Call it before the chip's first line
+  // rises.
   bool Prepare() noexcept {
     ReleaseHolds();
     HoldControlsLow();
@@ -165,8 +160,8 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
     return true;
   }
 
-  // Logs the step that failed, if one did, with the chip's fault flags. The
-  // voltages are down again by then. Returns `up`.
+  // Returns `up`. If it is false, logs the step that failed, with the chip's
+  // fault flags. The driver has already tried to lower the voltages by then.
   bool Say(bool up, const Tps65185::Report& report) noexcept {
     if (up) {
       revision_ = report.revision;
@@ -180,9 +175,8 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
     return false;
   }
 
-  // Logs the chip's revision and the VCOM it was given, once, after the
-  // first power-down, so that no log line lengthens the time the voltages
-  // are up.
+  // Logs the chip's revision and its VCOM once, after the first power-down, so
+  // that the log line does not lengthen the time for which the voltages are up.
   void SayChip() noexcept {
     if (said_ || revision_ == 0) {
       return;
@@ -191,8 +185,7 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
                     unsigned{chip_.Vcom()});
   }
 
-  // The TPS65185's port: its lines are on the expander (board.h), and XOE
-  // and MODE are not.
+  // The port of the TPS65185's driver. The chip's lines are on the expander.
   bool SetLines(unsigned lines) noexcept override {
     return SetMetalio4PlusPanelLines(((lines & Tps65185::kWakeUp) != 0 ? kTpsWakeUp : 0U) |
                                      ((lines & Tps65185::kPowerUp) != 0 ? kTpsPowerUp : 0U) |
@@ -210,35 +203,35 @@ class Metalio4PlusPanelSupply final : public PanelSupply, private Tps65185::Port
 
   Tps65185 chip_{*this, kMetalio4PlusVcomMv, {.readVcomBack = false, .readTemperature = false}};
   i2c_master_dev_handle_t device_ = nullptr;
-  std::uint8_t revision_ = 0;  // As the chip gave it when it last came up.
+  std::uint8_t revision_ = 0;  // The chip's revision when it last came up.
   bool said_ = false;
 };
 
-// The panel's one supply, which the display driver and the measurement of
-// VCOM share. The measurement runs before the application starts the driver.
+// The panel's one supply, which the display driver and the VCOM measurement
+// share. The measurement runs before the application starts the driver.
 Metalio4PlusPanelSupply& Supply() noexcept {
   static Metalio4PlusPanelSupply instance;
   return instance;
 }
 
-// A frame that drives no pixel. The codes it is sent with already drive
-// nothing, so it makes none.
+// The rows of a frame that drives no pixel. Row() leaves the codes as they are,
+// because the caller's codes already drive nothing.
 class NoDriveRows final : public FrameRows {
  public:
   void Row(std::uint16_t /*row*/, std::span<std::uint8_t> /*codes*/) noexcept override {}
 };
 
-// The readings of the floating VCOM, as many as fit in kVcomFloatUs.
+// The readings of the floating VCOM.
 struct VcomReadings {
   std::array<unsigned, kVcomReadingCount> mv{};
   std::size_t count = 0;
 };
 
-// Sends frames that drive nothing for kVcomFloatUs, with the rails up and
-// VCOM floating, and takes a reading each second. Fails if the bus fails, or
-// if the chip misses a reading or stops answering. `idle` is a row of codes
-// that drive nothing, which serves for every row, because NoDriveRows changes
-// none.
+// Sends frames that drive nothing for kVcomFloatUs, with the rails up and VCOM
+// floating, and has the chip measure VCOM once a second. Returns false if the
+// bus fails, or if the chip misses a reading or stops answering. `idle` is a
+// row of codes that drive nothing. Every row uses it, because NoDriveRows
+// changes no codes.
 bool FloatAndRead(Metalio4PlusPanelSupply& supply, S3PanelBus& bus, std::span<std::uint8_t> idle,
                   VcomReadings& readings) noexcept {
   NoDriveRows rows;
@@ -315,7 +308,8 @@ void MeasureMetalio4PlusVcom() noexcept {
     esp_rom_printf("Metalio 4 Plus: VCOM not measured; the application starts\n");
     return;
   }
-  // Static, as the bus below is: a bus that has stopped may still read the row.
+  // Static, like the bus below, because a bus that has stopped may still read
+  // the row.
   static std::uint8_t* row = nullptr;
   if (row == nullptr) {
     row = static_cast<std::uint8_t*>(heap_caps_malloc(kE0470a14af.SentBytes(), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
@@ -327,8 +321,8 @@ void MeasureMetalio4PlusVcom() noexcept {
   const std::span<std::uint8_t> idle(row, kE0470a14af.SentBytes());
   std::ranges::fill(idle, DriveByte(Drive::kNone));
   Metalio4PlusPanelSupply& supply = Supply();
-  // Static, because it may have to keep a bus that has stopped, whose
-  // interrupt may still come (S3PanelBus::Reclaim()).
+  // Static, because a transfer may still be pending after the bus stops, and
+  // its interrupt may still come (S3PanelBus::Reclaim()).
   static S3PanelBus bus(kPins, kE0470a14af);
   VcomReadings readings;
   const PanelDrive drive = DrivePanel(
@@ -364,8 +358,8 @@ void MeasureMetalio4PlusVcom() noexcept {
 }
 
 void HoldMetalio4PlusPanelLow() noexcept {
-  // Each pin becomes an ordinary output, which takes it from the bus, at
-  // low before it drives.
+  // Each pin becomes an ordinary output, which disconnects it from the bus. Set
+  // it low before it drives.
   ForEachPin([](gpio_num_t pin) {
     gpio_set_level(pin, 0);
     gpio_set_direction(pin, GPIO_MODE_OUTPUT);
@@ -375,8 +369,8 @@ void HoldMetalio4PlusPanelLow() noexcept {
 }
 
 S3PanelController& Metalio4PlusPanel() noexcept {
-  // The panel lies in the board a quarter-turn clockwise, as in the T5 and
-  // the PaperS3 (docs/metalio4plus.md).
+  // The panel is mounted a quarter turn clockwise, as in the T5 and the
+  // PaperS3.
   static S3PanelController instance(Supply(), kPins, kE0470a14af,
                                     {.found = []() noexcept { return kMetalio4PlusBoard.Found(); },
                                      .turn = core::PanelTurn::kClockwise,

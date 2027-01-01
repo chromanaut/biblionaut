@@ -4,8 +4,8 @@
 
 namespace bn::hw {
 
-// The panel of the Eegoread A4 and A4 Lite (eegoreada4/display.cpp). On any
-// other board its Start() fails, and it touches no pin.
+// Returns the panel of the Eegoread A4 and A4 Lite (docs/eegoreada4.md, The
+// panel). On any other board, its Start() fails without touching a pin.
 PlaneController& EegoreadA4Panel() noexcept;
 
 }  // namespace bn::hw

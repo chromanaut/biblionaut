@@ -11,10 +11,13 @@
 
 namespace bn::hw {
 
-// The T5's GT911 reports a point on the page or the key below it.
-// A contact that crosses between the two must not start a second action.
-// `gate` ignores both until the application takes touches, and must outlive
-// the object.
+// Converts the T5's touch reports to input events. The GT911 reports a finger
+// on the page, or on the key below the page. If a finger slides from one to the
+// other, Read() cancels the gesture, and returns no other event until the
+// finger lifts (docs/t5.md, The buttons and touch).
+//
+// `gate` makes Read() ignore the glass until the application accepts touches.
+// It must outlive this object. Used by one task.
 class T5Touch {
  public:
   explicit constexpr T5Touch(TouchGate& gate) noexcept : contact_(gate) {}
@@ -23,9 +26,9 @@ class T5Touch {
                                                      std::uint64_t now) noexcept {
     using enum core::InputEventKind;
     if (!report.fresh && key_.IsDown() && !contact_.Lifting()) {
-      // The controller may report the key only twice, as it goes down and as
-      // it comes up. It keeps a report until the firmware has read it, so
-      // without a new one the key is still down.
+      // The controller may report the key only when it goes down and when it
+      // comes up. The controller keeps each report until the firmware has read
+      // it, so the key is down until a new report arrives.
       return key_.Read(true, now);
     }
     const TouchReading reading = !report.fresh                      ? TouchReading::kNoAnswer
@@ -50,8 +53,8 @@ class T5Touch {
     return report.key ? key_.Read(true, now) : finger_.Down(PlaceOnPage(report.x, report.y, frame), now);
   }
 
-  // Whether a finger is on the page or on the key, or may have lifted, so that
-  // the readings must keep coming (TouchContact::Following()).
+  // Returns whether a finger is on the page or the key, or may have just lifted
+  // (TouchContact::Following()). Keep calling Read() while this is true.
   bool Following() const noexcept { return contact_.Following(); }
 
  private:

@@ -4,10 +4,10 @@
 
 namespace bn::hw {
 
-// The T5's power port (hw/t5/power.cpp): it reads the battery's voltage and
-// current from the gauge and whether USB power is present from the charger,
-// and it switches off through the charger's ship mode. It returns useful
-// values only after kT5Board.Found() (t5/board.h) has detected a T5.
+// Returns the T5's power port (docs/t5.md, Power). It reads the battery from
+// the gauge and USB power from the charger, and it switches the device off
+// through the charger's ship mode. On another board, the port reports no
+// battery, and SwitchOff() does nothing.
 core::Power& T5Power() noexcept;
 
 }  // namespace bn::hw

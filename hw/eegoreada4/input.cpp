@@ -14,20 +14,17 @@
 #include "esp32/start_press.h"
 #include "hw/platform.h"
 
-// The input of the Eegoread A4 and A4 Lite: their three keys, Up, Down and
-// Power, each on a pin of its own (eegoreada4/board.h).
+// The input of the Eegoread A4 and A4 Lite: three keys, each on its own pin
+// (eegoreada4/board.h), and the touch panel.
 //
-// The touch task owns the controller. The timer keeps sampling
-// keys even while the program loads or the I2C bus is busy. The touch task
-// drops what it reads until the application takes touches
-// (hw/touch_gate.h).
+// A timer reads the keys. A separate task reads the touch controller, so the
+// keys work while the controller's program loads, while the I2C bus is busy,
+// and if touch fails.
 //
-// The timer does not wake a chip that sleeps lightly while the application is
-// idle. It then reads the keys once each time something else wakes the chip,
-// which the application's loop does every 30 ms (esp32/loop.cpp). A finger on
-// the glass wakes the chip by itself (eegoreada4/touch.cpp). A key that is
-// down or changing, and a finger on the glass, keep the chip awake, so that
-// what follows is seen as soon as on a chip that never sleeps.
+// The timer does not wake the chip from light sleep. During light sleep, it
+// reads the keys once each time something else wakes the chip, which the
+// application's loop does every 30 ms (esp32/loop.cpp). A finger on the glass
+// also wakes the chip (eegoreada4/touch.cpp).
 
 namespace bn::hw {
 
@@ -46,7 +43,7 @@ class EegoreadA4Input final : public PolledInput {
     if (!StartReading("keys")) {
       return false;
     }
-    // A failed touch task leaves the three physical keys available.
+    // Without the touch task, the three keys still work.
     if (xTaskCreate(TouchTask, "bn_touch", 4096, this, 4, nullptr) != pdPASS) {
       TouchUnavailable();
     }
@@ -57,7 +54,7 @@ class EegoreadA4Input final : public PolledInput {
   static void TouchTask(void* context) noexcept {
     auto& input = *static_cast<EegoreadA4Input*>(context);
     EegoreadTouch touch;
-    input.touching_.Hold();  // While the program loads.
+    input.touching_.Hold();  // Keeps the chip awake while the program loads.
     if (touch.Start()) {
       while (!touch.Stopped()) {
         if (touch.Touched()) {
@@ -99,8 +96,9 @@ class EegoreadA4Input final : public PolledInput {
     }
   }
 
-  // Each keeps the chip awake: the timer's while a key is down or changing,
-  // and the touch task's while something is on the glass.
+  // Both keep the chip awake. The timer holds `watching_` while a key is down or
+  // changing, and the touch task holds `touching_` while something is on the
+  // glass.
   AwakeHold watching_{"keys"};
   AwakeHold touching_{"touch"};
 };

@@ -15,26 +15,15 @@
 #include "metalio4/power.h"
 #include "parts/ssd1677.h"
 
-// The Metalio E-Ink 4's panel, Good Display's GDEM0397T81: 800 x 480 pixels
-// at 235 to the inch, black and white, with two grays between them after a
-// gray pass, on an SSD1677 controller, which the driver in
-// hw/parts/ssd1677.h drives. This file states what that driver needs to know
-// about this panel, and sets up the SPI bus that the panel has to itself.
+// The Metalio E-Ink 4's panel, Good Display's GDEM0397T81, on an SSD1677
+// controller. The driver in hw/parts/ssd1677.h drives it, and this file
+// supplies this panel's values and waveforms, and its SPI bus
+// (docs/metalio4.md, The panel).
 //
-// The pins and the values sent while setting up the panel are those of the
-// maker's firmware for the board (CloudZao/Metalio-E-INK4, see
-// THIRD_PARTY.md). The maker's list of pins gives data-or-command and reset
-// the other way round from its code; these are the code's, as FreeInk's notes
-// on the board also have them.
-//
-// The panel's maker stored no waveforms in the controller: measured on a
-// device, a refresh that loads the controller's own waveform ends in 84 ms
-// and drives nothing, and the options the controller reads from its own
-// storage are all zero. So the driver sends the waveform of every refresh,
-// as the maker's firmware does. A full refresh uses the maker's table. The
-// maker's firmware has no shorter refresh that flashes, so a half refresh is
-// a full refresh. A fast refresh and the gray pass use tables of this file's
-// own (kFastTable and kGrayTable), the gray pass at the maker's voltages.
+// The pins and the set-up values come from the maker's firmware for the board
+// (CloudZao/Metalio-E-INK4, THIRD_PARTY.md). The maker's list of pins swaps
+// data-or-command and reset compared with its code. This file uses the code's
+// pins, as FreeInk's notes do.
 
 namespace bn::hw {
 
@@ -43,11 +32,11 @@ namespace {
 constexpr spi_host_device_t kHost = SPI3_HOST;
 constexpr gpio_num_t kPinClock = GPIO_NUM_14;
 constexpr gpio_num_t kPinDataOut = GPIO_NUM_8;
-// The most that one transfer carries: ten rows of the panel.
+// The longest transfer: ten rows of the panel.
 constexpr std::size_t kMostTransferBytes = 1000;
 
-// Whether this is an E-Ink 4 and the panel's bus is set up. Detecting the
-// board switches the panel's power on (metalio4/board.h).
+// Sets up the panel's bus on the first call. Returns whether this is an E-Ink 4
+// and the bus is set up. kMetalio4Board.Found() switches the panel's power on.
 bool Ready() noexcept {
   // Called from one task, as the panel starts.
   static bool attempted = false;
@@ -59,8 +48,7 @@ bool Ready() noexcept {
   if (!kMetalio4Board.Found()) {
     return false;
   }
-  // The controller answers on the wire that carries data to it, so the bus
-  // has no wire for data in.
+  // The controller answers on the wire that carries data to it.
   spi_bus_config_t bus = {};
   bus.mosi_io_num = kPinDataOut;
   bus.miso_io_num = -1;
@@ -69,26 +57,26 @@ bool Ready() noexcept {
   bus.quadhd_io_num = -1;
   bus.max_transfer_sz = static_cast<int>(kMostTransferBytes);
   ready = spi_bus_initialize(kHost, &bus, SPI_DMA_CH_AUTO) == ESP_OK;
-  // The panel's controller has power and is still listening while the chip
-  // sleeps lightly. The panel's driver keeps the lines that it drives.
+  // The controller still has power and reads its lines while the chip sleeps
+  // lightly, so none of them may float. SpiPanelLink keeps the others.
   KeepPinThroughSleep(kPinClock);
   KeepPinThroughSleep(kPinDataOut);
   return ready;
 }
 
-// The controller's display options (command 37h) as the maker's firmware
-// sends them: the bit set in the sixth byte makes the controller swap the
-// roles of its two memories after every fast refresh ("RAM ping-pong" in its
-// datasheet), as the X4's panel is set to do by itself.
+// The controller's display options (command 37h), as the maker's firmware sends
+// them. The bit in the sixth byte makes the controller swap the roles of its
+// two memories after every fast refresh ("RAM ping-pong" in its datasheet). The
+// X4's panel has this option stored.
 constexpr std::array<std::uint8_t, 10> kDisplayOptions = {0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00};
 
-// The waveform of a full refresh, which is the maker's table for a full
-// update (main/display/LUT/epd_lut_fastupdate.h in its firmware). It drives
-// every pixel to the opposite of its new value for 20 frames and then to its
-// new value for 20, at 50 frames a second, whatever the pixel showed before.
+// The waveform of a full refresh: the maker's table for a full update
+// (main/display/LUT/epd_lut_fastupdate.h in its firmware). It drives every
+// pixel to the opposite of its new color for 20 frames, and then to its new
+// color for 20, at 50 frames a second. It does not depend on the old image.
 constexpr std::array<std::uint8_t, 105> kFullTable = {
-    // The voltage for each phase: the first and third groups end at black,
-    // the second and fourth at white; the last is the common electrode's.
+    // The voltage for each phase. The first and third groups end at black, and
+    // the second and fourth at white. The last is the common electrode's.
     0x90,
     0x00,
     0x00,
@@ -139,8 +127,8 @@ constexpr std::array<std::uint8_t, 105> kFullTable = {
     0x00,
     0x00,
     0x00,  //
-    // How long each phase lasts, ten groups of four phases and a repeat
-    // count.
+    // The number of frames of each phase, in ten groups of four phases and a
+    // repeat count.
     0x14,
     0x14,
     0x00,
@@ -199,25 +187,24 @@ constexpr std::array<std::uint8_t, 105> kFullTable = {
     0x22,  //
 };
 
-// How many frames a fast refresh drives a pixel that changes, at 50 frames a
-// second: as many as the maker's table for a partial update drives one
+// The number of frames, at 50 a second, for which a fast refresh drives a pixel
+// that changes. The maker's table for a partial update uses the same number
 // (main/display/LUT/epd_lut_partial.h in its firmware).
 constexpr std::uint8_t kFastFrames = 13;
-// For how many of them, the last, it drives a pixel that stays black, toward
-// black at the full voltage. Such a pixel may be one that the gray pass
-// after the last picture moved toward white, for 70 ms at the most at the
-// same voltage (kLightGrayFrames): the planes hold a gray pixel as black
-// (hw/include/hw/plane_panel.h), and a pixel that is not driven back stays
-// gray inside a letter of the next page. Four frames are 80 ms.
+// The number of those frames, at the end, for which a fast refresh drives a
+// pixel that stays black toward black, at the full voltage. Such a pixel may be
+// a gray of the previous page, because the planes hold a gray pixel as black
+// (hw/plane_panel.h). Without these frames, it would stay gray inside a letter
+// of the next page. The gray pass drove it toward white for at most 70 ms at
+// the same voltage (kLightGrayFrames), and four frames are 80 ms.
 constexpr std::uint8_t kFastBlackFrames = 4;
 
-// The waveform of a fast refresh. A pixel that changes is driven toward its
-// new value for kFastFrames frames, in two phases. A pixel that stays black
-// is driven toward black during the second phase, and a pixel that stays
-// white is not driven. The maker's table drives a pixel that stays black for
-// 4 frames after the others, at the lower of the two positive voltages. Seen
-// on a device, pages shown with that table had light spots in their letters,
-// and pages shown with this one have none.
+// The waveform of a fast refresh. It drives a pixel that changes toward its new
+// color in both phases, and a pixel that stays black toward black in the second
+// phase. It does not drive a pixel that stays white. The maker's table drives a
+// pixel that stays black for 4 frames after the others, at the lower of the two
+// positive voltages. On a device, the maker's table left light spots in
+// letters, and this table does not.
 constexpr std::array<std::uint8_t, 105> kFastTable = {
     // The voltage for each phase: black staying black, black to white, white
     // to black, white staying white, and the common electrode.
@@ -271,8 +258,8 @@ constexpr std::array<std::uint8_t, 105> kFastTable = {
     0x00,
     0x00,
     0x00,  //
-    // How long each phase lasts, ten groups of four phases and a repeat
-    // count.
+    // The number of frames of each phase, in ten groups of four phases and a
+    // repeat count.
     kFastFrames - kFastBlackFrames,
     kFastBlackFrames,
     0x00,
@@ -331,21 +318,21 @@ constexpr std::array<std::uint8_t, 105> kFastTable = {
     0x22,  //
 };
 
-// How many frames of 5 ms the gray pass drives a black pixel toward white, to
-// make it dark gray and to make it light gray. They were chosen from a
-// photograph of patches driven for 9 to 62 such frames, to match the grays of
-// the E-Ink 4 Plus (docs/metalio4.md, The grays).
+// The numbers of frames, of 5 ms each, for which the gray pass drives a black
+// pixel toward white. They come from a photograph of patches, and match the
+// grays of the E-Ink 4 Plus (docs/metalio4.md, The grays).
 constexpr std::uint8_t kDarkGrayFrames = 8;
 constexpr std::uint8_t kLightGrayFrames = 14;
 
 // The waveform of the gray pass (PlaneController::StartGrayRefresh()), in two
-// phases at 200 frames a second. Both grays are driven toward white in the
-// first, and light gray alone in the second. A pixel that neither plane
-// marks is not driven.
+// phases at 200 frames a second. The first phase drives both grays toward
+// white, and the second only light gray. The pass does not drive a pixel that
+// neither plane marks.
 constexpr std::array<std::uint8_t, 105> kGrayTable = {
-    // The voltage for each phase: neither plane marked; the new plane alone
-    // (not used by the gray pass); the old plane alone, for light gray; both,
-    // for dark gray; and the common electrode.
+    // The voltage for each phase. The groups are for a pixel marked in neither
+    // plane, in the new plane alone (which the gray pass does not use), in the
+    // old plane alone (light gray), and in both (dark gray). The last is the
+    // common electrode's.
     0x00,
     0x00,
     0x00,
@@ -396,8 +383,8 @@ constexpr std::array<std::uint8_t, 105> kGrayTable = {
     0x00,
     0x00,
     0x00,  //
-    // How long each phase lasts, ten groups of four phases and a repeat
-    // count.
+    // The number of frames of each phase, in ten groups of four phases and a
+    // repeat count.
     kDarkGrayFrames,
     kLightGrayFrames - kDarkGrayFrames,
     0x00,
@@ -456,10 +443,9 @@ constexpr std::array<std::uint8_t, 105> kGrayTable = {
     0x88,  //
 };
 
-// The border follows the common electrode (80h) during a refresh with a
-// waveform that the driver sends, as the maker's firmware sets it for a
-// partial update: following the waveform would drive it like a pixel of one
-// kind.
+// Makes the border follow the common electrode, as the maker's firmware does for
+// a partial update. If the border followed the waveform, the refresh would
+// drive it like a pixel.
 constexpr int kBorderAtVcom = 0x80;
 
 constexpr Ssd1677Waveform kFull = {
@@ -485,21 +471,21 @@ constexpr Ssd1677Panel kPanel = {
                .dataNotCommand = GPIO_NUM_13,
                .reset = GPIO_NUM_18,
                .busy = GPIO_NUM_9,
-               // The fastest that the controller takes what is written to it, by
-               // its datasheet, and twice the rate of the maker's firmware.
+               // The fastest rate for writing in the controller's datasheet.
                .clockHz = 20'000'000,
                .mostTransferBytes = kMostTransferBytes},
     .ready = &Ready,
-    // A bump of the power key must not change what the panel shows.
+    // Switches the device off if a bump of the power key started it, before the
+    // panel changes (esp32/start_press.h).
     .beforeRefresh = []() noexcept { Metalio4StartPress().Confirm(Metalio4PowerPort()); },
     .size = {.width = 800, .height = 480},
-    // The panel's rows run across the device, turned a quarter-turn
-    // counterclockwise from the way a book is read on it, as the X4's do.
+    // The panel's rows are turned a quarter-turn counterclockwise from the
+    // reading orientation, as the X4's are.
     .turn = core::PanelTurn::kClockwise,
     .planesKept = PlaneKeeping::kSwapping,
     .boosterSoftStart = {0xAE, 0xC7, 0xC3, 0xC0, 0x80},
     .displayOptions = kDisplayOptions,
-    // Not used: every refresh uses a waveform that states its own.
+    // Not used, because every refresh has a waveform from this file.
     .border = 0x01,
     .halfTemperature = 0,
     .deepSleepMode = 0x01,

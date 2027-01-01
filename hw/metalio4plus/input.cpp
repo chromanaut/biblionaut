@@ -21,45 +21,20 @@
 #include "metalio4plus/touch.h"
 #include "parts/point_touch.h"
 
-// The E-Ink 4 Plus's input: its keys and its touch panel.
+// The E-Ink 4 Plus's input: its keys, its touch panel, and the vibration motor
+// that buzzes at a touch. docs/metalio4plus.md describes them (The keys and the
+// touch panel, and The vibration motor).
 //
-// The keys: the two volume keys turn the page, the upper one back (Up) and
-// the lower one forward (Down). The power key is Power. These three keys
-// read low on the expander's port 1 (metalio4plus/board.h). The separate
-// BOOT key (GPIO61) opens the book menu on a short press and toggles the
-// light on a hold, just like the T5 face button.
+// A timer reads the keys and the touch panel every few milliseconds
+// (esp32/polled_input.h), and queues events. The timer does not wake the chip
+// from light sleep. While the chip sleeps, the timer runs only once each time
+// the application's loop wakes the chip, every 30 ms (esp32/loop.cpp). A key
+// that is down or changing, a finger on the glass, and a buzz keep the chip
+// awake, so the next readings come at the timer's usual rate.
 //
-// The touch panel, an FT6336U, reports in the page's reading orientation,
-// as the maker's firmware reads it: x runs across the page to 684 and y down
-// it to 1216, with the board held with the keys drawn on the glass below
-// the page. As on the T5 and PaperS3, the screen receives the finger's
-// landing, moves and lift. The keys below the page come as points
-// at y 1600, at x 100 (Home), 200 (Previous) and 300 (Next), as the maker's
-// firmware reads them: Home is Back, Previous is Up and Next is Down. A
-// finger on a drawn key holds that key until it lifts.
-//
-// A timer reads the keys and the touch panel every few milliseconds, as on
-// every board (esp32/polled_input.h), and queues what the readings show as
-// events. If the touch controller does not answer as the input starts, the
-// timer looks for it until it does (hw/look_again.h). That is usual after a
-// wake from the battery's sleep, which resets the controller just before the
-// chip restarts (metalio4plus/touch_sleep.h).
-//
-// That timer does not wake a chip that sleeps lightly while the application is
-// idle. It then reads everything once each time something else wakes the chip,
-// which the application's loop does every 30 ms (esp32/loop.cpp). A key that
-// is down or changing, a finger on the glass and a buzz keep the chip awake,
-// so that the readings after them come at the timer's rate.
-//
-// The panel is ignored until the application takes touches, and a finger has
-// lifted only once a few readings in a row show none (hw/touch_contact.h).
-//
-// A finger landing on the page or a drawn key buzzes the motor, as the maker's
-// firmware buzzes it when a finger lands on a control. The buzz begins at
-// the reading that first sees the finger, before the press is debounced, and
-// ends at the first reading after kTouchBuzzUs (hw/motor_pulse.h). The
-// application turns it off and on (SystemHaptics()). The keys on the case
-// give the finger something to feel, so they do not buzz the motor.
+// The motor buzzes when a finger lands on the page or on a drawn key, at the
+// first reading that finds the finger, before the press is debounced. The side
+// keys do not start a buzz, because the reader feels them move.
 
 namespace bn::hw {
 
@@ -67,18 +42,17 @@ namespace {
 
 constexpr gpio_num_t kPinBoot = GPIO_NUM_61;
 
-// The touch panel: FocalTech's FT6336U, whose chip ID (0x64) is in register
-// 0xA3 (parts/point_touch.h reads its report).
+// The touch controller, an FT6336U, and the register of its chip ID.
 constexpr std::uint8_t kTouchAddress = 0x38;
 constexpr std::uint8_t kTouchChipId = 0xA3;
 constexpr std::uint8_t kFt6336uId = 0x64;
 
-// How long a buzz drives the motor, at the least. The maker's firmware drives
-// it with 50 Hz pulses for 35 ms at its weakest setting, its default, which
-// is on for 14 ms of every 20: on for 28 ms in all. The board's expander has
-// no pulses of its own to give, so this firmware drives it for those 28 ms
-// at once. The buzz ends at the first reading after them, so it lasts 28 to
-// 33 ms.
+// The shortest time for which a buzz drives the motor. The maker's firmware
+// drives it with 50 Hz pulses for 35 ms at its weakest setting, the default,
+// which are on for 14 ms of every 20, and so for 28 ms in all. The expander
+// cannot generate pulses, so this firmware drives the motor for those 28 ms
+// without a pause. The buzz ends at the first reading after that, at most 5 ms
+// later.
 constexpr std::uint64_t kTouchBuzzUs = 28'000;
 
 class Metalio4PlusInput final : public PolledInput {
@@ -94,35 +68,34 @@ class Metalio4PlusInput final : public PolledInput {
     gpio_config_t boot = {};
     boot.pin_bit_mask = 1ULL << unsigned{std::to_underlying(kPinBoot)};
     boot.mode = GPIO_MODE_INPUT;
-    // The board has no pull-up of its own on BOOT: without the chip's, the
-    // pin floats, and reads low within a second (seen on the device).
+    // The board has no pull-up on BOOT. Without the chip's, the pin floats and
+    // reads low within a second, as seen on a device.
     boot.pull_up_en = GPIO_PULLUP_ENABLE;
     (void)gpio_config(&boot);
-    // Light sleep must not switch the pull-up off: a reading just after the
-    // chip wakes could then find the key down.
+    // Keep the pull-up on in light sleep. Otherwise a reading just after the
+    // chip wakes could find the key down.
     KeepPullUpThroughSleep(kPinBoot);
-    // The expander keeps its outputs across a restart. If the board's
-    // startup writes failed, the timer must keep trying to stop the motor.
+    // The expander keeps its outputs across a restart. If the board failed to
+    // stop the motor as it started, the timer must keep trying.
     buzz_.Stop(SetMetalio4PlusMotor);
     FindTouch(bus);
     return StartReading("input");
   }
 
-  // The buzz of a touch. The timer's task drives the motor through it, and
-  // the application's task turns it on and off (Buzz).
+  // The buzz of a touch. The timer's task drives the motor through it, and the
+  // application's task switches the buzz on and off.
   MotorPulse& TouchBuzz() noexcept { return buzz_; }
 
-  // StopMetalio4PlusInput(). Once the timer has stopped, the motor belongs to
-  // the task that calls this.
+  // Does the work of StopMetalio4PlusInput(). Once the timer has stopped, only
+  // the task that calls this drives the motor.
   void Stop() noexcept {
     StopReading();
     buzz_.Stop(SetMetalio4PlusMotor);
   }
 
  private:
-  // Looks for the touch controller, which has been found once it returns its
-  // chip ID. Logs the first look that misses it, and the one that then finds
-  // it.
+  // Looks for the touch controller, and sets touchFound_ if the controller
+  // returns its chip ID. Logs the first failure and the later success.
   void FindTouch(i2c_master_bus_handle_t bus) noexcept {
     std::uint8_t id = 0;
     touchFound_ = touch_.Start(bus, kTouchAddress) && touch_.ReadRegister(kTouchChipId, &id, 1) && id == kFt6336uId;
@@ -137,9 +110,10 @@ class Metalio4PlusInput final : public PolledInput {
 
   void ReadTouchPanel(std::uint64_t now) noexcept {
     if (!touchFound_) {
-      // Nothing says what is on the glass, so the gate takes it that a finger
-      // is. A hand that rests there as the controller first answers then stays
-      // unseen until it lifts, also when the application already takes touches.
+      // The input cannot tell what is on the glass, so it reports a finger to
+      // the gate. If a hand is on the glass when the controller first answers,
+      // the gate therefore ignores the hand until it lifts, even if the
+      // application already accepts touches.
       (void)Gate().Takes(true);
       if (look_.Due(now)) {
         FindTouch(kMetalio4PlusBoard.Bus());
@@ -191,7 +165,8 @@ class Metalio4PlusInput final : public PolledInput {
       reading |= core::ButtonBit(*key);
     }
     SampleButtons(reading, now);
-    // A buzz would otherwise run on until the chip next wakes.
+    // Without the hold, the chip could sleep during a buzz, and the motor would
+    // run until the chip next wakes.
     if (contact_.Following() || menuKey_.Following() || buzz_.Running() || !Sampler().Settled() ||
         Sampler().Down() != 0) {
       watching_.Hold();
@@ -200,14 +175,14 @@ class Metalio4PlusInput final : public PolledInput {
     }
   }
 
-  // The touch panel. Start() looks for it before the timer starts, and from
-  // then on only the timer's task looks for it and reads it.
+  // Start() looks for the touch panel before the timer starts. After that, only
+  // the timer's task looks for it and reads it.
   PointTouch touch_;
   LookAgain look_;
   bool touchFound_ = false;
-  bool touchMissed_ = false;  // A look has not found it.
-  // The board starts the light, if it has one, before anything makes the input
-  // (BringUpBoard()).
+  bool touchMissed_ = false;  // Whether a look has failed.
+  // BringUpBoard() starts the light, if the device has one, before anything
+  // creates the input.
   DebouncedMenuKey menuKey_{Metalio4PlusLight() != nullptr};
   TouchContact contact_{Gate()};
   DrawnKeyTouch finger_{kMetalio4PlusTouch};

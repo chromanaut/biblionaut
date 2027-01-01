@@ -31,8 +31,8 @@ class Port final : public Lm3630a::Port {
         !Enable(false)) {
       return false;
     }
-    // The LM3630A keeps the light as it is while the chip sleeps lightly, for
-    // as long as this line stays high.
+    // While this line is high, the LM3630A keeps the light on, so the light
+    // stays on through light sleep.
     KeepPinThroughSleep(kEnable);
     i2c_device_config_t config{};
     config.device_address = Lm3630a::kAddress;
@@ -102,8 +102,9 @@ class Light final : public core::Light {
   }
 
  private:
-  // A fault cuts power even when the light was already on. Report off in
-  // that case and keep the last setting that actually worked.
+  // Sets the light. After a fault, the driver has cut the light's power, so
+  // Level() returns 0, and Toggle() restores the last level that worked. The
+  // caller holds the mutex.
   void Apply(std::uint16_t value) noexcept {
     if (parked_) {
       return;
@@ -127,7 +128,7 @@ class Light final : public core::Light {
 };
 
 Light light;
-bool present = false;  // Written once at startup before the reader starts.
+bool present = false;  // Written once, at startup, before other tasks read it.
 
 }  // namespace
 

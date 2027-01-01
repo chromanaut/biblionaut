@@ -9,20 +9,16 @@
 #include "metalio4plus/board.h"
 
 // The E-Ink 4 Plus's card is wired for the S31's SDMMC host, with four data
-// lines: CLK on GPIO24, CMD on 25, and D0 to D3 on 20 to 23, as the maker's
-// firmware has them. These pins are ordinary GPIOs until ESP-IDF's SDMMC
-// driver gives them to that host, which this firmware never asks it to do.
-// So the firmware drives the card in SPI mode on the same wires, as the
-// storage code drives every board's card (esp32/sd_storage.cpp): CLK is the
-// clock, CMD carries data to the card, D0 carries data from it, and D3
-// selects it. SPI mode does not use D1 and D2.
+// lines. These pins are ordinary GPIOs unless ESP-IDF's SDMMC driver assigns
+// them to that host. This firmware does not use the host, and drives the card
+// in SPI mode, as on every board (esp32/sd_storage.cpp). SPI mode does not use
+// D1 and D2.
 //
-// The maker's firmware turns on the chip's pull-ups on all six lines, so the
-// board may have none of its own. This code turns them on for the lines
-// that nothing drives: D0, which the card drives only while it is selected,
-// and D1 and D2, which a card should not find floating. D3 needs none: the
-// storage code's driver drives it while it uses the card, and the storage
-// code drives it high whenever the driver lets it go.
+// The maker's firmware enables the chip's pull-ups on all six lines, so the
+// board may have none. This code enables them on the lines that nothing drives:
+// D0, which the card drives only while it is selected, and D1 and D2, which
+// should not float at the card. D3 needs none, because the storage code always
+// drives it.
 
 namespace bn::hw {
 
@@ -53,18 +49,19 @@ void HoldMetalio4PlusCardLow() noexcept {
 }
 
 bool StartCardBus(CardBus& bus) noexcept {
-  // On another board these pins serve other purposes.
+  // On another board, these pins serve other purposes.
   if (!kMetalio4PlusBoard.Found()) {
     return false;
   }
   const bool first = !cardBus.Ready();
   if (first) {
-    // The maker's firmware holds the card's lines low while the board
+    // This firmware and the maker's hold the card's lines low while the board
     // sleeps, and on the S31 a hold outlasts a restart of the processor.
     for (const gpio_num_t pin : kCardPins) {
       gpio_hold_dis(pin);
     }
-    // Pulled up, and neither driven nor read.
+    // gpio_reset_pin() enables the pull-up, and leaves the pin neither driven
+    // nor read.
     gpio_reset_pin(kPinData1);
     gpio_reset_pin(kPinData2);
   }
@@ -73,8 +70,8 @@ bool StartCardBus(CardBus& bus) noexcept {
   }
   if (first) {
     gpio_pullup_en(kPinDataIn);
-    // Light sleep must not let any of the card's lines float, those that the
-    // processor does not drive included.
+    // The lines that the processor does not drive must not float in light
+    // sleep.
     for (const gpio_num_t pin : {kPinDataIn, kPinData1, kPinData2}) {
       KeepPullUpThroughSleep(pin);
     }

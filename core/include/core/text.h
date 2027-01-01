@@ -13,9 +13,8 @@
 // text beyond ASCII whole. Those that take a part of a text count bytes, so
 // they can split such a character.
 //
-// Two functions that much of the code calls are defined in text.cpp, because
-// the compiler would copy their loops into nearly every caller:
-// SameBytesButForCase and TrimAsciiSpace.
+// text.cpp defines the functions that loop, so that the compiler does not copy
+// each loop into its callers.
 
 namespace bn::core {
 
@@ -68,6 +67,11 @@ constexpr bool IsXmlSpace(char ch) noexcept { return ch == ' ' || ch == '\t' || 
 
 // `text` without the ASCII white space at either end.
 std::string_view TrimAsciiSpace(std::string_view text) noexcept;
+
+// Returns the 64-bit FNV-1a hash of `text`. `anyCase` hashes ASCII capitals as
+// lowercase letters. Files on the card store values derived from this hash. If
+// you change the algorithm, raise the versions of those files.
+std::uint64_t TextHash(std::string_view text, bool anyCase = false) noexcept;
 
 // The bytes of `text` from `from` up to `end`, which the caller has checked
 // lie inside it: unlike substr(), it cannot throw.

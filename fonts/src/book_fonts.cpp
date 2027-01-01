@@ -11,6 +11,7 @@
 
 #include "core/block_file.h"
 #include "core/endian.h"
+#include "core/text.h"
 #include "core/utf8.h"
 #include "fonts/cjk_face.h"
 #include "fonts/embedded_face.h"
@@ -318,10 +319,7 @@ layout::ShapedWord BookFonts::Shape(std::string_view text, std::uint32_t family,
   if (interface_) {
     id.style = 0x80U;
   }
-  std::uint32_t key = family ^ (std::uint32_t{pixels} << 16U) ^ id.style;
-  for (const char ch : text) {
-    key = (key ^ static_cast<std::uint8_t>(ch)) * 16777619U;
-  }
+  const auto key = static_cast<std::uint32_t>(core::TextHash(text)) ^ family ^ pixels ^ id.style;
   auto& cached = widths_[key % widths_.size()];
   if (!draw && cached.bytes == text.size() && cached.family == family && cached.style == id.style &&
       cached.size == pixels && std::string_view(cached.text.data(), cached.bytes) == text) {

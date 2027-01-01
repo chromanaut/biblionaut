@@ -30,9 +30,9 @@ struct PictureSize {
 // was made from, and the size and the panel's levels it was made at. Two
 // keys are equal only if every field is.
 struct PictureKey {
-  std::uint64_t source = 0;          // The path of the file it was made from (PathHash()),
-  std::uint32_t sourceSize = 0;      // its size,
-  std::uint32_t sourceModified = 0;  // and its last-modified time (core::FileInfo::modified).
+  std::uint64_t source = 0;          // Identifies the source file, for example by core::TextHash() of its path.
+  std::uint32_t sourceSize = 0;      // The source file's size in bytes.
+  std::uint32_t sourceModified = 0;  // The source file's last-modified time (core::FileInfo::modified).
   std::uint16_t width = 0;           // Width in pixels, as stored,
   std::uint16_t height = 0;          // and height in rows.
   std::uint16_t levels = 0;          // The panel's levels: from 2 to 256.
@@ -47,9 +47,6 @@ struct PictureKey {
   std::uint16_t list = 0;
 
   bool operator==(const PictureKey& other) const noexcept = default;
-
-  // Hashes a path into a number for `source`: 64-bit FNV-1a.
-  static std::uint64_t PathHash(std::string_view path) noexcept;
 };
 
 // The result of a call to the cache.

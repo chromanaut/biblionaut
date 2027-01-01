@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "core/checksum.h"
+#include "core/text.h"
 #include "draw/picture_cache.h"
 #include "fuzz_support.h"
 #include "storage_fakes.h"
@@ -373,7 +374,7 @@ bool Store(PictureCache& cache, const PictureKey& key, const Bytes& rows, std::s
 void CheckStoringAnother(bn::test::FakeStorage& storage, PictureCache& cache, const PictureKey& key, const Bytes& file,
                          std::size_t rowsAtATime, bool resuming) {
   PictureKey another = key;
-  another.source = PictureKey::PathHash("/drawings/another.svg");
+  another.source = bn::core::TextHash("/drawings/another.svg");
   another.list = static_cast<std::uint16_t>((key.list + 1U) % kLists);
   for (std::size_t at = 0; at + kSector <= file.size(); at += kSector) {
     if (Get64(file, at + 16) == another.source) {
@@ -450,7 +451,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t rowsAtATime = 1 + more;
   const bool resuming = (choices & 128U) != 0;
 
-  PictureKey key = {.source = PictureKey::PathHash("/drawings/a.svg"),
+  PictureKey key = {.source = bn::core::TextHash("/drawings/a.svg"),
                     .sourceSize = 100,
                     .sourceModified = 1,
                     .width = 20,

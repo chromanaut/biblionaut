@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/checksum.h"
+#include "core/text.h"
 #include "storage_fakes.h"
 
 namespace {
@@ -31,7 +32,7 @@ constexpr std::size_t kSector = PictureCache::kSectorBytes;
 constexpr std::uint32_t kFirst = 2 * kSector;
 
 PictureKey Key() {
-  return {.source = PictureKey::PathHash("/drawings/a.svg"),
+  return {.source = bn::core::TextHash("/drawings/a.svg"),
           .sourceSize = 1234,
           .sourceModified = 56,
           .width = 13,
@@ -262,7 +263,7 @@ TEST(PictureCache, ReturnsNoPictureForAKeyThatDiffersInAnyPart) {
   PictureCache& cache = made.cache;
   Keep(cache, Key(), RowsFor(Key()));
   std::vector<PictureKey> others(8, Key());
-  others[0].source = PictureKey::PathHash("/drawings/b.svg");
+  others[0].source = bn::core::TextHash("/drawings/b.svg");
   others[1].sourceSize = 1235;
   others[2].sourceModified = 57;
   others[3].width = 14;
@@ -1097,7 +1098,7 @@ TEST(PictureCache, ResumesAReadWhereItStoodAfterReadingAnotherPicture) {
   one.width = 100;
   one.height = 90;
   PictureKey two = one;
-  two.source = PictureKey::PathHash("/drawings/b.svg");
+  two.source = bn::core::TextHash("/drawings/b.svg");
   const std::size_t rowBytes = PictureCache::RowBytesFor(one);
   ASSERT_EQ(rowBytes, 13U);
   const Bytes oneRows = RowsFor(one, 1);

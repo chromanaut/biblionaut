@@ -43,8 +43,8 @@ MISTAKES_SHEET = (b"\xef\xbb\xbf<!--\n} p { margin-top: 1em margin-bottom: 2em; 
                   b"-->\n.end { font: bold 2em; font: caption; font: italic 700 x-large/normal a , \"B  c\" ")
 
 
-# Attribute conditions of every form in a selector, and the element
-# directly after another; then brackets that hold no valid condition.
+# Every form of attribute condition, and an element directly after another. Then
+# brackets that hold no valid condition.
 ATTRIBUTES_SHEET = rb"""@namespace epub "http://www.idpf.org/2007/ops";
 h2 + p, h1+p.first, div > h2 + p i { text-indent: 0 }
 section[epub|type~="chapter"] > p, [hidden], a[href^='#'], td[colspan="2"] p, li[class] + li { margin: 0 }
@@ -63,16 +63,15 @@ p:, q::, li:lang("\)") { margin: 0 }
 """
 
 
-# Values that are cut short: by the end of the brackets' text after a
-# backslash, by the end of the line, and with something after them.
+# Attribute values that are cut short: by the end of the brackets' text after a
+# backslash, and by the end of the line. Some have text after them.
 CUT_SHORT_SHEET = (b'[a=b i i], [a="b\\ \n{ margin: 0 }\n[a="b\n{ margin: 0 }\n[a=b, c { margin: 0 }\n'
                    b'[a="b\\\n c"], [a=\'b { margin: 0 }\n.end { float: left }\n')
 
 
-# Font families of every kind: named by a keyword, by a known name however
-# it is written, by a short known name that counts only as a whole word,
-# and by nothing; and names that contain a known name but must not match
-# it.
+# Every kind of font family: named by a keyword, by a known name in any
+# spelling, by a short known name that counts only as a whole word, and by
+# nothing known. Also names that contain a known name but must not match it.
 FAMILIES_SHEET = rb"""body { font-family: "AGaramondPro-Italic-0855", Georgia, serif }
 h1 { font-family: 'Trade Gothic LT Std', Arial-R, sans-serif; font: italic bold 1.5em/1.2 "Helvetica Neue", Arial }
 pre, code { font-family: "Letter Gothic", Ubuntu Mono, "Courier New", monospace }
@@ -86,8 +85,8 @@ pre, code { font-family: "Letter Gothic", Ubuntu Mono, "Courier New", monospace 
 """
 
 
-# A list item's marker, set by its own property and by the shorthand that
-# sets three things at once; and values that the CSS reader ignores.
+# The marker of a list item, set by its own property and by the shorthand that
+# sets three properties. Also values that the CSS reader ignores.
 LISTS_SHEET = rb"""ol.toc, nav ol { list-style-type: none } ul { list-style-type: square }
 ol.a { list-style-type: lower-alpha } ol.b { list-style-type: UPPER-LATIN } ol.i { list-style-type: lower-roman }
 ol.z { list-style-type: decimal-leading-zero; list-style-type: lower-greek }
@@ -98,8 +97,8 @@ li { list-style: inherit !important; list-style-position: inside; list-style-ima
 """
 
 
-# The borders along a box's top and bottom, set by every property and
-# shorthand that sets them; and values that the CSS reader ignores.
+# The borders along the top and the bottom of a box, set by every property and
+# shorthand that sets them. Also values that the CSS reader ignores.
 BORDERS_SHEET = rb"""hr { border: none; border-top: 1px solid #000; width: 25%; margin: 1.5em auto }
 hr.space { border: 0; height: 2em } hr.thin { border-style: inset none; border-width: thin 0 thick }
 p.box { border: thick double RGB(0, 0, 0); border-bottom: medium dashed currentColor }

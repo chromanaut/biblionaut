@@ -1,4 +1,8 @@
-"""A size, eight glyphs and a kerning table for the paragraph trial."""
+"""The seeds of the fuzz target kerning_table
+(tests/fuzz/kerning_table_fuzz.cpp).
+
+Its input: a byte that selects a size, eight glyphs, then a kerning image.
+"""
 
 import struct
 import zlib

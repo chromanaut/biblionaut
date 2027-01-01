@@ -2,40 +2,46 @@
 //
 // The input:
 //
-//   byte 0          bit 0: the target reads the file as a JPEG, or else as
-//                   a PNG, unless byte 5 makes it a GIF
-//                   bits 1 to 3: the levels, 2, 3, 4, 5, 8, 16, 255 or 256
-//                   bits 4 to 7: the most bytes the source returns in each
-//                   call: one more than this, or all that is requested if 15
-//   bytes 1 and 2   the width of the picture to make, and bytes 3 and 4 its
-//                   height: each a 16-bit number, low byte first, with 0
-//                   kept as 0 and anything else brought into 1 to 96
-//   byte 5          the room for the file's rows as the picture maker reads
-//                   them, chosen by its low two bits: 16 KB, 4 KB, 512
-//                   bytes or none; bit 2: the target reads the file as a
-//                   GIF; and bit 3: the picture maker makes the picture from
-//                   a file that it reads at any place, not from a source.
-//                   Bit 4 enables cooperative dithering jobs.
-//   the rest        the file
+//   byte 0         bit 0: the target reads the file as a JPEG if the bit is
+//                  set, and otherwise as a PNG. Bit 2 of byte 5 overrides this
+//                  bits 1 to 3: the number of gray levels: 2, 3, 4, 5, 8, 16,
+//                  255, or 256
+//                  bits 4 to 7: the most bytes that the source returns in each
+//                  call: this number plus one, or no limit for 15
+//   bytes 1 and 2  the width of the picture to make, low byte first. Side()
+//                  keeps 0, and maps any other value to a side from 1 to
+//                  kWidest
+//   bytes 3 and 4  its height, in the same way
+//   byte 5         bits 0 and 1: the room for the file's rows: 16 KB, 4 KB, 512
+//                  bytes, or none
+//                  bit 2: the target reads the file as a GIF
+//                  bit 3: the maker reads the file from a ByteStore, not from a
+//                  source
+//                  bit 4: the maker dithers a picture of at least 8,192 pixels
+//                  in jobs (core::CooperativeJobs)
+//   the rest       the file
 //
-// The file stands for a book's file, and the size for what layout requests.
-// What must hold, whatever they are:
+// The target checks that:
 //
 //   - reading the header ends, and a known header describes a picture of
 //     nonzero width and height;
-//   - the picture maker rejects a picture that it cannot make, and returns
-//     no row for it;
-//   - a step reads no more from its source than MostInputPerStep(), or
-//     from its file than MostFilePerStep(), and produces at most one row;
-//   - the picture maker wants a file only for a progressive JPEG;
-//   - the rows arrive in order, each as wide as the picture being made and
-//     no more of them than it is high, and each pixel is the gray of one of
-//     the levels;
-//   - a finished picture has every row, and its status is ok;
-//   - a GIF whose first image has more pixels for the GIF reader to decode
-//     than PictureMaker::kMostPixels produces no row;
-//   - neither does a picture whose header specifies more pixels than that, or
-//     more rows than PictureMaker::kMostRows: the maker begins none.
+//   - the maker refuses a picture that it cannot make, and outputs no row of
+//     it. It refuses a JPEG for lack of room only if the rows do not fit at an
+//     eighth;
+//   - a step reads at most MostInputPerStep() bytes from its source or
+//     MostFilePerStep() bytes from its file, and outputs at most one row;
+//   - WantsFile() returns true only for a JPEG;
+//   - the rows arrive in order, each as wide as the picture, and never more of
+//     them than its height;
+//   - the rows have no more different grays than the picture has levels;
+//   - a finished picture has every row and the status kOk, and an unfinished
+//     one has another status;
+//   - the maker begins no picture whose header specifies more than
+//     PictureMaker::kMostPixels pixels or PictureMaker::kMostRows rows;
+//   - the maker outputs no row of a GIF whose first image has more than
+//     PictureMaker::kMostPixels pixels to decode.
+//
+// kMostSteps, kMostPixels, and kMostImagePixels limit the work for each input.
 
 #include <algorithm>
 #include <cstddef>
@@ -63,21 +69,20 @@ using bn::draw::PictureMaker;
 using bn::draw::PictureMakeStatus;
 
 constexpr std::uint32_t kWidest = 96;
-// The most steps of making a picture that the target takes: a file of a few
-// KB can claim a picture of millions of rows, which its decoder works
-// through quickly, but not in the milliseconds that an input has.
+// The most steps that the target runs to make a picture. A file of a few KB can
+// declare millions of rows, which take longer than the few milliseconds that an
+// input may take.
 constexpr std::size_t kMostSteps = 200000;
-// And the most pixels that the steps of making it may process, each step
-// counted as a row as wide as the picture read or the picture made,
-// whichever is wider: a GIF of a few hundred bytes can claim a screen
-// thousands of pixels wide and tens of thousands high, and the GIF reader
-// returns every row of it, white around the image, without reading any
-// input.
+// The most pixels that those steps may process. The target counts each step as
+// a row as wide as the file's picture or the picture made, whichever is wider.
+// A GIF of a few hundred bytes can declare a screen thousands of pixels wide
+// and tens of thousands high, and the GIF reader outputs every white row around
+// the image without reading any input.
 constexpr std::size_t kMostPixels = 4000000;
-// A GIF's image can also be far wider than its screen, and the GIF reader
-// decodes all of each of its rows, which costs far more for a pixel than a
-// white row does. For an image of more pixels to decode than this, the target
-// takes no more steps than the GIF reader needs to decode this many.
+// A GIF's image can also be far wider than its screen. The GIF reader decodes
+// all of each of the image's rows, and a decoded pixel costs far more than a
+// white one. If an image has more pixels than this, the target runs only as
+// many steps as the GIF reader needs to decode this many.
 constexpr std::size_t kMostImagePixels = 500000;
 
 std::uint32_t Side(std::uint32_t number) { return number == 0 ? 0 : 1 + (number % kWidest); }
@@ -102,10 +107,10 @@ class Rows final : public bn::draw::RowSink {
   std::set<std::uint8_t> grays;
 };
 
-// The pixels that the GIF reader decodes for the first image of `file`. A
-// reader of the target's own reads the file as far as the image's descriptor,
-// which takes few steps: each step before the descriptor reads some of the
-// file.
+// Returns the pixels that the GIF reader decodes for the first image of `file`.
+// It reads the file with a separate reader, only as far as the image's
+// descriptor. That takes few steps, because each step before the descriptor
+// reads some of the file.
 std::uint64_t GifImagePixels(std::span<const std::uint8_t> file) {
   class NoRows final : public bn::draw::RowSink {
    public:
@@ -151,7 +156,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       .window = window, .rows = rowMemory, .sums = sums, .scaled = scaled, .row = row, .errors = errors};
   bn::core::CooperativeJobs executor;
   std::unique_ptr<bn::draw::DitherJobs> jobs;
-  // It is large, so it goes on the heap, not the stack.
+  // The maker is too large for the stack.
   const auto maker = std::make_unique<PictureMaker>(memory, nullptr);
   const bn::core::PictureKind kind = gif    ? bn::core::PictureKind::kGif
                                      : jpeg ? bn::core::PictureKind::kJpeg
@@ -188,7 +193,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(maker->Status() != PictureMakeStatus::kOk, "a picture was refused, and all was well");
     BN_FUZZ_CHECK(!maker->Step(), "a picture refused has more to do");
     BN_FUZZ_CHECK(rows.count == 0, "a picture refused gave rows");
-    // A JPEG is refused for its rows only where they do not fit at an eighth.
+    // The maker may refuse a JPEG for lack of room only if the JPEG's rows do
+    // not fit even at an eighth.
     if (kind == bn::core::PictureKind::kJpeg && maker->Status() == PictureMakeStatus::kNoRoom) {
       const auto reader = std::make_unique<bn::draw::JpegReader>(std::span<std::uint8_t>{});
       bn::core::MemoryByteSource again(file);
@@ -230,8 +236,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(rows.sinceStep <= 1, "a step gave more than one row");
   }
   BN_FUZZ_CHECK(rows.count == maker->RowsMade(), "the rows given are not as many as it says");
-  // A GIF whose image has too many pixels to decode: the maker finds that out
-  // from the image's descriptor, before any row.
+  // If a GIF's image has too many pixels to decode, the maker learns this from
+  // the image's descriptor, before any row.
   BN_FUZZ_CHECK(maker->Status() != PictureMakeStatus::kTooLarge || rows.count == 0, "a picture too large gave rows");
   BN_FUZZ_CHECK(imagePixels <= PictureMaker::kMostPixels || rows.count == 0,
                 "a GIF gave rows whose image has more pixels to decode than the most");

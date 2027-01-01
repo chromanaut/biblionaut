@@ -2,31 +2,29 @@
 //
 // The input:
 //
-//   byte 0   bits 0 to 2: the kind of picture the target reads the file as
-//              (core's PictureKind, 0 to 4; 5 to 7 are none of them)
-//            bits 3 to 5: how many bytes the source returns in each call:
-//              1, 2, 3, 7, 64, 511, 512 or 4096
-//   the rest the picture's file, or bytes that look like one
+//   byte 0    bits 0 to 2: the kind of picture to read the file as: core's
+//             PictureKind for 0 to 4, and kOther for 5 to 7
+//             bits 3 to 5: how many bytes the source returns in each call: 1,
+//             2, 3, 7, 64, 511, 512, or 4096
+//   the rest  the picture's file, or bytes that look like one
 //
-// The target reads the file's size twice, in pieces of the size that byte
-// 0 chooses and in pieces of 4 KB, and compares it with what draw's own
-// readers report for the whole file. What must hold, whatever the bytes
-// are:
+// The target reads the file's size twice, from a source that returns as many
+// bytes as byte 0 selects and from one that returns 4 KB in each call. It
+// checks that:
 //
 //   - no step reads more from its source than MostBytesPerStep(), and the
-//     reading ends, in no more than a few steps for each byte of the file;
-//   - no part of the picture read before remains: before each reading, the
-//     target reads a picture of a known size with the same PictureSizes;
-//   - once the reading is over, a step does nothing, and the size stays
-//     unchanged;
-//   - a size is at least one pixel each way;
-//   - the size is the same whatever pieces the file arrives in;
-//   - for a PNG or a JPEG, it is the size in the header that the PNG or
-//     JPEG reader reads when that reader, stopping at the header, knows the
-//     header, and none otherwise; for a GIF, the two numbers after the
-//     signature when the signature is GIF's and neither is zero; for an
-//     SVG, the drawing's size that the renderer reports from the whole
-//     file, rounded; and for any other kind, none.
+//     reading ends within a few steps for each byte of the file;
+//   - no size remains from the previous picture. Before each reading, the target
+//     reads a GIF of a known size with the same PictureSizes;
+//   - after the reading ends, a step does nothing, and the size does not
+//     change;
+//   - a size is at least one pixel in each direction;
+//   - the size is the same however many bytes the source returns in each call;
+//   - the size is what Expected() finds. For a PNG or a JPEG, it is the size in
+//     the header that PngReader or JpegReader reads. For a GIF, it is the two
+//     numbers after a valid signature, if neither is zero. For an SVG, it is
+//     the size that SvgRenderer reports, rounded to whole pixels. For any other
+//     kind, there is no size.
 
 #include <algorithm>
 #include <array>
@@ -51,8 +49,8 @@ using bn::draw::PictureSizes;
 
 constexpr std::array<std::size_t, 8> kPieces = {1, 2, 3, 7, 64, 511, 512, 4096};
 
-// A source that returns at most `piece` bytes in each call, and counts the
-// bytes it returns.
+// Returns at most `piece` bytes in each call, and counts the bytes that it
+// returned.
 class Pieces final : public bn::core::ByteSource {
  public:
   Pieces(std::span<const std::uint8_t> data, std::size_t piece) : data_(data), piece_(piece) {}
@@ -102,7 +100,7 @@ Said Read(PictureSizes& sizes, std::span<const std::uint8_t> file, PictureKind k
   return said;
 }
 
-// The size that draw's own readers report for the whole file.
+// Returns the size that the readers in `draw` find in the whole file.
 Said Expected(std::span<const std::uint8_t> file, PictureKind kind) {
   Said said;
   switch (kind) {
@@ -179,8 +177,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::span<const std::uint8_t> file(data + 1, size - 1);
 
   static PictureSizes sizes;
-  // A GIF of 7 by 9, which the target reads first each time, so that the
-  // size reported for the file cannot be one left over from the GIF.
+  // A GIF of 7 by 9 pixels. The target reads it before each reading of the
+  // file, so that a size left over from an earlier picture is always wrong.
   constexpr std::array<std::uint8_t, 10> kBefore = {'G', 'I', 'F', '8', '9', 'a', 7, 0, 9, 0};
   const Said before = Read(sizes, kBefore, PictureKind::kGif, 4096);
   BN_FUZZ_CHECK(before == (Said{true, 7, 9}), "the picture read first is not the size it is");

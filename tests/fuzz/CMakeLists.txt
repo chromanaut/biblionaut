@@ -1,20 +1,9 @@
-# Fuzz targets: one for each piece of code that reads bytes chosen by
-# whoever made a book.
+# Builds the fuzz targets, which docs/fuzzing.md describes.
 #
-# A target is one function, LLVMFuzzerTestOneInput, which receives some
-# bytes, passes them through the code it tests, and ends the program if
-# that code does anything it should not: accesses memory outside its own or
-# reaches undefined behavior (which the sanitizers catch), breaks one of
-# its own promises, or does more work in one call than it states (which
-# the target checks itself).
-#
-# In an ordinary build, each target is a program that runs once through
-# the inputs kept for it in inputs/<name>, and CTest runs it as
-# fuzz.<Name>. So both compilers keep building the targets, and a fault
-# that an input once found stays found. In a build for fuzzing (BN_FUZZ),
-# the build links the same function with the fuzzing engine, which
-# generates new inputs for as long as it runs. tools/fuzz.py builds and
-# runs the targets that way.
+# In an ordinary build, each target is a program that runs once through the
+# inputs in inputs/<name>, and CTest runs it as fuzz.<Name>. In a build for
+# fuzzing (BN_FUZZ), which tools/fuzz.py makes, the target is linked with the
+# fuzzing engine instead, and has no test.
 add_custom_target(fuzz_targets)
 
 # targets.txt lists the targets, and describes its columns.
@@ -31,8 +20,8 @@ function(bn_add_fuzz_target name libraries)
     return()
   endif()
   target_sources(fuzz_${name} PRIVATE replay_main.cpp)
-  # The test has the target's name with each word capitalized and no _
-  # between them: fuzz.BookBundle for book_bundle.
+  # The test's name has each word of the target's name capitalized, with no _
+  # between the words: fuzz.BookBundle for book_bundle.
   string(REPLACE "_" ";" words ${name})
   set(test fuzz.)
   foreach(word IN LISTS words)
@@ -50,7 +39,7 @@ foreach(line IN LISTS lines)
   separate_arguments(fields UNIX_COMMAND "${line}")
   list(LENGTH fields count)
   if(count EQUAL 0)
-    continue()  # A line of spaces, which the scripts that read the list skip too.
+    continue()  # A line of spaces. The scripts that read the list skip it too.
   endif()
   if(count LESS 4)
     message(FATAL_ERROR "${bn_fuzz_targets}: a line needs a name, a length, a dictionary and a library: ${line}")

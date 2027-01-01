@@ -1,8 +1,8 @@
 """The seeds of the fuzz target jpeg (tests/fuzz/jpeg_fuzz.cpp).
 
-Its input: byte 0 (how many bytes the source returns per call), byte 1 (the reduction requested,
-whether the target reads only the header, whether the room for rows is a byte short), then a JPEG
-file.
+Its input: byte 0 (how many bytes the source returns per call), byte 1 (the
+reduction requested, whether the target reads only the header, and whether the
+room for rows is a byte short), then a JPEG file.
 """
 
 from __future__ import annotations
@@ -15,9 +15,10 @@ from .registry import E2E, write
 
 
 def make() -> None:
-    """Pictures made by the encoder in tests/e2e/jpeg_tool.py, which the end-to-end test also uses to make its
-    pictures: small ones of every kind that the JPEG reader reads, ones of the kinds it does not read, and
-    corrupted ones."""
+    """Makes seeds from pictures that the encoder in tests/e2e/jpeg_tool.py
+    writes: small ones of every kind that the JPEG reader reads, some of the
+    kinds that it does not read, and corrupted ones. The end-to-end test uses
+    the same encoder."""
     sys.path.insert(0, str(E2E))
     import jpeg_tool  # noqa: E402  (found through the path set just above)
     from reference.jpeg import read_jpeg  # noqa: E402
@@ -30,7 +31,8 @@ def make() -> None:
         write("jpeg", name, bytes([piece, choices]) + file)
 
     def plane(width: int, height: int, number: int) -> list[bytes]:
-        """A gradient with a dark bar across it: some blocks of one gray, some not."""
+        """Returns a gradient with a dark bar across it, so that some blocks
+        have only one gray."""
         rows = []
         for y in range(height):
             row = bytearray((x * 7 + y * 3 + number * 40) & 255 for x in range(width))
@@ -42,8 +44,10 @@ def make() -> None:
     def picture(width: int, height: int, marker: int, sampling: tuple[int, int] | None, *, restart: int = 0,
                 made: bool = False, wide: bool = False, low: int = 0, together: bool = True, colour_first: bool = False,
                 fill: int = 0, quality: int = 75, end: bool = True) -> bytes:
-        """A picture: gray if `sampling` is None, and otherwise YCbCr with Y sampled at that rate; in one scan
-        with every component (`together`) or one scan for each, the color's first if `colour_first`."""
+        """Returns a picture: gray if `sampling` is None, and otherwise YCbCr
+        with Y sampled at that rate. It has one scan with every component
+        (`together`), or a scan for each, with the color's first if
+        `colour_first`."""
         rng = random.Random(width * 1000 + height)
         scale = 5000 // quality if quality < 50 else 200 - 2 * quality
         most = 2000 if wide else 255
@@ -79,7 +83,8 @@ def make() -> None:
         return bytes((0xFF, marker)) + struct.pack(">H", len(body) + 2) + body
 
     def ahead(file: bytes, more: bytes) -> bytes:
-        """`file` with `more` inserted just after the start of the picture."""
+        """Returns `file` with `more` inserted directly after the marker that
+        starts it."""
         return file[:2] + more + file[2:]
 
     # Every kind that the JPEG reader reads, a few blocks of each.
@@ -100,13 +105,12 @@ def make() -> None:
     sound = picture(48, 32, 0xC0, (2, 2))
     seed("header-only", sound, header=True)
     seed("a-byte-short-of-room", sound, short=True)
-    # What lies around the segments: segments to skip, bytes that are not
-    # markers, and fill bytes.
+    # Segments to skip, bytes that are not markers, and fill bytes.
     seed("segments-to-pass-over", ahead(sound, segment(0xE0, b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00") +
                                         segment(0xFE, b"the harbour") + segment(0xE1, b"Exif\x00\x00" + bytes(30)) +
                                         segment(0xEE, b"Adobe\x00\x64\x00\x00\x00\x00\x01") + b"\xff\x01"))
     seed("bytes-that-are-not-markers", ahead(sound, b"\x00\x7f\xff\x00\x01" + b"\xff" * 20))
-    # The kinds that the JPEG reader does not read.
+    # The kinds of JPEG that the reader does not read.
     places = jpeg_tool.segments_of(sound)
     at, marker, length = next(place for place in places if place[1] == 0xC0)
     frame = bytearray(sound[at + 4:at + 2 + length])
@@ -133,7 +137,7 @@ def make() -> None:
     less = bytearray(frame)
     less[7], less[10] = 0x11, 0x22
     frame_seed("gray-sampled-less", 0xC0, bytes(less))
-    # Corrupted.
+    # Corrupted files.
     data_at = next(place[0] + 2 + place[2] for place in places if place[1] == 0xDA)
     seed("cut-short-in-its-data", sound[:data_at + (len(sound) - data_at) // 2])
     # As many fill bytes as the JPEG reader allows between each data byte 0xFF and the 0 after it.
@@ -148,8 +152,8 @@ def make() -> None:
     huffman = next(place for place in places if place[1] == 0xC4)
     seed("a-table-left-out", sound[:huffman[0]] + sound[huffman[0] + 2 + huffman[2]:])
     seed("a-code-of-all-ones", ahead(sound, segment(0xC4, b"\x00" + bytes([2]) + bytes(15) + b"\x00\x01")))
-    # The first byte, from the middle of the data onward, whose inversion
-    # leaves codes that no table holds after some rows.
+    # Inverts the first byte, from the middle of the data onward, whose
+    # inversion makes the data invalid after some rows.
     for offset in range((data_at + len(sound)) // 2, len(sound)):
         bad_data = bytearray(sound)
         bad_data[offset] ^= 0xFF

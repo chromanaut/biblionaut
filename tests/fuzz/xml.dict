@@ -1,7 +1,7 @@
-# Pieces of XML that the readers of a book look for. tools/fuzz.py gives
-# them to the fuzzing engine for the targets that read XML, since the engine
-# would take a long time to reach them by mutating bytes. One piece per
-# line, in quotes.
+# Pieces of XML that the readers of a book recognize. tools/fuzz.py gives them
+# to the fuzzing engine for the targets that read XML, because the engine would
+# take a long time to find them by changing bytes. Each line has one piece, in
+# quotes.
 
 # XML itself
 "<?xml version=\"1.0\"?>"

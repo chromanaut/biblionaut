@@ -1,7 +1,7 @@
 """The seeds of the fuzz target font (tests/fuzz/font_fuzz.cpp).
 
-Its input: byte 0 (whether the target corrects the image's length, and how much room the map has),
-four code points to request, then a fonts image.
+Its input: byte 0 (whether the target corrects the image's length, and how much
+room the map has), four code points to request, then a fonts image.
 """
 
 from __future__ import annotations
@@ -14,24 +14,25 @@ from .registry import write
 
 
 def font_image(faces: list[dict]) -> bytes:
-    """A fonts image (draw/font.h) written in the simplest way. A face is
-    its role, style and size, and `glyphs`: a map from code point to
-    (advance, width, height, left, top), each glyph drawn as a block of
-    ink. It may have `kerning`: a map from two code points to the quarters
-    of a pixel by which the second moves further on after the first. Each
-    character that is the first of a pair then has a class of its own among
-    the first classes, in the order of the code points, and each that is
-    the second of a pair likewise among the second classes. And it may have
-    `ligatures`, in
-    the order the code tries them: the two or three code points whose
-    glyphs each ligature is made of, and the code point whose glyph stands
-    for them, or -1, -2 and so on for the first, the second and so on of
-    its `extras`, which are glyphs that no character has, drawn after the
-    rest. In every other face, starting with the first, each glyph's record
-    states that its sides were moved, as `bn-font` moves them to line up
-    its stems, by a small amount that differs from glyph to glyph, and the
-    record is 14 bytes; in the other faces it is 12 bytes and states no
-    such movement."""
+    """Returns a fonts image (draw/font.h) in its simplest form. Each face has a
+    role, a style, a size, and these:
+
+    `glyphs`: a map from each code point to (advance, width, height, left, top).
+      The function draws each glyph as a block of ink.
+    `kerning`, if any: a map from two code points to the distance, in quarters
+      of a pixel, that the second moves further on after the first. Each
+      character that is the first of a pair has its own class among the first
+      classes, in the order of the code points, and each that is the second has
+      its own class among the second classes.
+    `ligatures`, if any, in the order in which the code tries them: the two or
+      three code points that form each ligature, and the code point whose glyph
+      represents it, or -1, -2, and so on for a glyph of `extras`.
+    `extras`, if any: glyphs without a character, which follow the others.
+
+    In every other face, from the first, a glyph's record is 14 bytes long and
+    states by how much its sides were moved, as `bn-font` moves them to line up
+    its stems. The amounts are small and differ from glyph to glyph. In the
+    other faces, a record is 12 bytes long and has no such amounts."""
     out = bytearray(16 + 48 * len(faces))
     out[0:5] = b"BNFN\x02"
     struct.pack_into("<H", out, 6, len(faces))
@@ -120,7 +121,8 @@ def make() -> None:
     seed("cut-short", whole[:-9])
     seed("cut-short-and-mended", whole[:-9], mended=True)
     seed("cut-in-its-faces", whole[:40], mended=True)
-    # A glyph's picture that begins too late to fit, and one too large to fit.
+    # A glyph whose bitmap begins too late to fit, and one whose bitmap is too
+    # large to fit.
     spoiled = bytearray(whole)
     glyphs_at = struct.unpack_from("<I", whole, 16 + 24)[0]
     struct.pack_into("<I", spoiled, glyphs_at + 12 * 3 + 8, 0xFFFFFFF0)
@@ -143,10 +145,10 @@ def make() -> None:
     struct.pack_into("<H", spoiled, 6, 1025)
     seed("more-faces-than-may-be", bytes(spoiled))
 
-    # Kerning: a face that kerns, queried for letters that it kerns; two faces
-    # that kern the same letters differently, and one beside them that does
-    # not kern. Four classes of first glyphs and five of second glyphs, so
-    # that a row's length differs from the number of rows.
+    # Kerning: a face that kerns, queried for letters that it kerns. Then two
+    # faces that kern the same letters differently, and one beside them that
+    # does not kern. There are four classes of first glyphs and five of second
+    # glyphs, so that a row's length differs from the number of rows.
     pairs = {(0x61, 0x62): -4, (0x61, 0x63): 2, (0x64, 0x62): -8, (0x66, 0x66): 5, (0xE9, 0x61): -1,
              (0x64, 0x65): 7}
     kerned = [{"role": 0, "style": 0, "size": 20, "glyphs": letters, "kerning": pairs}]
@@ -158,12 +160,13 @@ def make() -> None:
          {"role": 2, "style": 0, "size": 20, "glyphs": letters}]), asked=(0x61, 0x62, 0x64, 0x63))
     whole = font_image(kerned)
     glyphs_at = struct.unpack_from("<I", whole, 16 + 24)[0]
-    # A glyph of a class that the table has no row for, and one of a class it has no column for.
+    # A glyph whose class has no row in the table, and one whose class has no
+    # column.
     spoiled = bytearray(whole)
     spoiled[glyphs_at + 12 * 2 + 6] = 200
     spoiled[glyphs_at + 12 * 3 + 7] = 255
     seed("classes-the-table-has-not", bytes(spoiled), asked=(0x61, 0x62, 0x64, 0x63))
-    # And one of the class after the last, of each kind.
+    # The same, with the class that is one past the last of each kind.
     firsts, seconds = struct.unpack_from("<BB", whole, 16 + 40)
     spoiled = bytearray(whole)
     spoiled[glyphs_at + 12 * 2 + 6] = firsts + 1
@@ -182,22 +185,22 @@ def make() -> None:
     spoiled[16 + 40] = 255
     spoiled[16 + 41] = 255
     seed("more-classes-than-fit", bytes(spoiled))
-    # A table that lies after everything else of its face: at the image's end.
+    # A table after everything else of its face, at the end of the image.
     spoiled = bytearray(whole)
     kerning_at, firsts, seconds = struct.unpack_from("<IBB", whole, 16 + 36)
     struct.pack_into("<I", spoiled, 16 + 36, len(whole))
     spoiled += bytes(range(1, firsts * seconds + 1))
     seed("kerning-apart-from-its-face", bytes(spoiled), mended=True, asked=(0x61, 0x62, 0x64, 0x63))
-    # And one that lies before everything else of its face: the second of
-    # two faces receives the first face's table.
+    # A table before everything else of its face: the second of two faces has
+    # the first face's table.
     two = bytearray(font_image(kerned + [{"role": 1, "style": 0, "size": 20, "glyphs": letters, "kerning": pairs}]))
     two[16 + 48 + 36:16 + 48 + 40] = two[16 + 36:16 + 40]
     seed("kerning-before-its-face", bytes(two), asked=(0x61, 0x62, 0x64, 0x63))
-    # Ligatures: a face that joins letters, queried for the letters it joins.
-    # A ligature of three letters comes before one of its first two, as a
-    # font orders them; one is drawn with a character's glyph and the
-    # others with glyphs that no character has; and the last is made of the
-    # same letters as an earlier one, so that the code never reaches it.
+    # Ligatures: a face that has ligatures, queried for letters that form them.
+    # A ligature of three letters comes before the one of its first two, as in a
+    # font. Some ligatures use a character's glyph, and others use a glyph
+    # without a character. The last has the same letters as an earlier one, so
+    # the code never reaches it.
     joins = [((0x61, 0x62, 0x63), -1), ((0x61, 0x62), -2), ((0x64, 0x64), 0xE9), ((0x63, 0x61, 0x64), -1),
              ((0x61, 0x62), 0x66)]
     extras = [(70, 12, 9, 0, 9), (55, 9, 9, 0, 9)]
@@ -209,30 +212,30 @@ def make() -> None:
         [{"role": 0, "style": 0, "size": 20, "glyphs": letters, "ligatures": joins, "extras": extras},
          {"role": 0, "style": 2, "size": 20, "glyphs": letters, "ligatures": [((0x62, 0x61), 0x63)]},
          {"role": 2, "style": 0, "size": 20, "glyphs": letters}]), asked=(0x61, 0x62, 0x63, 0x64))
-    # A ligature of two letters before the ligature of three that begins
-    # with them, which the code then never forms.
+    # A ligature of two letters before a ligature of three that begins with the
+    # same two. The code therefore never forms the longer one.
     seed("a-ligature-of-two-before-one-of-three", font_image(
         [{"role": 0, "style": 0, "size": 20, "glyphs": letters,
           "ligatures": [((0x61, 0x62), 0x65), ((0x61, 0x62, 0x63), 0x66)]}]), asked=(0x61, 0x62, 0x63, 0x64))
     whole = font_image(joined)
     count, _, ligatures_at = struct.unpack_from("<BBI", whole, 16 + 42)
     glyph_count = struct.unpack_from("<I", whole, 16 + 20)[0]
-    # A ligature drawn with a glyph that the face does not have: the glyph
-    # after its last one, and the largest glyph number. The first is the
-    # ligature of three, so the code does not reach the ligature of two
-    # after it either.
+    # Ligatures whose glyph the face does not have: the glyph after its last
+    # one, and the largest glyph number. The first is the ligature of three, so
+    # the code does not reach the ligature of two after it either.
     spoiled = bytearray(whole)
     struct.pack_into("<H", spoiled, ligatures_at + 6, glyph_count)
     struct.pack_into("<H", spoiled, ligatures_at + 8 * 2 + 6, 0xFFFF)
     seed("ligatures-of-glyphs-the-face-has-not", bytes(spoiled), asked=(0x61, 0x62, 0x63, 0x64))
-    # One made of a glyph that the face does not have, and one made of
-    # glyph 0, which is drawn for a character that a face lacks.
+    # A ligature that is made of a glyph that the face does not have, and one
+    # that is made of glyph 0, which represents any character that the face
+    # lacks.
     spoiled = bytearray(whole)
     struct.pack_into("<H", spoiled, ligatures_at + 2, glyph_count + 7)
     struct.pack_into("<H", spoiled, ligatures_at + 8, 0)
     seed("ligatures-made-of-glyphs-the-face-has-not", bytes(spoiled), asked=(0x61, 0x62, 0x63, 0x7A))
-    # A list that begins too near the end to fit, one whose first ligature
-    # is inside the image and whose last is not, and more than fit.
+    # A list that begins too near the end to fit, one whose last ligature runs
+    # past the end, and one with more ligatures than fit.
     spoiled = bytearray(whole)
     struct.pack_into("<I", spoiled, 16 + 44, len(whole) - 3)
     seed("ligatures-outside-the-image", bytes(spoiled))
@@ -242,13 +245,13 @@ def make() -> None:
     spoiled = bytearray(whole)
     spoiled[16 + 42] = 255
     seed("more-ligatures-than-fit", bytes(spoiled))
-    # A list that lies after everything else of its face: at the image's end.
+    # A list after everything else of its face, at the end of the image.
     spoiled = bytearray(whole)
     struct.pack_into("<I", spoiled, 16 + 44, len(whole))
     spoiled += whole[ligatures_at:ligatures_at + 8 * count]
     seed("ligatures-apart-from-its-face", bytes(spoiled), mended=True, asked=(0x61, 0x62, 0x63, 0x64))
-    # And one that lies before everything else of its face: the second of
-    # two faces receives the first face's list.
+    # A list before everything else of its face: the second of two faces has the
+    # first face's list.
     two = bytearray(font_image(joined + [{"role": 1, "style": 0, "size": 20, "glyphs": letters, "ligatures": joins,
                                           "extras": extras}]))
     two[16 + 48 + 44:16 + 48 + 48] = two[16 + 44:16 + 48]
@@ -259,8 +262,8 @@ def make() -> None:
     seed("not-an-image", b"<svg/>" * 20)
     seed("nothing", b"")
 
-    # Faces of outlines: their records after the faces', and their tables
-    # and outlines at the image's end.
+    # Faces of outlines: their records follow the records of the other faces,
+    # and their tables and outlines are at the end of the image.
     def with_outlines(image: bytes, faces: list[dict]) -> bytes:
         count = struct.unpack_from("<H", image, 6)[0]
         records = 16 + count * 48
@@ -317,9 +320,9 @@ def make() -> None:
     struct.pack_into("<H", spoiled, glyphs_at + 16 + 2, 0xFFFF)
     seed("with-an-outline-outside-its-face", bytes(spoiled))
 
-    # Records of the faces' lines: after the records of faces and of faces
-    # of outlines, with the header counting them and everything after them
-    # moved along.
+    # Records of the faces' underlines and strike-through lines, after the
+    # records of the faces and of the faces of outlines. The header counts these
+    # records, and everything after them moves.
     def with_lines(image: bytes, lines: list[tuple[int, int, int, int]]) -> bytes:
         count, outlines = struct.unpack_from("<H", image, 6)[0], struct.unpack_from("<H", image, 12)[0]
         records = 16 + count * 48 + outlines * 36
@@ -345,10 +348,10 @@ def make() -> None:
     seed("with-lines-for-fewer-faces", with_lines(two_sizes, [(-3, 2, 8, 2)]))
     seed("with-lines-cut-short", lined[:16 + 2 * 48 + 4], mended=True)
 
-    # The layout checksum and the family table: after the records of lines,
-    # with everything after them moved along. `numbers` has the family number
-    # of each face and then of each face of outlines, and `names` the role and
-    # name of each family.
+    # The layout checksum and the family table, after the records of lines.
+    # Everything after them moves. `numbers` has the family number of each face
+    # and then of each face of outlines, and `names` has the role and the name
+    # of each family.
     def with_families(image: bytes, numbers: list[int], names: list[tuple[int, bytes]]) -> bytes:
         count, outlines, lines = (struct.unpack_from("<H", image, at)[0] for at in (6, 12, 14))
         records = 16 + count * 48 + outlines * 36 + lines * 8

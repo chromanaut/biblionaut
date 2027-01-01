@@ -1,7 +1,8 @@
 """The seeds of the fuzz target spool (tests/fuzz/spool_fuzz.cpp).
 
-Its input: byte 0 (how wide the picture is, how many rows a band has, how many bands there are, and at which
-of its reads the store fails), then the recording's chunks, each with its band's number before it.
+Its input: byte 0 (the picture's width, the rows in a band, the number of bands,
+and which of its reads the store fails), then the recording's chunks, each after
+the number of its band.
 """
 
 from __future__ import annotations
@@ -13,17 +14,19 @@ from .registry import write
 
 CHUNK = 512
 END = 0xC0
-# The furthest that the writer can place a line's end, in 256ths of a pixel.
+# The furthest place, in 256ths of a pixel, at which the writer can end a line.
 FURTHEST = 134217728
 
 
 def make() -> None:
-    """Recordings built from the records that draw/src/spool.cpp describes: sound ones with every kind of record,
-    and ones that the writer never makes."""
+    """Makes recordings from the records that draw/src/spool.cpp describes:
+    valid ones with every kind of record, and some that the writer never makes."""
 
     def seed(name: str, *chunks: tuple[int, bytes], width: int = 2, rows: int = 2, bands: int = 0, fails: int = 0) -> None:
-        """`width` is a number of the target's list: of 1, 40, 480 and 3000 pixels; `rows`, of 1, 5, 16 and 64 rows;
-        `bands`, of 1, 2, 3 and 64 bands; and `fails`, of never and the first, second and fifth read."""
+        """The numbers select from the target's lists. `width` selects 1, 40,
+        480, or 3,000 pixels, `rows` 1, 5, 16, or 64 rows, and `bands` 1, 2, 3,
+        or 64 bands. `fails` makes no read fail, or the first, the second, or
+        the fifth."""
         recording = b""
         for number, (band, records) in enumerate(chunks):
             assert len(records) <= CHUNK, name
@@ -79,24 +82,25 @@ def make() -> None:
     seed("every-kind-of-record", (0, everything))
     seed("every-kind-of-record-in-a-narrow-picture", (0, everything), width=0, rows=1)
     seed("every-kind-of-record-in-a-tall-band", (0, everything), width=1, rows=3)
-    # Bands whose chunks alternate, and lines that go on from one chunk to the band's next.
+    # Bands whose chunks alternate, and lines that continue from one chunk into
+    # the band's next.
     seed("bands-with-chunks-in-turn", (0, square), (2, move(0, pixels(33)) + middle(900, 1000)), (0, fill(0x20)),
          (1, move(pixels(5), pixels(18)) + line_on(900, 2000)), (2, middle(-900, 1000) + fill(0x90)), (1, fill()), bands=2)
     seed("the-last-of-many-bands", (63, move(0, pixels(63)) + line_on(0, 200) + fill()), (0, square + fill()), rows=0, bands=3)
     seed("lines-that-no-filling-consumes", (0, square), (0, slanted))
     seed("fillings-with-no-lines", (0, fill() + ramp(stops) + fill(0x80, 3, 1)))
     seed("an-empty-chunk", (0, b""), (0, square + fill()))
-    # Lines that lie, or that go, as far as the writer can record.
+    # Lines at, or to, the furthest places that the writer can record.
     seed("lines-as-far-as-they-go", (0, move_far(-FURTHEST, -FURTHEST) + line_far(FURTHEST, FURTHEST) + fill() +
                                      move_far(FURTHEST, -FURTHEST) + line_far(-FURTHEST, FURTHEST) + fill(0x44) +
                                      move_far(pixels(9), FURTHEST) + line_far(pixels(8), -FURTHEST) + fill(0x66)), width=3)
-    # And further, which only damage makes.
+    # Lines to places that are further, which only damage produces.
     seed("a-line-across-every-number", (0, move_far(-2**31, -2**31) + line_far(2**31 - 1, 2**31 - 1) + fill()))
     seed("two-lines-across-every-number", (0, move(0, 0) + line_far(-2**31, -2**31) + line_far(2**31 - 1, 2**31 - 1) + fill()))
     seed("a-line-to-further-than-any-place", (0, square + line_far(FURTHEST + 1, 0) + fill()))
     seed("steps-to-further-than-any-place", (0, move_far(0, FURTHEST - 40) + short(0, 40) + short(3, 1) + fill()))
     seed("a-move-to-further-than-any-place", (0, move_far(-FURTHEST, 0) + move_on(-1, 0) + fill()))
-    # Damage that shows in the records themselves.
+    # Damage within the records.
     seed("a-line-from-nowhere", (0, short(4, 4) + fill()))
     seed("a-move-from-nowhere", (0, move_on(4, 4) + fill()))
     seed("a-line-from-nowhere-in-a-second-chunk", (0, square + fill()), (1, short(1, 50)), bands=1)
@@ -111,12 +115,11 @@ def make() -> None:
                         within=struct.pack("<4i", -2**31, -2**31, 2**31 - 1, 2**31 - 1))))
     lines = b"".join(short(n % 60, 100 if n % 2 else -100) for n in range(252))
     seed("a-record-past-the-chunk-s-end", (0, move(0, 300) + lines + b"\xc6"))
-    # A store that fails.
     seed("a-store-that-fails-at-once", (0, square + fill()), fails=1)
     seed("a-store-that-fails-at-the-second-chunk", (0, square), (0, fill()), fails=2)
     seed("a-store-that-fails-in-the-second-replay", (0, square + fill()), (1, move(0, pixels(20)) + line_on(0, 90) + fill()),
          bands=1, fails=3)
-    # More fillings of the widest band than the target lets the filler do.
+    # More fills of the widest band than the target lets the filler do.
     full = move(0, 0) + line_on(0, 4096) + fill(1, 9)
     seed("more-fillings-than-are-replayed", *[(0, full * (CHUNK // len(full)))] * 6, width=3, rows=2)
     rng = random.Random(3)

@@ -1,33 +1,35 @@
-// The fuzz target for the small values in which an SVG file's attributes
-// are written (draw/svg_values.h), and for a transform
+// The fuzz target for the parsers of an SVG attribute's value
+// (draw/svg_values.h), and for the parser of a transform
 // (draw/svg_transform.h).
 //
 // The input:
 //
-//   byte 0        bits 0 to 2: what the target parses the text as: a length
-//                 (and a list of them), a color, a paint, an opacity, a view
-//                 box, how a view box is fitted, a transform, or each of
-//                 them in turn
-//   bytes 1 to 8  a box and the space to fit it into: for each, where it
-//                 begins across and down, and how wide and how high it is
-//   the rest      the text of an attribute, or bytes that look like one
+//   byte 0        bits 0 to 2: how the target parses the text: as a length and
+//                 a list of lengths, a color, a paint, an opacity, a view box,
+//                 the fit of a view box, or a transform. The last value selects
+//                 all of these
+//   bytes 1 to 8  a box, and then the space to fit the box into. Each has four
+//                 bytes: its x, its y, its width, and its height
+//   the rest      the value of an attribute, or bytes that look like one
 //
-// What must hold, whatever the bytes are:
+// The target checks that:
 //
-//   - a parse that rejects the text leaves the value it was to fill
-//     unchanged;
-//   - whitespace before and after the text changes nothing;
-//   - a list of lengths has at least one length and no more than it has
-//     room for; and text that parses as one length parses as a list of that
-//     one length;
-//   - a color parses the same in capitals;
-//   - a paint that is a color is that color, and a paint that inherits the
-//     parent element's paint does not also refer to a gradient or pattern;
+//   - a parser that rejects the text does not change its output, except the
+//     parser of a list;
+//   - white space before and after the text changes nothing;
+//   - a list of lengths has at least one length, and no more than the caller
+//     has room for. Text that parses as one length also parses as a list of
+//     that one length;
+//   - a color has the same value in capitals;
+//   - a paint that is a color has the value of that color. A paint that
+//     inherits does not also refer to a gradient or a pattern;
 //   - a percentage of zero is zero;
-//   - a transform of nothing but whitespace is valid, and changes nothing;
-//   - FitBox() places a box where the SVG specification places it, as this
-//     target computes it in floating point: within a thirtieth of a pixel at
-//     its corners.
+//   - a transform that is only white space is valid, and is the identity;
+//   - FitBox() places the corners of a box within a thirtieth of a pixel of
+//     where the SVG specification places them. The target computes this in
+//     floating point.
+//
+// The length of the input is the only limit on the work.
 
 #include <algorithm>
 #include <array>
@@ -57,7 +59,7 @@ using bn::draw::SvgUnit;
 
 enum Reading : std::uint8_t { kLength, kColour, kPaint, kOpacity, kViewBox, kFit, kTransform, kAll };
 
-// The text with whitespace of every kind before and after it.
+// Returns the text with every kind of white space around it.
 std::string Spaced(std::string_view text) { return " \t" + std::string(text) + "\r\n\f "; }
 
 std::string InCapitals(std::string_view text) {
@@ -86,8 +88,9 @@ void ReadLength(std::string_view text) {
                 "space round a length changed how it was read");
   if (read) {
     BN_FUZZ_CHECK(length.unit <= SvgUnit::kEx, "a length has a unit there is not");
-    // In pixels, relative to a width of zero and to a page's width:
-    // whatever the number, the result fits in a position.
+    // Convert the length to pixels. Zero, and then a page's width, is the size
+    // that a percentage refers to. The result must fit in a Fixed for any
+    // length.
     bool held = false;
     const Fixed ofNothing = bn::draw::LengthIn(length, 0, held);
     (void)bn::draw::LengthIn(length, 480 * kFixedOne, held);
@@ -188,10 +191,10 @@ void ReadViewBox(std::string_view text) {
                 "space round a view box changed how it was read");
 }
 
-// Where SVG's rules for fitting a box place the position `at`, across or
-// down, when a box of size `box` that begins at `boxFrom` is scaled by
-// `scale` and fitted into a space of size `space` that begins at
-// `spaceFrom`.
+// Returns where the SVG specification places the coordinate `at` of a box, in
+// one direction. The box begins at `boxFrom` and has the size `box`. The space
+// begins at `spaceFrom` and has the size `space`. `scale` is the factor from
+// the box to the space.
 double Placed(double at, double boxFrom, double box, double spaceFrom, double space, double scale,
               SvgFit::Align align) {
   const double spare = space - (box * scale);
@@ -213,8 +216,8 @@ void ReadFit(std::string_view text, std::span<const std::uint8_t> numbers) {
     return;
   }
 
-  // A box of up to 9,600 units a side, beginning up to 4,800 either side
-  // of zero, fitted into a space of up to 768 pixels a side.
+  // The box has sides of up to 9,600 units, and begins up to 4,800 units on
+  // either side of zero. The space has sides of up to 768 pixels.
   constexpr Fixed kBoxStep = 153600;   // 37.5 units.
   constexpr Fixed kSpaceStep = 12288;  // 3 pixels.
   const auto signedByte = [&numbers](std::size_t index) {
@@ -244,8 +247,8 @@ void ReadFit(std::string_view text, std::span<const std::uint8_t> numbers) {
   }
   const SvgFit::Align across = fit.stretch ? SvgFit::Align::kMin : fit.x;
   const SvgFit::Align down = fit.stretch ? SvgFit::Align::kMin : fit.y;
-  // Each corner of the box: where the matrix places it, and where it
-  // should be.
+  // Compare where the matrix places each of two opposite corners with where the
+  // corner belongs.
   for (const bool far : {false, true}) {
     const bn::draw::Point corner = {.x = far ? box.x + box.width : box.x, .y = far ? box.y + box.height : box.y};
     const bn::draw::Point placed = bn::draw::Apply(matrix, corner, clamped);

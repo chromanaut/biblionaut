@@ -15,23 +15,24 @@
 #include "epub/contents_index.h"
 #include "fuzz_support.h"
 
-// The checks of epub::ContentsIndex (epub/contents_index.h) that the targets
-// with an open bundle share.
+// The checks of epub::ContentsIndex (epub/contents_index.h) that the `bundle`
+// and `book_bundle` targets share.
 
 namespace bn::fuzz {
 
-// The most bytes of a table that the checks read, so that they stay quick: a
-// larger table is left alone.
+// CheckContents() skips a table larger than this, to keep an input fast.
 constexpr std::size_t kMostContentsBytes = 32768;
 
-// Reads the contents of `bundle`, which is open, with an index, and compares it
-// with a plain reading of `table`, the bytes of the bundle's table. The bytes
-// may be anything, and `document` is the document whose entry the index finds.
+// Builds an index of the table of contents in `bundle`, which must be open.
+// Compares the index with the entries that this function itself reads from
+// `table`, the bytes of that table. The bytes may be damaged. `document` is the
+// document whose nearest entry the index must find.
 inline void CheckContents(epub::Bundle& bundle, std::span<const std::uint8_t> table, std::size_t document) {
   if (table.size() > kMostContentsBytes) {
     return;
   }
-  // The entries that the table holds whole, as many as the header says.
+  // Collects the complete entries in the table, at most as many as the bundle's
+  // header says.
   const std::size_t said = bundle.Book().contents;
   const auto get16 = [&table](std::size_t at) {
     return static_cast<std::uint16_t>(std::uint32_t{table[at]} | (std::uint32_t{table[at + 1]} << 8U));
@@ -59,15 +60,15 @@ inline void CheckContents(epub::Bundle& bundle, std::span<const std::uint8_t> ta
     BN_FUZZ_CHECK(index.Count() == 0, "the index has entries before it is complete");
     ++steps;
   }
-  // Each step but the last reads as many entries as a step may, and no more.
+  // Every step except the last must read exactly kEntriesPerStep entries.
   BN_FUZZ_CHECK(steps == (wanted.size() / epub::ContentsIndex::kEntriesPerStep) + 1,
                 "the index did not take as many steps as its entries need");
   BN_FUZZ_CHECK(index.Count() == wanted.size(), "the index does not have the entries that the table holds");
   BN_FUZZ_CHECK(index.Status() == (wanted.size() == said ? epub::BundleStatus::kOk : epub::BundleStatus::kDamaged),
                 "the index does not say whether it has all of the entries");
 
-  // The entry nearest to the document's start: its own first, or the last of
-  // the latest document before it.
+  // The nearest entry is the document's own first entry. If the document has
+  // none, it is the last entry of the latest earlier document that has one.
   std::size_t nearest = 0;
   std::size_t latest = epub::kBundleNoChapter;
   for (const epub::ContentsEntry& entry : wanted) {
@@ -86,8 +87,8 @@ inline void CheckContents(epub::Bundle& bundle, std::span<const std::uint8_t> ta
   }
   BN_FUZZ_CHECK(index.Nearest() == nearest, "the index found another entry for the document");
 
-  // Entries in order, backward, and far apart. Two of each entry's texts are
-  // read into less room than the longest needs.
+  // Reads entries in order, backward, and far apart. The buffer for the label
+  // and the ID is short, so that the index must truncate some of them.
   const auto check = [&](std::size_t which) {
     const std::expected<epub::ContentsEntry, epub::BundleStatus> entry = index.Read(which);
     BN_FUZZ_CHECK(entry.has_value() && *entry == wanted[which], "an entry is not what the table holds");

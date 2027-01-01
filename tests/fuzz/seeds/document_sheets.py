@@ -1,8 +1,10 @@
-"""The seeds of the fuzz target document_sheets (tests/fuzz/document_sheets_fuzz.cpp).
+"""The seeds of the fuzz target document_sheets
+(tests/fuzz/document_sheets_fuzz.cpp).
 
-Its input: byte 0 (how much memory, and how a file is read), byte 1 (which file fails, and where),
-byte 2 (where the target abandons the first document), then the book's files, a byte of zero between
-them: a path, a line end, and the file's contents.
+Its input: byte 0 (how much memory there is, and the bytes per read), byte 1
+(which file fails, and where), byte 2 (when the target abandons the first
+document), then the book's files, separated by zero bytes. A file is its path, a
+line end, and its contents.
 """
 
 from __future__ import annotations
@@ -83,8 +85,8 @@ def make() -> None:
         **{f"s{i}.css": f"@import 's{i + 1}.css';" * 16 for i in range(4)},
         "s4.css": "@import 'gone.css'; " + rule,
     })
-    # Two sheets that import each other, both linked; and one that a first link
-    # leads to through four imports, and a second through one.
+    # Two linked sheets that import each other. Then a sheet to which one link
+    # leads through four imports, and another link through one.
     seed("sheets-that-more-than-one-chain-leads-to", {
         "ring.xhtml": sheets_page(sheets_link("s0.css") + sheets_link("s1.css")),
         "near.xhtml": sheets_page(sheets_link("s1.css") + sheets_link("s4.css")),
@@ -98,10 +100,10 @@ def make() -> None:
         "a.css": rule, "b.css": rule, "shared.css": "p { text-indent: 3em }",
         "c.css": "@import 'shared.css'; p { text-indent: 1em }", "d.css": "@import 'shared.css'; h1 { margin: 0 }",
     })
-    # One sheet that two links and an import name in three cases, one that
-    # imports itself in another case, and two sheets whose names differ only
-    # in a byte that is no ASCII letter, as a capital differs from its small
-    # letter.
+    # One sheet that two links and an import name in different cases, and one
+    # that imports itself in another case. Also two sheets whose names differ
+    # only between `[` and `{`, which differ by the same bit as a capital and
+    # its lowercase letter.
     seed("a-sheet-named-in-other-cases", {
         "one.xhtml": sheets_page(sheets_link("Css/Main.css") + sheets_link("css/other.css")),
         "two.xhtml": sheets_page(sheets_link("css/MAIN.css") + sheets_link("css/x{1}.css") + sheets_link("css/x[1].css")),
@@ -122,7 +124,8 @@ def make() -> None:
         "page.xhtml": sheets_page("<style type='text/x-other'>p { margin: 9em }</style>"),
         "typed.xhtml": sheets_page("<style type=' Text/CSS '>p { margin: 9em }</style>"),
     })
-    # The room is 64 bytes: a style of 63 bytes fits with its terminating byte, and one of 64 does not.
+    # There are 64 bytes for a document's styles. A style of 63 bytes fits with
+    # its terminating byte, and a style of 64 bytes does not.
     fits = "p { margin: 0 }".ljust(63)
     seed("a-style-that-just-fits-and-one-a-byte-longer", {
         "fits.xhtml": sheets_page(f"<style>{fits}</style>"),
@@ -139,7 +142,8 @@ def make() -> None:
         "cut.xhtml": "<html><head><style>p { margin: 0 }</style><style>h1 { margin: 0 } h2 { margin: 0 }",
         "only.xhtml": "<html><head><style>p { margin: 0 } h1 { margin: 0 }",
     })
-    # The target first looks up a document of this name, expecting none.
+    # The target first looks up a document of this name, and expects not to find
+    # it.
     seed("a-file-with-the-name-of-the-document-that-is-not-there", {
         "no such document": sheets_page(sheets_link("a.css") + sheets_link("gone.css")),
         "page.xhtml": sheets_page(sheets_link("a.css")),

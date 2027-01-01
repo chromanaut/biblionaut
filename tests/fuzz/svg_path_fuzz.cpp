@@ -1,41 +1,42 @@
-// The fuzz target for SVG path data: the path reader (draw/svg_path.h), the
-// flattener that turns its curves into lines (draw/flatten.h), and the
-// filler that receives those lines (draw/fill.h).
+// The fuzz target for SVG path data. It tests the path reader
+// (draw/svg_path.h), the flattener that divides its curves into lines
+// (draw/flatten.h), and the filler that receives those lines (draw/fill.h).
 //
 // The input:
 //
-//   byte 0   bits 0 to 2: how many bytes of the data the target passes to
-//                         the path reader in each call
-//            bits 3 to 4: how many commands a call may pass on
-//            bits 5 to 6: the matrix that transforms every point
-//            bit 7:       which fill rule fills the shape
-//   byte 1   bits 0 to 1: the tolerance, how far a line may lie from its
-//                         curve
-//            bits 2 to 4: how many rows a strip has
-//            bit 5:       whether the target tells the flattener which
-//                         strip is being drawn
-//   the rest path data, or bytes that look like it
+//   byte 0    bits 0 to 2: how many bytes of the data the target passes to the
+//             path reader in each call
+//             bits 3 and 4: how many commands the target requests in each call
+//             bits 5 and 6: the matrix that transforms every point
+//             bit 7: the fill rule
+//   byte 1    bits 0 and 1: the tolerance, which is how far a line may lie from
+//             its curve
+//             bits 2 to 4: how many rows a strip has
+//             bit 5: the target tells the flattener which strip it draws
+//             (PathFlattener::KeepTo())
+//   the rest  path data, or bytes that look like it
 //
-// The target draws the shape twice into a picture of 40 by 28: once in one
-// piece, and once cut up as the two bytes specify, reading the data again for
-// each strip. What must hold, whatever the bytes are:
+// The target draws the shape twice into a picture of kWidth by kHeight pixels:
+// once whole, and once in strips from pieces of the data, as bytes 0 and 1
+// specify. It reads the data again for each strip. It checks that:
 //
-//   - a call consumes at least a byte and no more than it was passed, and
-//     passes on no more commands than were requested, plus one; when none
-//     are requested, it consumes nothing;
-//   - after an error the path reader passes on nothing more and consumes
-//     the rest unread, and the offset at which it reports the error is not
-//     past the data;
-//   - a line becomes one line, a curve no more than kMostLinesPerCurve and
-//     an arc no more than kMostLinesPerArc;
-//   - no line comes before the outline has begun;
-//   - a line adds to no more cells than MostCellsPerLine(), and filling
-//     examines no pixel twice and leaves every cell as it found it;
-//   - nothing is written outside the strip;
-//   - the two readings pass on the same commands and end the same way;
-//   - the two pictures are the same, byte for byte, however the picture
-//     was cut into strips and whether or not the flattener was told of
-//     them.
+//   - a call consumes at least one byte, and no more than the target passed. It
+//     passes on at most one command more than the target requested. If the
+//     target requests none, the call consumes nothing;
+//   - after an error, the path reader passes on no more commands and consumes
+//     the remaining bytes. The offset of the error is not past the end of the
+//     data;
+//   - a line becomes one line, a curve at most kMostLinesPerCurve, and an arc
+//     at most kMostLinesPerArc;
+//   - no line comes before the start of an outline;
+//   - a line adds to at most MostCellsPerLine() cells. A fill examines each
+//     pixel at most once, and resets every cell to zero;
+//   - the filler writes nothing outside the strip;
+//   - every reading passes on the same commands, and ends with the same status;
+//   - the two pictures are the same, byte for byte, whether or not the
+//     flattener knows the strip.
+//
+// kMostLines limits the work for each input.
 
 #include <algorithm>
 #include <array>
@@ -71,27 +72,27 @@ constexpr std::size_t kHeight = 28;
 
 constexpr std::array<std::size_t, 8> kPieces = {SIZE_MAX, 1, 2, 3, 7, 16, 100, 513};
 constexpr std::array<std::uint32_t, 4> kCommandsACall = {64, 1, 2, 16};
-// None; one that leaves a shape inside the picture; one that rotates and
-// skews; and one as large as a factor can be, with the picture upside down.
+// The transforms: none, one that keeps a shape inside the picture, one that
+// rotates and skews, and one with a factor near the largest possible. The last
+// one also flips the picture vertically.
 constexpr std::array<std::string_view, 4> kTransforms = {
     "", "translate(4 3) scale(2)", "matrix(0.8 0.3 -0.5 1.1 12 -2)", "translate(20 14) scale(2047 -900)"};
-// A sixteenth of a pixel, a quarter, a whole one, and a 256th.
+// A sixteenth of a pixel, a quarter, a whole pixel, and a 256th.
 constexpr std::array<Fixed, 4> kTolerances = {256, 1024, 4096, 16};
 constexpr std::array<std::size_t, 8> kStripRows = {kHeight, 1, 2, 3, 5, 8, 13, 27};
 
-// A few bytes of path data can demand millions of lines: an arc can become
-// up to 32,768 of them. Past this many, the target stops the drawing: the
-// engine looks for faults in what the data holds, not in how long a drawing
-// can be made to run.
+// The target stops a drawing after this many lines. A few bytes of path data
+// can demand millions of lines, because one arc can become 32,768 of them.
+// Drawing them all would take long and test nothing more.
 constexpr std::uint64_t kMostLines = 200000;
 
-// The guard bytes on either side of a strip, which show whether anything
-// was written there.
+// The guard bytes on each side of a strip, which change if the filler writes
+// outside the strip.
 constexpr std::size_t kGuardBytes = 32;
 constexpr std::uint8_t kGuard = 0xA5;
 
-// Sits between the flattener and the filler, and checks that each line
-// costs no more than a line may.
+// Passes lines from the flattener to the filler, and checks that each line adds
+// to at most `mostCells` cells.
 class Lines final : public bn::draw::LineSink {
  public:
   Lines(Filler& filler, std::uint32_t mostCells) noexcept : filler_(filler), mostCells_(mostCells) {}
@@ -124,7 +125,7 @@ class Lines final : public bn::draw::LineSink {
   bool begun_ = false;
 };
 
-// Sits between the path reader and the flattener: records each command,
+// Passes commands from the path reader to the flattener. Records each command,
 // and checks that it becomes no more lines than it may.
 class Commands final : public bn::draw::PathSink {
  public:
@@ -190,12 +191,12 @@ class Commands final : public bn::draw::PathSink {
 // The result of drawing the data.
 struct Drawing {
   std::vector<std::uint8_t> picture;
-  std::string told;  // The commands the path reader passed on, in the first strip's reading.
+  std::string told;  // The commands that the path reader passed on for the first strip.
   SvgPathStatus status = SvgPathStatus::kOk;
   std::uint32_t errorOffset = 0;
   std::uint32_t commands = 0;
   bool clamped = false;
-  bool leftOff = false;  // It reached kMostLines and was not drawn to its end.
+  bool leftOff = false;  // The drawing reached kMostLines before its end.
 };
 
 Drawing Draw(std::string_view data, std::size_t piece, std::uint32_t commandsACall, const Matrix& matrix,
@@ -205,9 +206,9 @@ Drawing Draw(std::string_view data, std::size_t piece, std::uint32_t commandsACa
   std::uint64_t lines = 0;
   for (std::size_t top = 0; top < kHeight && !drawing.leftOff; top += stripRows) {
     const std::size_t rows = std::min(stripRows, kHeight - top);
-    // The strip and its cells each have their own allocation, of exactly
-    // their size, with guard bytes on either side of the strip that must be
-    // unchanged afterward.
+    // The strip and its cells have separate allocations of exactly the size
+    // that they need. The guard bytes on each side of the strip must not
+    // change.
     std::vector<std::uint8_t> strip((kWidth * rows) + (2 * kGuardBytes), kGuard);
     const std::span<std::uint8_t> gray = std::span(strip).subspan(kGuardBytes, kWidth * rows);
     std::ranges::fill(gray, std::uint8_t{255});
@@ -274,7 +275,8 @@ Drawing Draw(std::string_view data, std::size_t piece, std::uint32_t commandsACa
       drawing.commands = reader.Commands();
       drawing.clamped = reader.Clamped();
     } else {
-      // Every strip's reading of the data is the same reading.
+      // The reading for each strip must give the same result as the reading for
+      // the first.
       BN_FUZZ_CHECK(told == drawing.told && status == drawing.status && reader.ErrorOffset() == drawing.errorOffset &&
                         reader.Commands() == drawing.commands && reader.Clamped() == drawing.clamped,
                     "the data was read differently for one strip than for another");

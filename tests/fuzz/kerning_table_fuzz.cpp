@@ -1,7 +1,14 @@
-// Compare the paragraph's class table with a linear lookup of each pair.
-// Byte 0 selects a size, the next eight select glyphs after glyph zero.
-// The rest is a kerning image. Supply its checksum so changes to the
-// table reach the class comparisons too.
+// The fuzz target for a built-in face's kerning table (draw/kerning_table.h).
+//
+// Byte 0 of the input selects a size, and the next eight bytes select the
+// glyphs to kern, in addition to glyph 0. The rest is a kerning image, whose
+// checksum the target supplies so that a changed table can still open.
+//
+// The target checks that Prepare() fails if its workspace is a byte too short,
+// and that the classes that it makes give each pair of glyphs the same
+// adjustment as Expected() does. It also checks that the class numbers follow
+// the order of the glyphs, and that no class is all zeros or duplicates
+// another. The target ignores an input longer than 4,096 bytes.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -21,8 +28,9 @@ using bn::core::LoadLe32;
 using bn::draw::KerningTable;
 using Bytes = std::span<const std::uint8_t>;
 
-// In a table that opened, find the glyphs and their pair without using
-// the reader's binary searches, then round in quarters of a pixel.
+// Returns the adjustment for a pair of glyphs, in quarters of a pixel, from a
+// table that opened. It walks the lists from their start, where KerningTable
+// uses binary searches.
 std::int64_t Expected(Bytes image, std::uint16_t size, std::uint32_t first, std::uint32_t second) {
   const auto bit = size - 1U;
   if ((image[24 + bit / 8] & (1U << (bit % 8))) == 0) {

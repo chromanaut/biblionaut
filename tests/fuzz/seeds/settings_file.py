@@ -19,13 +19,13 @@ def settings_slot(sequence: int, pixels: int, kind: int, justification: int, boo
                   length: int | None = None, sleep: int = 0, light: int = 0, vibration: int = 0,
                   warmth: int = 0, switch: int = 0, library: int = 0, part: bytes = b"",
                   part_length: int | None = None) -> bytes:
-    """A slot of the reader's settings file, whole. `light` is the byte that
-    holds the light: its position plus one, or 0 for none. `vibration` is the
-    byte that holds the vibration: 1 off, 2 on, or 0 for none. `warmth` is the
-    byte that holds the light's warmth: the warmth plus one, or 0 for none.
-    `switch` is the byte that holds the light's switch: 1 off, 2 on, or 0 for
-    none. `library` is 1 where the device went to sleep in the library, and `part`
-    is then the title of the part of the book."""
+    """Returns a slot of the reader's settings file. `light` is the byte for the
+    light: its position plus one, or 0 for none. `vibration` is the byte for the
+    vibration: 1 for off, 2 for on, or 0 for none. `warmth` is the byte for the
+    light's warmth: the warmth plus one, or 0 for none. `switch` is the byte for
+    the light's switch: 1 for off, 2 for on, or 0 for none. `library` is 1 if
+    the device went to sleep in the library, and `part` is then the title of the
+    part of the book."""
     head = b"BNST" + struct.pack("<HHIBBBBH", SETTINGS_FORMAT, 0, sequence, 0, kind, justification, sleep,
                                  len(book) if length is None else length) + book
     head = head + bytes(273 - len(head)) + bytes([light, vibration, warmth, 0, 0, switch])
@@ -37,7 +37,7 @@ def settings_slot(sequence: int, pixels: int, kind: int, justification: int, boo
 
 def make() -> None:
 
-    # Byte 0: 1 repairs the first slot and 2 the second.
+    # Byte 0: 1 repairs the first slot, and 2 the second.
     def seed(name: str, choices: int, file: bytes) -> None:
         write("settings_file", name, bytes([choices]) + file)
 

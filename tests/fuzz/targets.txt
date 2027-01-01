@@ -1,33 +1,31 @@
-# The fuzz targets, one on each line. The build and the tools all read their
-# targets from this list, and docs/fuzzing.md says what each target covers:
+# The fuzz targets, one on each line. docs/fuzzing.md lists what each target
+# tests, and explains how to add one. These read the list:
 #
 #   tests/fuzz/CMakeLists.txt builds fuzz_<name> from <name>_fuzz.cpp, and
-#     registers fuzz.<Name>, the test that runs it over inputs/<name>/;
-#   tools/fuzz.py fuzzes the targets, and .github/workflows/fuzz.yml those
-#     that the script lists;
-#   tests/fuzz/make_seeds.py runs seeds/<name>.py, which makes the target's
-#     seeds, in this order: a target whose seeds are made from another's
-#     comes after it.
+#     registers the test fuzz.<Name>, which runs it over inputs/<name>/;
+#   tools/fuzz.py runs the targets with the fuzzing engine, and gives their
+#     names to .github/workflows/fuzz.yml;
+#   tests/fuzz/make_seeds.py runs seeds/<name>.py for each target, in this
+#     order. A target whose seeds are made from another target's seeds must
+#     come after that target.
 #
-# A new target goes at the end. The fuzz workflow fuzzes the targets in
-# groups of four, in this order, and keeps each group's inputs under the
-# group's number (tools/fuzz.py --groups): a line added higher up would move
-# every later target into another group, away from the inputs kept for it.
+# Add a new target at the end. The fuzz workflow runs the targets in groups of
+# four, in this order, and saves each group's inputs under the group's number
+# (tools/fuzz.py --groups). A line added higher up would move later targets into
+# other groups, away from the inputs saved for them.
 #
-# A line holds, with spaces between them:
+# The columns, with spaces between them:
 #
-#   name        the target's name, in lower case, with _ between its words
-#   longest     the longest input that the engine may make for it, in bytes:
-#               enough to hold what the target needs (a ZIP file with a few
-#               entries, a document made of several of the parser's pieces, a
-#               drawing with path data too long to hold, an outline with more
-#               points than OutlineReader accepts, at two bytes or more a
-#               point). The longer the inputs, the fewer of them a run gets
-#               through. The engine reads only the start of a kept input that
-#               is longer, so every input in inputs/<name>/ fits.
-#   dictionary  <dictionary>.dict beside this file: pieces of the format that
-#               the target reads, which the engine would take a long time to
-#               reach by mutating bytes; - for none
+#   name        the target's name, in lowercase, with _ between its words
+#   longest     the longest input that the engine may make, in bytes. Allow
+#               enough for what the target must reach, such as a document of
+#               several chunks, or an outline with more points than
+#               OutlineReader accepts, and no more: the engine tries fewer long
+#               inputs in the same time. Every file in inputs/<name>/ must fit,
+#               because the engine reads only the start of a longer one.
+#   dictionary  the name of a file <dictionary>.dict beside this one, or - for
+#               none. A dictionary lists pieces of the format that the engine
+#               would take a long time to find by changing bytes.
 #   libraries   the libraries that the target links, one or more
 #
 # name           longest  dictionary       libraries

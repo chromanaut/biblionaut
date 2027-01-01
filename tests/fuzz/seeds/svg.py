@@ -1,7 +1,7 @@
 """The seeds of the fuzz target svg (tests/fuzz/svg_fuzz.cpp).
 
-Its input: bytes 0 and 1 (how the file and the picture are split, and how much room there is for
-what the file defines), then a file.
+Its input: bytes 0 and 1 (how the target splits the file and the picture, and
+how much memory there is for the file's definitions), then a file.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from .registry import write
 from .texts import DRAWING, LONG_DATA
 
 
-# What the renderer leaves out, each of which it has to report.
+# Everything that the renderer leaves out of a drawing, and has to report.
 LEFT_OUT = b"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="40" height="24">
 <defs><linearGradient id="g"><stop offset="0" stop-color="#000"/></linearGradient>
 <clipPath id="c"><rect width="9" height="9"/></clipPath><path id="p" d="M0 0h5v5z"/></defs>
@@ -85,9 +85,9 @@ def make() -> None:
                                       b"viewBox='-9e9 9e9 9e9 9e9'"), piece=4, rows=1)
     seed("not-a-drawing", b"<html><body><svg><rect width='9' height='9'/></svg></body></html>")
     seed("cut-short-inside-an-outline", DRAWING[: DRAWING.index(b"h28v16") + 3], piece=3, rows=3)
-    # Cut short while the renderer is in the middle of something: path data
-    # too long to hold, which has reached the filler by then, and elements
-    # that the renderer is skipping.
+    # Cut short while the renderer is busy: inside path data that is too long to
+    # hold, some of which the filler already has, and inside elements that the
+    # renderer skips.
     seed("cut-short-inside-long-path-data",
          drawing(b"<rect width='4' height='4'/><path fill='#333' d='" + LONG_DATA)[:900], piece=5, rows=2)
     seed("cut-short-inside-what-is-passed-over",
@@ -95,14 +95,17 @@ def make() -> None:
     seed("tags-that-go-wrong", drawing(b"<rect width='9' height='9'/><<<"), piece=1)
     seed("more-after-the-drawing", drawing(b"<rect width='9' height='9'/>") + b"<rect width='40' height='24'/><svg/>")
 
-    # What a file defines in one place and uses in another, and what a nested svg clips.
+    # Definitions that the file uses elsewhere, and content that a nested svg
+    # clips.
     seed("things-defined-and-used", DEFINED)
     seed("things-defined-and-used-a-byte-at-a-time-in-strips-of-one-row", DEFINED, piece=1, rows=1)
     seed("things-defined-and-used-in-a-large-picture", DEFINED, piece=4, rows=5, size=3, tolerance=1)
-    # With no memory to keep them in, and with room for none of them, for the first, and for all but the last.
+    # With no memory for the definitions, and with too little memory for some or
+    # all of them.
     for room, name in ((1, "no"), (2, "24-bytes-of"), (3, "96-bytes-of"), (4, "300-bytes-of"), (5, "1024-bytes-of")):
         seed(f"things-defined-and-used-with-{name}-room", DEFINED, piece=3 + room % 3, rows=room, room=room)
-    # With 24 bytes: the first definition occupies 22 of them, which leaves fewer than the eight that record its place.
+    # In 24 bytes, the first definition occupies 22. That leaves fewer than the
+    # eight bytes that record its place.
     seed("room-for-something-and-not-for-where-it-is",
          drawing(b"<defs><path id='first-one'/><rect id='b' width='4' height='4'/></defs><use href='#first-one'/><use href='#b'/>"),
          piece=2, rows=2, room=2)
@@ -147,8 +150,8 @@ def make() -> None:
     seed("tags-that-go-wrong-inside-what-is-defined",
          drawing(b"<defs><rect id='a' width='9' height='9'/><g id='b'><<</g></defs><use href='#a'/>"), piece=4, rows=1)
 
-    # Constructs that the engine would take a long time to reach by mutating bytes, since each needs several
-    # tags that agree with one another.
+    # The engine would take a long time to reach these by mutating bytes,
+    # because each needs several tags that agree with one another.
     dot = b"<defs><rect id='dot' width='3' height='2'/></defs>"
     seed("groups-inside-what-is-used",
          drawing(b"<defs><g id='a'><g fill='#555'><g><rect width='3' height='3'/></g><circle cx='8' cy='4' r='3'/></g>"
@@ -225,7 +228,8 @@ def make() -> None:
                  + b"{fill:#444}</style><linearGradient id='many' spreadMethod='pad' x2='9e9' gradientTransform='scale(2047)'>"
                  + b"".join(b"<stop offset='%d%%' stop-color='currentColor' stop-opacity='lots'/>" % (n * 10) for n in range(10))
                  + b"</linearGradient><rect class='a c3' width='30' height='20' fill='url(#many)'/>"), piece=3, rows=2)
-    # Strokes: every join and cap, dashes, shapes both stroked and filled, and long path data stroked as it arrives.
+    # Strokes: every join and cap, dashes, shapes that are both stroked and
+    # filled, and long path data that the renderer strokes as it arrives.
     strokes = (b"<g fill='none' stroke='#000' stroke-width='2'>"
                b"<path d='M2 2l8 6 8-6' stroke-linejoin='miter' stroke-miterlimit='2'/>"
                b"<path d='M2 10l8 6 8-6' stroke-linejoin='round' stroke-linecap='round'/>"
@@ -273,7 +277,8 @@ def make() -> None:
          drawing(b"<linearGradient id='g' gradientUnits='userSpaceOnUse' x2='30'><stop/><stop offset='1' stop-color='#ccc'/>"
                  b"</linearGradient><svg x='6.5' y='3.25' width='20' height='10'>"
                  b"<rect x='-9' y='-9' width='99' height='99' fill=\"url( '#g' )\"/></svg>"), piece=3, rows=2)
-    # Rotated into the strips' rows, as a page is for a panel that is mounted rotated in its device: each rotation.
+    # Every rotation into the strips' rows, as for a page on a panel that is
+    # mounted rotated in its device.
     seed("a-drawing-turned-a-quarter-clockwise", DRAWING, piece=3, rows=2, turn=1)
     seed("things-defined-and-used-turned-a-quarter-anticlockwise", DEFINED, piece=4, rows=3, size=1, turn=2)
     seed("an-svg-that-cuts-off-what-is-in-it-turned-a-half",
@@ -360,8 +365,9 @@ def make() -> None:
     seed("cut-short-before-a-stroke",
          b"<svg width='40' height='24'><path d='M4 4h20v9h-20zM9 9h20v9h-20z' fill='#888' stroke='#000' stroke-width='3'/>",
          piece=2, rows=3)
-    # Path data that waits in the memory for definitions until its tag ends: with room for it, and with room for the
-    # data of neither path, and with an entity where the renderer's own room for data ends.
+    # Path data that waits in the memory for definitions until its tag ends:
+    # with room for it, and with room for the data of neither path. An entity is
+    # where the renderer's own room for data ends.
     held = drawing(b"<style>.a{stroke:#000;stroke-width:2}</style><path d='" + LONG_DATA + b"' fill='#999' class='a'/>"
                    b"<defs><rect id='r' width='4' height='4'/></defs>"
                    b"<path stroke='#444' d='" + b" " * 9 + LONG_DATA[:515] + b"&#32;" * 5 + LONG_DATA[515:]

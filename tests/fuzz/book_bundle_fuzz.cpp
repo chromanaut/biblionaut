@@ -1,61 +1,64 @@
-// The fuzz target for building a book's bundle (epub/book_bundle.h).
+// The fuzz target for epub::BookBundler (epub/book_bundle.h), which reads a
+// book's package and builds the book's bundle.
 //
 // The input:
 //
-//   byte 0   bit 0:        0, the target makes the book; 1, the rest is the book
-//            bit 1:        how much memory the XML parser has
-//            bit 2:        in a book the target makes, the files are compressed
-//            bit 3:        and are in the ZIP file in reverse order
-//            bit 4:        and the ZIP file ends with a comment
+//   byte 0   bit 0:        0 if the target makes the book's ZIP file, 1 if the
+//                          rest of the input is the ZIP file
+//            bit 1:        the amount of memory for the XML parser
+//                          (kParserMemoryBytes)
+//            bits 2 to 4:  for a book that the target makes: compress the
+//                          files, store them in reverse order, and end the ZIP
+//                          file with a comment
 //
-//   then, for a book the target makes:
+//   then, for a book that the target makes:
 //
-//   2 bytes    the length of what follows, low byte first
+//   2 bytes    the length of the package file, low byte first
 //   that many  OEBPS/content.opf, the package file
-//   2 bytes    the length of what follows
+//   2 bytes    the length of the NCX
 //   that many  OEBPS/toc.ncx
 //   the rest   OEBPS/nav.xhtml
 //
-//   The target makes a sound ZIP file of those three files, a container
-//   that points at the package, and a few documents and pictures that a
-//   package may name (kOtherFiles below), because nearly every change to a
-//   ZIP file made of the input's own bytes would fail at an entry's
-//   checksum. For a book that is the input's own bytes, the rest is the ZIP
-//   file.
+//   The target makes a valid ZIP file of these three files, a container file
+//   that names the package, and a few other files that the package may name
+//   (kOtherFiles). If the engine mutated a whole ZIP file instead, nearly every
+//   mutation would fail the checksum of an entry.
 //
-// The target reads the book's package, and builds its bundle a step at a
-// time. What has to hold, whatever the bytes are:
+// The target reads the package, and builds the bundle in steps, twice. It
+// checks, for any input:
 //
-//   - BookBundler reports that a book whose package could not be read is no
-//     book to build a bundle of (kNoBook), and writes nothing for it;
-//   - the build ends, with a status it can return, and BookBundler never
-//     rejects a sound ZIP file whose package was read;
-//   - no step reads more of the book than a step may (five blocks), writes
-//     more than two pages of the bundle, each a whole page at a page
-//     boundary, or syncs more than once;
-//   - a bundle that was built opens, and records what BookBundler reported
-//     about it: as many documents and pictures as the package has, the
-//     EPUB's size, the package's checksum, and the checksum of the ZIP
-//     file's directory, as the target computes it from the file's bytes;
-//   - each of its five tables passes its checksum;
-//   - its strings are the package's title, author, language and
-//     identifier;
-//   - a document's record holds the location of its file as the package
-//     states it, its kind, and whether it is in the book's linear reading
-//     order;
-//   - a picture's record that marks its file as present is of the first
-//     file in the ZIP file's directory that the package assigns to that
-//     picture, and every picture with such a file has such a record. Only
-//     the picture that the package names as the cover is marked as the
-//     cover. BookBundler walked the directory once for every 170 pictures;
-//   - its table of paths gives the name of each of the ZIP file's entries the
-//     document and the picture that the package gives it;
-//   - its contents are the entries that the target's own reading of the
-//     table of contents produces, in their order, and the header records
-//     that they are not all of the book's entries if that reading did not
-//     end well;
-//   - every chapter is recorded as not imported;
-//   - built again, the bundle is the same byte for byte.
+//   - If Package could not read the package, BookBundler returns kNoBook and
+//     writes nothing.
+//   - Otherwise the build ends with kOk or kUnreadable. For a book that the
+//     target made, it ends with kOk.
+//   - A step reads at most kMostStorageForAStep bytes of the book, and syncs at
+//     most once. It writes at most two pages of the bundle, each a whole page
+//     at a page boundary.
+//   - The second build writes the same bytes as the first.
+//
+// And if the build ends with kOk:
+//
+//   - The bundle opens, and its header page matches what BookBundler reported.
+//     The header page records the number of documents and pictures in the
+//     package, the size of the EPUB, the checksum of the package, and whether
+//     the package was cut short. It also records the checksum of the ZIP
+//     directory, which the target computes from the file's bytes.
+//   - Each of its five tables passes its checksum.
+//   - Its strings are the package's title, author, language, and identifier.
+//   - The record of a document has the location of its file and its type, as
+//     the package states them, and whether the document is in the linear
+//     reading order.
+//   - A picture's record names a file if and only if the ZIP directory has a
+//     file that the package assigns to the picture. It names the first such
+//     file. Only the record of the book's cover is marked as the cover.
+//   - BookBundler read the directory once for every kPicturesPerPass pictures.
+//   - The table of paths gives the name of each ZIP entry the same document and
+//     picture as the package does.
+//   - The bundle's contents are the entries that TocReader produces when the
+//     target reads the table of contents again, in the same order. The header
+//     page records whether they are all of the book's entries: the reading
+//     reached the end of the table of contents, or the book has none.
+//   - The bundle records every chapter as not imported.
 
 #include <algorithm>
 #include <array>
@@ -109,9 +112,9 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::array<std::size_t, 2> kParserMemoryBytes = {32768, 12288};
 constexpr std::size_t kPackageMemoryBytes = 65536;
 
-// The files that a book the target makes holds besides its package and its
-// tables of contents, for a package to name. The kept inputs name them,
-// and most of the inputs that the engine derives from those still do.
+// The documents, pictures, and style sheet in a book that the target makes. The
+// packages in the kept inputs name these files, and so do most inputs that the
+// engine derives from the kept inputs.
 constexpr std::array<std::string_view, 10> kOtherFiles = {
     "OEBPS/ch1.xhtml",   "OEBPS/img/cover.jpg", "OEBPS/text/ch2.xhtml", "OEBPS/img/plate.png", "OEBPS/ch 3.xhtml",
     "OEBPS/img/a b.gif", "OEBPS/notes.xhtml",   "OEBPS/img/d.svg",      "OEBPS/style.css",     "ch4.xhtml"};
@@ -120,9 +123,9 @@ constexpr std::string_view kContainer =
     "<container><rootfiles><rootfile full-path=\"OEBPS/content.opf\" "
     "media-type=\"application/oebps-package+xml\"/></rootfiles></container>";
 
-// Whoever makes a book can make building its bundle take as many steps as
-// they like, but not an endless number: a book of `bookBytes` bytes cannot
-// need more steps than this.
+// The most steps that building the bundle of a book of `bookBytes` bytes can
+// need. The bound is generous, because it only has to stop a build that does
+// not end.
 constexpr std::size_t MostSteps(std::size_t bookBytes) noexcept { return 4096 * (bookBytes + 64); }
 
 Bytes MadeBook(bn::fuzz::Input& input, unsigned choices) {
@@ -145,7 +148,7 @@ Bytes MadeBook(bn::fuzz::Input& input, unsigned choices) {
   return bn::fuzz::MakeBook(files, (choices & 4U) != 0, (choices & 8U) != 0, (choices & 16U) != 0);
 }
 
-// An entry of a table of contents, as a bundle keeps one.
+// An entry of a table of contents, as a bundle stores it.
 struct Kept {
   unsigned depth = 0;
   unsigned chapter = 0;
@@ -155,7 +158,7 @@ struct Kept {
   bool operator==(const Kept&) const = default;
 };
 
-// Collects the entries of a table of contents as a bundle would keep them.
+// Collects the entries of a table of contents as a bundle stores them.
 class Entries final : public bn::epub::TocHandler {
  public:
   bool OnEntry(const bn::epub::TocEntry& entry) noexcept override {
@@ -169,8 +172,7 @@ class Entries final : public bn::epub::TocHandler {
   std::vector<Kept> entries;
 };
 
-// A book, read as the device reads one, and a second piece of storage for
-// its bundle.
+// A book, the objects that read it, and a separate storage for its bundle.
 struct Making {
   Making(std::span<const std::uint8_t> file, std::size_t parserBytes)
       : book(file), parserMemory(parserBytes, 0xEE), packageMemory(kPackageMemoryBytes, 0xEE) {
@@ -200,8 +202,8 @@ BundleBook About() {
   return about;
 }
 
-// Builds the bundle at `path`, and checks that every step does only what a
-// step may do.
+// Builds the bundle at `path`, and checks that each step stays within its
+// limits.
 BookBundleStatus Make(Making& making, const char* path, std::size_t bookBytes) {
   FakeStorage& card = making.card;
   BN_FUZZ_CHECK(making.bundleFile.Open(card, path, OpenMode::kCreate) == StorageStatus::kOk, "no file for the bundle");
@@ -233,7 +235,7 @@ std::uint32_t Get16(const Bytes& from, std::size_t at) {
   return std::uint32_t{from[at]} | (std::uint32_t{from[at + 1]} << 8U);
 }
 
-// The whole of one of a bundle's tables.
+// Returns the bytes of a table, and checks the table's checksum.
 Bytes Table(Bundle& bundle, BundleTable table) {
   Bytes bytes(bundle.Table(table).bytes);
   BN_FUZZ_CHECK(bundle.ReadTable(table, 0, bytes) == BundleStatus::kOk, "a table could not be read");
@@ -246,7 +248,8 @@ bool SameEntry(const ZipEntry& a, const ZipEntry& b) {
          a.crc32 == b.crc32 && a.method == b.method && a.flags == b.flags && a.nameLength == b.nameLength;
 }
 
-// Checks everything that a bundle that was built holds against the book.
+// Compares the bundle with the book. `made` is whether the target made the
+// book's ZIP file.
 void CheckBundle(Making& making, const Bytes& file, bool made) {
   const Package& package = making.package;
   alignas(4) std::array<std::uint8_t, 4096> buffer{};
@@ -308,8 +311,8 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
                   "a document's record does not say where the package says its file is");
   }
 
-  // The pictures: each record of a file that is present is of that picture,
-  // and of the first file that the directory has for it.
+  // The pictures. The loop over the directory, below, compares the records with
+  // the files.
   (void)Table(bundle, BundleTable::kPictures);
   std::vector<BundleFile> pictures(book.pictures);
   std::uint32_t present = 0;
@@ -328,7 +331,7 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
   BN_FUZZ_CHECK(present == making.bundler.PicturesPresent(), "not as many pictures have files as the making said");
   BN_FUZZ_CHECK(making.bundler.Passes() == (pictures.size() + 169) / 170,
                 "the directory was not gone through once for every 170 pictures");
-  // The paths, in which every name of the directory is looked up below.
+  // The table of paths, in which the loop looks up each name in the directory.
   const Bytes pathTable = Table(bundle, BundleTable::kPaths);
   bn::epub::BookPaths paths;
   BN_FUZZ_CHECK(paths.Use(book.documents, book.pictures, pathTable), "the table of paths is not the book's size");
@@ -341,8 +344,9 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
       break;
     }
     if (status != ZipStatus::kOk && status != ZipStatus::kUnsupported) {
-      // A ZIP file of the input's own bytes, with no pictures: nothing made
-      // BookBundler walk its directory, which is damaged.
+      // The directory is damaged. BookBundler can miss the damage only for a
+      // book without pictures, because it reads the directory's entries only to
+      // find the pictures.
       BN_FUZZ_CHECK(!made && pictures.empty(), "the directory of a book whose bundle was made cannot be gone through");
       break;
     }
@@ -366,7 +370,7 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
     }
     BN_FUZZ_CHECK(picture.index < pictures.size(), "the package gives a picture a place past the last");
     if (met[picture.index]) {
-      continue;  // The ZIP file has the name twice, and the first one counts.
+      continue;  // A later file for the same picture. The first one counts.
     }
     met[picture.index] = true;
     const BundleFile& record = pictures[picture.index];
@@ -380,8 +384,7 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
                   "a picture has a record of a file the directory does not have for it");
   }
 
-  // The contents, compared with the target's own reading of the table of
-  // contents.
+  // The contents, compared with a second reading of the table of contents.
   const Bytes contents = Table(bundle, BundleTable::kContents);
   Entries read;
   bn::epub::TocReader toc;
@@ -410,8 +413,8 @@ void CheckBundle(Making& making, const Bytes& file, bool made) {
   }
   BN_FUZZ_CHECK(kept.size() == book.contents, "not as many entries of the contents as the header says");
   BN_FUZZ_CHECK(kept == read.entries, "the contents are not the entries the table of contents has");
-  // And read through the index of them, with the document in the middle of the
-  // book as the one whose entry the index finds.
+  // Reads the contents through their index too, which finds the entry of the
+  // document in the middle of the book.
   bn::fuzz::CheckContents(bundle, contents, std::size_t{book.documents} / 2);
 
   for (std::size_t i = 0; i < std::min<std::size_t>(book.documents, 64); ++i) {
@@ -456,7 +459,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   }
   CheckBundle(making, file, made);
-  // Builds the bundle again, which must produce the same bytes.
   BN_FUZZ_CHECK(Make(making, "/again", file.size()) == BookBundleStatus::kOk,
                 "the second making did not end as the first");
   BN_FUZZ_CHECK(making.card.Contents("/again") == making.card.Contents("/bundle"),

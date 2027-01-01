@@ -1,7 +1,7 @@
 """The seeds of the fuzz target hyphenator (tests/fuzz/hyphenator_fuzz.cpp).
 
-Its input: byte 0 (how the input supplies the language, room for places), a table or patterns, then
-words.
+Its input: byte 0 (whether the input has a table or patterns, and the room for
+hyphenation points), a table or patterns, then words.
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ import struct
 from .registry import write
 
 
-# A language invented for the purpose: its patterns, in TeX's notation, and
-# words for them to match.
+# A language invented for these seeds: its patterns, in TeX's notation, and
+# words for the patterns to match.
 PATTERNS = [
     "1a", "1e", "1i", "1o", "1u", "hy3ph", ".un1", "4m1p", "n2at", "he2n", "hena4", "1na", "2io", "o2n", "1tio",
     "2ph.", "a1b2c", "l1l", "t2h", ".ha2", "e4d.", "1b", "1d", "2bb", "r1b",
@@ -23,20 +23,20 @@ WORDS = ["hyphenation", "Unhappy", "lamp", "HARBOUR", "evening", "the", "nobody"
 
 
 class HyphenTable:
-    """A hyphenation table (layout/hyphenator.h) written in the simplest
-    way: the patterns' tree as it is, a state for every node that has
-    children, and no sharing of anything that occurs twice. A seed can
-    change the table's pieces before `data()` assembles them, to make a
-    table that is wrong somewhere.
+    """Builds a hyphenation table (docs/hyphenation.md, The table's format) in
+    its simplest form: a state for every node of the patterns' tree that has
+    children, and nothing shared. To make a table with an error, change its
+    pieces before you call `data()`.
 
-    `alphabet` holds the language's lowercase letters. Each is a letter of
-    the table, and so is its uppercase form where it has one."""
+    `alphabet` has the language's lowercase letters. The table also lists the
+    uppercase form of each letter that has one.
+    """
 
     def __init__(self, patterns: list[str], left: int, right: int, alphabet: str = "abcdefghijklmnopqrstuvwxyz") -> None:
         number = {letter: at + 1 for at, letter in enumerate(alphabet)}
-        # The tree: the node that each letter leads to from each node, and
-        # the numbers of the pattern that ends at a node, encoded as the
-        # table stores them.
+        # The tree: the node to which each letter leads from each node, and the
+        # numbers of the pattern that ends at each node, encoded as the table
+        # stores them.
         children: list[dict[int, int]] = [{}]
         numbers_at = [b""]
         self.deepest = 1
@@ -62,9 +62,9 @@ class HyphenTable:
             numbers_at[node] = bytes([len(pairs)]) + bytes(byte for pair in pairs for byte in pair) if pairs else b""
             self.deepest = max(self.deepest, len(letters))
 
-        # Each node that has children is a state. This computes where each
-        # state's edges begin, the root's first. (The loop appends to the
-        # list that it iterates over.)
+        # Each node that has children is a state. This loop finds where each
+        # state's edges begin, with the root's first. It appends to the list
+        # over which it iterates.
         start = {0: 0} if children[0] else {}
         order = list(start)
         count = len(children[0])
@@ -123,25 +123,22 @@ def make() -> None:
     table("little-room-for-places", 1, HyphenTable(PATTERNS, 1, 1))
     table("no-patterns", 7, HyphenTable([], 2, 2))
 
-    # Letters of two, three and four bytes, some with capitals, and one
-    # (the sharp s) with none.
+    # Letters of two and of four bytes, some with capitals, and one (the sharp
+    # s) without.
     wider = HyphenTable(["1é", "é1t", "λ1λ", "1𐐨", "s2ß", "д1д", "1a", ".r2", "ß1e"], 1, 1, "aeilmnrstéßλд𐐨")
     table("letters-of-several-bytes", 7, wider,
           "résumé\nÉTÉ\nλλλλ\nΛΛλλ\nStraße\n𐐨𐐨𐐨𐐀\nдддаДД\nété-λλλ".encode())
 
-    # Characters beyond ASCII that the language has no letter for, each
-    # with the same low seven bits as a letter that it has: é as i, ï as o,
-    # ü as an uppercase letter of that kind, ā as a, and the long s as a
-    # word's end would have. The patterns allow a break before every
-    # letter, so a break would appear beside each of these characters if
-    # the hyphenator mistook it for that letter.
+    # Characters outside ASCII that the language does not have. Some have the
+    # same low seven bits as one of its letters: é has those of i, and ï those
+    # of o. The patterns allow a break before every letter, so if the hyphenator
+    # mistook such a character for the letter, it would find a break there.
     table("characters-past-the-plain-ones", 7, HyphenTable(["1a", "1e", "1i", "1o", "1u", "1n", "1v", "1r"], 1, 1),
           "aéa\nnaïve\nüber\nrāna\noſo\nné\néé\nvoilà\n".encode())
 
-    # A first state that differs from a correct one: two of its edges on
-    # one letter, of which the hyphenator follows the first; and no edge
-    # marked last, or more edges than the table declares a state may have,
-    # so that some of its letters cannot be reached.
+    # First states with an error: one with two edges for a letter, of which the
+    # hyphenator follows the first, one with more edges than the table declares
+    # for a state, and one whose last edge is not marked as the last.
     twice = HyphenTable(PATTERNS, 1, 1)
     twice.edges[3][0] = twice.edges[1][0]
     twice.edges[6][0] = twice.edges[2][0]
@@ -155,12 +152,12 @@ def make() -> None:
     onward.widest = first_state + 6
     table("a-first-state-that-runs-on-into-the-next", 7, onward)
 
-    # Words that contain characters other than letters, and words with
-    # bytes that are not valid UTF-8: a character encoded in more bytes than
-    # it needs (a slash, and then a letter, where a break would otherwise
-    # fall), a lone continuation byte, half of a surrogate pair, a byte that
-    # can begin no character, a code point beyond the last, and a character
-    # cut short by the word's end.
+    # Words with characters that are not letters. Then words with bytes that are
+    # not valid UTF-8: a character encoded in more bytes than it needs (a slash,
+    # and a letter at a place where a break would otherwise be), a continuation
+    # byte alone, half of a surrogate pair, a byte that cannot begin a
+    # character, a code point past the last, and a character that the end of the
+    # word cuts short.
     table("words-with-other-things-in-them", 7, HyphenTable(PATTERNS, 2, 2),
           b"well-known\ndon't\ne-mail\n3rd\nhalf/way\nlamp.\n(harbour)\nna\xc3\xafve")
     table("words-that-are-not-utf-8", 7, HyphenTable(PATTERNS, 2, 2), b"\n".join([
@@ -168,14 +165,14 @@ def make() -> None:
         b"noth\xf4\x90\x80\x80ing", b"nob\xe0\x80\xafody", b"lighted\xe2\x82",
     ]))
 
-    # As long as a word may be, one letter longer, and far longer.
+    # A word of the greatest length, one with a letter more, and a far longer
+    # one.
     table("words-too-long", 7, HyphenTable(PATTERNS, 2, 2),
           ("ab" * 31 + "a" + "\n" + "ab" * 32 + "\n" + "hyphenation" * 30).encode())
 
-    # Tables that open but are wrong further in. Numbers that do not fit
-    # their pattern: a place further back than the pattern is long, more
-    # numbers than there are bytes for, and an edge whose numbers start past
-    # the end of all the numbers.
+    # A table that opens, but has errors in its numbers: a place further back
+    # than the pattern is long, more numbers than there are bytes for, and an
+    # edge whose numbers begin past the end of all numbers.
     wrong = HyphenTable(PATTERNS, 2, 2)
     values = bytearray(wrong.values)
     values[1] = 200
@@ -184,10 +181,9 @@ def make() -> None:
     wrong.edges[4][2] |= 0x7FFF
     table("numbers-that-are-not-their-patterns", 7, wrong)
 
-    # No edge is marked as the last of its state, and the table declares
-    # that a state may have 255 edges: the hyphenator reads each state on
-    # into the states after it, and the last state on to the end of the
-    # edges.
+    # No edge is marked as the last of its state, and the table declares that a
+    # state may have 255 edges. The hyphenator therefore reads on from each
+    # state into the next ones, and from the last state to the end of the edges.
     endless = HyphenTable(PATTERNS, 2, 2)
     for edge in endless.edges:
         edge[2] &= 0x7FFF
@@ -200,9 +196,9 @@ def make() -> None:
     astray.edges[5][1] = len(astray.edges) - 1
     table("edges-that-lead-past-the-last", 7, astray)
 
-    # A tree that is not a tree: each edge leads back to the first state,
-    # so that every run of these two letters is a pattern, up to the
-    # longest pattern that the table allows.
+    # Every edge leads back to the first state, so that every sequence of these
+    # two letters is a pattern, up to the longest pattern that the table
+    # declares.
     around = HyphenTable(["a1", "1b"], 1, 1, "ab")
     for edge in around.edges:
         edge[1] = 0
@@ -215,10 +211,10 @@ def make() -> None:
     most.widest = 255
     table("as-much-work-as-a-table-may-ask-for", 7, most)
 
-    # Words that each cost nearly as much as any word may: from each letter,
-    # the longest pattern there may be, through a state of 255 edges with the
-    # letter's own the last, and as many numbers at each step as a pattern may
-    # have. The target stops after the first of them.
+    # Words that each cost nearly as much as a word can: from each letter, the
+    # longest possible pattern, through a state of 255 edges where the letter's
+    # own edge is the last, with as many numbers at each step as a pattern may
+    # have. The target stops after the first word.
     costly = HyphenTable(["a1"], 1, 1, "a")
     costly.edges = [[1, 1, 0x8000]] + [[2, 0xFFFF, 0]] * 254 + [[1, 1, 0x8001]]
     costly.values = bytes([66]) + bytes([0, 2]) * 66
@@ -226,11 +222,10 @@ def make() -> None:
     costly.widest = 255
     table("words-that-cost-the-most", 7, costly, b"\n".join([b"a" * 63] * 16))
 
-    # Tables that hold more than they declare, where the work allowed for a
-    # word is so small that work that follows what a table holds, and not
-    # what it declares, exceeds the bound at once: patterns longer than the
-    # declared longest, states with more edges than the declared widest,
-    # and a pattern with more numbers than it has places.
+    # Tables that hold more than they declare: longer patterns, states with more
+    # edges, and a pattern with more numbers than it has places. The declared
+    # values allow so little work for a word that the hyphenator exceeds the
+    # bound if its work depends on what the table holds.
     longer = HyphenTable(["a1", "1b"], 1, 1, "ab")
     for edge in longer.edges:
         edge[1] = 0

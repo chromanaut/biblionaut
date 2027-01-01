@@ -1,59 +1,69 @@
-// The fuzz target for the JPEG reader as it reads a file at any place
-// (draw/jpeg.h), which is how it reads every scan of a progressive picture.
+// The fuzz target for the JPEG reader (draw/jpeg.h) when it reads from a
+// ByteStore, which it needs to read every scan of a progressive picture.
 //
 // The input:
 //
-//   byte 0   bits 0 and 1: the reduction to request: 1, 2, 4 or 8
-//            bit 2: the target reads a progressive picture by its first
-//              scan alone
-//            bit 3: the room for rows is a byte less than RowBytesFor()
-//              returns
-//            bits 4 to 6: the room for scans: ample for 0, a byte less
-//              than ScanBytesFor() returns for 1, and for 2 to 7 that
-//              much and 0, 1,500, 3,000, 4,500, 6,000 or 7,500 bytes more
-//   the rest a JPEG file, or bytes that look like one
+//   byte 0    bits 0 and 1: the reduction to request: 1, 2, 4, or 8
+//             bit 2: the target reads only the first scan of a progressive
+//             picture
+//             bit 3: the room for rows is a byte less than RowBytesFor()
+//             returns
+//             bits 4 to 6: the room for scans: kAmpleScanBytes for 0. For 1 to
+//             7, a byte less than ScanBytesFor() returns, plus 0, 1,500, 3,000,
+//             4,500, 6,000, 7,500, or 9,000 bytes
+//   the rest  a JPEG file, or bytes that look like one
 //
-// The target reads the file from a store with the choices of the first
-// byte, and with ample room. What must hold, whatever the bytes are:
+// The target reads the file from a store with the choices of the first byte,
+// and with ample room. It checks that:
 //
-//   - no step reads more from the file than MostFilePerStep(), or produces
-//     more than one row, or decodes more than kScanBlocksPerStep blocks of
-//     the scans of a progressive picture: between one group of rows and the
-//     next, there are at least as many steps as the blocks of the scans that
-//     the reader decodes for those rows need;
-//   - rows arrive in order, each as wide as the picture at the size it is
-//     decoded to, no more of them than it is high, and a picture is
-//     complete only with all of them;
-//   - once it has stopped, it stays stopped;
-//   - the JPEG reader reports no room only where the rows have less than
-//     RowBytesFor(), where the scans have less than ScanBytesFor(), or where
-//     it left a scan out;
+//   - no step reads more from the file than MostFilePerStep(), or outputs more
+//     than one row;
+//   - no step decodes more than kScanBlocksPerStep blocks of a progressive
+//     picture's scans. The reader outputs rows in groups, and the target checks
+//     that the steps before a group are enough for the group's blocks;
+//   - rows arrive in order, each as wide as the decoded picture, and never more
+//     of them than its height. A picture is complete only with all of them;
+//   - a reading that has stopped stays stopped;
+//   - the JPEG reader reports kNoRoom only if the room for rows is less than
+//     RowBytesFor() returns, if the room for scans is less than ScanBytesFor()
+//     returns, or if it left out a scan;
 //   - the JPEG reader decodes at most kMostScans scans, and with ample room
-//     leaves out only the scans past that many;
-//   - a picture that is not progressive, and a progressive one read by its
-//     first scan, are read from a file as they are from a source: the same
-//     end and the same rows;
-//   - a progressive picture read whole has no room with a byte less for
-//     its scans than ScanBytesFor(). With any room from there up, it is read
-//     whole, by a scan at least, unless the JPEG reader has to leave out the
-//     scan of Y's averages, and then it has no room; with the scans that it
-//     decodes with ample room, it has the same rows;
-//   - a progressive picture read whole at a reduction, by every scan that
-//     holds Y, is read whole at an eighth, where the JPEG reader decodes
-//     fewer of its scans, and ends the same way at another reduction that is
-//     not an eighth;
-//   - the rows of a progressive picture read whole are those of a baseline
-//     picture with the same coefficients. The target decodes the picture a
-//     second way: every scan over the whole picture, one after another, as
-//     T.81's Annex G describes them, into Y's coefficients. It writes them
-//     as a baseline picture of gray, and has the JPEG reader read that.
-//     The second way gives up on a file that is unusual in any way, among
-//     them one whose scans do not give each coefficient its first bits once
-//     and then its lower bits one at a time in order, as T.81 requires. The
-//     target then does not compare.
+//     leaves out only the scans past that limit;
+//   - a picture ends with the same status and the same rows from a store as
+//     from a source, if it is not progressive or if the target reads only its
+//     first scan.
 //
-// The target stops a reading after kMostSteps steps, and does not decode
-// a picture of more than kMostBlocks blocks a second way.
+// If byte 0 requests every scan of a progressive picture, and the JPEG reader
+// reads the picture whole with ample room, the target also checks that:
+//
+//   - if the room for rows is a byte less than RowBytesFor() returns, or the
+//     room for scans a byte less than ScanBytesFor() returns, the reading ends
+//     with kNoRoom;
+//   - with at least that much room, the reading decodes at least one scan and
+//     outputs every row, or ends with kNoRoom before any row because the JPEG
+//     reader left out a scan. If it decodes the same scans as with ample room,
+//     it outputs the same rows;
+//   - if the JPEG reader left out no scan, it also reads the picture whole at
+//     an eighth, where it decodes only the scans of DC coefficients;
+//   - the rows are the same as those of a baseline picture with the same
+//     coefficients. SecondWay, a simple decoder in this file, decodes the scans
+//     one after another into the coefficients of Y, the luminance, as Annex G
+//     of T.81 (the JPEG standard) describes. BaselineTwin() writes the
+//     coefficients as a gray baseline picture, which the JPEG reader then
+//     reads.
+//
+// If byte 0 requests every scan, and a reduction other than an eighth, the
+// target also reads a progressive picture at a second reduction, which is not an
+// eighth either. Both readings must end with the same status, even if the
+// picture is damaged.
+//
+// SecondWay refuses an unusual file, and the target then skips the comparison
+// with the baseline picture. For example, T.81 requires the scans to give each
+// coefficient its first bits once, and then its lower bits one at a time, in
+// order. SecondWay refuses a file whose scans do not.
+//
+// The target stops a reading after kMostSteps steps, and SecondWay refuses a
+// picture of more than kMostBlocks blocks.
 
 #include <algorithm>
 #include <array>
@@ -79,12 +89,12 @@ using bn::draw::JpegStatus;
 
 using Bytes = std::vector<std::uint8_t>;
 
-// The target stops a reading after this many steps: a few KB of coded data
-// can stand for megabytes of rows.
+// The target stops a reading after this many steps, because a few KB of coded
+// data can produce megabytes of rows.
 constexpr std::size_t kMostSteps = 4096;
 // The most room for rows that the target provides.
 constexpr std::uint64_t kMostRoom = 4194304;
-// The most blocks of a picture that the target decodes a second way.
+// The most blocks of a picture that SecondWay decodes.
 constexpr std::size_t kMostBlocks = 4096;
 constexpr std::size_t kAmpleScanBytes = 131072;
 constexpr std::array<JpegReduction, 4> kReductions = {JpegReduction::kNone, JpegReduction::kHalf,
@@ -110,14 +120,14 @@ class Rows final : public bn::draw::RowSink {
   const JpegReader& reader_;
 };
 
-// Counts the steps in which the JPEG reader decodes a group of rows of a
-// progressive picture that it reads by every scan, and checks that they are
-// enough for the blocks of the scans that it decodes in them.
+// Counts the steps in which the JPEG reader decodes a group of rows from all
+// scans of a progressive picture. Checks that the steps are enough for the
+// blocks that the reader decodes for those rows.
 class DecodingSteps {
  public:
   explicit DecodingSteps(const JpegReader& reader) : reader_(reader) {}
 
-  // After a step that produced this many rows, one or none.
+  // Call this after a step that output `rows` rows, one or none.
   void Add(std::uint32_t rows) {
     if (rows != 0) {
       rows_ += rows;
@@ -126,7 +136,8 @@ class DecodingSteps {
     EndGroup();
     ++steps_;
   }
-  // The reader finishes a group of rows before it begins the next.
+  // Checks the steps of a group. The JPEG reader finishes each group of rows
+  // before it begins the next.
   void EndGroup() {
     if (rows_ == 0) {
       return;
@@ -145,8 +156,8 @@ class DecodingSteps {
 
  private:
   const JpegReader& reader_;
-  std::size_t steps_ = 0;  // The steps without a row since the last group,
-  std::size_t rows_ = 0;   // and the rows that followed them.
+  std::size_t steps_ = 0;  // The steps without a row since the last group.
+  std::size_t rows_ = 0;   // The rows that followed those steps.
 };
 
 struct Reading {
@@ -160,7 +171,7 @@ struct Reading {
   bool leftOff = false;
 };
 
-// How a reading is done: from a store, or from a source if `fromSource`.
+// How to read the file: from a store, or from a source if `fromSource`.
 struct How {
   JpegReduction reduction = JpegReduction::kNone;
   JpegScans scans = JpegScans::kAll;
@@ -239,15 +250,16 @@ Reading Read(std::span<const std::uint8_t> file, const How& how) {
   return reading;
 }
 
-// ---- The second way ----
+// ---- The reference decoder ----
 
-// Y's coefficients, in the order they are coded, and its steps.
+// Y's coefficients, in the order in which the file codes them, and Y's
+// quantization steps.
 struct Coefficients {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::uint32_t across = 0;  // Y's own blocks.
   std::uint32_t down = 0;
-  std::uint32_t gridAcross = 0;  // The blocks out to whole units.
+  std::uint32_t gridAcross = 0;  // The blocks across, including those that complete the last unit.
   std::vector<std::array<std::int32_t, 64>> blocks;
   std::array<std::uint16_t, 64> steps{};
   std::uint32_t scans = 0;  // How many scans hold Y.
@@ -264,13 +276,13 @@ struct Codes {
   std::array<std::uint8_t, 256> values{};
 };
 
-// The bits of one scan's data, between its header and the next marker that
-// is not a restart marker.
+// Reads the bits of one scan's data, from the scan's header to the next marker
+// that is not a restart marker.
 class ScanBits {
  public:
   ScanBits(std::span<const std::uint8_t> file, std::size_t at) : file_(file), at_(at) {}
 
-  // The next bit, or nothing where the data ends.
+  // Returns the next bit, or nothing at the end of the data.
   std::optional<unsigned> Bit() {
     if (left_ == 0) {
       if (at_ >= file_.size()) {
@@ -299,7 +311,7 @@ class ScanBits {
     }
     return number;
   }
-  // A number of `count` bits as T.81 F.2.2.1 extends it.
+  // Returns a number of `count` bits, extended as T.81 F.2.2.1 specifies.
   std::optional<std::int32_t> Value(unsigned count) {
     const std::optional<std::uint32_t> number = Number(count);
     if (!number) {
@@ -326,8 +338,9 @@ class ScanBits {
     }
     return std::nullopt;
   }
-  // Restart marker `number`, after the bits that pad out the byte and up to
-  // 16 fill bytes, the most that the reader takes for fill bytes.
+  // Reads restart marker `number`, after the bits that pad the last byte and up
+  // to 16 fill bytes (JpegReader::kMostFillBytes). Returns false if the marker
+  // is not there.
   bool Restart(unsigned number) {
     left_ = 0;
     for (unsigned fill = 0; at_ + 2 < file_.size() && file_[at_] == 0xFF && file_[at_ + 1] == 0xFF; ++fill) {
@@ -354,7 +367,7 @@ class SecondWay {
  public:
   explicit SecondWay(std::span<const std::uint8_t> file) : file_(file) {}
 
-  // Y's coefficients, or nothing if the file is unusual in any way.
+  // Returns Y's coefficients, or nothing if the file is unusual in any way.
   std::optional<Coefficients> Read() {
     if (file_.size() < 4 || file_[0] != 0xFF || file_[1] != 0xD8) {
       return std::nullopt;
@@ -391,14 +404,14 @@ class SecondWay {
       } else if (marker == 0xDA) {
         sound = Scan(body);
       } else if (marker < 0xE0) {
-        sound = false;  // Another kind of frame, or a marker that needs more care than this takes.
+        sound = false;  // Another kind of frame, or a marker that this decoder does not support.
       }
       if (!sound) {
         return std::nullopt;
       }
     }
-    // The reader gives no rows without a scan of the first bits of Y's
-    // averages.
+    // The JPEG reader outputs no rows unless a scan holds the first bits of Y's
+    // averages (the DC coefficients).
     if (!framed_ || picture_.scans == 0 || bitsKnown_[0] < 0) {
       return std::nullopt;
     }
@@ -470,8 +483,8 @@ class SecondWay {
       Codes& codes = codes_[((body[0] >> 4U) * 4U) + (body[0] & 15U)];
       codes = Codes{};
       std::size_t total = 0;
-      // The codes of each length follow one another (T.81 C.2), and none is
-      // all ones.
+      // The codes of each length are consecutive (T.81 C.2), and no code is all
+      // ones.
       std::uint32_t code = 0;
       for (std::size_t length = 1; length <= 16; ++length) {
         codes.counts[length] = body[length];
@@ -510,8 +523,8 @@ class SecondWay {
     return true;
   }
 
-  // Decodes the scan whose header is `body`, if it holds Y, and passes over
-  // its data.
+  // Decodes the scan whose header is `body` if it holds Y, and skips its data
+  // otherwise.
   bool Scan(std::span<const std::uint8_t> body) {
     if (!framed_ || body.empty() || body[0] < 1 || body[0] > components_.size() ||
         body.size() != 4 + (2 * std::size_t{body[0]})) {
@@ -542,7 +555,7 @@ class SecondWay {
       return false;
     }
     const std::size_t data = at_;
-    // To the next marker that is not a restart marker.
+    // Find the next marker that is not a restart marker.
     while (at_ < file_.size()) {
       const bool pair = file_[at_] == 0xFF && at_ + 1 < file_.size();
       if (file_[at_] != 0xFF || (pair && file_[at_ + 1] == 0xFF)) {
@@ -559,8 +572,8 @@ class SecondWay {
     if (++picture_.scans > JpegReader::kMostScans || !stepsDefined_[components_[0].steps]) {
       return false;
     }
-    // Each coefficient gets its first bits once, and then each lower bit in
-    // its turn (T.81 G.1.1.1.2).
+    // Each coefficient must get its first bits once, and then its lower bits
+    // one at a time, in order (T.81 G.1.1.1.2).
     for (unsigned k = start; k <= end; ++k) {
       if (high == 0 ? bitsKnown_[k] >= 0 : (static_cast<int>(high) != bitsKnown_[k] || low + 1 != high)) {
         return false;
@@ -574,8 +587,8 @@ class SecondWay {
     return start == 0 ? Averages(bits, chosen, tables, high, low) : Others(bits, tables[0], start, end, high, low);
   }
 
-  // At a block or unit where a restart is due: the marker. False if it is
-  // not there.
+  // Reads the restart marker, if one is due after `done` blocks or units.
+  // Returns false if the marker is missing.
   bool AtRestart(ScanBits& bits, std::uint32_t done, unsigned& next) const {
     if (restart_ == 0 || done == 0 || done % restart_ != 0) {
       return true;
@@ -651,7 +664,7 @@ class SecondWay {
       return false;
     }
     const auto one = static_cast<std::int32_t>(1U << low);
-    std::uint32_t run = 0;  // Blocks that have no further coefficient in the scan, this one included.
+    std::uint32_t run = 0;  // Blocks, including this one, with no further coefficients in the scan.
     unsigned next = 0;
     for (std::uint32_t at = 0; at < picture_.across * picture_.down; ++at) {
       if (!AtRestart(bits, at, next)) {
@@ -661,7 +674,7 @@ class SecondWay {
         run = 0;
       }
       std::array<std::int32_t, 64>& block = picture_.At(at % picture_.across, at / picture_.across);
-      // One more bit of a coefficient that has a value.
+      // Reads one more bit of a nonzero coefficient.
       const auto correct = [&](std::int32_t& value) {
         const std::optional<unsigned> bit = bits.Bit();
         if (!bit) {
@@ -700,10 +713,11 @@ class SecondWay {
           value = *read * one;
         }
         if (high == 0) {
-          // The first bits: `zeros` coefficients, and then this one.
+          // The scan holds the coefficients' first bits. Skip `zeros`
+          // coefficients, and then set the next one.
           k += zeros;
           if (size == 0) {
-            ++k;  // Sixteen of them.
+            ++k;  // A run of sixteen zeros.
             continue;
           }
           if (k > end) {
@@ -712,8 +726,9 @@ class SecondWay {
           block[k++] = value;
           continue;
         }
-        // A scan that refines: `zeros` coefficients that have no value,
-        // with a bit for each one on the way that has, and then this one.
+        // The scan holds one more bit of each coefficient. Skip `zeros`
+        // coefficients that are still zero, read a bit for each nonzero
+        // coefficient among them, and then set the next zero coefficient.
         for (; k <= end; ++k) {
           if (block[k] != 0) {
             if (!correct(block[k])) {
@@ -754,8 +769,8 @@ class SecondWay {
   std::uint32_t unitsDown_ = 0;
   std::uint32_t restart_ = 0;
   std::array<Codes, 8> codes_{};
-  // The lowest bit that the scans so far give of each of Y's coefficients,
-  // or -1 for none.
+  // The lowest bit that the scans so far have given for each of Y's
+  // coefficients, or -1 for none.
   std::array<int, 64> bitsKnown_ = [] {
     std::array<int, 64> none{};
     none.fill(-1);
@@ -765,7 +780,7 @@ class SecondWay {
   std::array<bool, 4> stepsDefined_{};
 };
 
-// Writes bits of coded data, with a 0 after each byte 0xFF.
+// Writes the bits of coded data, with a 0 after each byte 0xFF.
 class BitsOut {
  public:
   explicit BitsOut(Bytes& out) : out_(out) {}
@@ -783,8 +798,9 @@ class BitsOut {
       }
     }
   }
-  // A symbol in a table whose first 128 symbols have the codes of 8 bits
-  // from 0, and the other 128 the codes of 9 bits from 256.
+  // Writes the code of a symbol in the table that BaselineTwin() defines. The
+  // first 128 symbols have the 8-bit codes from 0, and the other 128 have the
+  // 9-bit codes from 256.
   void Symbol(unsigned symbol) {
     if (symbol < 128) {
       Put(symbol, 8);
@@ -792,8 +808,8 @@ class BitsOut {
       Put(256U + (symbol - 128U), 9);
     }
   }
-  // A value as its size's symbol, with `zeros` in the symbol's high half,
-  // and then its bits (T.81 F.1.2.1).
+  // Writes the symbol for a value's size, with `zeros` in the symbol's high
+  // half, and then the value's bits (T.81 F.1.2.1).
   void Value(unsigned zeros, std::int32_t value, unsigned size) {
     Symbol((zeros << 4U) | size);
     Put(static_cast<std::uint32_t>(value < 0 ? value - 1 : value) & ((1U << size) - 1U), size);
@@ -818,8 +834,8 @@ unsigned SizeOf(std::int32_t value) {
   return size;
 }
 
-// A baseline picture of gray with Y's coefficients, or nothing if a
-// coefficient is larger than a baseline picture can hold.
+// Returns a gray baseline picture with Y's coefficients, or nothing if a
+// coefficient is too large for a baseline picture.
 std::optional<Bytes> BaselineTwin(Coefficients& picture) {
   Bytes out = {0xFF, 0xD8};
   const auto segment = [&out](std::uint8_t marker, const Bytes& body) {
@@ -901,7 +917,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const bool shortRows = (first & 8U) != 0;
   const unsigned scanChoice = (first >> 4U) & 7U;
 
-  // The header, as a source gives it.
+  // The header, read from a source.
   const Reading peek = Read(file, {.fromSource = true});
   const std::uint64_t needed = RoomFor(peek, reduction, scans);
   if (needed > kMostRoom || RoomFor(peek, JpegReduction::kNone, scans) > kMostRoom) {
@@ -909,20 +925,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   const bool everyScan = peek.headerKnown && peek.header.progressive && scans == JpegScans::kAll;
 
-  // With ample room.
   const Reading ample = Read(file, {.reduction = reduction, .scans = scans, .rowBytes = needed});
   BN_FUZZ_CHECK(ample.leftOut == 0 || ample.decoded == JpegReader::kMostScans,
                 "with ample room a scan was left out before the reader's limit");
   if (!everyScan) {
-    // As a source gives it.
+    // Read the same picture from a source.
     const Reading plain = Read(file, {.reduction = reduction, .rowBytes = needed, .fromSource = true});
     BN_FUZZ_CHECK(ample.leftOff || plain.leftOff || (ample.status == plain.status && ample.gray == plain.gray),
                   "a picture read by its first scan was read otherwise from a file than from a source");
     return 0;
   }
 
-  // With the room that the first byte chooses, of a picture that the JPEG
-  // reader decodes.
+  // Read the picture with the room that the first byte selects.
   const std::uint64_t least = JpegReader::ScanBytesFor(peek.header);
   if (least > 0 && (shortRows || scanChoice != 0)) {
     const std::size_t scanBytes = scanChoice == 0
@@ -963,9 +977,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(again.leftOff || again.status == ample.status, "read at another reduction a picture ended otherwise");
   }
 
-  // The second way: as a baseline picture with the same coefficients. In a
-  // file that it reads whole, the reader finds every scan's data whole and
-  // valid too.
+  // Compare with the reference decoder. If SecondWay decodes the file, the JPEG
+  // reader must not find invalid or truncated data in it.
   if (ample.leftOff || ample.leftOut != 0) {
     return 0;
   }

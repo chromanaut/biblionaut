@@ -8,13 +8,13 @@
 
 #include "core/checksum.h"
 
-// What the fuzz targets that take a chapter's segment from their input's own
-// bytes share. All of it follows the segment's format (docs/segment.md), not
-// the code that reads a segment.
+// The code that the targets share to correct the checksums of a chapter's
+// segment that comes from the input. This code follows the segment's format
+// (docs/segment.md), and uses none of the code that reads a segment.
 
 namespace bn::fuzz {
 
-// Numbers in a file, the low byte first.
+// Read and write the numbers of a segment, low byte first.
 inline std::uint32_t Get16(const std::vector<std::uint8_t>& from, std::size_t at) {
   return std::uint32_t{from[at]} | (std::uint32_t{from[at + 1]} << 8U);
 }
@@ -27,10 +27,12 @@ inline void Put32(std::vector<std::uint8_t>& to, std::size_t at, std::uint32_t v
   }
 }
 
-// Corrects the checksum of each index page, anchor page and columns page that
-// the directory at `directory` names, as far as the function can follow the
-// directory, which must hold at least its 24 fixed bytes. Returns where the
-// directory's records of those pages end.
+// Corrects the checksums, in the directory at `directory`, of the index pages,
+// the anchor pages, and the columns pages. The segment must have the
+// directory's 24 fixed bytes. The rest may be damaged: the function skips a page
+// that is not in front of the directory, and stops at a record that does not
+// fit. Returns the offset where the records of the columns pages end, or where
+// the function stopped.
 inline std::size_t MendPages(std::vector<std::uint8_t>& segment, std::size_t directory) {
   const std::size_t indexPages = Get16(segment, directory);
   const std::size_t anchorPages = Get16(segment, directory + 2);
@@ -48,8 +50,8 @@ inline std::size_t MendPages(std::vector<std::uint8_t>& segment, std::size_t dir
       Put32(segment, at + 8, core::Crc32(std::span(segment).subspan(where, length)));
     }
   }
-  // A table's columns page: as many columns as the byte before its length
-  // states.
+  // The columns page of each table has four bytes for each column. The third
+  // byte before the page's offset is the number of columns.
   at += pictures * 8;
   for (std::size_t table = 0; table < tables && at + 12 <= segment.size(); ++table, at += 12) {
     const std::size_t where = Get32(segment, at + 4);

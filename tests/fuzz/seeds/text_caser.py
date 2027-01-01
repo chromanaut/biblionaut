@@ -1,7 +1,7 @@
 """The seeds of the fuzz target text_caser (tests/fuzz/text_caser_fuzz.cpp).
 
-Its input: byte 0 (the transform, the room of each call beyond the least), byte 1 (bytes passed),
-then text.
+Its input: byte 0 (the transform, and the room of each call beyond the least),
+byte 1 (bytes passed), then text.
 """
 
 from __future__ import annotations

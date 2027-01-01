@@ -1,7 +1,8 @@
-"""The seeds of the fuzz target mark_composer (tests/fuzz/mark_composer_fuzz.cpp).
+"""The seeds of the fuzz target mark_composer
+(tests/fuzz/mark_composer_fuzz.cpp).
 
-Its input: byte 0 (a piece's length minus one, pieces of whole characters, how often to flush), then
-text.
+Its input: byte 0 (the length of a piece minus one, whether pieces end between
+characters, and how often to flush), then text.
 """
 
 from __future__ import annotations

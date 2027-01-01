@@ -1,4 +1,8 @@
-"""One query and a built-in face plan with a small kerning image."""
+"""The seeds of the fuzz target face_plan (tests/fuzz/face_plan_fuzz.cpp).
+
+Its input: a character to look up (four bytes), then a face plan with a small
+kerning image.
+"""
 
 import struct
 import zlib

@@ -1,6 +1,14 @@
-// The first four bytes select a character. The rest is a face plan for
-// a one-byte stand-in font. Compare each lookup with a linear search of the
-// records, including aliases and ligature outputs without a character.
+// The fuzz target for a built-in face's plan (draw/face_plan.h).
+//
+// The first four bytes of the input are a character to look up. The rest is a
+// face plan for a stand-in font file of one byte. The target supplies the
+// plan's checksums, except the font's.
+//
+// The target checks that a plan that Bind() rejects is empty, and that a plan
+// that Bind() accepts returns what its records hold. It compares the lookup of
+// the character with a linear search of the records. It also checks the
+// ligatures, and the glyphs that no character maps to. The target ignores an
+// input longer than 4,096 bytes.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,9 +22,10 @@
 #include "fuzz_support.h"
 
 namespace {
-// Make each checksum but the font's match the bytes it covers, so that a
-// changed record reaches the rules that check it. The kerning table holds
-// one of the glyph numbers and one of itself, and the plan ends with its own.
+// Makes each checksum except the font's match the bytes that it covers, so that
+// a changed record reaches the rules that check it. The kerning table holds a
+// checksum of the glyph numbers and one of its own bytes, and the plan ends
+// with a checksum of the whole plan.
 void SupplyChecksums(std::span<std::uint8_t> bytes) {
   using bn::core::Crc32;
   using bn::core::LoadLe32;

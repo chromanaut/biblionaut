@@ -13,9 +13,9 @@
 #include <vector>
 
 // Builds PNG files in memory for tests, and computes the gray that each of a
-// picture's pixels should have, in the plainest way: one pixel at a time, from
-// its samples. It shares nothing with PngReader except the two rules in
-// draw/gray.h, which it restates.
+// picture's pixels should have, one pixel at a time, from its samples. It
+// shares nothing with PngReader except the two rules in draw/gray.h, which it
+// restates.
 
 namespace bn::test {
 
@@ -41,11 +41,11 @@ struct PngPicture {
     }
   }
   std::size_t Stride() const { return ((std::size_t{width} * Samples() * depth) + 7) / 8; }
-  // How far back the byte to the left is, for the filters.
+  // The distance back to the byte that the filters call the left one.
   std::size_t Back() const { return std::max<std::size_t>(1, Samples() * depth / 8); }
 
-  // Sample `index` of row `y`, counted in samples from the row's start, at
-  // its full depth.
+  // Returns sample `index` of row `y`, counted in samples from the row's start,
+  // at its full depth.
   std::uint32_t Sample(std::uint32_t y, std::size_t index) const {
     const std::uint8_t* row = rows.data() + (y * Stride());
     if (depth == 16) {
@@ -59,27 +59,27 @@ struct PngPicture {
   }
 };
 
-// What a picture's tRNS chunk and palette hold, as PngReader should interpret
-// them.
+// The contents of a picture's tRNS chunk and palette, as PngReader should
+// interpret them.
 struct PngExtras {
   std::vector<std::array<std::uint8_t, 3>> palette;  // Its colors.
-  std::vector<std::uint8_t> alphas;                  // A palette's alphas, if tRNS gave them.
-  bool hasKey = false;                               // tRNS gave a gray or color for "none":
-  std::array<std::uint32_t, 3> key{};                // this one.
+  std::vector<std::uint8_t> alphas;                  // The palette's alphas, if the file has a tRNS chunk.
+  bool hasKey = false;                               // Whether tRNS makes a gray or a color transparent,
+  std::array<std::uint32_t, 3> key{};                // and which.
 };
 
 inline std::uint8_t PlainGrayOf(std::uint32_t red, std::uint32_t green, std::uint32_t blue) {
   return static_cast<std::uint8_t>((77 * red + 150 * green + 29 * blue + 128) / 256);
 }
 
-// (gray * alpha + 255 * (255 - alpha)) / 255, rounded to the nearest integer,
-// with a half rounded up.
+// Returns (gray * alpha + 255 * (255 - alpha)) / 255, rounded to the nearest
+// integer, with a half rounded up.
 inline std::uint8_t PlainOverWhite(std::uint32_t gray, std::uint32_t alpha) {
   const std::uint32_t mixed = gray * alpha + 255 * (255 - alpha);
   return static_cast<std::uint8_t>((2 * mixed + 255) / 510);
 }
 
-// The gray that each pixel of `picture` should have, row after row.
+// Returns the gray that each pixel of `picture` should have, row after row.
 inline std::vector<std::uint8_t> PlainGray(const PngPicture& picture, const PngExtras& extras) {
   std::vector<std::uint8_t> gray;
   gray.reserve(std::size_t{picture.width} * picture.height);
@@ -139,8 +139,8 @@ inline std::vector<std::uint8_t> PlainGray(const PngPicture& picture, const PngE
   return gray;
 }
 
-// The rows, each preceded by a filter byte and filtered by that filter: row y
-// by filters[y % filters.size()], 0 to 4.
+// Returns the rows, each filtered and preceded by its filter byte. Row y uses
+// filter filters[y % filters.size()], from 0 to 4.
 inline std::vector<std::uint8_t> FilterPngRows(const PngPicture& picture, std::span<const std::uint8_t> filters) {
   const std::size_t stride = picture.Stride();
   const std::size_t back = picture.Back();
@@ -190,7 +190,7 @@ inline void PutBe32(std::vector<std::uint8_t>& out, std::uint32_t value) {
   out.push_back(static_cast<std::uint8_t>(value));
 }
 
-// `data` as a zlib stream, as PNG's compressed data is.
+// Returns `data` as a zlib stream, the form of PNG's compressed data.
 inline std::vector<std::uint8_t> ZlibStream(std::span<const std::uint8_t> data, int level = 9) {
   uLongf size = compressBound(static_cast<uLong>(data.size()));
   std::vector<std::uint8_t> out(size);
@@ -199,7 +199,7 @@ inline std::vector<std::uint8_t> ZlibStream(std::span<const std::uint8_t> data, 
   return out;
 }
 
-// What a header chunk holds.
+// Returns the contents of a header chunk.
 inline std::vector<std::uint8_t> PngHeaderBytes(std::uint32_t width, std::uint32_t height, std::uint8_t depth,
                                                 std::uint8_t colour, std::uint8_t interlace = 0) {
   std::vector<std::uint8_t> bytes;
@@ -216,8 +216,8 @@ class PngFile {
 
   PngFile() : bytes_(kSignature.begin(), kSignature.end()) {}
 
-  // A chunk named `name` that holds `data`, with a correct checksum, or a wrong
-  // one if `spoil` is true.
+  // Adds a chunk named `name` that holds `data`. Its checksum is correct, or
+  // wrong if `spoil` is true.
   PngFile& Add(std::string_view name, std::span<const std::uint8_t> data, bool spoil = false) {
     PutBe32(bytes_, static_cast<std::uint32_t>(data.size()));
     const std::size_t named = bytes_.size();
@@ -238,8 +238,8 @@ class PngFile {
     return Add("IHDR", bytes);
   }
 
-  // `stream` in IDAT chunks of `piece` bytes, with `empty` empty chunks after
-  // each chunk except the last.
+  // Adds `stream` in IDAT chunks of `piece` bytes, with `empty` empty chunks
+  // after each chunk except the last.
   PngFile& Data(std::span<const std::uint8_t> stream, std::size_t piece = 65536, unsigned empty = 0) {
     piece = std::max<std::size_t>(piece, 1);
     std::size_t at = 0;
@@ -265,9 +265,9 @@ class PngFile {
   std::vector<std::uint8_t> bytes_;
 };
 
-// A complete, valid file for `picture`, with its rows filtered by `filters` and
-// the chunks in `before` ahead of its data: a palette, transparency, or
-// anything else.
+// Returns a complete, valid file for `picture`, with its rows filtered by
+// `filters`. The chunks in `before`, such as a palette or transparency, come
+// before its data.
 inline std::vector<std::uint8_t> PngFor(
     const PngPicture& picture, std::span<const std::uint8_t> filters,
     const std::vector<std::pair<std::string_view, std::vector<std::uint8_t>>>& before = {}, std::size_t piece = 65536) {
@@ -282,9 +282,9 @@ inline std::vector<std::uint8_t> PngFor(
   return file.Bytes();
 }
 
-// The level of a test picture's pixel, one of four, and an 8-bit gray PNG of
-// such pixels. Made at its own size in the panel's four levels, the picture
-// comes out unchanged.
+// Returns the level, one of four, of a pixel of the picture that LevelsPng()
+// returns as an 8-bit gray PNG. Drawn at its own size in the panel's four
+// levels, that picture is unchanged.
 inline unsigned PictureLevel(std::uint32_t x, std::uint32_t y) { return (x + (2 * y)) % 4; }
 
 inline std::vector<std::uint8_t> LevelsPng(std::uint32_t width, std::uint32_t height) {

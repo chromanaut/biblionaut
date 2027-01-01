@@ -1,70 +1,75 @@
-// The fuzz target for a bundle (epub/bundle.h): the target opens a file
-// from the card, reads it, and adds two chapters to it.
+// The fuzz target for epub::Bundle (epub/bundle.h). The target opens a file as
+// a bundle, reads it, and commits two chapters to it.
 //
 // The input:
 //
-//   byte 0   bit 0: the target repairs the header page's checksum
-//            bit 1: the target repairs the checksum of each slot, where the
-//                   header places a slot and the file is long enough to
-//                   hold it
-//            bits 2 and 3: the length of the segment that the target then
-//                   commits: none, 1 byte, 512, or 700
-//            bits 4 to 7: which chapter the target commits it as, among
-//                   those the bundle has
-//   two bytes   the file's length, in units of four bytes
-//   the rest    the file's bytes that are not zero, in pieces: where a
-//               piece goes, in units of four bytes (two bytes), its length
-//               (two bytes), and its bytes. A file longer than the stated
-//               length is as long as its pieces make it.
+//   byte 0      bit 0:        repair the checksum of the header page
+//               bit 1:        repair the checksum of each slot that is within
+//                             the file, at the offset that the header page
+//                             states
+//               bits 2 and 3: the length of the first segment that the target
+//                             commits: none, 1 byte, 512, or 700
+//               bits 4 to 7:  the number of the chapter that the segment
+//                             belongs to, modulo the number of chapters
+//   two bytes   the length of the file, in units of four bytes
+//   the rest    the pieces of the file that are not zero. Each piece has its
+//               position in units of four bytes (two bytes), its length (two
+//               bytes), and its bytes. A piece that extends past the stated
+//               length makes the file longer.
 //
-// A bundle is mostly pages of zeros, around a header of a hundred bytes,
-// the tables, and two slots. Given whole, an input would be sixteen
-// kilobytes, of which the engine could usefully change little.
+// The input lists only these pieces because a bundle is mostly zeros: a short
+// header, the tables, and two slots of chapter records, each padded to whole
+// pages. If the input were the whole file, most of the engine's changes would
+// be in the zeros.
 //
-// What must hold, whatever the bytes are:
+// The target computes checksums, and finds the slots and their records, with
+// its own code for the format, not with that of Bundle. It checks, for any
+// input:
 //
-//   - opening ends in a status, in no more steps than twice the file's
-//     pages and a few more. Each step makes at most one read of storage, of
-//     at most a page, and no write;
-//   - a file that does not open leaves nothing open to query. A file too
-//     short for a header page, or one that does not begin as a header page
-//     does, is not a bundle;
-//   - a file that opens has a header page and a slot that pass their
-//     checksums, which the target computes itself from the format's layout;
-//   - of the slots that pass their checksums and hold valid values, the slot in
-//     force is the one with the higher sequence number, or the first where both
-//     have the same. The sequence number, the end of the segments, the records
-//     and the totals that the bundle reports are those in that slot's bytes,
-//     which the target reads and adds up itself;
-//   - in a bundle that opens, the tables follow one another from the end of
-//     the first page, before the slots. The segments begin after the slots
-//     and end on a sector boundary within the file. Every chapter's record
-//     is valid, with its segment among the segments and its directory
-//     inside that segment. The first and last records of the spine and of
-//     the pictures can be read. Each of the book's strings reads as a plain
-//     reading of the string table has it, truncated to the room available,
-//     or the bundle reports it damaged where a length runs past the table's
-//     end, in no more than ten reads of storage. Each table checks as whole
-//     or as damaged, as it actually is, a page of the file per step. The index
-//     of the contents (epub/contents_index.h) has the entries that the contents
-//     table holds whole, up to the first that does not fit in it, each as a
-//     plain reading of the table has it (contents_check.h);
-//   - a chapter committed to the bundle, and then a second one, are found
-//     again when the target opens the file afresh, with the sequence number
-//     two past the one before. The segments end where the last segment's
-//     last sector does, every other record is unchanged, and the chapters'
-//     totals are those that the bundle reported before the target closed
-//     it. Each commit wrote one page of a slot per step, to one slot only,
-//     and wrote nothing over the header or the tables. With the slot it
-//     wrote damaged, the file opens as the bundle it was before the commit,
-//     since the commit left the other slot unchanged;
-//   - the first commit, the first since the bundle was opened, wrote every
-//     page of its slot. The second wrote the other slot, and only the
-//     pages in which the two slots differ, each once, which the target
-//     works out from the format's layout: at most six, in no more steps than
-//     those pages and three. It may write them in any order, since it writes
-//     first the page that the bundle holds in memory. The slot it wrote
-//     passes its checksum, which the target computes itself.
+//   - Opening ends with a status, after at most about two steps for each page
+//     of the file. Each step makes at most one read from storage, of at most a
+//     page, and writes nothing.
+//   - If the file does not open, the bundle rejects every request. A file that
+//     is too short for a header page, or that does not begin with the magic
+//     number of a bundle, is not a bundle (kNotBundle).
+//
+// For a file that opens:
+//
+//   - The header page and at least one slot pass their checksums.
+//   - Of the slots that pass their checksums and have valid values, the slot in
+//     force has the higher sequence number. If the numbers are equal, the first
+//     slot is in force. The bundle reports the sequence number, the end of the
+//     segments, the records, and the totals of that slot.
+//   - The tables follow one another from the end of the header page, and end
+//     before the slots. The segments begin after the slots, and end at a sector
+//     boundary within the file.
+//   - Each chapter's record is valid. Its segment is within the part of the
+//     file for segments, and the segment's directory is within the segment.
+//   - The bundle reads the first and last records of the spine, and the last
+//     record of the pictures.
+//   - Each of the book's strings is what the string table holds, truncated to
+//     the caller's buffer, or kDamaged if a length runs past the end of the
+//     table. Reading a string takes at most ten reads from storage.
+//   - The check of a table reports whether the table matches its checksum, and
+//     reads at most one page in each step.
+//   - The index of the contents passes CheckContents() (contents_check.h).
+//
+// For the two commits:
+//
+//   - A step writes at most one page. A commit writes whole pages of the slot
+//     that is not in force, and never writes over the header page or the
+//     tables.
+//   - If the target then damages the slot that the commit wrote, the file opens
+//     as the bundle from before the commit.
+//   - The first commit after opening writes every page of its slot. The second
+//     commit writes only the pages in which the two slots differ, at most six,
+//     each once. It may write them in any order, because a commit begins with
+//     the page that the bundle has in memory.
+//   - After the target opens the file again, the bundle has both chapters, and
+//     every other record is unchanged. The sequence number is higher by two,
+//     and the part for segments ends at the end of the last segment's last
+//     sector. The totals are those that the bundle reported before the target
+//     closed it.
 
 #include <algorithm>
 #include <array>
@@ -100,8 +105,9 @@ using bn::test::FakeStorage;
 using Bytes = std::vector<std::uint8_t>;
 
 const char* const kPath = "/b";
-// How many of a bundle's chapters the target examines: a file can claim
-// 65,535 of them in a few bytes.
+// The most chapters whose records the target reads from the bundle. A short
+// input can make a bundle with over a thousand chapters, because a record can be
+// all zeros.
 constexpr std::size_t kLookedAt = 200;
 
 std::uint32_t Get16(const Bytes& from, std::size_t at) {
@@ -116,8 +122,8 @@ void Put32(Bytes& to, std::size_t at, std::uint32_t value) {
   }
 }
 
-// Repairs the checksums that a bundle's header page and slots carry, by the
-// format's layout rather than by the code that reads them.
+// Repairs the checksum of the header page if `header` is true, and those of the
+// slots if `slots` is true.
 void Mend(Bytes& file, bool header, bool slots) {
   if (file.size() < 4096) {
     return;
@@ -138,8 +144,8 @@ void Mend(Bytes& file, bool header, bool slots) {
   }
 }
 
-// Whether a slot carries the checksum of its own bytes, by the format's
-// layout. The file must have a whole header page.
+// Returns whether a slot is within the file and passes its checksum. The file
+// must have a whole header page.
 bool SlotIsWhole(const Bytes& file, std::uint64_t slot) {
   const std::uint64_t used = 24 + (std::uint64_t{Get16(file, 28)} * 88);
   const std::uint64_t begin = Get32(file, 36) + (slot * Get32(file, 40));
@@ -151,13 +157,13 @@ bool SlotIsWhole(const Bytes& file, std::uint64_t slot) {
   return Get32(file, from + count) == bn::core::Crc32(std::span(file).subspan(from, count));
 }
 
-// Where a slot begins, by the format's layout.
+// Returns the offset of a slot in the file.
 std::size_t SlotBegins(const Bytes& file, std::uint64_t slot) {
   return static_cast<std::size_t>(Get32(file, 36) + (slot * Get32(file, 40)));
 }
 
-// Whether the values in a slot that is whole are those that a slot of this
-// bundle can have, by the format's layout.
+// Returns whether the values in a slot are valid for this bundle. The slot must
+// be within the file.
 bool SlotIsValid(const Bytes& file, std::uint64_t slot) {
   const std::size_t begin = SlotBegins(file, slot);
   const std::uint32_t documents = Get16(file, 28);
@@ -182,13 +188,13 @@ bool SlotIsValid(const Bytes& file, std::uint64_t slot) {
   return true;
 }
 
-// The totals of the records in a slot, by the format's layout.
+// Returns the totals of the records in a slot.
 BundleTotals TotalsIn(const Bytes& file, std::uint64_t slot) {
   BundleTotals totals;
   const std::size_t documents = Get16(file, 28);
   for (std::size_t chapter = 0; chapter < documents; ++chapter) {
     const std::size_t at = SlotBegins(file, slot) + 20 + (chapter * 88);
-    // Not imported, or only its start.
+    // ChapterState::kNotImported or kStarted.
     const bool toImport = file[at] == 0 || file[at] == 5;
     totals.notImported += toImport ? 1 : 0;
     totals.characters += toImport ? 0 : Get32(file, at + 28);
@@ -199,8 +205,8 @@ BundleTotals TotalsIn(const Bytes& file, std::uint64_t slot) {
   return totals;
 }
 
-// Runs a piece of work to its end, and checks that each step does only what
-// a step may do. Returns how many steps it took.
+// Calls `step` until it returns false, and checks that each step stays within
+// its limits. Returns the number of steps.
 template <typename Step>
 std::size_t Stepped(FakeStorage& storage, const Step& step, bool mayWrite) {
   std::size_t steps = 0;
@@ -219,7 +225,7 @@ std::size_t Stepped(FakeStorage& storage, const Step& step, bool mayWrite) {
   return steps;
 }
 
-// Checks what a chapter's record must satisfy in a bundle that opened.
+// Checks the record of a chapter in a bundle that opened.
 void CheckRecord(const Bundle& bundle, const BundleChapter& record) {
   BN_FUZZ_CHECK(record.state <= ChapterState::kStarted, "a chapter in a state there is none of");
   if (record.segmentBytes != 0) {
@@ -232,16 +238,17 @@ void CheckRecord(const Bundle& bundle, const BundleChapter& record) {
   }
 }
 
-// Where the slots begin, and how long each is.
+// The offset of the first slot, and the length of each slot.
 struct Slots {
   std::uint32_t at = 0;
   std::uint32_t bytes = 0;
 };
 
-// Which slot, 0 or 1, a commit wrote, and in `pages` which of its pages, in
-// the order it wrote them: from the writes it made before `end`, where the
-// segments ended before it. Checks that it wrote to one slot only, whole
-// pages within that slot, and nothing over the header or the tables.
+// Returns the slot, 0 or 1, that a commit wrote. Stores in `pages` the numbers
+// of the pages that the commit wrote in that slot, in the order of the writes.
+// `end` is where the segments ended before the commit, so the function ignores
+// writes from there on. Checks that the commit wrote whole pages of one slot,
+// and did not write over the header or the tables.
 std::size_t SlotWritten(const FakeStorage& storage, const Slots& slots, std::uint32_t end,
                         std::vector<std::size_t>& pages) {
   std::size_t written = 2;
@@ -264,10 +271,10 @@ std::size_t SlotWritten(const FakeStorage& storage, const Slots& slots, std::uin
   return written;
 }
 
-// The pages of a slot, in order, in which a commit of chapter `later` after
-// a commit of chapter `earlier` changes the slot, by the format's layout:
-// the first, with the sequence number; those that hold either record; and
-// the last, with the checksum.
+// Returns the sorted numbers of the pages that a commit of chapter `later` must
+// write in its slot if the previous commit was of chapter `earlier`. These are
+// the first page (with the sequence number), the pages that hold either record,
+// and the last page (with the checksum).
 std::vector<std::size_t> PagesThatChange(std::size_t documents, std::size_t earlier, std::size_t later) {
   std::vector<std::size_t> pages = {0, (24 + (documents * 88) - 4) / 4096};
   for (const std::size_t each : {earlier, later}) {
@@ -279,10 +286,10 @@ std::vector<std::size_t> PagesThatChange(std::size_t documents, std::size_t earl
   return pages;
 }
 
-// Checks that the file, with the first byte of the slot that a commit wrote
-// changed, opens as the bundle it was before that commit: with `sequence`,
-// with the segments ending at `end`, and with `records`. So the commit left
-// the other slot as it was.
+// Checks that a commit left the other slot unchanged. In a copy of the file,
+// the function damages the slot that the commit wrote. The copy must then open
+// as the bundle from before the commit, with the sequence number `sequence`,
+// the end of the segments `end`, and the records `records`.
 void CheckOtherSlotStands(FakeStorage& storage, const Slots& slots, std::size_t written, std::uint32_t sequence,
                           std::uint32_t end, const std::vector<BundleChapter>& records) {
   Bytes earlier = storage.Contents(kPath);
@@ -305,8 +312,6 @@ void CheckOtherSlotStands(FakeStorage& storage, const Slots& slots, std::size_t 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
   bn::fuzz::Input input(data, size);
   const unsigned choices = input.Byte();
-  // The file: zeros of the stated length, and then whatever the pieces put
-  // in it.
   Bytes given(std::size_t{input.Number16()} * 4);
   for (;;) {
     const std::size_t at = std::size_t{input.Number16()} * 4;
@@ -329,7 +334,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BlockFile file(fileBuffer);
   BN_FUZZ_CHECK(file.Open(storage, kPath, OpenMode::kUpdate) == StorageStatus::kOk, "the file did not open");
 
-  // A bundle given less than a page to work in opens nothing.
+  // A bundle whose buffer is smaller than a page rejects every file.
   const std::span<std::uint8_t> lessThanAPage = std::span(page).first(4095);
   Bundle cramped(lessThanAPage);
   BN_FUZZ_CHECK(cramped.Open(file) == BundleStatus::kMisused && !cramped.IsOpen(), "a bundle opened with no page");
@@ -352,7 +357,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(SlotIsWhole(given, 0) || SlotIsWhole(given, 1),
                   "a bundle opened with no slot that passes its checksum");
   }
-  // Which slot is in force: 2 for neither.
+  // The slot in force, or 2 for neither.
   std::uint64_t inForce = 2;
   for (std::uint64_t slot = 0; opened == BundleStatus::kOk && slot < 2; ++slot) {
     if (SlotIsWhole(given, slot) && SlotIsValid(given, slot) &&
@@ -374,7 +379,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 "the sequence number or the segments' end is not that of the slot with the higher number");
   BN_FUZZ_CHECK(bundle.Totals() == TotalsIn(given, inForce), "the totals are not those of the slot's records");
 
-  // Where things are.
+  // The positions of the tables, the slots, and the segments.
   const std::size_t documents = bundle.Book().documents;
   std::uint64_t end = 4096;
   for (std::size_t table = 0; table < bn::epub::kBundleTables; ++table) {
@@ -390,8 +395,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(bundle.IsOf(Get32(given, 12), Get32(given, 16), Get32(given, 20)), "it is not of the EPUB it says");
   BN_FUZZ_CHECK(!bundle.IsOf(Get32(given, 12) + 1, Get32(given, 16), Get32(given, 20)), "it is of an EPUB of any size");
 
-  // Reads a table's first bytes and its last, and checks that no byte past
-  // them can be read.
+  // Reads the first and the last bytes of each table, and checks that the
+  // bundle rejects a read past the end.
   for (std::size_t table = 0; table < bn::epub::kBundleTables; ++table) {
     const Bundle::Place place = bundle.Table(static_cast<BundleTable>(table));
     std::array<std::uint8_t, 7> some{};
@@ -408,16 +413,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "a byte past a table's end was read");
   }
 
-  // The contents, with the chapter that the target commits as the one whose
-  // entry the index finds.
+  // Checks the contents. The input chooses the document whose nearest entry
+  // CheckContents() finds through the index.
   const Bundle::Place contents = bundle.Table(BundleTable::kContents);
   bn::fuzz::CheckContents(bundle, std::span(given).subspan(contents.offset, contents.bytes), (choices >> 4U) & 15U);
 
-  // The book's strings, each a two-byte length followed by its bytes, each
-  // truncated to a room of 23 bytes.
+  // The book's strings. The table stores each as a two-byte length and its
+  // bytes, and the target reads each into a buffer that may be too small.
   const Bundle::Place strings = bundle.Table(BundleTable::kStrings);
   std::uint64_t stringAt = 0;  // Where the next string's length is.
-  bool past = false;           // A length has gone past the table's end.
+  bool past = false;           // Whether a length ran past the table's end.
   for (std::size_t which = 0; which < bn::epub::kBundleStrings; ++which) {
     std::uint64_t length = 0;
     past = past || stringAt + 2 > strings.bytes;
@@ -448,7 +453,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   BN_FUZZ_CHECK(bundle.IsOpen(), "reading the strings closed the bundle");
 
-  // The records.
   std::vector<BundleChapter> before;
   for (std::size_t chapter = 0; chapter < std::min(documents, kLookedAt); ++chapter) {
     const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(chapter);
@@ -489,7 +493,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(bundle.IsOpen(), "a check closed the bundle");
   }
 
-  // Commits a chapter.
+  // Commits the first chapter.
   if (documents == 0) {
     return 0;
   }
@@ -522,9 +526,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t took = Stepped(storage, [&bundle] { return bundle.Step(); }, true);
   BN_FUZZ_CHECK(took <= pages + 3, "a commit took more steps than the slot has pages for");
   BN_FUZZ_CHECK(bundle.Status() == BundleStatus::kOk, "a commit failed, on storage that did not");
-  // The commit wrote past the old end of the segments, and to one slot,
-  // which was not the slot in force. With the slot it wrote damaged, the
-  // file is the bundle it was before, with every chapter unchanged.
   const Slots layout{.at = Get32(given, 36), .bytes = bn::epub::BundleSlotBytes(documents)};
   std::vector<std::size_t> wrote;
   const std::size_t written = SlotWritten(storage, layout, at, wrote);
@@ -535,11 +536,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<BundleChapter> after = before;
   after[chapter] = added;
 
-  // Commits a second chapter: refused, if the first had a segment, and with
-  // a segment of 700 bytes if not. This commit writes only the pages in
-  // which the two slots will differ: the first and the last, and the page or
-  // two that hold each of the two chapters' records. For the first chapter,
-  // the second's record lies across the slot's first two pages.
+  // Commits a second chapter. It is refused if the first chapter had a segment,
+  // and has a segment otherwise. It is 46 chapters after the first, because the
+  // record of chapter 46 crosses the boundary between the first two pages of
+  // the slot.
   const std::size_t second = (chapter + 46) % std::min(documents, kLookedAt);
   const std::uint32_t secondBytes = segmentBytes == 0 ? 700 : 0;
   BundleChapter next;
@@ -579,7 +579,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   const BundleTotals said = bundle.Totals();
 
-  // Opens the bundle again from the card, and finds the chapters again.
+  // Opens the bundle again, and reads the chapters again.
   bundle.Close();
   BN_FUZZ_CHECK(file.Open(storage, kPath, OpenMode::kRead) == StorageStatus::kOk, "the file did not open again");
   BN_FUZZ_CHECK(bundle.Open(file) == BundleStatus::kOk, "the bundle did not open after a commit");

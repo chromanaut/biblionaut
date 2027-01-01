@@ -1,8 +1,10 @@
-"""The seeds of the fuzz target chapter_pager (tests/fuzz/chapter_pager_fuzz.cpp).
+"""The seeds of the fuzz target chapter_pager
+(tests/fuzz/chapter_pager_fuzz.cpp).
 
-Its input: byte 0 (a segment that the target writes, or the input's bytes, and how much memory the
-pager has), the page's height and width, two bytes from which the target computes the places whose
-pages it requests; then things to pass to the writer, or a segment.
+Its input: byte 0 (whether the target writes the chapter or the input has it,
+and how much memory the pager has), the page's height and width, and two bytes
+that choose the places for which the target requests pages. Then the items for
+the writer, or a segment.
 """
 
 from __future__ import annotations
@@ -18,10 +20,10 @@ def make() -> None:
     import segment_tool
     from reference.segment import write_segment
 
-    # Byte 0: which of four counts of records a page's lines have (8, 16,
-    # 64, or one for every line a page could hold), whether the chooser has
-    # the fewest entries, which of three counts of nodes (32, 64, 256), and
-    # whether a line whose block specifies no height has a height of zero.
+    # Byte 0: the number of records for a page's lines (8, 16, 64, or one for
+    # every line that a page could hold), whether the chooser has the fewest
+    # entries, the number of nodes (32, 64, or 256), and whether a line has a
+    # height of zero if its block specifies none.
     def head(records: int = 2, few: bool = False, nodes: int = 2, flat: bool = False, height: int = 400,
              width: int = 1200, places: int = 0x1234, given: bool = False, mend: bool = False,
              record: bool = False) -> bytes:
@@ -29,15 +31,16 @@ def make() -> None:
         bits |= (0x40 if (mend if given else flat) else 0) | (0x80 if record else 0)
         return bytes([bits, (height - 1) // 3, (width - 200) // 8]) + struct.pack("<H", places)
 
-    # Things passed to the writer: a byte whose low three bits select the
-    # kind, followed by what that kind needs.
-    # `dropped` is how many of the block's first characters form a drop
-    # cap. By the target's rules, a drop cap stands beside as many lines as
-    # the sum of its first byte and its style's bits, modulo 11 (D and O
-    # beside 2, E beside 3, W beside 10, B beside none), and is five times
-    # its last byte wide. `carries` means that the block continues the one
-    # before it, whose end then records that, and `kept` that it is kept with
-    # the one before it.
+    # Items for the writer: a byte whose low three bits select the kind, and
+    # then what that kind needs.
+    #
+    # `dropped` is the number of the block's first characters that form a drop
+    # cap. By the target's rules, the number of lines beside a drop cap is the
+    # sum of its first byte and its style's bits, modulo 11: 2 for D and O, 3
+    # for E, 10 for W, and 0 for B. Its width is five times its last byte.
+    # `carries` means that the block continues the previous block, whose end
+    # then records that. `kept` means that the block is kept with the previous
+    # one.
     def begin(kind: int = 1, breaking: int = 0, line: int | None = None, before: int | None = None,
               after: int | None = None, indent: int | None = None, left: int | None = None,
               right: int | None = None, dropped: int = 0, carries: bool = False, kept: bool = False,
@@ -80,7 +83,8 @@ def make() -> None:
              + begin(1) + said(b"   ") + end + begin(1) + made(60) + end)
     written("every-kind-of-thing", every)
     written("every-kind-of-thing-on-short-pages", every, height=91, width=600, places=0x0BAD)
-    # The same, with one bit of the chapter changed after it has been laid out.
+    # The same, with one bit of the chapter changed after the target has laid it
+    # out.
     for number, places in enumerate((0x8001, 0x9234, 0xA777, 0xC0DE, 0xFFFF)):
         written(f"one-bit-changed-{number}", every, places=places)
     written("a-few-paragraphs", begin() + said(b"One.") + end + begin(before=10) + said(b"Two.") + end
@@ -99,17 +103,18 @@ def make() -> None:
     written("a-page-for-every-block", b"".join(begin(1, page_before, before=number) + made(3) + end
                                                  for number in range(12)), height=250)
     written("a-run-of-small-blocks", run(200), height=97, places=0x0777)
-    # A paragraph split into blocks that continue it, as the importer splits
-    # one too long for a block: one whose last part is a single line, and one
-    # kept together.
+    # Paragraphs split into blocks that continue one another, as the importer
+    # splits a paragraph that is too long for one block. The last part of the
+    # first is a single line, and the second is kept together.
     carried = (begin(1, keep_with_next, indent=40, before=20, after=10) + made(60) + begin(carries=True, before=9)
                + made(60) + begin(carries=True) + said(b"the end.") + end + begin() + made(10) + end
                + begin(1, keep_together) + made(30) + begin(1, keep_together, carries=True) + made(30) + end)
     written("a-paragraph-carried-on-in-blocks", carried, places=0x0315)
     written("a-paragraph-carried-on-in-blocks-on-short-pages", carried, height=91, width=600, places=0x0513)
-    # Blocks that keep their spaces as written: a listing over several pages, one that continues in a second
-    # block, one beside a drop cap, one with a large picture on an indented line, and one whose lines are
-    # indented further than half its width.
+    # Blocks that keep their white space as written: a listing over several
+    # pages, one that continues in a second block, one beside a drop cap, one
+    # with a large picture on an indented line, and one whose lines are indented
+    # by more than half its width.
     listing = (begin(as_written=True, left=30) + said(b"if x:\n    y = 1\n\tz = 2\n    \n  \n") + made(40, True) + end
                + begin(as_written=True) + made(20, True) + begin(as_written=True, carries=True) + made(20, True) + end
                + begin(dropped=1, as_written=True) + said(b"O  nce\n    upon\n  a time") + made(10, True) + end
@@ -118,13 +123,15 @@ def make() -> None:
                + end + begin() + made(20, True) + end)
     written("spaces-kept-as-written", listing, places=0x0815)
     written("spaces-kept-as-written-on-short-pages", listing, height=91, width=600, places=0x1508)
-    # A drop cap, in each form that one takes.
+    # Drop caps, with and without a style of their own.
     written("a-capital-dropped", begin(dropped=1, before=10) + style(4) + said(b"O") + style(0) + said(b"nce ")
             + made(40) + end + begin() + made(20) + end + begin(dropped=1) + said(b"Entered ") + made(30) + end,
             places=0x0102)
-    # A drop cap that is a picture. By the target's rules, a picture with an odd number has a size, and stands
-    # beside as many lines as its height modulo 11: picture 1 beside 4, picture 5 beside 3, and picture 3 beside 9
-    # but wider than the page's text, so it is not dropped. Picture 2 has no size.
+    # Drop caps that are pictures. By the target's rules, a picture with an odd
+    # number has a size, and the number of lines beside it is its height modulo
+    # 11: 4 for picture 1, and 3 for picture 5. Picture 3 has 9, but is wider
+    # than the page's text, so the pager does not drop it. Picture 2 has no
+    # size.
     written("pictures-dropped", begin(dropped=1, before=10) + picture(1) + said(b"lice ") + made(40) + end
             + begin(dropped=1) + picture(3) + made(20) + end + begin(dropped=1) + picture(2) + made(20) + end
             + begin(4, dropped=1) + picture(5) + said(b" a caption ") + made(10) + end
@@ -146,16 +153,16 @@ def make() -> None:
     written("a-capital-and-a-picture", begin(dropped=1) + picture(2) + said(b"Once. ") + made(12) + end
             + begin(dropped=2) + said(b"O") + picture(3) + made(12) + end + begin(4, dropped=1) + picture(4, 60) + end
             + begin(4, dropped=1) + said(b"E") + picture(4, 60) + made(8) + end)
-    # A capital beside no line is in its own, in the style it stands
-    # under: one that a style item ends, set as the text before that item
-    # is; and one under a style item of its own (an A in the second style
-    # is beside none).
+    # The pager sets a drop cap that is beside no line as ordinary text in its
+    # style: the B's, the second of which a style item cuts short, and an A that
+    # follows a style item (an A in the second style is beside no line). The W's
+    # are beside too many lines.
     written("a-capital-beside-no-line-and-beside-too-many", begin(dropped=1) + said(b"B") + style(1) + made(30) + end
             + begin(dropped=1) + said(b"W") + style(1) + made(120) + end + begin(dropped=1) + said(b"W") + made(8)
             + end + begin(dropped=2) + said(b"B") + style(1) + said(b"old, and on ") + made(20) + end
             + begin(dropped=1) + style(1) + said(b"A") + style(0) + said(b"nd so on ") + made(20) + end, height=150)
-    # A P is 400 wide and stands beside three lines: in a block whose lines
-    # are 400 wide, it is as wide as they are, and is not dropped.
+    # A P is 400 wide and beside three lines. If the block's lines are also 400
+    # wide, the pager does not drop it.
     written("a-capital-as-wide-as-its-lines", begin(dropped=1, left=250, right=250) + said(b"O") + made(20) + end
             + begin(dropped=1, indent=250, left=200) + said(b"D") + made(20) + end
             + begin(dropped=1, indent=200) + said(b"E") + made(30) + end
@@ -197,7 +204,7 @@ def make() -> None:
     written("things-out-of-turn", said(b"no block") + style(1) + picture(1) + end + link + begin() + link + link + link
             + begin(2) + said(b"a link left open") + link)
 
-    # Segments as bytes, written by the end-to-end test's own writer.
+    # Segments as bytes, from the writer of the end-to-end tests.
     def given(name: str, segment: bytes, directory: int, mend: bool = True, record: bool = True, **choices) -> None:
         write("chapter_pager", name,
               head(given=True, mend=mend, record=record, **choices) + struct.pack("<H", directory) + segment)
@@ -227,8 +234,8 @@ def make() -> None:
           record["directory_bytes"], height=301, places=0x2468)
 
     # Rows of tables, which the pager lays out side by side: three columns, a
-    # cell of two blocks, a cell spanning two columns, a row of one cell,
-    # and blocks before and after; then a cell of a table inside a cell.
+    # cell of two blocks, a cell that spans two columns, a row of one cell, and
+    # blocks before and after the table. Then a cell of a table inside a cell.
     def cell(text: bytes, table: int, row: int, column: int, span: int = 1, depth: int = 1) -> list[tuple]:
         style = {"table": ((table, row, column, 1, span, 0, depth), False)}
         return [("block", 1, 0, 0, style), ("text", text), ("end",)]
@@ -255,8 +262,9 @@ def make() -> None:
                                        "sizes": {}, "things": things})
     segment, record = write_segment(inside, 1)
     given("a-table-inside-a-cell", segment, record["directory_bytes"], places=0x0201)
-    # Tables whose first row no columns page describes: one of a single long cell, one whose other cells all span
-    # columns, and one like it that begins with a picture.
+    # Tables without a columns page: one with a single long cell, one in which
+    # every cell after the first spans columns, and a similar one that begins
+    # with a picture.
     plate = [("block", 1, 0, 0, {"table": ((2, 0, 0, 1, 1, 0, 1), False)}), ("picture", 1, 0, (0, 0, 0), (0, 0, 0), b""),
              ("end",)]
     things = plain(b"Above.")

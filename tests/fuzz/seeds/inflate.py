@@ -13,8 +13,8 @@ from .registry import TEXT, compressor, deflate, write
 
 
 class DeflateWriter:
-    """A DEFLATE stream written a field at a time, for streams that no
-    compressor can be made to write."""
+    """Writes a DEFLATE stream field by field, for streams that no compressor
+    can be made to write."""
 
     def __init__(self) -> None:
         self.data = bytearray()
@@ -39,9 +39,9 @@ class DeflateWriter:
 
 
 def patterns_of(lengths: list[int]) -> list[int]:
-    """The bit patterns of a prefix code, computed from the length of each
-    symbol's pattern (0 for a symbol with none) by the rule of RFC 1951,
-    section 3.2.2."""
+    """Returns the bit patterns of a prefix code. Computes them from the length
+    of each symbol's pattern (0 for a symbol without one), by the rule of RFC
+    1951, section 3.2.2."""
     counts = [0] * 17
     for length in lengths:
         counts[length] += 1
@@ -71,53 +71,51 @@ def make() -> None:
     seed("nothing-in-it", 1, 0, deflate(b""))
     seed("followed-by-more", 3, 5, deflate(text[:200]) + b"what comes after the stream")
 
-    # Three blocks, and between them the empty stored block that a
-    # compressor writes when a flush tells it to align its output to a byte
-    # boundary.
+    # Three blocks, with the empty stored block between them that a compressor
+    # writes when a flush aligns its output to a byte boundary.
     stream = compressor()
     blocks = stream.compress(text[:150]) + stream.flush(zlib.Z_FULL_FLUSH)
     blocks += stream.compress(text[150:300]) + stream.flush(zlib.Z_SYNC_FLUSH)
     blocks += stream.compress(text[300:]) + stream.flush()
     seed("three-blocks", 5, 4, blocks)
 
-    # A repeat from a long distance back: some random bytes, then the first
-    # of them again.
+    # A repeat from a long distance: some random bytes, and then the first of
+    # them again.
     chooser = random.Random(7)
     noise = bytes(chooser.randrange(256) for _ in range(1500))
     seed("far-back", 7, 6, deflate(noise + noise[:400]))
 
-    # Blocks that produce nothing: the most consecutive ones that the
-    # inflater allows, then one more, which the inflater rejects and zlib
-    # accepts.
+    # Blocks that produce nothing: as many in a row as the inflater allows, and
+    # then one more, which the inflater rejects and zlib accepts.
     empty = bytes([0x00, 0x00, 0x00, 0xFF, 0xFF])  # A stored block, not the last, of no bytes.
     last = bytes([0x01, 0x03, 0x00, 0xFC, 0xFF]) + b"end"  # The last block, stored: three bytes.
     seed("empty-blocks", 2, 6, empty * 16 + last)
     seed("too-many-empty-blocks", 6, 6, empty * 17 + last)
-    # And 6 KB of them, read a byte at a time: more than a call that
-    # requests one byte may consume from its source. An inflater that did
-    # not reject them would have to return partway through them.
+    # About 6 KB of these blocks, which the target reads a byte at a time. A
+    # call that requests one byte may not consume that much of its source, so an
+    # inflater that did not reject the blocks would have to return partway
+    # through them.
     seed("a-long-run-of-empty-blocks", 0, 6, empty * 1200 + last)
 
-    # A stored block that lies across the end of the 32 KB window. The
-    # inflater copies output into the window in runs, and a run has to stop
-    # at the window's end and continue from its start. The target requests
-    # 257 bytes at a time: with a size that divides the window's, such as
-    # 1 KB, every run would end at the window's end anyway.
+    # A stored block that crosses the end of the 32 KB window. The inflater
+    # copies output into the window in runs, and a run has to stop at the
+    # window's end and continue from its start. The target requests 257 bytes at
+    # a time. With a size that divides the window's, such as 1 KB, every run
+    # would end at the window's end anyway.
     stream = compressor()
     across = stream.compress((text * 80)[:32700]) + stream.flush(zlib.Z_FULL_FLUSH)
     kept = bytes(chooser.randrange(256) for _ in range(200))
     across += bytes([0x01]) + struct.pack("<HH", len(kept), len(kept) ^ 0xFFFF) + kept
     seed("stored-across-the-windows-end", 5, 6, across)
 
-    # Distances written in the longest encoding the format allows: a
-    # pattern of 15 bits and 13 extra bits, 28 in all. That is more than the
-    # inflater holds in its bit buffer once it has read the pattern, so it
-    # has to refill the buffer in the middle of a distance. No compressor
-    # assigns the longest patterns to the furthest distances, so this script
-    # writes the block's codes itself: two letters, the end, and repeats of
-    # 3 and of 258; and distances of about 2,000 in one bit, the two
-    # furthest in 15, and thirteen more that nothing uses, to fill the
-    # patterns in between.
+    # Distances in the longest encoding that the format allows: a pattern of 15
+    # bits and 13 extra bits, 28 in all. That is more than the inflater holds in
+    # its bit buffer after it has read the pattern, so it has to refill the
+    # buffer in the middle of a distance. No compressor assigns the longest
+    # patterns to the furthest distances, so this script writes the block's
+    # codes itself. They have two letters, the end, and repeats of 3 and of 258.
+    # Distances of about 2,000 have one bit, and the two furthest have 15.
+    # Thirteen more distances, which nothing uses, fill the patterns in between.
     literals = [0] * 286
     for symbol, length in ((ord("a"), 2), (ord("b"), 2), (256, 2), (257, 3), (285, 3)):
         literals[symbol] = length
@@ -134,9 +132,9 @@ def make() -> None:
     far.bits(len(literals) - 257, 5)
     far.bits(len(distances) - 1, 5)
     far.bits(19 - 4, 4)
-    # every length written as four bits that hold the length itself. That
-    # is the code-length code in which the lengths 0 to 15 have four bits
-    # each, and the three repeat codes, which come first, have none.
+    # Writes every length as four bits that hold the length itself. In this
+    # code-length code, the lengths 0 to 15 have four bits each, and the three
+    # repeat codes, which come first, have none.
     for i in range(19):
         far.bits(0 if i < 3 else 4, 3)
     for length in literals + distances:
@@ -155,19 +153,18 @@ def make() -> None:
         far.pattern(distance_patterns[28 + turn % 2], 15)
         far.bits(turn * 101, 13)
     far.pattern(literal_patterns[256], 2)
-    # From a source that returns a byte at a time, so that the inflater's
-    # buffered input runs out at every place it can, the middle of a
-    # distance among them; and once more with the stream's end missing,
-    # which cuts the last distance in the middle.
+    # In the first seed, the source returns a byte at a time, so that the
+    # inflater runs out of buffered input at every possible place, such as the
+    # middle of a distance. In the second, the stream's end is missing, which
+    # cuts the last distance in the middle.
     seed("distances-written-the-longest-way", 7, 0, bytes(far.data))
     seed("cut-short-in-a-long-distance", 7, 6, bytes(far.data)[:-2])
 
-    # Streams with one error each, which the inflater has to detect. A
-    # stored block records its length twice, the second time with every bit
-    # inverted: here the two disagree.
+    # Streams with one error each, which the inflater has to detect. A stored
+    # block records its length twice, the second time with every bit inverted.
+    # Here the two disagree.
     seed("stored-with-lengths-that-disagree", 6, 6, bytes([0x01, 0x03, 0x00, 0xFC, 0xFE]) + b"end")
-    # A repeat from before the start of the output: the first symbol in
-    # the stream, with the fixed codes, is "the 3 bytes 1 back".
+    # A repeat from before the start of the output. In the fixed codes, the
+    # first symbol of this stream is "the 3 bytes 1 back".
     seed("repeat-from-before-the-start", 6, 6, bytes([0x03, 0x02, 0x00]))
-    # A sound stream with its last bytes missing.
     seed("cut-short", 6, 6, deflate(text)[:-9])

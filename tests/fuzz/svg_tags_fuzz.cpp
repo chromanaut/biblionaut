@@ -2,41 +2,41 @@
 //
 // The input:
 //
-//   byte 0   bits 0 to 2: how many bytes the target passes to the tag
-//                         reader in each call
-//            bits 3 to 4: how much of a piece of a value or of text the
-//                         target uses before it gives the rest back: all
-//                         of it, or its first one, three or sixteen bytes
-//   the rest a file, or bytes that look like one
+//   byte 0    bits 0 to 2: how many bytes of the file the target passes to the
+//             tag reader in each call
+//             bits 3 and 4: how many bytes of a piece of a value or of text the
+//             target uses before it gives back the rest: all of them, 1, 3, or
+//             16
+//   the rest  an SVG file, or bytes that look like one
 //
-// The target reads the file twice: once whole, using every piece as the
-// tag reader reports it, and once cut into pieces, giving parts back as
-// byte 0 specifies. What must hold, whatever the bytes are:
+// The target reads the file twice: once whole, using every piece as the tag
+// reader reports it, and once in pieces, giving back bytes as byte 0 specifies.
+// It checks that:
 //
-//   - a call consumes no more than it was passed, and reports nothing only
-//     when it has consumed all of it;
-//   - a call consumes a byte or reports something, so there are no more
-//     calls than twice the bytes: the tag reader cannot be made to loop;
-//   - a piece reported as of the input is the last of the bytes just
-//     consumed, and no longer than kLongestPiece;
-//   - until reading fails, Offset() is how many bytes the tag reader has
-//     consumed and not given back, and when an element begins or ends,
-//     TagOffset() is where its tag's `<` is, with the reported name after it;
-//   - a name is not empty and no longer than kLongestName, and a piece of
-//     a value or of text is not empty;
-//   - what an entity stands for is one character;
-//   - the tag reader reports items in an order that tags allow: an
-//     attribute inside a tag, a value after its attribute, and nothing else
-//     until the tag ends;
-//   - Depth() is how many elements were opened and not closed;
-//   - nothing expands: the reported items hold no more bytes than the tag
-//     reader consumed;
-//   - once reading has failed, the tag reader consumes whatever it is passed
-//     and reports nothing, and the offset at which it reports the failure is
-//     not past what it was passed;
-//   - the tag reader reads a file to its end without an error only if every
-//     element that was opened was closed;
-//   - the two readings report the same items and end the same way.
+//   - a call consumes no more bytes than the target passed, and consumes all of
+//     them if it reports nothing;
+//   - the reading ends: the target makes at most two calls for each byte, and
+//     two more;
+//   - a piece that the tag reader marks `ofInput` is the last of the bytes that
+//     the call consumed, and has at most kLongestPiece bytes;
+//   - until reading fails, Offset() is the number of bytes that the tag reader
+//     has consumed and not received back. When an element begins or ends,
+//     TagOffset() is the offset of the `<` of its tag, and the file has the
+//     reported name after that `<`;
+//   - a name has from 1 to kLongestName bytes, and a piece of a value or of
+//     text is not empty;
+//   - the replacement for an entity is one character;
+//   - items arrive in an order that tags allow: an attribute inside a tag, a
+//     value after its attribute, and no other item until the tag ends;
+//   - Depth() is the number of elements that have begun and not ended;
+//   - nothing expands: the items contain no more bytes than the tag reader has
+//     consumed;
+//   - after a failure, the tag reader consumes the bytes that the target passes
+//     and reports nothing. The offset of the error is not past the file's end;
+//   - Finish() returns kOk only if every element has ended;
+//   - both readings report the same items, and end in the same way.
+//
+// The length of the input is the only limit on the work.
 
 #include <array>
 #include <cstddef>
@@ -57,11 +57,11 @@ using bn::draw::SvgTagToken;
 using Kind = bn::draw::SvgTagToken::Kind;
 
 constexpr std::array<std::size_t, 8> kPieces = {SIZE_MAX, 1, 2, 3, 7, 64, 255, 1024};
-// How many bytes of a piece the target uses before it gives the rest back.
+// How many bytes of a piece the target uses before it gives back the rest.
 constexpr std::array<std::size_t, 4> kTaken = {SIZE_MAX, 1, 3, 16};
 
-// Whether `text` is one character of UTF-8 and nothing more: as many bytes
-// as its first byte indicates, all of them present.
+// Returns whether `text` is exactly one UTF-8 character, with all the bytes
+// that its first byte indicates.
 bool IsOneCharacter(std::string_view text) {
   if (text.empty() || !bn::fuzz::IsWholeCharacters(text)) {
     return false;
@@ -71,14 +71,13 @@ bool IsOneCharacter(std::string_view text) {
   return text.size() == length;
 }
 
-// The result of a reading.
+// The result of one reading of the file.
 struct Reading {
-  // Every item that the tag reader reported, in order, each preceded by a
-  // byte that identifies its kind. The pieces of one value, or of one run of
-  // text, are joined: where they are cut is the only thing that may differ
-  // between two readings.
+  // The items that the tag reader reported, in order, each after a byte that
+  // identifies its kind. The target joins the pieces of one value or of one run
+  // of text, because two readings may divide them at different places.
   std::string told;
-  // Where each tag that began or ended an element began.
+  // The offset of each tag that began or ended an element.
   std::vector<std::uint32_t> places;
   SvgTagStatus status = SvgTagStatus::kOk;
   std::uint32_t errorOffset = 0;
@@ -88,12 +87,12 @@ struct Reading {
 Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
   Reading reading;
   SvgTagReader reader;
-  // Where the reading is within a tag.
-  bool inTag = false;         // An element has begun and its attributes are not over.
-  bool hasAttribute = false;  // An attribute has begun in this tag, so a value may come.
+  // The position of the reading within a tag.
+  bool inTag = false;         // An element has begun, and its tag has not ended.
+  bool hasAttribute = false;  // The tag has an attribute, so a value may follow.
   Kind last = Kind::kNone;
   std::uint32_t depth = 0;
-  std::size_t given = 0;  // Bytes the tag reader has consumed and not given back.
+  std::size_t given = 0;  // The bytes that the tag reader has consumed and not received back.
   std::size_t toldBytes = 0;
   std::size_t calls = 0;
 
@@ -118,8 +117,8 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
                       "a piece of the input is not the last of the bytes taken");
         BN_FUZZ_CHECK(token.text.size() <= SvgTagReader::kLongestPiece,
                       "a piece of the input is longer than any may be");
-        // The target uses only the front of it: it gives the rest back, and
-        // the tag reader reports that again.
+        // The target uses only the first bytes of the piece and gives back the
+        // rest, which the tag reader then reports again.
         if (token.text.size() > taken) {
           const std::size_t back = token.text.size() - taken;
           reader.GiveBack(back);
@@ -127,10 +126,10 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
           token.text = token.text.substr(0, taken);
         }
       } else if (token.kind == Kind::kValue || token.kind == Kind::kText) {
-        // A piece that is not of the input stands for something in it:
-        // the one character that an entity named; an `&` that began no
-        // entity, with what followed it; or square brackets that did not
-        // end a CDATA section.
+        // A piece that is not part of the input is one of three things: the
+        // character that an entity names, an `&` that begins no entity and the
+        // characters after the `&`, or square brackets that do not end a CDATA
+        // section.
         BN_FUZZ_CHECK(IsOneCharacter(token.text) || token.text.starts_with('&') || token.text == "]]",
                       "what stood for something in the input is not one character");
       }
@@ -189,8 +188,8 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
         toldBytes += token.text.size();
       }
       if (token.kind == Kind::kOpen || token.kind == Kind::kClose) {
-        // Its tag is in the file where the tag reader reports that it
-        // began: a `<`, a `/` if the element is ending, and the name.
+        // The file has the tag at the offset that the tag reader reports: a
+        // `<`, a `/` if the element ends, and the name.
         const std::size_t place = reader.TagOffset();
         const std::string_view tag = place < file.size() ? file.substr(place) : std::string_view();
         const std::string_view before = token.kind == Kind::kOpen ? "<" : "</";
@@ -223,8 +222,8 @@ Reading Read(std::string_view file, std::size_t piece, std::size_t taken) {
   BN_FUZZ_CHECK(reading.status != SvgTagStatus::kOk || reading.errorOffset == 0,
                 "a reading that did not fail says where it failed");
 
-  // If reading failed, the tag reader consumes whatever it is passed now and
-  // reports nothing.
+  // After a failure, the tag reader consumes what the target passes and reports
+  // nothing.
   if (reading.status != SvgTagStatus::kOk) {
     SvgTagToken token;
     BN_FUZZ_CHECK(reader.Next("<a b='c'>d</a>", token) == 14 && token.kind == Kind::kNone &&

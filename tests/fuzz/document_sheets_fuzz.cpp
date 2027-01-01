@@ -1,61 +1,51 @@
-// The fuzz target for finding the sheets a document requests
-// (epub/document_sheets.h).
+// The fuzz target for finding a document's style sheets
+// (epub/document_sheets.h) and for the digest of the results
+// (epub/sheets_digest.h).
 //
 // The input:
 //
-//   byte 0   bits 0 to 1: how much memory there is for the sheets' names
-//            bits 2 to 3: how much for a document's `<style>` text
-//            bits 4 to 5: how much memory the rule table has
-//            bits 6 to 7: how many bytes a file returns from one read
-//   byte 1   bits 0 to 2: which of the files fails part way, 7 for none
+//   byte 0   bits 0 and 1: how much memory the sheets' names have
+//            bits 2 and 3: how much memory a document's `<style>` text has
+//            bits 4 and 5: how much memory the rule table has
+//            bits 6 and 7: how many bytes a file returns from one read
+//   byte 1   bits 0 to 2: which file fails part way; 7 for none
 //            bits 3 to 7: after how many bytes it fails, in units of eight
-//   byte 2   how many steps the target takes into the first document
-//            before it abandons the search and begins again; 0 for never.
-//            Its low two bits, plus one, are also how many steps the book
-//            takes to open a file, so that the target abandons some
-//            searches part way through an opening
-//   the rest up to eight files of a book, separated by zero bytes. A file
-//            is its path, a line end, and its contents. Of the files whose
-//            paths differ only in the case of ASCII letters, the book has
-//            the first. The documents are the files whose paths end in
-//            ".xhtml".
+//   byte 2   after how many steps the target abandons the first document and
+//            begins it again; 0 for never. The low two bits, plus one, are
+//            also how many steps the book takes to open a file, so that the
+//            target abandons some documents while a file is being opened
+//   the rest up to kMostFiles files of a book, separated by zero bytes. A file
+//            is its path, a line end, and its contents. If the paths of two
+//            files differ only in the case of ASCII letters, the book has the
+//            first. The documents are the files whose paths end in ".xhtml"
 //
-// The target finds the sheets of each document, in the order of the files,
-// and then those of the first document again, and compares each result
-// with the reference (tests/support), which computes it the plain way. It
-// opens every other document itself and passes it in open, as a caller
-// that knows where a book's documents are does. What has to hold, whatever
-// the bytes:
+// The target makes DocumentSheets find the sheets of each document, and then
+// those of the first document again. It opens every second document itself, and
+// passes it to Begin(). It checks that:
 //
-//   - the search for every document ends with a list, except for a document
-//     whose path is longer than a book's path may be (kMaxBookPath), which
-//     names no document. It takes no more steps than reading the book's bytes
-//     one at a time and opening every sheet would take, and kMostMoves;
-//   - a step does at most one step of opening a file, reads at most
-//     kMostBytesPerStep bytes of the book, and never does both;
-//   - a list holds no sheet twice, every sheet in it is in the rule table,
-//     and each sheet except the document's own has the path of a file of
-//     the book;
-//   - the rule table holds the book's sheets that DocumentSheets read, plus
-//     one more while a document's own rules are in it, and no others. The
-//     sheets' names occupy no more memory than the target provided for them;
-//   - what DocumentSheets reports as left out, kind by kind, matches its
-//     counts;
-//   - as long as DocumentSheets has left nothing out for lack of room, and
-//     the reference has not met more chains of imports than it goes along, the
-//     list and the counts match the reference's. Where the table had room
-//     for every rule it received, so does the number of rules in the
-//     document's own `<style>` elements;
-//   - a document found a second time has the same list, and DocumentSheets
-//     then opens nothing for it but the document;
-//   - DocumentSheets opens no file twice for the book, in whatever case the
-//     book names it, except a document and the sheet it was reading when the
+//   - every search ends with a list within MostStepsFor() steps. A document
+//     whose path is longer than kMaxBookPath gets no list;
+//   - a step either does one step of opening a file or reads at most
+//     kMostBytesPerStep bytes, and never does both;
+//   - a list names each sheet once. Each of its sheets is in the rule table,
+//     and is a file of the book or the document's own `<style>` text;
+//   - the rule table has the sheets that DocumentSheets read, the document's
+//     own, and no others. The sheets' names fit in their memory;
+//   - the counts of what DocumentSheets left out match the calls to the
+//     listener;
+//   - the list and the counts equal those of a simple reference
+//     (tests/support/sheets_reference.h), and so does the number of the
+//     document's own rules if the table kept every rule. The target stops
+//     comparing once DocumentSheets has left something out for lack of room, or
+//     the reference has met too many chains of imports;
+//   - a document found again has the same list, and DocumentSheets then opens
+//     only the document;
+//   - DocumentSheets opens a file that is not a document only once, in any case
+//     of its name. The exception is the sheet that it was reading when the
 //     target abandoned a document;
-//   - the digest of the lists that the documents received
-//     (epub/sheets_digest.h) counts what DocumentSheets found. As long as
-//     the results can still be compared with the reference and the target
-//     abandoned no document, the digest is the checksum of the lines that
-//     the reference produces.
+//   - the digest counts what DocumentSheets found. If the target compared every
+//     result and abandoned no document, the digest is the checksum of the lines
+//     that the reference produces.
 
 #include <algorithm>
 #include <array>
@@ -92,12 +82,12 @@ constexpr std::array<std::size_t, 4> kStyleBytes = {4096, 64, 8, 0};
 constexpr std::array<std::size_t, 4> kTableBytes = {65535, 2048, 200, 40};
 constexpr std::array<std::size_t, 4> kPieceBytes = {FakeBook::kNever, 300, 7, 1};
 constexpr std::size_t kMostFiles = 8;
-// The most steps that opening one file takes: see byte 2.
+// The most steps that opening one file takes (byte 2).
 constexpr std::size_t kMostStepsToOpen = 4;
 
 using Counts = std::array<std::uint32_t, bn::epub::kSheetLeftOutKinds>;
 
-// Counts what DocumentSheets reports it left out.
+// Counts what DocumentSheets reports.
 struct Told final : public bn::epub::SheetsListener {
   void OnSheetRead(std::string_view path, std::uint8_t /*sheet*/,
                    const bn::epub::CssReader& /*reader*/) noexcept override {
@@ -122,17 +112,20 @@ Counts CountsOf(const DocumentSheets& sheets) {
   return counts;
 }
 
-// The most steps that one search may take in a book of `size` bytes: each of
-// the document's bytes, of a sheet's and of a `<style>`'s in a step of its own,
-// with a step to begin and to end each file and each `<style>`, which take more
-// bytes than that to write; the opening of the document and of every sheet that
-// the book may name; and the moves from sheet to sheet.
+// Returns the most steps that one search may take in a book of `size` bytes:
+//
+//   - one for each byte of the files;
+//   - one to begin and one to end each file and each `<style>`. A file or a
+//     `<style>` takes up at least two bytes of the input, so a second `size`
+//     covers these steps;
+//   - the opening of the document and of every sheet that the book may have;
+//   - the moves from sheet to sheet.
 constexpr std::size_t MostStepsFor(std::size_t size) {
   return (2 * size) + (kMostStepsToOpen * (DocumentSheets::kMaxSheets + 1)) + DocumentSheets::kMostMoves;
 }
 
-// Runs at most `most` steps of finding a document's sheets, and checks that
-// each step does only what a step may do. Returns whether the search ended.
+// Runs at most `most` steps of a search, and checks each against its bounds.
+// Returns whether the search ended.
 bool Run(DocumentSheets& sheets, FakeBook& book, std::size_t most) {
   for (std::size_t steps = 0; steps < most; ++steps) {
     const std::size_t opens = book.openSteps;
@@ -150,7 +143,7 @@ bool Run(DocumentSheets& sheets, FakeBook& book, std::size_t most) {
   return false;
 }
 
-// Returns the document's list as paths, and checks what any list must be.
+// Checks the document's list, and returns it as paths.
 std::vector<std::string> Listed(const DocumentSheets& sheets, const CssRules& rules, const FakeBook& book) {
   std::vector<std::string> paths;
   const std::span<const std::uint8_t> list = sheets.Sheets();
@@ -175,10 +168,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const unsigned failing = input.Byte();
   const std::size_t givenUpAfter = input.Byte();
   const std::span<const std::uint8_t> rest = input.Rest();
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters they are.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): to read bytes as characters.
   std::string_view text(reinterpret_cast<const char*>(rest.data()), rest.size());
 
-  // Splits the input into files: each a path, a line end, and its contents.
+  // Splits the input into files.
   FakeBook book;
   std::vector<std::string> documents;
   std::vector<std::string> paths;
@@ -200,14 +193,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       documents.emplace_back(path);
     }
   }
-  // Seven means that no file fails, even in a book of eight files.
+  // 7 means that no file fails, even in a book of eight files.
   if ((failing & 7U) != 7 && (failing & 7U) < paths.size()) {
     book.FailAfter(paths[failing & 7U], std::size_t{failing >> 3U} * 8);
   }
   book.pieceBytes = kPieceBytes[(choices >> 6U) & 3U];
   book.stepsToOpen = 1 + (givenUpAfter % kMostStepsToOpen);
 
-  // Far more than a head of this size needs, and little enough to clear
+  // Much more memory than the longest `<head>` needs, and still quick to clear
   // for every input.
   std::vector<std::uint8_t> parserMemory(65536);
   bn::epub::XmlParser parser(parserMemory);
@@ -224,11 +217,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   sheets.BeginBook();
   bn::test::SheetsReference reference(book, styleBytes, parserMemory.size());
 
-  // A document that the book does not have gets no list, and DocumentSheets
-  // counts nothing for it. (If the input made a file of that name, it is a
-  // document like any other.) Then the target begins the book again, which
-  // forgets that document and whatever it requested, so what follows starts
-  // the book afresh.
+  // A document that the book does not have gets no list. The input may contain
+  // a file of this name, so the target then calls BeginBook() again, which must
+  // clear everything.
   BN_FUZZ_CHECK(sheets.Find("no such document") == bn::epub::SheetsStatus::kNoDocument || book.Has("no such document"),
                 "a document that is not there was found");
   sheets.BeginBook();
@@ -240,15 +231,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   book.opens = 0;
   book.opened.clear();
 
-  // Whether the results of DocumentSheets can still be compared with the
-  // reference: not once it has had no room for something, or the reference has
-  // not gone to the end of a document's chains of imports, and not its
-  // count of damaged sheets once the target has abandoned a document part
-  // way, since it may have counted a damaged sheet then.
+  // Whether the target can still compare the results with the reference. It
+  // cannot once DocumentSheets has left something out for lack of room, or the
+  // reference has stopped before the end of a document's imports.
   bool comparable = true;
+  // Whether the target abandoned a document. DocumentSheets may then have
+  // counted a damaged sheet already, so the target does not compare that count.
   bool gaveUp = false;
-  // A digest of the lists that the documents received, and the lines from
-  // the reference that the digest should be the checksum of.
+  // The digest of the results, and the lines from the reference whose checksum
+  // the digest must equal.
   bn::epub::SheetsDigest digest;
   digest.Reset();
   std::string lines;
@@ -269,8 +260,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     const Counts before = CountsOf(sheets);
     const std::size_t opens = book.opens;
-    // The target passes every other document in open, from the book's one
-    // source for whatever is open, and the list must be the same.
+    // The target opens every second document and passes it to Begin(), which
+    // must give the same list.
     bn::core::ByteSource* const handed =
         turn % 2 == 1 && document.size() <= bn::epub::kMaxBookPath ? book.Open(document) : nullptr;
     if (handed != nullptr) {
@@ -331,16 +322,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       firstList = listed;
       firstRules = rules.Rules();
     } else if (turn + 1 == order.size() && comparable && order.front().size() <= bn::epub::kMaxBookPath) {
-      // The first document again, all of whose sheets are known by now.
+      // This is the first document again. DocumentSheets has read all of its
+      // sheets.
       BN_FUZZ_CHECK(listed == firstList, "a document found again has another list");
       BN_FUZZ_CHECK(book.opens - opens == 1, "a document found again had more opened for it than itself");
       BN_FUZZ_CHECK(order.size() != 2 || rules.Rules() == firstRules,
                     "a document found again straight away left the table with other rules");
     }
-    // The document's own rules, which the next Begin() removes from the
-    // table, number as many as its `<style>` texts hold, each read to its
-    // own end. The target checks this only where the table kept every rule
-    // it received.
+    // The next Begin() removes the document's own rules from the table, which
+    // gives their number. The reference reads each `<style>` text separately,
+    // so an unfinished rule in one must not run into the next. The target
+    // compares the numbers only if the table kept every rule.
     if (ownRules && rules.LeftOutForRoom() == 0 && rules.LeftOutForNodes() == 0) {
       const std::uint32_t with = rules.Rules();
       sheets.Begin(document);
@@ -349,19 +341,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
   }
 
-  // The digest counted what the documents received, and is the lines' checksum.
   BN_FUZZ_CHECK(digest.Documents() == order.size(), "the digest has not as many documents as were found");
   BN_FUZZ_CHECK(digest.Given() == given, "the digest has not as many sheets as the lists had");
   BN_FUZZ_CHECK(digest.Unopened() <= digest.Documents(), "the digest has more documents unopened than there were");
   if (comparable && !gaveUp) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): to read characters as bytes.
     const std::uint32_t expected = bn::core::Crc32({reinterpret_cast<const std::uint8_t*>(lines.data()), lines.size()});
     BN_FUZZ_CHECK(digest.Checksum() == expected, "the digest is not the checksum of the lines it is said to be");
   }
 
-  // DocumentSheets reads a sheet once for the whole book, and looks for a
-  // sheet that the book does not have once, but it begins again on the
-  // sheet it was reading when the target abandoned a document.
+  // DocumentSheets opens a sheet once for the whole book, even if the book does
+  // not have it. It reopens only the sheet that it was reading when the target
+  // abandoned a document.
   std::map<std::string, std::size_t> times;
   for (std::string name : book.opened) {
     std::ranges::transform(name, name.begin(), bn::core::AsciiLower);

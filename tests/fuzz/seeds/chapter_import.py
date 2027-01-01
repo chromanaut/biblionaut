@@ -1,8 +1,10 @@
-"""The seeds of the fuzz target chapter_import (tests/fuzz/chapter_import_fuzz.cpp).
+"""The seeds of the fuzz target chapter_import
+(tests/fuzz/chapter_import_fuzz.cpp).
 
-Its input: byte 0 (how a file is read, and how much memory the parser and the rule table have, and
-the book's own language), byte 1 (where the document fails, and at which write storage fails), then
-the book's files, a byte of zero between them: a path, a line end, and the file's contents.
+Its input: byte 0 (the bytes per read, the memory for the parser and for the
+rule table, and the book's language), byte 1 (where reading the document fails,
+and which write to storage fails), then the book's files, separated by zero
+bytes. A file is its path, a line feed, and its contents.
 """
 
 from __future__ import annotations
@@ -73,8 +75,9 @@ def make() -> None:
                 "<p><span class='d' id='od'>D<a id='id'/></span>ropped.</p><p><span class='d'>E<br/></span>Line end.</p>"
                 "<p><span class='d'><b>&ldquo;</b>G</span>Apart.</p><div><span class='d'>H<p>A block inside.</p></span>"
                 "</div><p><span class='d'>&#7842;</span> and <span class='d'>&#7944;</span>.</p>"
-                # A floated block that holds one picture, before a paragraph that takes it as its drop cap and
-                # before what does not.
+                # Floated blocks that hold one picture: some before a paragraph
+                # that takes the picture as its drop cap, and others before
+                # blocks that do not.
                 "<div class='d' id='fb'><img src='a.png' alt='A' id='fp'/></div><a id='be'/><p id='ta'>LICE.</p>"
                 "<div class='d'> <img alt='&#8220;C'/> </div> <div>URIOUSER.</div>"
                 "<div class='d'><img alt='&#8220;&#8216;&#8217;T'/></div><p>Three marks.</p>"
@@ -93,9 +96,8 @@ def make() -> None:
               "<p>Before <span class='gone'> hidden </span> after.</p>"
               "<hr>Inside <b id='in-rule'>a rule</b><br/><img alt='r'/> </hr>")
 
-    # Styles that a sheet removes from text: from every paragraph, where
-    # removing them changes nothing, and from text that an element made
-    # bold, slanted or raised.
+    # A sheet that removes styles: from every paragraph, where that changes
+    # nothing, and from text that an element made bold, italic, or raised.
     is_not = ("<p>Plain, <b class='n'>not bold</b>, <i class='n'>not italic</i>, x<sup class='l'>2</sup>, "
               "<b>and bold all the same</b>.</p><h2 class='n'>Nor a heading</h2><p class='f n'>Nor a first letter.</p>"
               "<p style='font-weight: 400'>Nor by <b style='font-style: inherit'>its own</b> style.</p>")
@@ -116,11 +118,11 @@ def make() -> None:
                 "<pre>  <img src='a.png'/></pre><p class='f'><img src='a.png'/></p>"
                 "<p><span class='d'><img src='a.png'/></span></p><div><img src='a.png'/><span class='gone'>x</span></div>")
 
-    # A picture that is alone on a line of a paragraph or a heading is a
-    # block of its own: where the line is first, between others and last,
-    # with ids and links around the picture, and where something shares the
-    # line or the block is of another kind, which leaves the picture in its
-    # line.
+    # The importer puts a picture that is alone on a line of a paragraph or a
+    # heading into a separate block. Here are such pictures on the first line,
+    # between lines, and on the last line, with ids and links around them. Other
+    # pictures stay in their lines, because they share the line, or because the
+    # block is of another kind.
     on_lines = ("<h2 class='pb' id='h'><a id='i'/><img src='a.png' alt='a headpiece'/><br/><br/>A TITLE</h2>"
                 "<h3><img src='a.png'/> A caption<br/>NOT ALONE</h3><h3> <img src='a.png'/> <br/> </h3>"
                 "<p class='c'>Before.<br/><a id='j'/> <img src='a.png'/> <a id='k'/> <br/><a id='l'/>After.</p>"
@@ -212,8 +214,9 @@ def make() -> None:
          "<div class='t'><p>One</p><p>two<br/><img alt='alone'/><br/>three</p></div><p class='j'>Four</p>"
          "<div class='m'>Centered<p style='/* a; */ margin-left: 1em; text-/**/align: right'>and in it</p></div>"
          "<section class='t'><p>Before.</p><p class='j'>" + "Long. " * 200 + "</p></section>", sheets=keeping)
-    # Quotations in several languages, nested across blocks, emptied, shown
-    # with no marks, and around a first letter, a picture and a line end.
+    # Quotations: in several languages, nested, opened and closed in different
+    # blocks, emptied, without marks, and around a first letter, a picture, and
+    # a line end.
     quoting = (sheet + ".o::before { content: open-quote } .c::after { content: close-quote } .n { quotes: none }\n"
                ".a { quotes: auto } .e q::before, .e q::after { content: '' } q.no::before { content: no-open-quote }\n")
     quotations = ("<p>He said <q>go <q>now</q></q>.</p><p xml:lang='fr'><q>Oui <q lang='de-CH'>ja <q>nein</q></q></q></p>"
@@ -241,8 +244,8 @@ def make() -> None:
     seed("deeper-than-is-kept", "<p>" + "<span>" * 40 + "deep" + "</span>" * 40 + "</p>")
     seed("many-languages", "".join(f"<p xml:lang='l{n}'>Language {n}.</p>" for n in range(20)))
     seed("not-xml-part-way", "<p id='a'>The first.</p><p>The second, <b>and  <<< no more")
-    # A reversed list, which the importer reads the document a second time to
-    # number; and one in a document that is not XML part way.
+    # Reversed lists. For one without a `start`, the importer reads the document
+    # twice. The last seed has such a list in a document that stops being XML.
     reversed_list = ("<p id='a'>Before <a href='#a'>a link</a> and <img src='a.png' alt='a picture'/>.</p>"
                      "<ol reversed=''><li>Three</li><li value='7'>Seven</li><li>Six<ol reversed=''><li>Own</li></ol>"
                      "</li></ol><ol reversed='reversed' start='1'><li>One</li><li>Zero</li></ol><p>After</p>")
@@ -254,7 +257,8 @@ def make() -> None:
                      "<image href='a.png' alt='a'/></g></svg> after.</p><div><svg><path d='M 0 0 L 1 1'/></svg></div>"
                      "<div><svg>\n<image xlink:href='b.png'/>\n</svg></div><pre><svg>  <text>t</text><br/><hr/></svg>"
                      "as written</pre>")
-    # A table with room for the rules that the document can use, and not for all of them.
+    # A table with room for the rules that the document can use, but not for all
+    # of the rules.
     unused = "".join(f".u{n}, div > #v{n} {{ margin-left: {n}px; width: 2em }}\n" for n in range(60))
     seed("more-rules-than-the-table-has-room-for",
          "<h2>One</h2><p class='f'>After it, <b class='big'>big</b>.</p><p class='gone u7'>Hidden.</p>"
@@ -272,10 +276,10 @@ def make() -> None:
                   "<p>One <i>and</i><p/><p>two<p>three<br/></p></p></p></body></html>",
          sheets=("[*|t*=" + "a" * 100 + "b]") * 8 + "{ margin-top: 1em }\n" + (("[*|t*=" + "a" * 100 + "b]") * 8 + "{}\n") * 4 +
                 (("[*|t*=" + "a" * 100 + "b]") * 8 + "{ text-indent: 0 }\n") * 5)
-    # A paragraph with more tests of its attributes than the cascade makes. In
-    # the second book, all of them are for rules that the document cannot use,
-    # and the table has no room for every rule: the cascade makes other tests
-    # with the rules that the document can use than with all of them.
+    # A paragraph that needs more tests of its attributes than the cascade
+    # makes. In the first book, nearly all of these tests are for rules that the
+    # document cannot use, and the table has no room for every rule. The cascade
+    # then makes other tests with only the usable rules than with all of them.
     attributes = (f"<!DOCTYPE html [<!ATTLIST p a:t CDATA '{long}' b:t CDATA '{long}' c:t CDATA '{long}b'>]>"
                   "<html><head><link rel='stylesheet' href='book.css'/></head><body>"
                   "<p>One <q>and</q></p><div>two</div></body></html>")
@@ -290,11 +294,14 @@ def make() -> None:
     seed("no-sheet", "", document="<html><body><p>Text <b>here</b>.</p></body></html>")
     seed("its-own-style", "", document="<html><head><style>p { text-align: center } b { display: block }</style></head>"
                                        "<body><p>One <b>two</b> three</p></body></html>")
-    # A second chapter, which the target imports before the first with the same importer: with a list, a heading, a
-    # style and a language left open where it stops being XML, or a hidden element, or a table and a drawing, deeper
-    # than the first chapter goes, whose elements would otherwise end them; with a sheet of its own; with more rules
-    # than the table has room for; and with lists that count down from the number of their items.
-    # An attribute written twice is a mistake that the parser does not repair.
+    # A second chapter, which the target imports before the first with the same
+    # importer. In three books, it stops being XML inside open elements: a list
+    # with a heading, a hidden element, or a table with a drawing. The last two
+    # are nested deeper than the first chapter goes, because its elements would
+    # otherwise close them. In the other books, the second chapter has its own
+    # sheet, more rules than the table has room for, or reversed lists.
+    #
+    # `stop` has an attribute twice, a mistake that the parser does not repair.
     stop = "<i lang='' lang=''>"
     after = ("<p>One <b>two</b> <i lang='la'>tres</i>.</p><ol><li>Four</li></ol><p class='f'><img src='a.png'/>Five.</p>"
              "<table><tr><td>Six</td><td>Seven</td></tr></table>")
@@ -311,7 +318,8 @@ def make() -> None:
          other=import_page("<p class='u1 f'>One.</p><div><p id='v3'>Two.</p></div>", " xml:lang='de'"))
     seed("after-a-chapter-with-lists-that-count-down", "<ol reversed=''><li>Two</li><li>One</li></ol>" + after,
          other=import_page("<ol reversed=''><li>Three</li><li>Two</li><li>One</li></ol>" * 2))
-    # Pictures whose sizes the chapter records: enough that every kind of size is among them, and some shown twice.
+    # Pictures whose sizes the chapter records: enough to include every kind of
+    # size, and some shown twice.
     sizes = "".join(f"<p>x<img src='p{n}.png'/><img src='p{n // 3}.png' alt='again'/></p>" for n in range(48))
     seed("pictures-of-many-sizes", sizes)
     seed("pictures-of-many-sizes-after-another-chapter", sizes, other=import_page("<img src='p1.png'/><img src='q.png'/>"))

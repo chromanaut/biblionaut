@@ -1,6 +1,7 @@
 """The seeds of the fuzz target svg_values (tests/fuzz/svg_values_fuzz.cpp).
 
-Its input: byte 0 (what the text is read as), eight bytes of a box and a space, then the text.
+Its input: byte 0 (the kind of value to read the text as), eight bytes for a box
+and the space for it, then the text.
 """
 
 from __future__ import annotations
@@ -11,10 +12,12 @@ from .registry import write
 
 
 def make() -> None:
-    # A box of 100 by 50 units beginning at (75, -37.5), into a space of 600 by 300 pixels beginning at (6, 9).
+    # A box of 100 by 50 units that begins at (75, -37.5), and a space of 600 by
+    # 300 pixels that begins at (6, 9).
     numbers = struct.pack("<bbBBbbBB", 2, -1, 99, 49, 2, 3, 199, 99)
 
-    # A box of a different shape from its space, so that its placement shows: 40 steps by 120 into 200 by 50.
+    # A box whose shape differs from its space's, so that its placement has an
+    # effect: 40 steps by 120 into 200 by 50.
     tall = struct.pack("<bbBBbbBB", -3, 4, 39, 119, -2, 1, 199, 49)
 
     def seed(name: str, reading: int, text: str, box: bytes = numbers) -> None:

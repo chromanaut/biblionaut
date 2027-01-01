@@ -11,15 +11,15 @@
 
 #include "fonts/stems.h"
 
-// A second stem alignment, written in the plainest way, for the tests to
-// compare LineUpStems() with. It follows the rules that fonts/stems.h states,
-// and shares none of LineUpStems()'s code.
+// Aligns stems in a second, simpler way, for the tests to compare with
+// LineUpStems(). The code follows the rules that fonts/stems.h states, and
+// shares none of LineUpStems()'s code.
 //
 // It computes in 64-bit numbers, so no outline is too large for it. It cuts
 // every curve of the outline into lines before it looks for a stem, and tests
-// every one of those lines against each horizontal line that it draws through
-// a stem. It looks for stems in every outline, where LineUpStems() returns
-// early for an outline with no straight vertical edge.
+// each of those lines against each horizontal line that it draws through a
+// stem. It looks for stems in every outline, but LineUpStems() returns early
+// for an outline with no straight vertical edge.
 
 namespace bn::test {
 
@@ -31,19 +31,19 @@ using fonts::OutlinePoint;
 using fonts::PointKind;
 using fonts::StemsLinedUp;
 
-// The two points of a vertical edge are at most this far apart
-// horizontally: a 32nd of a pixel.
+// The greatest horizontal distance between the two points of a vertical edge: a
+// 32nd of a pixel.
 inline constexpr std::int64_t kAcross = 2;
 
-// How many lines a curve is cut into, to find where a horizontal line
-// meets it.
+// The number of lines into which the code cuts a curve, to find where a
+// horizontal line meets it.
 inline constexpr std::int64_t kSteps = 8;
 
-// The heights along an edge, in eighths of its height, at which the code
-// draws a horizontal line to find the stem's other side: its middle, and a
-// quarter of the way in from either end. So an arm or a bar joined to the
-// stem at one of them (an E's, an H's) is avoided at another. The stem is
-// the narrowest found.
+// The heights along an edge, in eighths of its height, at which the code draws
+// a horizontal line to find the stem's other side: its middle, and a quarter of
+// the way in from either end. An arm or a bar can join the stem at one of these
+// heights (as in an E or an H), so the code uses the narrowest width that it
+// finds.
 inline constexpr std::array<std::int64_t, 3> kHeightsInEighths = {4, 2, 6};
 
 struct Point64 {
@@ -51,8 +51,8 @@ struct Point64 {
   std::int64_t y = 0;
 };
 
-// `num` divided by `den`, rounded to the nearest whole number with halves
-// rounded away from zero, whatever the signs.
+// Returns `num` divided by `den`, rounded to the nearest whole number. Rounds
+// halves away from zero, whatever the signs.
 inline std::int64_t Nearest(std::int64_t num, std::int64_t den) {
   if (den < 0) {
     num = -num;
@@ -91,8 +91,8 @@ inline void Cubic(Point64 from, Point64 first, Point64 second, Point64 to, std::
   }
 }
 
-// A contour as straight lines, with the last joined to the first and each
-// curve cut into kSteps lines. Two consecutive quadratic control points
+// Returns a contour as straight lines, with the last joined to the first and
+// each curve cut into kSteps lines. Two consecutive quadratic control points
 // imply a point on the outline halfway between them, as in TrueType.
 inline std::vector<Point64> Flattened(std::span<const OutlinePoint> contour) {
   std::vector<Point64> out;
@@ -100,8 +100,8 @@ inline std::vector<Point64> Flattened(std::span<const OutlinePoint> contour) {
   if (count == 0) {
     return out;
   }
-  // Start at the first point on the outline, or, for a contour of only
-  // quadratic control points, at the point between its last and its first.
+  // Start at the first point on the outline. A contour of only quadratic
+  // control points starts at the point between its last and its first.
   std::size_t onFirst = count;
   for (std::size_t i = 0; i < count; ++i) {
     if (contour[i].kind == PointKind::kOn) {
@@ -147,9 +147,9 @@ inline std::vector<Point64> Flattened(std::span<const OutlinePoint> contour) {
   return out;
 }
 
-// Where the horizontal line at height `y` meets the lines of `contours`, in
-// 64ths, from left to right. `y` is in 128ths of a pixel and odd, so that
-// the line never passes through a point.
+// Returns where the horizontal line at height `y` meets the lines of
+// `contours`, in 64ths, from left to right. `y` is in 128ths of a pixel and
+// odd, so that the line never passes through a point.
 inline std::vector<std::int64_t> Crossings(const std::vector<std::vector<Point64>>& contours, std::int64_t y) {
   std::vector<std::int64_t> crossings;
   for (const std::vector<Point64>& contour : contours) {
@@ -173,7 +173,7 @@ struct Edge {
   std::int64_t x = 0;
   std::int64_t bottom = 0;
   std::int64_t top = 0;
-  bool inkRight = false;  // Whether the ink is to its right: the stem's left edge.
+  bool inkRight = false;  // Whether the ink is to its right, as at a stem's left edge.
 };
 
 struct Stem {
@@ -182,10 +182,10 @@ struct Stem {
   std::int64_t move = 0;
 };
 
-// The straight vertical edges of a contour that are at least `longest` long:
-// runs of lines between points on the outline, each no more than kAcross
-// wide, all going the same direction. `clockwise` means that the ink is to
-// the right of the outline's direction, as in TrueType.
+// Adds to `edges` the straight vertical edges of a contour that are at least
+// `longest` long. An edge is a run of lines between points on the outline, each
+// no more than kAcross wide, that all go up or all go down. `clockwise` means
+// that the ink is to the right of the outline's direction, as in TrueType.
 inline void EdgesOf(std::span<const OutlinePoint> contour, bool clockwise, std::int64_t longest,
                     std::vector<Edge>& edges) {
   const std::size_t count = contour.size();
@@ -246,12 +246,12 @@ inline void EdgesOf(std::span<const OutlinePoint> contour, bool clockwise, std::
   close();
 }
 
-// How far `x` is past the pixel boundary to its left, in 64ths.
+// Returns how far `x` is past the pixel boundary to its left, in 64ths.
 inline std::int64_t PastAnEdge(std::int64_t x) { return ((x % 64) + 64) % 64; }
 
-// The pixel columns that a picture of the points spans, with each point
-// moved by its move plus `shift`: the first column and the column after the
-// last, as FreeType's picture of them spans them.
+// The pixel columns that a bitmap of the points covers, when each point moves
+// by its own move plus `shift`: the first column, and the column after the
+// last. FreeType's bitmap of the points covers the same columns.
 struct Span {
   std::int64_t left = 0;
   std::int64_t right = 0;
@@ -270,8 +270,8 @@ inline Span SpanOf(std::span<const OutlinePoint> points, std::span<const std::in
   return {.left = PixelFloor(least), .right = -PixelFloor(-most)};
 }
 
-// Moves the points as fonts/stems.h says LineUpStems() moves them, and returns
-// what it returns.
+// Moves the points as fonts/stems.h specifies for LineUpStems(), and returns
+// the same result.
 inline StemsLinedUp LineUpStemsReference(std::span<OutlinePoint> points, std::span<const std::uint16_t> contourEnds,
                                          std::uint16_t size, std::int32_t advance) {
   StemsLinedUp lined;
@@ -319,7 +319,7 @@ inline StemsLinedUp LineUpStemsReference(std::span<OutlinePoint> points, std::sp
     for (const std::int64_t eighths : kHeightsInEighths) {
       const std::int64_t y = (2 * edge.bottom) + Nearest(2 * (edge.top - edge.bottom) * eighths, 8);
       const std::vector<std::int64_t> crossings = Crossings(lines, y % 2 == 0 ? y + 1 : y);
-      // The edge's own crossing, and the next one on the side of its ink.
+      // The edge's own crossing, and the next crossing on the side of its ink.
       const auto own = std::ranges::min_element(
           crossings, [&](std::int64_t a, std::int64_t b) { return std::llabs(a - edge.x) < std::llabs(b - edge.x); });
       if (own == crossings.end() || std::llabs(*own - edge.x) > kAcross + 1) {
@@ -349,14 +349,15 @@ inline StemsLinedUp LineUpStemsReference(std::span<OutlinePoint> points, std::sp
       merged.push_back(stem);
     }
   }
-  // Move the first stem to a pixel boundary, and each later stem to the
-  // whole number of pixels from the first that is nearest its distance from
-  // it, rounding halves to the left. The space between two stems of a letter
-  // is then within half a pixel of the font's, where moving each stem to its
-  // own nearest boundary would keep it within a pixel. Of the two
-  // boundaries on either side of the first stem, pick the one whose largest
-  // stem move is no larger than the other's, then the one whose moves are
-  // smaller in total, then the left one.
+  // Move the first stem to a pixel boundary. Keep each later stem's distance
+  // from the first, rounded to a whole number of pixels with halves rounded to
+  // the left. The space between two stems of a letter is then within half a
+  // pixel of the font's. If each stem moved to its own nearest boundary, the
+  // space could differ by up to a pixel.
+  //
+  // The first stem has a boundary on either side. Pick the one for which the
+  // largest move of any stem is smaller. If these are equal, pick the one for
+  // which the total of the moves is smaller, and otherwise the left one.
   const std::int64_t firstLeft = merged.front().left;
   const auto moveOf = [firstLeft](const Stem& stem, std::int64_t base) {
     const std::int64_t from = stem.left - firstLeft;
@@ -408,9 +409,9 @@ inline StemsLinedUp LineUpStemsReference(std::span<OutlinePoint> points, std::sp
     moves.push_back(move);
   }
 
-  // The picture may reach no further past the advance width, or before the
-  // pen, than it did. Otherwise the glyph shifts a whole pixel back, with
-  // every stem still on a pixel boundary, or stays as it was.
+  // The bitmap may extend no further past the advance width, or before the pen,
+  // than it did. If it would, shift the glyph back a whole pixel, which keeps
+  // every stem on a pixel boundary, or leave the glyph as it was.
   const Span before = SpanOf(points, {}, 0);
   const std::int64_t leftmost = std::min<std::int64_t>(before.left, 0);
   const std::int64_t rightmost = std::max(before.right, PixelFloor(advance));

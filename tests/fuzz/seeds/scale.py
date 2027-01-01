@@ -1,6 +1,7 @@
 """The seeds of the fuzz target scale (tests/fuzz/scale_fuzz.cpp).
 
-Its input: the old and new sizes, two bytes of choices, then the old picture's pixels.
+Its input: the old and the new size, two bytes of choices, then the old
+picture's pixels.
 """
 
 from __future__ import annotations
@@ -21,9 +22,8 @@ def make() -> None:
 
     rng = random.Random(7)
     picture = bytes(rng.randrange(256) for _ in range(900))
-    # Sizes are written as the target reads them: the target adds one to 2
-    # to 299, reads 0 and 1 as they are, 65534 as the largest side and
-    # 65535 as one past it.
+    # The target adds one to a side from 2 to 299, and keeps 0 and 1. It reads
+    # 65534 as the largest side, and 65535 as one more.
     seed("the-same-size", (29, 30), (29, 30), picture)
     seed("halved", (59, 39), (29, 19), picture)
     seed("made-larger", (9, 7), (63, 41), picture)

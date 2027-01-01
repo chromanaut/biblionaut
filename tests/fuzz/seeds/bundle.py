@@ -1,7 +1,7 @@
 """The seeds of the fuzz target bundle (tests/fuzz/bundle_fuzz.cpp).
 
-Its input: byte 0 (what the target repairs, and the chapter that it commits afterwards), then a
-bundle, given as its length and its pieces that are not zeros.
+Its input: byte 0 (what the target repairs, and the chapter that it then
+commits), then a bundle, as its length and its pieces that are not zero.
 """
 
 from __future__ import annotations
@@ -17,18 +17,18 @@ from .registry import declared, write
 BUNDLE_FORMAT = declared("epub/include/epub/bundle.h", "kBundleFormat")
 
 
-# The versions of the import rules that a bundle's header page also carries.
-# The code that opens a bundle only returns them, so they are numbers of the
-# seeds' own: with the importer's, each change to its rules would rewrite
-# every seed that holds a bundle.
+# The versions of the import rules in a bundle's header page. The code that
+# opens a bundle only returns them, so the seeds use numbers of their own. With
+# the importer's versions, each change to its rules would rewrite every seed
+# that holds a bundle.
 TEXT_RULES = 12
 IMPORT_VERSION = 13
 
 
 def bundle_input(choices: int, file: bytes) -> bytes:
-    """The input that the target receives for a file: its length in units of
-    four bytes, and then each run of it that is not zeros, as its position
-    (in units of four bytes), its length, and its bytes."""
+    """Returns the input that makes the target build `file`: its length in units
+    of four bytes, and then each piece that is not zero, as its position (in
+    units of four bytes), its length, and its bytes."""
     assert len(file) % 4 == 0 and len(file) // 4 < 65536
     out = bytearray([choices]) + struct.pack("<H", len(file) // 4)
     at = 0
@@ -46,11 +46,11 @@ def bundle_input(choices: int, file: bytes) -> bytes:
 
 def bundle_file(documents: int, pictures: int, strings: bytes, contents: bytes,
                 chapters: list[tuple[int, bytes | None]] = (), first_sequence: int = 2, entries: int = 7) -> bytes:
-    """A bundle (epub/bundle.h) written in the simplest way: its header
-    page, its five tables, its two slots and its segments. The header says
-    that the contents table holds `entries` entries. The function
-    commits `chapters` one after another, each a chapter's number and its
-    segment, or None for a chapter that has no segment."""
+    """Returns a bundle (epub/bundle.h) in its simplest form: the header page,
+    the five tables, the two slots, and the segments. The header states that the
+    contents table has `entries` entries. The function commits `chapters` in
+    order. Each is a chapter's number and its segment, or None for a chapter
+    without a segment."""
     def file_record(number: int, kind: int) -> bytes:
         return struct.pack("<IIIIHHHBB", 1000 + number * 37, 300 + number, 900 + number, 0xC0000000 + number,
                            8 if number % 2 else 0, 0x0800, 20 + number % 30, kind, number % 3)
@@ -121,10 +121,9 @@ def make() -> None:
     def seed(name: str, choices: int, file: bytes) -> None:
         write("bundle", name, bundle_input(choices, file))
 
-    # Byte 0: 1 repairs the header page's checksum and 2 the slots'; 4, 8
-    # and 12 commit a segment of 1, 512 and 700 bytes, and 0 in those bits
-    # commits a chapter with no segment; the top four bits select the
-    # chapter.
+    # Byte 0: 1 repairs the header page's checksum, and 2 the slots'. 4, 8, and
+    # 12 commit a segment of 1, 512, and 700 bytes, and 0 in those bits commits
+    # a chapter without a segment. The top four bits select the chapter.
     new = bundle_file(1, 0, b"", b"")
     seed("a-new-bundle-of-one-document", 12, new)
     seed("a-bundle-of-no-documents", 4, bundle_file(0, 0, some(40), some(100)))
@@ -132,19 +131,19 @@ def make() -> None:
     seed("five-documents-and-chapters-committed", 0x38, small)
     seed("a-chapter-with-no-segment-committed", 0x10, small)
     seed("a-chapter-committed-again", 0x24, small)
-    # Slots of two pages, with a record that spans both pages and chapters
-    # on either side of it.
+    # Slots of two pages, with a record that spans both pages, and with chapters
+    # on either side of that record.
     larger = bundle_file(60, 2, some(30), some(200), [(46, some(600)), (45, some(1)), (47, some(1100)), (59, None)])
     seed("slots-of-two-pages", 0xF8, larger)
     # Slots of four pages. The target commits chapter 0 and then chapter 46,
-    # whose record spans the first two pages, so its second commit writes
-    # the first, second and fourth pages and leaves the third as it was.
-    # Its bytes come from no random draw, so the seeds after it stay as
-    # they were.
+    # whose record spans the first two pages. Its second commit therefore writes
+    # the first, second, and fourth pages, and leaves the third unchanged. This
+    # seed uses no random bytes, because a draw here would change every seed
+    # after it.
     seed("slots-of-four-pages", 0x0C,
          bundle_file(150, 1, b"strings", b"contents", [(46, bytes(range(256)) * 2), (149, None)]))
-    # Tables that begin partway through a page of the file and continue
-    # over the next.
+    # Tables that begin partway through a page of the file and continue in the
+    # next page.
     seed("tables-over-several-pages", 0x1C, bundle_file(5, 100, some(70), some(3000), [(3, some(200))]))
 
     # Files that are not a bundle, or not a whole one.
@@ -156,14 +155,14 @@ def make() -> None:
     seed("another-version-with-its-checksum-mended", 0x0D, changed(small, 4, struct.pack("<H", BUNDLE_FORMAT + 1)))
     seed("a-header-with-a-byte-changed", 0x0C, changed(small, 21, b"\x55"))
     seed("that-header-mended", 0x0D, changed(small, 21, b"\x55"))
-    # The slot in force is the first again, after four commits.
+    # After four commits, the slot in force is the first again.
     newer = 8192
     older = 12288
     seed("the-newer-slot-spoiled", 0x0C, changed(small, newer + 200, b"\x55"))
     seed("both-slots-spoiled", 0x0C, changed(changed(small, newer + 200, b"\x55"), older + 200, b"\x55"))
 
-    # Headers and slots that pass their checksums once the target repairs
-    # them, and state what none should.
+    # Headers and slots that pass their checksums once the target repairs them,
+    # but have a changed field.
     seed("more-documents-than-the-spine-has-records", 0x0F, changed(small, 28, b"\x06"))
     seed("a-table-that-does-not-follow-the-one-before", 0x0F, changed(small, 60, b"\x00\x20"))
     seed("slots-a-page-further-on", 0x0F, changed(small, 37, b"\x30"))
@@ -176,20 +175,20 @@ def make() -> None:
     seed("segments-that-end-out-of-the-file", 0x0F, changed(small, newer + 12, struct.pack("<I", 0x7FFFFE00)))
     seed("a-slot-that-says-it-uses-more", 0x0F, changed(small, newer + 8, struct.pack("<I", 4000)))
     seed("sixty-five-thousand-documents-in-a-small-file", 0x0F, changed(small, 28, b"\xff\xff"))
-    # A first slot of zeros, and the second with the sequence number that a
-    # slot of zeros has: the second is the one in force.
+    # The first slot is all zeros, and the second has the sequence number 0. The
+    # second slot is in force.
     two = bundle_file(2, 1, some(8), some(20))
     seed("a-blank-first-slot-and-the-second-numbered-nothing", 0x0F,
          changed(changed(two, 8192, bytes(4096)), 12288 + 4, bytes(4)))
-    # The largest sequence number: nothing more can be committed.
+    # The largest sequence number, after which no commit is possible.
     seed("the-last-sequence-number", 0x0C,
          bundle_file(3, 0, some(10), some(10), [(1, some(300))], first_sequence=0xFFFFFFFE))
     seed("not-a-bundle", 0x0F, b"<html/>" * 700)
 
-    # Contents whose entries are sound, more of them than the index of them
-    # keeps the places of; contents whose last entry does not fit in their
-    # table; and contents with fewer entries than the header says. Byte 0
-    # makes the index find the entry of document 4 or 5.
+    # Three tables of contents: one with more valid entries than the index of
+    # the contents keeps places for, one whose last entry does not fit in the
+    # table, and one with fewer entries than the header states. Byte 0 makes the
+    # index find the entry of document 4 or 5.
     def entry(depth: int, document: int, place: bytes, label: bytes) -> bytes:
         return struct.pack("<BBHH", depth, len(place), document, len(label)) + place + label
 

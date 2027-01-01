@@ -22,15 +22,15 @@ def make() -> None:
     def some(kinds: list[int], count: int) -> list[tuple[int, int]]:
         return [(chooser.choice(kinds), chooser.randrange(65536)) for _ in range(count)]
 
-    # A piece freed twice, where its old record still reads "in use": the
-    # requests allocate two pieces and free them in that order, so that the
-    # second merges with the free space that the first left, and its record
-    # remains inside that space. Then request 4 frees the second again,
-    # with a number that selects the second of the freed pieces. A heap
-    # that trusted the bytes at that address would accept the second free.
+    # A piece freed twice, whose old record still reads "in use". The requests
+    # allocate two pieces and free them in the same order. The second then
+    # merges with the free space of the first, and its record remains inside
+    # that space. Request 4 frees the second again, because its number selects
+    # the second of the freed pieces. A heap that trusted the bytes at that
+    # address would accept this.
     seed("a-piece-given-back-twice", 0, 0, [(0, 32), (0, 32), (2, 0), (2, 0), (4, 4), (0, 48), (0, 16), (5, 4)])
 
-    # As a parser uses it: mostly allocating, some resizing, some freeing.
+    # As a parser uses a heap: mostly allocations, some resizes, and some frees.
     seed("as-a-parser-would", 0, 0, some([0, 0, 0, 1, 2, 3, 3, 7], 80))
     seed("with-mistakes", 1, 0, some([0, 0, 1, 2, 2, 3, 4, 4, 5], 80))
     seed("a-block-that-starts-anywhere", 2, 3, some([0, 1, 2, 3, 4, 5, 7], 40))
@@ -40,12 +40,12 @@ def make() -> None:
     seed("everything-taken-back", 0, 0, some([0, 0, 1, 2], 20) + [(6, 0)] + some([0, 3, 4, 5], 20))
     seed("the-largest-block", 4, 0, some([0, 0, 1, 3], 60))
 
-    # Records that something overwrites. In the first, the request with byte
-    # 14 writes text over the size of the second of three pieces, and then the
-    # target makes the first piece larger, frees it, and allocates again. In the
-    # second, the request writes 8 over the third piece's record of the size of
-    # the piece before it, a piece that the target has freed, and then the target
-    # frees the third.
+    # Records that something overwrites. In the first seed, the request with
+    # byte 14 writes text over the size of the second of three pieces. The
+    # target then makes the first piece larger, frees it, and allocates again.
+    # In the second seed, the target frees the second of three pieces. The
+    # request then writes 8 over that piece's size in the record of the third,
+    # and the target frees the third.
     seed("a-size-overwritten", 1, 0,
          [(0, 40), (0, 40), (0, 40), (14, 1 + 3 * (0x61 << 4 | 2 << 2)), (3, 0x0064), (2, 0), (0, 40), (0, 40)])
     seed("a-size-of-the-piece-before-overwritten", 1, 0,

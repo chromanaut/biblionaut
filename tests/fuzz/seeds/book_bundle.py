@@ -1,7 +1,7 @@
 """The seeds of the fuzz target book_bundle (tests/fuzz/book_bundle_fuzz.cpp).
 
-Its input: byte 0 (how the target builds the book), then the package file, the NCX and the nav of a
-book whose other files the target supplies.
+Its input: byte 0 (how the target builds the book), then the package file, the
+NCX, and the nav of a book whose other files the target supplies.
 """
 
 from __future__ import annotations
@@ -64,15 +64,14 @@ def make() -> None:
     made("a-book-with-pictures-and-an-ncx", 0x00, BUNDLE_PACKAGE, BUNDLE_NCX)
     made("compressed-last-first-with-a-comment", 0x1C, BUNDLE_PACKAGE, BUNDLE_NCX)
     made("little-room-for-the-parser", 0x06, BUNDLE_PACKAGE, BUNDLE_NCX)
-    # As in EPUB 3: a nav, which is the table of contents that the code
-    # reads, and a cover named by a property.
+    # As in EPUB 3: a nav, which the code reads as the table of contents, and a
+    # property that names the cover.
     package = BUNDLE_PACKAGE.replace(b'<item id="ncx"', b'<item id="nav" href="nav.xhtml" properties="nav" '
                                      b'media-type="application/xhtml+xml"/>\n<item id="ncx"') \
         .replace(b'<item id="plate" href="img/plate.png"', b'<item id="plate" properties="cover-image" href="img/plate.png"')
     made("a-nav-and-an-ncx", 0x04, package, BUNDLE_NCX, NAV)
     made("a-nav-that-is-no-table", 0x00, package, BUNDLE_NCX, b"<html><body><p>No list here.</p></body></html>")
-    # Tables of contents that are missing, that are not tables, and that go
-    # wrong partway through.
+    # Tables of contents that are missing, invalid, or cut short.
     made("no-table-of-contents", 0x00, BUNDLE_PACKAGE.replace(b'<item id="ncx" href="toc.ncx" '
                                                                b'media-type="application/x-dtbncx+xml"/>\n', b"")
          .replace(b' toc="ncx"', b""), b"")
@@ -91,14 +90,15 @@ def make() -> None:
                     for number in range(180))
     made("more-pictures-than-a-pass", 0x08, BUNDLE_PACKAGE.replace(b"</manifest>", many + b"</manifest>"), BUNDLE_NCX)
     made("no-pictures", 0x00, BUNDLE_PACKAGE.replace(b"image/", b"text/x-"), BUNDLE_NCX)
-    # A long table of contents: entries enough to fill pages of the bundle.
+    # A table of contents with enough entries to fill more than one page of the
+    # bundle.
     entries = b"".join(b'<navPoint><navLabel><text>Entry number %d of a long table</text></navLabel>'
                        b'<content src="ch1.xhtml#at-%d"/></navPoint>\n' % (number, number) for number in range(120))
     made("a-long-table", 0x04, BUNDLE_PACKAGE, b'<ncx><navMap>' + entries + b"</navMap></ncx>")
     made("not-a-package", 0x00, b"<html/>", BUNDLE_NCX)
     made("nothing", 0x00, b"", b"")
 
-    # The same kind of book, given as the bytes of a whole ZIP file.
+    # The same kind of book as a whole ZIP file.
     book = Zip()
     book.add("mimetype", b"application/epub+zip")
     book.add("META-INF/container.xml", CONTAINER % b"OEBPS/content.opf", deflated=True)
@@ -110,8 +110,8 @@ def make() -> None:
     book.add("OEBPS/text/ch2.xhtml", b"<html/>")
     write("book_bundle", "a-whole-zip-file", bytes([0x01]) + book.finish())
 
-    # And one whose directory has a picture's name twice, an entry too
-    # large to read, and a name longer than any that the package could have
+    # A ZIP file whose directory has a picture's name twice, an entry that is
+    # too large to read, and a name longer than any that the package could have
     # stored.
     book = Zip()
     book.add("mimetype", b"application/epub+zip")

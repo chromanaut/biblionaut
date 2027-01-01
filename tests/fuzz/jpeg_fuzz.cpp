@@ -2,37 +2,39 @@
 //
 // The input:
 //
-//   byte 0   how many bytes the source returns in each call: 4096 for 0,
-//            and otherwise that many
-//   byte 1   bits 0 and 1: the reduction to request: 1, 2, 4 or 8
-//            bit 2: the target reads only the header
-//            bit 3: the room for rows is a byte less than RowBytesFor()
-//              returns
-//   the rest a JPEG file, or bytes that look like one
+//   byte 0    how many bytes the source returns in each call: 4096 for 0, and
+//             otherwise that many
+//   byte 1    bits 0 and 1: the reduction to request: 1, 2, 4, or 8
+//             bit 2: the target reads only the header
+//             bit 3: the room for rows is a byte less than RowBytesFor()
+//             returns
+//   the rest  a JPEG file, or bytes that look like one
 //
-// The target reads the file for its header alone; with the pieces and
-// room that the first two bytes choose; with all the room it needs, in
-// pieces of 4 KB; and at an eighth, in pieces of 4 KB. What must hold,
-// whatever the bytes are:
+// The target reads the file four ways: only its header; with the source, the
+// reduction, and the room that the first two bytes select; with all the room
+// that the picture needs, from a source that returns 4 KB in each call; and at
+// an eighth, from the same kind of source. It checks that:
 //
-//   - no step reads more from its source than MostInputPerStep(), or
-//     produces more than one row;
-//   - rows arrive in order, each as wide as the picture at the size it is
-//     decoded to, no more of them than it is high, and a picture is
-//     complete only with all of them;
-//   - the JPEG reader reports no room only when the room is less than
-//     RowBytesFor() the header at the reduction it applies, which is an
-//     eighth for a progressive picture; and the picture's sides at that
-//     reduction are its own divided by the reduction, rounded up;
-//   - once it has stopped, it stays stopped;
-//   - reading the header alone produces the same header as the whole reading,
-//     and the JPEG reader accepts a header only if it can compute the room
-//     that the picture needs;
-//   - however the file is passed in, the reading ends the same way with the
-//     same rows;
-//   - read at any reduction, the file ends as it does at an eighth: how far
-//     the coded data can be read does not depend on the size it is decoded
-//     to.
+//   - no step reads more from its source than MostInputPerStep(), or outputs
+//     more than one row;
+//   - rows arrive in order, each as wide as the decoded picture, and never more
+//     of them than its height. A picture is complete only with all of them;
+//   - the JPEG reader reports kNoRoom only if the room is less than
+//     RowBytesFor() returns for the reduction that it applies, which is an
+//     eighth for a progressive picture;
+//   - each side of the decoded picture is the picture's side divided by that
+//     reduction, rounded up;
+//   - a reading that has stopped stays stopped;
+//   - a header-only reading returns the same header as a full reading. The JPEG
+//     reader accepts a header only if RowBytesFor() can compute the room that
+//     the picture needs;
+//   - a reading ends with the same status and the same rows however many bytes
+//     the source returns in each call;
+//   - a reading at any reduction ends with the same status as at an eighth,
+//     because the reduction does not affect how far the reader can read the
+//     coded data.
+//
+// The target stops a reading that outputs kMostGray bytes.
 
 #include <array>
 #include <cstddef>
@@ -51,10 +53,9 @@ using bn::draw::JpegReader;
 using bn::draw::JpegReduction;
 using bn::draw::JpegStatus;
 
-// The target stops a reading once it has produced this much gray: a few KB
-// of coded data can stand for megabytes of rows, and the engine looks for
-// faults in what the file holds, not in how long a reading can be made to
-// run.
+// The target stops a reading after this many bytes of gray. A few KB of coded
+// data can produce megabytes of rows, which would take long and test nothing
+// more.
 constexpr std::size_t kMostGray = 1048576;
 // The most room for rows that the target provides.
 constexpr std::uint64_t kMostRoom = 4194304;

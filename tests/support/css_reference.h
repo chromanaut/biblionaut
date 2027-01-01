@@ -12,32 +12,32 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 
-// A second implementation of the style that a book's rules assign an element,
-// computed in the plainest way, for comparison with what epub::CssRules and
-// epub::CssCascade return.
+// Computes, in a second and simpler way, the style that a book's rules assign
+// an element, for comparison with what epub::CssRules and epub::CssCascade
+// return.
 //
-// It keeps every rule as the CssReader reported it, and every element of the
-// document in a tree. For an element, it tries every selector of every rule
+// The class keeps every rule as the CssReader reported it, and every element of
+// the document in a tree. For an element, it tries every selector of every rule
 // against the tree, and backtracks over every choice that a selector leaves
-// open. It then puts the declarations of the selectors that match in the order
-// that CSS specifies for them, and takes the last one for each property. It
-// shares nothing with the rules table except the CssReader that reports the
-// rules to both, and the limits that the table's header states.
+// open. It then sorts the declarations of the selectors that match into the
+// order that CSS specifies, and takes the last one for each property. It shares
+// with the rules table only the CssReader, which reports the rules to both, and
+// the limits that the table's header states.
 //
-// It does one thing that is not plain. While it tries one selector on one
-// element, it remembers what it found for each part of the selector at each
-// element that it examined. Without that, a selector of eight parts on a
-// document built to be awkward takes longer than a test can wait.
+// While the class tries a selector on an element, it remembers the result for
+// each part of the selector at each element that it examined. Without those
+// results, a selector of eight parts on an unfavorable document would take
+// longer than a test can wait.
 
 namespace bn::test {
 
-// One of a document's elements, as it was opened: enough of the element to try
-// a selector against.
+// An element of a document, with what the class needs to try a selector against
+// it.
 struct ReferenceElement {
   std::string name;
   std::vector<std::pair<std::string, std::string>> attributes;
   std::ptrdiff_t parent = -1;  // Indexes into the document's elements; -1 for none.
-  std::ptrdiff_t before = -1;  // The element before it inside the same parent.
+  std::ptrdiff_t before = -1;  // The previous element in the same parent.
   std::size_t depth = 0;
   std::ptrdiff_t lastChild = -1;
 };
@@ -88,8 +88,9 @@ class CssReference final : public epub::CssHandler {
 
   // ---- A document.
 
-  // `sheets` as epub::CssCascade::Begin() receives them, and `levels` the
-  // number of open elements that the cascade under comparison has room for.
+  // Starts a document. `sheets` is what epub::CssCascade::Begin() receives, and
+  // `levels` is the number of open elements that the cascade under comparison
+  // has room for.
   void Begin(const std::vector<std::uint8_t>& sheets, std::size_t levels) {
     elements_.clear();
     open_.clear();
@@ -104,8 +105,8 @@ class CssReference final : public epub::CssHandler {
   }
 
   // Opens an element, and sets `style` and `firstLetter` to the styles that the
-  // rules assign the element and its first letter. The `content` of the rules
-  // for its `::before` and `::after` goes into `style`, as kBeforeContent and
+  // rules assign the element and its first letter. Puts the `content` of the
+  // rules for its `::before` and `::after` into `style`, as kBeforeContent and
   // kAfterContent.
   void Open(std::string_view name, const std::vector<std::pair<std::string, std::string>>& attributes,
             epub::CssStyle& style, epub::CssStyle& firstLetter) {
@@ -122,8 +123,8 @@ class CssReference final : public epub::CssHandler {
     open_.push_back(place);
 
     // Every declaration of every selector that matches, with the keys that
-    // decide between them. Settle() puts them in that order, so that the last
-    // declaration for a property is the one that wins.
+    // order them. Settle() sorts them, so that the last declaration for a
+    // property takes effect.
     std::vector<Setting> settings;
     std::vector<Setting> firstLetterSettings;
     for (std::size_t r = 0; r < rules_.size(); ++r) {
@@ -137,8 +138,8 @@ class CssReference final : public epub::CssHandler {
         if (selector.compounds.size() > kMostParts || !Holds(selector, selector.compounds.size() - 1, place)) {
           continue;
         }
-        // A rule for a `::before` or an `::after` sets only what it generates,
-        // and any other rule sets everything else.
+        // A rule for a `::before` or an `::after` sets only the generated
+        // content, and any other rule sets everything else.
         const bool before = selector.pseudoElement == epub::CssPseudoElement::kBefore;
         const bool generated = before || selector.pseudoElement == epub::CssPseudoElement::kAfter;
         for (std::size_t d = 0; d < rule.declarations.size(); ++d) {
@@ -186,7 +187,7 @@ class CssReference final : public epub::CssHandler {
 
   std::size_t Rules() const { return rules_.size(); }
 
-  // Whether two styles are the same in every property that they set.
+  // Returns whether two styles set the same properties to the same values.
   static bool Same(const epub::CssStyle& a, const epub::CssStyle& b) {
     if (a.set != b.set) {
       return false;
@@ -208,7 +209,7 @@ class CssReference final : public epub::CssHandler {
       }
       if (mine.kind == epub::CssValue::Kind::kFamilies &&
           (mine.familyClass != theirs.familyClass || !mine.families.empty() || !theirs.families.empty())) {
-        return false;  // The kind of face must be the same, and neither may name families.
+        return false;  // The kind of face must be the same, and neither style may name families.
       }
     }
     return true;
@@ -246,9 +247,9 @@ class CssReference final : public epub::CssHandler {
     std::vector<Declaration> declarations;
   };
   struct Setting {
-    // Whether it is important, whether it is the element's own or a rule's, the
-    // selector's rank, the sheet's place in the order, the rule, and the
-    // declaration's place in the rule.
+    // Whether the declaration is important, whether it comes from the element's
+    // own `style` attribute, the selector's rank, the sheet's place in the
+    // order, the rule, and the declaration's place in the rule.
     std::tuple<bool, bool, std::uint32_t, std::size_t, std::size_t, std::size_t> order;
     epub::CssProperty property = epub::CssProperty::kFontStyle;  // The property that it sets.
     const Declaration* declaration = nullptr;
@@ -311,7 +312,8 @@ class CssReference final : public epub::CssHandler {
     return nullptr;
   }
 
-  // Whether an attribute whose value is `is` passes the test in `asked`.
+  // Returns whether an attribute whose value is `is` passes the test in
+  // `asked`.
   static bool Answers(std::string is, const Attribute& asked) {
     std::string value = asked.value;
     if (asked.anyCase) {
@@ -383,13 +385,13 @@ class CssReference final : public epub::CssHandler {
     return true;
   }
 
-  // Whether the selector's parts up to `part` match, with `part` matching the
-  // element at `place`. It calls itself for each choice that a selector leaves
-  // open. That recursion is the plain way, and the reason this class exists.
+  // Returns whether the selector's parts up to `part` match, with `part`
+  // matching the element at `place`. Calls itself for each choice that a
+  // selector leaves open, which keeps this implementation simple.
   // NOLINTNEXTLINE(misc-no-recursion)
   bool Holds(const Selector& selector, std::size_t part, std::ptrdiff_t place) {
-    // What an earlier call found for this part at this element, if one examined
-    // them while trying the same selector on the same opened element.
+    // The result for this part at this element, if an earlier call computed it
+    // for the same selector and the same opened element.
     Found& found = found_[(static_cast<std::size_t>(place) * kMostParts) + part];
     if (found.trying != trying_) {
       found = {.trying = trying_, .holds = HoldsAfresh(selector, part, place)};
@@ -426,8 +428,8 @@ class CssReference final : public epub::CssHandler {
     return false;
   }
 
-  // Whether there is such an element and the cascade had room to keep it. Any
-  // test of an element that the cascade had no room for fails.
+  // Returns whether the element exists and the cascade had room to keep it. In
+  // the cascade, every test of an element that it had no room for fails.
   bool Kept(std::ptrdiff_t place) const {
     return place >= 0 && elements_[static_cast<std::size_t>(place)].depth < levels_;
   }
@@ -451,8 +453,8 @@ class CssReference final : public epub::CssHandler {
   std::vector<Declaration> own_;
   std::size_t levels_ = SIZE_MAX;
 
-  // The most parts a selector has, and what Holds() found for each part at each
-  // element. An entry is valid only for the try in which Holds() found it.
+  // The most parts a selector has, and the result of Holds() for each part at
+  // each element. A result is valid only for the try that computed it.
   static constexpr std::size_t kMostParts = epub::CssReader::kMaxCompounds;
   struct Found {
     std::uint64_t trying = 0;

@@ -3,33 +3,31 @@
 //
 // The input:
 //
-//   byte 0   bits 0 to 1: how wide the picture is
-//            bits 2 to 3: how many rows a band has
-//            bits 4 to 5: how many bands the picture has
-//            bits 6 to 7: at which of its reads the store fails, 0 for none
-//   the rest the chunks of the recording, as the store returns them. A band's
-//            number, from its low bits, comes before each chunk, and says for
-//            which band the writer recorded it. The store returns the byte
-//            that ends a chunk for every byte that a chunk lacks.
+//   byte 0    bits 0 and 1: the picture's width
+//             bits 2 and 3: how many rows a band has
+//             bits 4 and 5: how many bands the picture has
+//             bits 6 and 7: which read of the store fails, or 0 for none
+//   the rest  the chunks that the store returns, each after a byte that selects
+//             its band. If a chunk is short, the store fills it with the byte
+//             that ends a chunk
 //
-// The target records a drawing that needs as many chunks for each band, and
-// then has the store return the input's chunks in their place. What must hold,
-// whatever the bytes are:
+// The target records a drawing with as many chunks in each band as the input
+// has for that band. It then makes the store return the input's chunks instead.
+// It checks that:
 //
-//   - replaying a band ends, in no more steps than its chunks and the fillings
-//     they can hold;
+//   - the replay of a band ends. It takes no more steps than the recording has
+//     chunks, plus the fillings that those chunks can hold;
 //   - a step reads at most one chunk and fills at most once, and its lines add
-//     to no more cells than the most that each can;
-//   - nothing is written outside the band's strip of the picture, or outside
-//     the filler's cells, and once a last filling has consumed the lines that
-//     are left, the cells are as they were at the start;
-//   - replaying ends with ok, with a bad record, or, only where the store
-//     failed, with a failure of the store. After a failure, the writer replays
-//     nothing;
-//   - a band replayed a second time comes out the same, whatever the writer
-//     replayed before it.
+//     to no more cells than the lines of one chunk can;
+//   - the replay writes nothing outside the band's strip. At the end, the target
+//     fills once more, which consumes the remaining lines. The filler's cells,
+//     and the memory around them, are then as they were at the start;
+//   - the replay ends with kOk, with kBadRecord, or, only if the store failed,
+//     with kStoreFailed. After a failure, the writer replays nothing;
+//   - a second replay of a band draws the same pixels, whichever band the
+//     writer replayed before it.
 //
-// The target stops a replay once the filler has done kMostWork work.
+// The target stops replaying after the filler has done kMostWork work.
 
 #include <algorithm>
 #include <array>
@@ -57,16 +55,17 @@ constexpr std::array<std::size_t, 4> kWidths = {1, 40, 480, 3000};
 constexpr std::array<std::size_t, 4> kRows = {1, 5, 16, 64};
 constexpr std::array<std::size_t, 4> kBands = {1, 2, 3, SpoolWriter::kMostBands};
 constexpr std::array<std::size_t, 4> kFailingReads = {0, 1, 2, 5};
-// The most that a filler adds to cells and examines pixels in one replay.
+// The most work of the filler in one pass over the bands: cells added to, plus
+// pixels examined.
 constexpr std::size_t kMostWork = 400000;
-// What ends a chunk whose bytes the writer has not all used.
+// The byte that ends a chunk that is not full.
 constexpr std::uint8_t kChunkEnd = 0xC0;
-// What surrounds the memory that the filler may write.
+// The guards around the memory that the filler may write.
 constexpr std::size_t kGuard = 64;
 constexpr std::uint8_t kGuardByte = 0xA5;
 constexpr std::int16_t kGuardCell = 0x5A5A;
 
-// A store that takes chunks and returns others.
+// Accepts the writer's chunks, and returns the input's chunks instead.
 class Chunks final : public bn::draw::SpoolStore {
  public:
   bool Append(std::span<const std::uint8_t> bytes) noexcept override {
@@ -102,13 +101,14 @@ void RecordAChunk(SpoolWriter& writer, const Chunks& store, std::size_t band, st
   writer.MoveTo({.x = 0, .y = top});
   for (std::size_t line = 0; store.appended == before; ++line) {
     BN_FUZZ_CHECK(line <= SpoolWriter::kChunkBytes, "a chunk holds more lines than it has bytes");
-    // Down by half a pixel, or back up, so that every line has a record.
+    // The lines go down by half a pixel and back up, so that every line has a
+    // record.
     writer.LineTo({.x = 0, .y = line % 2 == 0 ? top + (kFixedOne / 2) : top});
   }
   writer.Close();
 }
 
-// How replaying a band ended, and what it drew.
+// The result of replaying a band.
 struct Replayed {
   SpoolStatus status = SpoolStatus::kOk;
   std::vector<std::uint8_t> gray;
@@ -132,9 +132,9 @@ Replayed Replay(SpoolWriter& writer, const Chunks& store, std::size_t band, std:
   const std::vector<std::int16_t> cellsBefore = cells;
   BN_FUZZ_CHECK(writer.BeginBand(band, chunk), "a band of a recording could not be begun");
 
-  // A filling takes four bytes or more of a chunk.
+  // A filling occupies at least four bytes of a chunk.
   const std::size_t mostSteps = (store.returned.size() * (1 + (SpoolWriter::kChunkBytes / 4))) + 1;
-  // A line takes two bytes or more.
+  // A line occupies at least two bytes.
   const std::uint64_t mostCells =
       std::uint64_t{SpoolWriter::kChunkBytes / 2} *
       Filler::MostCellsPerLine(static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(rows));
@@ -164,7 +164,7 @@ Replayed Replay(SpoolWriter& writer, const Chunks& store, std::size_t band, std:
   }
   BN_FUZZ_CHECK(!store.failed || replayed.status == SpoolStatus::kStoreFailed, "a failure of the store was lost");
 
-  // A filling that draws nothing consumes the lines that are left.
+  // A filling that draws nothing consumes the remaining lines.
   filler.Fill(FillRule::kNonZero, 0, 0);
   BN_FUZZ_CHECK(cells == cellsBefore, "the filler's cells do not end as they began");
   const auto isGuard = [](std::uint8_t byte) { return byte == kGuardByte; };
@@ -202,7 +202,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
   }
   BN_FUZZ_CHECK(writer.Finish() == SpoolStatus::kOk, "a recording with room for every chunk did not go right");
-  // The chunk that each band had in progress comes last, and is empty.
+  // Finish() appends the chunk that each band had in progress. The store
+  // returns these chunks empty.
   store.returned.resize(store.appended);
 
   store.failingRead = kFailingReads[(choices >> 6U) & 3U];
@@ -218,7 +219,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     work.push_back(left);
     left -= std::min(left, replayed.work);
   }
-  // In the other order, so that each replay follows one of another band.
+  // Replay the bands in the reverse order, so that each replay usually follows
+  // a different band.
   for (std::size_t i = recorded.size(); i-- > 0;) {
     const Replayed again = Replay(writer, store, recorded[i], width, rows, work[i]);
     if (again.status != SpoolStatus::kOk) {

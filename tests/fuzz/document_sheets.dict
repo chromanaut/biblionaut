@@ -1,8 +1,7 @@
-# Pieces of the input that the target for the style sheets a document
-# requests receives: pieces of a book's files, of a document's head, and
-# of a style sheet's imports. tools/fuzz.py gives them to the fuzzing
-# engine, which would take a long time to reach them by mutating bytes.
-# One piece per line, in quotes.
+# Pieces of the input for the target that finds the style sheets of a document:
+# pieces of a book's files, of a document's head, and of a style sheet's
+# imports. tools/fuzz.py gives them to the fuzzing engine, which would take a
+# long time to find them by changing bytes. Each line has one piece, in quotes.
 
 # The separator between files, and pieces of a file's path
 "\x00"

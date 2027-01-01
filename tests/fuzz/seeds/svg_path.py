@@ -1,7 +1,7 @@
 """The seeds of the fuzz target svg_path (tests/fuzz/svg_path_fuzz.cpp).
 
-Its input: bytes 0 and 1 (how the data and the picture are split, and how the path is drawn), then
-path data.
+Its input: bytes 0 and 1 (how the target splits the data and the picture, and
+how it draws the path), then path data.
 """
 
 from __future__ import annotations

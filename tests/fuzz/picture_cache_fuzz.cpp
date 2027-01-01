@@ -1,62 +1,60 @@
-// The fuzz target for the picture cache (draw/picture_cache.h), reading a
+// The fuzz target for the picture cache (draw/picture_cache.h), which reads a
 // file on the card.
+//
+// The file has a fixed number of lists. Each list links its pictures from the
+// newest to the oldest, and a search reads only the list of its picture.
 //
 // The input:
 //
-//   byte 0   bit 0: the target corrects the checksums of the file's header and
-//                   of each picture's header, and looks up a picture that one
-//                   of those headers describes, so that the cache reads its
-//                   rows; otherwise the target looks up one fixed picture,
-//                   whatever the file states
-//            bit 1: the target corrects the checksums of the rows as well
-//            bits 2 to 4: how many rows the target reads in each call,
-//                   minus one; and, modulo 3, how many pictures of the list it
-//                   goes back to the one that it looks up
-//            bits 5 and 6: how much memory the cache gathers rows in: one
-//                   sector, two and part of a third, three, or eight and a
-//                   few bytes
-//            bit 7: after each call that reads rows, the target leaves the
-//                   read, looks for another picture, and resumes the read
-//                   where it stood (PictureCache::Resume())
-//   byte 1   bit 0: the rest of the input is the whole file; otherwise it is
-//                   the pictures, and the target puts the file's header and its
-//                   lists before them
-//            bits 1 to 7: where the newest picture of the one list that is not
-//                   empty begins, in units of 128 bytes from the first
-//                   picture's place, for lists that the target makes
-//   the rest the file, or its pictures
+//   byte 0    bit 0: the target corrects the checksums of the file's header and
+//             of each picture's header. It looks up a picture that one of those
+//             headers describes, so that the cache reads the picture's rows.
+//             Otherwise the target looks up one fixed picture
+//             bit 1: with bit 0, the target also corrects the checksums of the
+//             rows
+//             bits 2 to 4: how many rows the target reads in each call, minus
+//             one. With bit 0, these bits modulo 3 also select the picture to
+//             look up: the newest of its list, or the picture one or two places
+//             before it
+//             bits 5 and 6: the memory in which the cache gathers rows: one
+//             sector, two and part of a third, three, or eight and a few bytes
+//             bit 7: between two calls that read rows, the target leaves the
+//             read, looks for another picture, and resumes the read
+//             (PictureCache::Resume())
+//   byte 1    bit 0: the rest of the input is the whole file. Otherwise the
+//             rest is the pictures, and the target adds the file's header and
+//             its lists before them. Only one of these lists is not empty
+//             bits 1 to 7: where the newest picture of that list begins, in
+//             units of 128 bytes from the first picture's place
+//   the rest  the file, or its pictures
 //
-// What must hold, whatever the bytes are:
+// The target has its own search of the format, Find(). It checks that:
 //
-//   - reading ends in a status, and a call returns rows only when it returns
-//     ok. A search finds a picture only where a second reading of the format
-//     (Find()) does, and at the same place, and reads no more than the headers
-//     that it may look at. So does a search for the picture that fits a box, for
-//     the size of the picture looked up and for a box that is longer one way; it
-//     returns the size of the picture that it found, and changes nothing where it
-//     finds none;
-//   - when the cache returned every row and the last call returned ok, the
-//     rows are the file's own rows, and their checksum is the header's;
-//   - once every row of a picture has been read and the rows' checksum is
-//     wrong, no search finds that copy, and the rows read the same from a mark
-//     taken before;
-//   - a read under way says where it stands, and one that has ended does
-//     not; a read resumes in a file that has not changed since, and
-//     continues from the row where it stood;
-//   - the cache can store another picture in that file, or in one that it
-//     starts over, and read it back unchanged: a picture with more rows than
-//     the memory holds as often as not, written and read the same few rows in
-//     each call. It is a page wide, or, for a file of odd length, has rows of
-//     13 bytes, which end at every offset within a sector. A search for a box
-//     that the picture fits by the size of its original finds it too. Afterward
-//     the picture that was looked up is still found, with the same rows;
-//   - as the cache stores that picture and reads it back, it writes and reads
-//     whole sectors; and no search finds a picture whose writing was abandoned;
-//   - a picture stored unlisted is found by no search, and its caller reads it
-//     back unchanged from the mark that the cache returned. Stored again, a
-//     picture takes the same place;
-//   - a cache with no memory to gather in stores and reads nothing;
-//   - the cache has at most one file open, and none once it is closed.
+//   - every read ends in a status, and a call returns rows only with kOk;
+//   - a search finds a picture only if Find() does, at the same place, and
+//     reads no more than the headers that it may examine;
+//   - the same is true of a search for the picture that fits a box, both for a
+//     box of the picture's own size and for a box that is longer in one
+//     direction. The search returns the size of the picture that it finds, and
+//     changes nothing if it finds none;
+//   - if the last call returned kOk, the rows are the file's own rows, and
+//     their checksum is the header's;
+//   - after the cache has read every row of a picture and the rows' checksum is
+//     wrong, no search finds that copy. A mark that the cache returned earlier
+//     still reads the same rows;
+//   - Where() returns a mark during a read, and nothing after the read ends. In
+//     an unchanged file, Resume() continues from the row of the mark;
+//   - whatever the file holds, the cache can store another picture in it, or in
+//     a file that it starts over, and read it back unchanged
+//     (CheckStoringAnother()). The cache writes and reads that picture in whole
+//     sectors. A search for a box that the picture fits finds it too.
+//     Afterward, the cache still finds the first picture, with the same rows;
+//   - no search finds a picture that the caller did not finish writing, or a
+//     picture that it stored unlisted. The mark that Stored() returns still
+//     reads an unlisted picture back unchanged;
+//   - the cache stores a picture again in the same place;
+//   - a cache without memory to gather rows refuses to store or read;
+//   - the cache has at most one file open, and none after Close().
 
 #include <algorithm>
 #include <array>
@@ -115,7 +113,7 @@ std::uint32_t Sum(const Bytes& file, std::size_t from, std::size_t count) {
   return bn::core::Crc32(std::span(file).subspan(from, count));
 }
 
-// The key of the picture that the header at `at` describes.
+// Returns the key of the picture that the header at `at` describes.
 PictureKey KeyAt(const Bytes& file, std::size_t at) {
   return {.source = Get64(file, at + 16),
           .sourceSize = Get32(file, at + 24),
@@ -131,28 +129,30 @@ std::size_t RowsOf(const PictureKey& key) { return PictureCache::RowBytesFor(key
 
 std::size_t WholeSectors(std::size_t bytes) { return ((bytes + kSector - 1) / kSector) * kSector; }
 
-// Where the entry of the list of `key` is.
+// Returns where the file holds the entry of the list of `key`.
 std::size_t EntryOf(const PictureKey& key) { return kSector + (std::size_t{4} * (key.list % kLists)); }
 
-// Whether a picture of the size `width` by `height` is as large as fits in `box`
-// with the proportions of an original of the size `ofWidth` by `ofHeight`.
+// Returns whether `width` by `height` is the largest size that fits in `box`
+// with the proportions of an original of `ofWidth` by `ofHeight`.
 bool Fits(std::uint64_t width, std::uint64_t height, std::uint64_t ofWidth, std::uint64_t ofHeight,
           const PictureKey& box) {
   if (ofWidth == 0 || ofHeight == 0) {
     return false;
   }
-  // Whether `side` is `of` scaled by `to` over `from`, rounded down, but at least 1.
+  // Returns whether `side` is `of` scaled by `to` over `from`, rounded down,
+  // but at least 1.
   const auto scaled = [](std::uint64_t side, std::uint64_t of, std::uint64_t to, std::uint64_t from) {
     return side == 1 ? of * to < 2 * from : side != 0 && side * from <= of * to && of * to < (side + 1) * from;
   };
-  // As wide as the box, unless it would then be a whole row higher than the box.
+  // The picture is as wide as the box, unless it would then be at least a row
+  // higher than the box.
   return ofHeight * box.width < (std::uint64_t{box.height} + 1) * ofWidth
              ? width == box.width && scaled(height, ofHeight, box.width, ofWidth)
              : height == box.height && scaled(width, ofWidth, box.height, ofHeight);
 }
 
-// Whether the picture at `at` is the one of `key`, or, if `fitted`, the one that
-// fits in a box of the size in `key`.
+// Returns whether the picture at `at` is the picture of `key`, or, if `fitted`,
+// the picture that fits in a box of the size in `key`.
 bool IsWanted(const Bytes& file, std::size_t at, const PictureKey& key, bool fitted) {
   PictureKey held = KeyAt(file, at);
   if (fitted) {
@@ -165,8 +165,8 @@ bool IsWanted(const Bytes& file, std::size_t at, const PictureKey& key, bool fit
   return held == key;
 }
 
-// Looks for the picture of `key` in `file` as the format's description says,
-// and returns where it begins.
+// Searches `file` for the picture of `key` by the format in
+// docs/picture-cache.md (The file), and returns where it begins.
 std::optional<std::size_t> Find(const Bytes& file, const PictureKey& key, bool fitted = false) {
   const std::size_t size = file.size() - (file.size() % kSector);
   if (size < kFirst || !Begins(file, 0, "BNPF") || Get16(file, 4) != 1 || Get32(file, 8) != kLists ||
@@ -174,7 +174,7 @@ std::optional<std::size_t> Find(const Bytes& file, const PictureKey& key, bool f
     return std::nullopt;
   }
   std::size_t at = Get32(file, EntryOf(key));
-  std::size_t end = size;  // Where the picture after it in its list begins.
+  std::size_t end = size;  // Where the next newer picture in the list begins.
   for (std::size_t look = 0; look < PictureCache::kLooks && at != 0; ++look) {
     if (at % kSector != 0 || at < kFirst || at >= end || !Begins(file, at, "BNPC") || Get16(file, at + 4) != 1 ||
         Get32(file, at + kHeaderChecked) != Sum(file, at, kHeaderChecked)) {
@@ -193,8 +193,8 @@ std::optional<std::size_t> Find(const Bytes& file, const PictureKey& key, bool f
   return std::nullopt;
 }
 
-// Corrects the checksum of the file's header, and of each picture's header, and
-// of its rows if `rows`.
+// Corrects the checksums of the file's header and of each picture's header, and
+// the checksums of the rows if `rows`.
 void Mend(Bytes& file, bool rows) {
   if (Begins(file, 0, "BNPF")) {
     Put32(file, 8, kLists);
@@ -214,7 +214,7 @@ void Mend(Bytes& file, bool rows) {
   }
 }
 
-// The file that the rest of the input describes.
+// Returns the file that the rest of the input describes.
 Bytes FileFrom(unsigned form, std::span<const std::uint8_t> rest) {
   if ((form & 1U) != 0) {
     return {rest.begin(), rest.end()};
@@ -236,8 +236,8 @@ Bytes FileFrom(unsigned form, std::span<const std::uint8_t> rest) {
   return file;
 }
 
-// A picture that a header in the file describes: `back` pictures before the
-// newest of the first list that is not empty.
+// Returns the key of a picture that a header in the file describes: the picture
+// `back` places before the newest of the first list that is not empty.
 std::optional<PictureKey> Described(const Bytes& file, std::size_t back) {
   if (file.size() < kFirst) {
     return std::nullopt;
@@ -254,11 +254,11 @@ std::optional<PictureKey> Described(const Bytes& file, std::size_t back) {
   return key;
 }
 
-// Leaves the read of the picture of `key` under way in `cache`, looks for
-// another picture, and resumes the read where it stood, in the same opening of
-// the file or in another. The file has not changed, so the read resumes. The
-// target reads `rowsAtATime` rows next, and tells the cache to expect as many
-// as the memory holds, one row, or those rows, in turn.
+// Interrupts the read of the picture of `key` with a search for another
+// picture, and resumes the read. Closes the file in between if the mark's row
+// is even. The read must resume, because the file has not changed. The mark's
+// row also selects how many rows the cache is told to expect: as many as the
+// memory holds, one, or `rowsAtATime`, which the target reads next.
 PictureCacheStatus LeaveAndResume(PictureCache& cache, const PictureKey& key, std::size_t rowsAtATime) {
   const std::optional<PictureCache::Mark> mark = cache.Where();
   BN_FUZZ_CHECK(mark.has_value() && mark->rows == cache.Rows(), "a read under way did not say where it stood");
@@ -278,9 +278,9 @@ PictureCacheStatus LeaveAndResume(PictureCache& cache, const PictureKey& key, st
   return resumed;
 }
 
-// Reads on after a call that returned `status`, `rowsAtATime` rows in a call,
-// and leaves the rows that the cache returned with ok in `rows`. Returns the
-// last status.
+// Continues a read whose last call returned `status`, and reads `rowsAtATime`
+// rows in each call. Stores in `rows` the rows that the cache returned with
+// kOk. Returns the last status.
 PictureCacheStatus ReadOn(PictureCache& cache, const PictureKey& key, PictureCacheStatus status,
                           std::size_t rowsAtATime, bool resuming, Bytes& rows) {
   rows.clear();
@@ -306,18 +306,18 @@ PictureCacheStatus ReadOn(PictureCache& cache, const PictureKey& key, PictureCac
   return status;
 }
 
-// Whether the cache can have a picture with that key: none is larger than the
-// longest file.
+// Returns whether the cache can store a picture with that key. A picture may
+// not exceed the longest file.
 bool Possible(const PictureKey& key) {
   return key.width != 0 && key.height != 0 && PictureCache::BitsFor(key.levels) != 0 &&
          kFirst + kSector + WholeSectors(RowsOf(key)) <= PictureCache::kMostFileBytes;
 }
 
-// The cache has read every row of the picture of `key` and found them damaged,
-// `rows` those it returned before the last call. A caller with a mark for the
-// first row reads the same rows again. The list can have other copies of the
-// picture, which a search finds one after another until the cache has read them
-// all.
+// Call this after the cache has read every row of the picture of `key` and
+// found them damaged. `rows` are the rows that the cache returned before the
+// last call. A mark for the first row must read the same rows again. The list
+// can have more copies of the picture. Each search finds the next copy, until
+// the cache has read all of them.
 void CheckDamagedRows(PictureCache& cache, const PictureKey& key, const PictureCache::Mark& first, const Bytes& rows,
                       std::size_t rowsAtATime) {
   Bytes again;
@@ -330,14 +330,14 @@ void CheckDamagedRows(PictureCache& cache, const PictureKey& key, const PictureC
     const std::optional<PictureCache::Mark> mark = cache.Where();
     BN_FUZZ_CHECK(mark && mark->at != first.at, "a search found a picture whose rows the cache had found damaged");
     if (ReadOn(cache, key, PictureCacheStatus::kOk, rowsAtATime, false, again) == PictureCacheStatus::kOk) {
-      return;  // Another copy, whose rows are right.
+      return;  // Another copy, with undamaged rows.
     }
   }
   BN_FUZZ_CHECK(found <= PictureCache::kLooks, "searches found more copies of a picture than they look at");
 }
 
-// Looks for the picture that fits in the box of `box`, which a file of the bytes
-// `file` has only where the second reading finds it.
+// Checks the search for the picture that fits in the box of `box`. The search
+// must find what Find() finds in `file`, the bytes of the card's file.
 void CheckFitted(bn::test::FakeStorage& storage, PictureCache& cache, const PictureKey& box, const Bytes& file) {
   PictureKey key = box;
   storage.reads.clear();
@@ -352,7 +352,7 @@ void CheckFitted(bn::test::FakeStorage& storage, PictureCache& cache, const Pict
   cache.End();
 }
 
-// Stores `rows` as the picture of `key`, `rowsAtATime` rows in a call.
+// Stores `rows` as the picture of `key`, `rowsAtATime` rows in each call.
 bool Store(PictureCache& cache, const PictureKey& key, const Bytes& rows, std::size_t rowsAtATime, bool listed,
            PictureSize original = {}) {
   if (cache.BeginWrite(key, {}, original) != PictureCacheStatus::kOk) {
@@ -367,10 +367,12 @@ bool Store(PictureCache& cache, const PictureKey& key, const Bytes& rows, std::s
   return cache.FinishWrite(listed) == PictureCacheStatus::kOk;
 }
 
-// Whatever the file holds, the cache can store another picture in it and read
-// it back: a picture a page wide, with as many rows as the file's length
-// determines, which is more than the memory holds as often as not. The picture
-// goes into another list than that of `key`.
+// Checks that the cache can store another picture in the file, whatever the
+// file holds, and read the picture back. If the file's length is even, the
+// picture is as wide as a page. Otherwise its rows are 13 bytes long, so they
+// end at every offset within a sector. The file's length also determines the
+// number of rows, which often exceeds what the memory holds. The picture and
+// `key` are in different lists.
 void CheckStoringAnother(bn::test::FakeStorage& storage, PictureCache& cache, const PictureKey& key, const Bytes& file,
                          std::size_t rowsAtATime, bool resuming) {
   PictureKey another = key;
@@ -378,7 +380,7 @@ void CheckStoringAnother(bn::test::FakeStorage& storage, PictureCache& cache, co
   another.list = static_cast<std::uint16_t>((key.list + 1U) % kLists);
   for (std::size_t at = 0; at + kSector <= file.size(); at += kSector) {
     if (Get64(file, at + 16) == another.source) {
-      ++another.source;  // Not one that the file has.
+      ++another.source;  // The file already has a picture with that source.
       at = 0;
     }
   }
@@ -396,14 +398,16 @@ void CheckStoringAnother(bn::test::FakeStorage& storage, PictureCache& cache, co
     kept[at] = static_cast<std::uint8_t>((at * 29) + (at >> 8U));
   }
 
-  // Once its writing is abandoned partway through, it cannot be read.
+  // The caller abandons the picture before its last row, so no search may find
+  // it.
   const std::size_t anotherRow = PictureCache::RowBytesFor(another);
   BN_FUZZ_CHECK(cache.BeginWrite(another) == PictureCacheStatus::kOk &&
                     cache.WriteRows(std::span(kept).first(kept.size() - anotherRow)) == PictureCacheStatus::kOk,
                 "a picture could not be begun in the file there");
   BN_FUZZ_CHECK(cache.BeginRead(another) != PictureCacheStatus::kOk, "a picture given up part way was found whole");
 
-  // An original three times as large, which fills a box of the picture's width.
+  // The original has the same proportions, so the picture fills the width of a
+  // box that is as wide as the picture.
   const PictureSize original{.width = std::uint32_t{another.width} * 3, .height = std::uint32_t{another.height} * 3};
   storage.written.clear();
   storage.reads.clear();
@@ -428,8 +432,8 @@ void CheckStoringAnother(bn::test::FakeStorage& storage, PictureCache& cache, co
   BN_FUZZ_CHECK(Find(now, box, true) == std::optional<std::size_t>{stored.at}, "the picture kept does not fit its box");
   CheckFitted(storage, cache, box, now);
 
-  // Stored again unlisted, it takes the same place, and is there only for the
-  // caller that has its mark.
+  // Stored again unlisted, the picture takes the same place, and only a caller
+  // with its mark can read it.
   BN_FUZZ_CHECK(Store(cache, another, kept, rowsAtATime, false) && cache.Stored().at == stored.at,
                 "a picture could not be kept unlisted in its place");
   const PictureCache::Mark unlisted = cache.Stored();
@@ -510,7 +514,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
   CheckStoringAnother(storage, cache, key, file, rowsAtATime, resuming);
   if (whole) {
-    // The picture looked up is still there, and stored again it takes its place.
+    // The cache still has the picture that the target looked up, and stores it
+    // again in the same place.
     Bytes back;
     BN_FUZZ_CHECK(
         ReadOn(cache, key, cache.BeginRead(key), rowsAtATime, false, back) == PictureCacheStatus::kOk && back == rows,

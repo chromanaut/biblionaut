@@ -77,8 +77,9 @@ def make() -> None:
     made("container-that-names-nothing", 0x00, b"<container><rootfiles/></container>", PACKAGE_2)
     made("package-cut-short", 0x10, usual, PACKAGE_3[: PACKAGE_3.index(b"</spine>") + 8])
     made("package-with-no-spine", 0x00, usual, PACKAGE_3[: PACKAGE_3.index(b"<spine")] + b"</package>")
-    # One file under a hundred ids, the first of them the nav, and a spine
-    # that lists each id twice: two hundred documents that are one entry.
+    # One file under a hundred ids, the first of which is the nav, and a spine
+    # that lists each id twice: two hundred documents with one entry in the ZIP
+    # file.
     ids = [b"id%d" % i for i in range(100)]
     items = b"".join(
         b'<item id="%s" href="ch1.xhtml" media-type="application/xhtml+xml"%s/>\n'
@@ -94,8 +95,8 @@ def make() -> None:
         PACKAGE_3.replace(manifest, b"<manifest>\n" + items + b"</manifest>\n<spine>\n" + refs + refs + b"\n</spine>"),
     )
 
-    # A book made where file names ignore case: the container names the
-    # package, and the package its files, in other cases than the ZIP file
+    # A book from a system where file names ignore case: the container names the
+    # package, and the package names its files, in other cases than the ZIP file
     # does.
     made(
         "paths-in-other-cases",
@@ -107,9 +108,9 @@ def make() -> None:
         .replace(b'href="text/ch2.xhtml"', b'href="Text/CH2.xhtml"'),
     )
 
-    # Covers that the metadata gives by their path, or that only their names give,
-    # before and after pictures that are not the cover; and metadata that comes
-    # after the manifest.
+    # A cover that only its name identifies, and one that the metadata
+    # identifies by its path, both after pictures that are not the cover. Then
+    # metadata that comes after the manifest.
     others = (b'<item id="back-cover" href="style.css" media-type="image/png"/>\n'
               b'<item id="discover" href="notes.xhtml" media-type="image/gif"/>\n')
     by_name = PACKAGE_2.replace(b'<meta name="cover" content="cover"/>\n', b"").replace(b"<manifest>\n", b"<manifest>\n" + others)
@@ -120,7 +121,7 @@ def make() -> None:
     made("cover-named-after-the-manifest", 0x00, usual,
          PACKAGE_2.replace(metadata, b"").replace(b"<spine", metadata + b"<spine"))
 
-    # The same kind of book, given as the bytes of a whole ZIP file.
+    # The same kind of book as a whole ZIP file.
     book = Zip()
     book.add("mimetype", b"application/epub+zip")
     book.add("META-INF/container.xml", usual, deflated=True)

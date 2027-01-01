@@ -1,42 +1,38 @@
-// The fuzz target for the code that reads a glyph's outline
-// (draw/outline.h) and for the painter that fills a letter from one
-// (draw/letter.h).
+// The fuzz target for the code that reads a glyph's outline (draw/outline.h),
+// and for the painter that fills a letter from an outline (draw/letter.h).
 //
 // The input:
 //
-//   byte 0        how many rows the painter has memory to fill at once: its
-//                 low four bits, plus one
-//   bytes 1 to 2  the size, in sixteenths of a pixel to the em
+//   byte 0        how many rows the painter has memory to fill at once: the low
+//                 four bits, plus one
+//   bytes 1 to 2  the letter's size: the pixels in an em, in sixteenths
 //   bytes 3 to 4  how many units the em has
 //   the rest      an outline, or bytes that look like one
 //
-// What must hold, whatever the bytes are:
+// The target checks that:
 //
-//   - passing the outline to a sink twice makes the same calls both times;
-//     Tell() makes no more calls than the outline has points plus twice its
-//     contours, begins and closes each contour once, and never passes an
-//     arc; and it does not pass an outline whose points cannot be counted
-//     to its end;
-//   - every point passed is inside the box that measuring the outline
-//     produces, which reaches no further than OutlineReader::kMostUnit, and
-//     measuring counts no more points than an outline may have;
-//   - measuring a letter reports that the bytes are not an outline exactly
-//     when their points cannot be counted, and otherwise reports a size that
-//     is not valid, a letter that is too large, or the letter's measures: a
-//     picture of at most 255 pixels either way;
-//   - the painter draws a letter that it has begun in no more steps than
-//     the letter has rows, and the letter ends drawn, or damaged exactly when
-//     the outline cannot be passed to its end; the painter draws the picture
-//     inside the bytes provided for it, leaves the bytes after them
-//     unchanged, and draws the same picture with memory for as few rows at
-//     once as the input specifies as with memory for sixteen;
-//   - and the painter begins or rejects the letter the same way with too
-//     little memory for the picture or for a row as it would with enough,
-//     except that it reports that there is too little.
+//   - Tell() makes the same calls to a sink each time it reads the same
+//     outline. It makes no more calls than the outline's points plus twice its
+//     contours, begins and closes each contour once, and never passes an arc.
+//     It fails for an outline whose points Measure() cannot count;
+//   - every point that Tell() passes is inside the box that Measure() returns.
+//     The box extends no further than OutlineReader::kMostUnit, and Measure()
+//     counts at most OutlineReader::kMostPoints points;
+//   - LetterPainter::Measure() returns kBadSize for an invalid size, and
+//     otherwise returns kDamaged exactly when the outline's points cannot be
+//     counted. For any other outline, it returns kTooLarge or the letter's
+//     measures;
+//   - the painter draws a letter in no more steps than the letter has rows. It
+//     reports damage exactly when Tell() fails, unless the letter has no pixels;
+//   - the painter leaves the bytes after the letter's bitmap unchanged, and
+//     draws the same bitmap with memory for the input's number of rows as with
+//     memory for kMostStripRows rows;
+//   - the painter returns kNoMemory if the bitmap is a byte too small, or if
+//     the cells or the gray are too few for a row.
 //
-// The outline, the picture and the painter's memory each have an
-// allocation of exactly their size, so the sanitizer detects a byte read or
-// written outside any of them.
+// The outline, the bitmap, and the painter's memory each have an allocation of
+// exactly their size, so the sanitizer detects a read or a write outside any of
+// them.
 
 #include <algorithm>
 #include <cstddef>
@@ -64,8 +60,7 @@ using bn::draw::OutlineReader;
 using bn::draw::Point;
 using Bytes = std::vector<std::uint8_t>;
 
-// A sink that records the calls an outline passes to it, for the target to
-// check.
+// Records the calls that an outline makes to a sink, and checks their order.
 class Told final : public bn::draw::PathSink {
  public:
   void MoveTo(Point to) noexcept override {
@@ -109,8 +104,8 @@ class Told final : public bn::draw::PathSink {
   bool open_ = false;
 };
 
-// A letter drawn with memory for a given number of rows at once: how it
-// ended, its measures, and its picture with the bytes after it.
+// A letter drawn with memory for a given number of rows: its statuses, its
+// measures, and its bitmap with the bytes after it.
 struct Drawn {
   LetterStatus begun = LetterStatus::kNotBegun;
   LetterStatus ended = LetterStatus::kNotBegun;
@@ -162,7 +157,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::span<const std::uint8_t> rest = input.Rest();
   const Bytes outline(rest.begin(), rest.end());
 
-  // The outline, passed to a sink and measured.
+  // Pass the outline to a sink, and measure it.
   OutlineBox box;
   std::uint32_t points = 0;
   const bool counted = OutlineReader::Measure(outline, box, points);
@@ -188,7 +183,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   BN_FUZZ_CHECK(!sound || !told.Open(), "an outline that was told whole left a contour open");
 
-  // A letter drawn from it.
+  // Draw a letter from the outline.
   const OutlineGlyph glyph{.index = 0, .advance = static_cast<std::uint16_t>(units / 2U), .outline = outline};
   const std::expected<LetterMeasures, LetterStatus> measure = LetterPainter::Measure(glyph, units, letterSize);
   const LetterStatus measured = measure ? LetterStatus::kOk : measure.error();
@@ -220,8 +215,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(whole.ended != LetterStatus::kOk || strips.picture == whole.picture,
                 "a letter came out otherwise in strips of other rows");
 
-  // With one byte too few for the picture, or less than a row's worth of
-  // memory.
+  // Try a bitmap that is a byte too small, and then too little memory for a
+  // row.
   if (!nothing) {
     Bytes small(bn::draw::PictureBytes(measures.width, measures.height) - 1, kUntouched);
     std::vector<std::int16_t> cells(LetterPainter::CellsFor(measures.width, 1));

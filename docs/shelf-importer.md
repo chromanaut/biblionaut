@@ -29,6 +29,7 @@ These two classes decide when to import, and the viewer shows the notes and mana
    It imports the chapter and commits it.
 5. `ShelfImporter` updates the [book progress](book-progress.md), and [saves the locations of contents entries](contents-places.md) in the chapter.
    If something interrupts this step, the chapter stays committed.
+   After closing the contents cache, the importer yields so the viewer can check for input and time before reopening the bundle.
 
 `ImportNext()` queues another chapter with the same open EPUB and bundle, skipping steps 1 to 3.
 The next `Step()` reads the spine entry so the search cannot start another read after its slice ends.

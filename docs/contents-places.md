@@ -18,6 +18,10 @@ After the [shelf importer](shelf-importer.md) has committed a whole chapter with
 It does not save a place for an id that the chapter does not have, or for an id after the chapter's text.
 An entry without an id needs no place, because it points to the chapter's start.
 
+The importer opens the cache for writing only when it finds a place to save.
+It opens the file, writes the last group of places, and closes the file in separate steps.
+Closing the file can write several sectors.
+
 This scan is part of the import, so a reader who waits for the chapter waits for the scan too.
 If the reader interrupts it, the chapter stays imported, and the places that the scan has not written stay unsaved.
 The viewer itself saves a place only together with a rank.

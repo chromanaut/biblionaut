@@ -127,7 +127,8 @@ ShelfImporter::Result ShelfImporter::Step(const core::Deadline* deadline) noexce
       titles_.reset();
       window_.reset();
       state_ = State::kImported;
-      return Result::kDone;
+      // Yield after closing the cache. The viewer can reopen the bundle on kDone.
+      return Result::kWorking;
     case State::kFinding:
       return FindStep();
     case State::kReading:

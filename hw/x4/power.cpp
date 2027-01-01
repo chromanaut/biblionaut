@@ -1,8 +1,6 @@
 #include "xteink/power.h"
 
 #include <driver/gpio.h>
-#include <esp_adc/adc_cali.h>
-#include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
 #include <esp_pm.h>
@@ -10,17 +8,15 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include <algorithm>
-#include <climits>
 #include <cstdint>
 #include <utility>
 
 #include "device_power.h"
+#include "esp32/analog_pin.h"
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "esp32/start_press.h"
 #include "esp32/usb_wait.h"
-#include "xteink/adc.h"
 
 // The Xteink X4's power port (docs/power.md, The battery, and switching off).
 //
@@ -37,12 +33,10 @@ constexpr gpio_num_t kPinUsbPower = GPIO_NUM_20;    // High while USB power is p
 constexpr gpio_num_t kPinPowerHold = GPIO_NUM_13;   // High keeps the battery's power on.
 constexpr gpio_num_t kPinPowerButton = GPIO_NUM_3;  // Low while the button is down.
 
-// The number of readings averaged into one voltage.
-constexpr int kReadings = 64;
-// The voltage of the converter's full reading, if the chip has no calibration:
-// the nominal range at this attenuation.
+// The divider halves the battery's voltage.
+constexpr int kDividerThousandths = 2000;
+// The nominal range of the chip's converter.
 constexpr int kNominalFullScaleMv = 2500;
-constexpr int kFullReading = 4095;
 
 // The fastest clock of the chip, and the slowest that still comes from the main
 // crystal.
@@ -80,17 +74,7 @@ class X4PowerPort final : public DevicePower {
       gpio_set_pull_mode(kPinUsbPower, GPIO_FLOATING);
       sleeps_.Start();
     }
-    ready_ = XteinkAdcUse(kBattery);
-    if (ready_) {
-      adc_cali_curve_fitting_config_t calibration = {};
-      calibration.unit_id = ADC_UNIT_1;
-      calibration.chan = kBattery;
-      calibration.atten = ADC_ATTEN_DB_12;
-      calibration.bitwidth = ADC_BITWIDTH_DEFAULT;
-      if (adc_cali_create_scheme_curve_fitting(&calibration, &calibration_) != ESP_OK) {
-        calibration_ = nullptr;
-      }
-    }
+    ready_ = battery_.Start();
     return ready_;
   }
 
@@ -110,43 +94,13 @@ class X4PowerPort final : public DevicePower {
   }
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
-    core::BatteryReading result;
     if (!ready_) {
-      return result;
+      return {};
     }
     reading_.Hold();
-    std::int32_t sum = 0;
-    int least = INT_MAX;
-    int most = INT_MIN;
-    int taken = 0;
-    for (int i = 0; i < kReadings; ++i) {
-      // The buttons' timer reads the same converter from its own task. Each
-      // call holds the converter's lock for one reading, so the timer waits for
-      // at most one.
-      int raw = 0;
-      if (!XteinkAdcRead(kBattery, raw)) {
-        continue;
-      }
-      int atPin = 0;
-      if (calibration_ == nullptr || adc_cali_raw_to_voltage(calibration_, raw, &atPin) != ESP_OK) {
-        atPin = (raw * kNominalFullScaleMv) / kFullReading;
-      }
-      const int battery = atPin * 2;  // The divider halves it.
-      sum += battery;
-      least = std::min(least, battery);
-      most = std::max(most, battery);
-      ++taken;
-    }
+    const core::BatteryReading battery = battery_.MeasureBattery(kDividerThousandths);
     reading_.Release();
-    if (taken == 0) {
-      return result;
-    }
-    result.ok = true;
-    result.calibrated = calibration_ != nullptr;
-    result.millivolts = static_cast<std::uint16_t>(sum / taken);
-    result.least = static_cast<std::uint16_t>(least);
-    result.most = static_cast<std::uint16_t>(most);
-    return result;
+    return battery;
   }
 
   // The X4 has no gauge, so it cannot measure the current.
@@ -193,7 +147,7 @@ class X4PowerPort final : public DevicePower {
   }
 
  private:
-  adc_cali_handle_t calibration_ = nullptr;
+  VoltagePin battery_{kBattery, kNominalFullScaleMv};
   AwakeHold reading_{"battery"};
   LightSleepCount sleeps_;
   bool started_ = false;

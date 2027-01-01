@@ -91,6 +91,14 @@ TEST_F(PaperS3PowerTest, CountsEachLightSleepAndMarksTheChipAsAsleepOnlyDuringIt
   ASSERT_TRUE(power.SetMode(core::PowerMode::kAwake));
 }
 
+TEST_F(PaperS3PowerTest, MeasuresTheBatteryBeforeItsDivider) {
+  batteryMv = 4020;
+  const core::BatteryReading battery = power.Battery();
+  EXPECT_TRUE(battery.ok);
+  EXPECT_TRUE(battery.calibrated);
+  EXPECT_EQ(battery.millivolts, 4020);
+}
+
 TEST_F(PaperS3PowerTest, MeasuresUsbPowerAFewTimesASecondHoweverOftenItIsAsked) {
   EXPECT_FALSE(power.ExternalPower());
   const unsigned once = usbReadings;

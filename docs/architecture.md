@@ -285,7 +285,7 @@ The tasks also share the following state:
 | The ring of trace records (`core/trace.h`) | Every task, and interrupt handlers | `core::TraceSync`, an ESP-IDF spinlock on a device |
 | The numbers that identify tasks in trace records (`hw/task_numbers.h`) | Every task | An atomic count; a task takes the lock only to add itself |
 | Counters and gauges (`core/metrics.h`) | Every task | Atomics |
-| The analog converter of the X4 and the X3 (`hw/xteink/adc.h`) | The timer that reads the buttons, and the loop, which reads the X4's battery | A mutex, for one reading at a time |
+| The chip's analog converter (`hw/esp32/analog_pin.h`) | On the X4, the timer that reads the buttons, and the loop, which reads the battery | A mutex, for one reading at a time |
 | The touch gate, which is open while the input reports touches (`hw/touch_gate.h`) | The task that reads the touch panel, and the loop | An atomic |
 | The state of the press of Power that starts the device (`hw/power_on_hold.h`) | The timer that reads the buttons, and the loop | An atomic |
 | The front light's level (`hw/light_level.h` on the T5 and the E-Ink 4 Plus) | Any task that sets the light | A mutex |

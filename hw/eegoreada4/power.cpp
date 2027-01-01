@@ -2,17 +2,12 @@
 
 #include <driver/gpio.h>
 #include <driver/usb_serial_jtag.h>
-#include <esp_adc/adc_cali.h>
-#include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
-#include <esp_err.h>
 #include <esp_sleep.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include <algorithm>
-#include <climits>
 #include <cstdint>
 #include <optional>
 
@@ -22,6 +17,7 @@
 #include "eegoreada4/cw2015.h"
 #include "eegoreada4/light.h"
 #include "eegoreada4/touch.h"
+#include "esp32/analog_pin.h"
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "esp32/start_press.h"
@@ -62,83 +58,12 @@ constexpr std::uint16_t kFullMv = 4050;
 // calls in every turn of the loop.
 constexpr std::uint64_t kLookAtChargeEveryUs = 1'000'000;
 
-// The battery of an older unit, on an analog pin.
-class BatteryPin {
- public:
-  [[nodiscard]] bool Start() noexcept {
-    if (adc_ == nullptr) {
-      adc_oneshot_unit_init_cfg_t unit = {};
-      unit.unit_id = ADC_UNIT_1;
-      if (adc_oneshot_new_unit(&unit, &adc_) != ESP_OK) {
-        adc_ = nullptr;
-        return false;
-      }
-    }
-    adc_oneshot_chan_cfg_t channel = {};
-    channel.atten = ADC_ATTEN_DB_12;
-    channel.bitwidth = ADC_BITWIDTH_DEFAULT;
-    if (adc_oneshot_config_channel(adc_, kChannel, &channel) != ESP_OK) {
-      return false;
-    }
-    adc_cali_curve_fitting_config_t calibration = {};
-    calibration.unit_id = ADC_UNIT_1;
-    calibration.chan = kChannel;
-    calibration.atten = ADC_ATTEN_DB_12;
-    calibration.bitwidth = ADC_BITWIDTH_DEFAULT;
-    if (calibration_ == nullptr && adc_cali_create_scheme_curve_fitting(&calibration, &calibration_) != ESP_OK) {
-      calibration_ = nullptr;
-    }
-    started_ = true;
-    return true;
-  }
-
-  [[nodiscard]] core::BatteryReading Read() noexcept {
-    core::BatteryReading result;
-    std::int32_t sum = 0;
-    int least = INT_MAX;
-    int most = INT_MIN;
-    int taken = 0;
-    for (int i = 0; started_ && i < kReadings; ++i) {
-      int raw = 0;
-      if (adc_oneshot_read(adc_, kChannel, &raw) != ESP_OK) {
-        continue;
-      }
-      int atPin = 0;
-      if (calibration_ == nullptr || adc_cali_raw_to_voltage(calibration_, raw, &atPin) != ESP_OK) {
-        atPin = (raw * kNominalFullScaleMv) / kFullReading;
-      }
-      const int battery = (atPin * kDividerThousandths) / 1000;
-      sum += battery;
-      least = std::min(least, battery);
-      most = std::max(most, battery);
-      ++taken;
-    }
-    if (taken == 0) {
-      return result;
-    }
-    result.ok = true;
-    result.calibrated = calibration_ != nullptr;
-    result.millivolts = static_cast<std::uint16_t>(sum / taken);
-    result.least = static_cast<std::uint16_t>(least);
-    result.most = static_cast<std::uint16_t>(most);
-    return result;
-  }
-
- private:
-  static constexpr adc_channel_t kChannel = ADC_CHANNEL_9;  // GPIO10, ADC1.
-  // The battery's voltage is this many thousandths of the pin's.
-  static constexpr int kDividerThousandths = 1559;
-  // The number of readings averaged into one voltage.
-  static constexpr int kReadings = 64;
-  // The voltage of the converter's full reading, if the chip has no
-  // calibration: the nominal range at this attenuation.
-  static constexpr int kNominalFullScaleMv = 3100;
-  static constexpr int kFullReading = 4095;
-
-  adc_oneshot_unit_handle_t adc_ = nullptr;
-  adc_cali_handle_t calibration_ = nullptr;
-  bool started_ = false;
-};
+// The battery's pin on an older unit.
+constexpr adc_channel_t kBattery = ADC_CHANNEL_9;  // GPIO10, ADC1.
+// The battery's voltage is this many thousandths of the pin's.
+constexpr int kDividerThousandths = 1559;
+// The nominal range of the chip's converter.
+constexpr int kNominalFullScaleMv = 3100;
 
 class EegoreadA4PowerPortImpl final : public DevicePower {
  public:
@@ -180,7 +105,7 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
     if (onPin_) {
-      return pin_.Read();
+      return pin_.MeasureBattery(kDividerThousandths);
     }
     std::uint16_t millivolts = 0;
     if (!ready_ || !gauge_.Millivolts(millivolts)) {
@@ -278,7 +203,7 @@ class EegoreadA4PowerPortImpl final : public DevicePower {
 
  private:
   Cw2015 gauge_;
-  BatteryPin pin_;
+  VoltagePin pin_{kBattery, kNominalFullScaleMv};
   LightSleepCount sleeps_;
   bool ready_ = false;
   bool onPin_ = false;  // Whether this is an older unit, whose battery `pin_` measures.

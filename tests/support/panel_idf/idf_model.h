@@ -38,6 +38,10 @@ struct Hardware {
   // Returns the voltage at a channel of the converter, in millivolts, or a
   // negative number to make the reading fail.
   std::function<int(int channel)> converter;
+  // Returns whether the converter accepts a channel.
+  std::function<bool(int channel)> takesChannel;
+  // Whether the chip has a calibration for its converter.
+  bool calibrated = true;
   // The processor sent `bytes` on the SPI bus.
   std::function<void(std::span<const std::uint8_t> bytes)> spiSent;
   // The processor reads from the SPI bus. The function fills in `bytes`.

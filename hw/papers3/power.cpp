@@ -1,8 +1,6 @@
 #include "papers3/power.h"
 
 #include <driver/gpio.h>
-#include <esp_adc/adc_cali.h>
-#include <esp_adc/adc_cali_scheme.h>
 #include <esp_adc/adc_oneshot.h>
 #include <esp_err.h>
 #include <esp_rom_sys.h>
@@ -11,12 +9,12 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-#include <algorithm>
-#include <climits>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
 #include "device_power.h"
+#include "esp32/analog_pin.h"
 #include "esp32/light_sleep.h"
 #include "esp32/loop.h"
 #include "hw/charge_end.h"
@@ -48,14 +46,12 @@ constexpr TickType_t kHalfPulse = pdMS_TO_TICKS(50);
 // The chip's clock, which the port never lowers.
 constexpr int kFullSpeedMhz = 240;
 
-// The number of readings in one average of the battery's voltage.
-constexpr int kReadings = 64;
-// The number of readings in one average of USB_DET, which needs less precision.
+// The divider halves the battery's voltage.
+constexpr int kDividerThousandths = 2000;
+// The number of readings in one average of USB_DET.
 constexpr int kUsbReadings = 8;
-// The voltage of the converter's highest reading, on a chip that has no
-// calibration. It is the nominal range at this attenuation.
+// The nominal range of the chip's converter.
 constexpr int kNominalFullScaleMv = 3100;
-constexpr int kFullReading = 4095;
 
 // An estimate (docs/battery-calibration.md). It starts from a published curve
 // of a battery at rest (THIRD_PARTY.md, FreeInk, for the batteries). The values
@@ -92,21 +88,8 @@ class PaperS3PowerPort final : public DevicePower {
       return false;
     }
 
-    for (int attempt = 0; attempt < 2 && !ready_; ++attempt) {
-      ready_ = PrepareConverter();
-    }
-    if (!ready_) {
-      return false;
-    }
-    adc_cali_curve_fitting_config_t calibration = {};
-    calibration.unit_id = ADC_UNIT_1;
-    calibration.chan = kBattery;  // On the ESP32-S3, one scheme serves every channel of a unit.
-    calibration.atten = ADC_ATTEN_DB_12;
-    calibration.bitwidth = ADC_BITWIDTH_DEFAULT;
-    if (adc_cali_create_scheme_curve_fitting(&calibration, &calibration_) != ESP_OK) {
-      calibration_ = nullptr;
-    }
-    return true;
+    ready_ = battery_.Start() && usbDetect_.Start();
+    return ready_;
   }
 
   [[nodiscard]] bool SetMode(core::PowerMode mode) noexcept override {
@@ -124,34 +107,7 @@ class PaperS3PowerPort final : public DevicePower {
   }
 
   [[nodiscard]] core::BatteryReading Battery() noexcept override {
-    core::BatteryReading result;
-    if (!ready_) {
-      return result;
-    }
-    std::int32_t sum = 0;
-    int least = INT_MAX;
-    int most = INT_MIN;
-    int taken = 0;
-    for (int i = 0; i < kReadings; ++i) {
-      const int atPin = PinMillivolts(kBattery);
-      if (atPin < 0) {
-        continue;
-      }
-      const int battery = atPin * 2;  // The divider halves it.
-      sum += battery;
-      least = std::min(least, battery);
-      most = std::max(most, battery);
-      ++taken;
-    }
-    if (taken == 0) {
-      return result;
-    }
-    result.ok = true;
-    result.calibrated = calibration_ != nullptr;
-    result.millivolts = static_cast<std::uint16_t>(sum / taken);
-    result.least = static_cast<std::uint16_t>(least);
-    result.most = static_cast<std::uint16_t>(most);
-    return result;
+    return ready_ ? battery_.MeasureBattery(kDividerThousandths) : core::BatteryReading{};
   }
 
   // The board has no gauge.
@@ -177,8 +133,8 @@ class PaperS3PowerPort final : public DevicePower {
       return false;
     }
     for (int i = 0; i < kUsbReadings; ++i) {
-      const int mv = PinMillivolts(kUsbPower);
-      if (mv < 0 || mv > kPaperS3UsbPresentMv) {
+      const std::optional<int> mv = usbDetect_.Millivolts();
+      if (!mv || *mv > kPaperS3UsbPresentMv) {
         return false;
       }
     }
@@ -265,9 +221,8 @@ class PaperS3PowerPort final : public DevicePower {
     int sum = 0;
     int taken = 0;
     for (int i = 0; i < kUsbReadings; ++i) {
-      const int atPin = PinMillivolts(kUsbPower);
-      if (atPin >= 0) {
-        sum += atPin;
+      if (const std::optional<int> atPin = usbDetect_.Millivolts()) {
+        sum += *atPin;
         ++taken;
       }
     }
@@ -275,40 +230,8 @@ class PaperS3PowerPort final : public DevicePower {
   }
 
  private:
-  // Sets up the converter and its two channels. If only a channel fails, the
-  // next call keeps the converter.
-  bool PrepareConverter() noexcept {
-    if (adc_ == nullptr) {
-      adc_oneshot_unit_init_cfg_t unit = {};
-      unit.unit_id = ADC_UNIT_1;
-      if (adc_oneshot_new_unit(&unit, &adc_) != ESP_OK) {
-        adc_ = nullptr;
-        return false;
-      }
-    }
-    adc_oneshot_chan_cfg_t channel = {};
-    channel.atten = ADC_ATTEN_DB_12;
-    channel.bitwidth = ADC_BITWIDTH_DEFAULT;
-    return adc_oneshot_config_channel(adc_, kBattery, &channel) == ESP_OK &&
-           adc_oneshot_config_channel(adc_, kUsbPower, &channel) == ESP_OK;
-  }
-
-  // Returns one reading of a channel's pin in millivolts, or -1 if the
-  // converter fails.
-  int PinMillivolts(adc_channel_t channel) noexcept {
-    int raw = 0;
-    if (adc_oneshot_read(adc_, channel, &raw) != ESP_OK) {
-      return -1;
-    }
-    int atPin = 0;
-    if (calibration_ == nullptr || adc_cali_raw_to_voltage(calibration_, raw, &atPin) != ESP_OK) {
-      atPin = (raw * kNominalFullScaleMv) / kFullReading;
-    }
-    return atPin;
-  }
-
-  adc_oneshot_unit_handle_t adc_ = nullptr;
-  adc_cali_handle_t calibration_ = nullptr;
+  VoltagePin battery_{kBattery, kNominalFullScaleMv};
+  VoltagePin usbDetect_{kUsbPower, kNominalFullScaleMv};
   bool ready_ = false;
   LightSleepCount sleeps_;
   SupplyPoll supply_;

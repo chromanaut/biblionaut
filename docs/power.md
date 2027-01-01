@@ -40,6 +40,8 @@ This project knows no pin that shows USB power on an X3, so the port reports non
 **The BQ27220** (`hw/parts/bq27220.h`) measures the current and counts the charge that leaves and enters the battery.
 It reports very small currents as zero, so use its count over a long run to measure what light sleep uses.
 
+`hw::VoltagePin` (`hw/esp32/analog_pin.h`) measures the voltage of a battery without a gauge.
+
 **The T5** (`hw/t5/power.cpp`) switches off through its charger's ship mode, which disconnects the battery.
 USB power keeps the board running in that mode, and the command would only stop the charge.
 So the port sends the command only after a fresh reading from the charger confirms battery power.

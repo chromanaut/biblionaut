@@ -9,13 +9,14 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 
+#include "esp32/analog_pin.h"
 #include "esp32/loop.h"
 #include "esp32/polled_input.h"
 #include "esp32/start_press.h"
 #include "hw/platform.h"
-#include "xteink/adc.h"
 #include "xteink/power.h"
 
 // The buttons of the Xteink X4 and X3, which are wired alike.
@@ -89,7 +90,7 @@ class XteinkInput final : public PolledInput {
     if (Started()) {
       return true;
     }
-    if (!XteinkAdcUse(kFrontButtons) || !XteinkAdcUse(kSideButtons)) {
+    if (!StartAnalogPin(kFrontButtons) || !StartAnalogPin(kSideButtons)) {
       return false;
     }
 
@@ -131,11 +132,8 @@ class XteinkInput final : public PolledInput {
   // button. A single failure changes nothing, because two readings must agree.
   template <std::size_t Count>
   core::ButtonSet ReadPin(adc_channel_t pin, const std::array<Level, Count>& levels) noexcept {
-    int reading = 0;
-    if (!XteinkAdcRead(pin, reading)) {
-      return 0;
-    }
-    return ButtonAt(reading, levels);
+    const std::optional<int> reading = ReadAnalogPin(pin);
+    return reading ? ButtonAt(*reading, levels) : core::ButtonSet{0};
   }
 
   AwakeHold watching_{"buttons"};

@@ -6,9 +6,23 @@
 
 namespace bn::draw {
 
-// A read-only kerning index for a built-in face. The host writes the font's
-// adjustments once in font units. A paragraph needs only the selected glyphs
-// and the caller's workspace. Opening and preparing allocate no memory.
+// Reads the kerning of a built-in face, which bn-builtin-pack writes in font
+// units, and prepares the pairs of a few selected glyphs at one size.
+//
+// The image is, with every number little-endian:
+//
+//   - a header: kMagic, the CRC-32 of the font file, the CRC-32 of the face's
+//     glyph numbers, 16-bit counts of first glyphs, second glyphs, rows, and
+//     columns, the units per em, and at kSizesAt a bit for each size at which
+//     the kerning fits;
+//   - the first glyphs, then the second glyphs: a 16-bit index in the face
+//     and a 16-bit class for each;
+//   - the 32-bit start of each row, and the end of the last;
+//   - the pairs: a 16-bit column and a signed 32-bit adjustment;
+//   - a CRC-32 of everything before it.
+//
+// The table borrows the image and allocates nothing (docs/fonts.md, Fitting a
+// paragraph in the workspace).
 class KerningTable {
  public:
   static constexpr std::uint32_t kMagic = 0x014B4E42;  // BNK, version 1
@@ -19,9 +33,9 @@ class KerningTable {
 
   static std::uint32_t GlyphChecksum(std::span<const std::uint32_t> glyphs) noexcept;
 
-  // The bytes must remain readable and unchanged. Check both the font file
-  // checksum and the complete list of font glyph numbers in face order.
-  // On failure the table is closed.
+  // Opens an image that was made for the font with the checksum `font` and for
+  // `glyphs`, the glyph number in the file for each index in the face. `bytes`
+  // must stay readable and unchanged. A failure closes the table.
   [[nodiscard]] bool Open(std::span<const std::uint8_t> bytes, std::uint32_t font,
                           std::span<const std::uint32_t> glyphs) noexcept;
   bool IsOpen() const noexcept { return !sizes_.empty(); }
@@ -39,19 +53,22 @@ class KerningTable {
     std::uint8_t seconds = 0;
   };
 
-  // Includes the result. Zero for a request outside the trial's bounds.
+  // Returns the workspace that Prepare() needs, which also holds the result,
+  // or zero for more glyphs than kMostGlyphs.
   static constexpr std::size_t WorkBytes(std::size_t glyphs) noexcept {
     return glyphs <= kMostGlyphs ? glyphs * (glyphs + 2) : 0;
   }
 
-  // The selection begins with missing glyph 0. Sizes are 1 through 96
-  // pixels per em. Work must be separate from
-  // both inputs. On failure the result is empty and work is unchanged.
+  // Fills `result` for the glyphs of a paragraph at `size` pixels per em.
+  // `selected` holds indices in the face, and begins with zero, the missing
+  // glyph. `work` must not overlap `selected` or the image. A failure empties
+  // `result` and does not change `work`.
   [[nodiscard]] bool Prepare(std::span<const std::uint32_t> selected, std::uint16_t size, std::span<std::uint8_t> work,
                              Classes& result) const noexcept;
 
  private:
-  // A face plan already holds the glyph numbers as little-endian words.
+  // A plan stores the glyph numbers in the order and the form that their
+  // checksum covers, so FacePlan computes that checksum itself.
   friend class FacePlan;
   bool OpenWithChecksum(std::span<const std::uint8_t> bytes, std::uint32_t font, std::uint32_t glyphChecksum) noexcept;
 

@@ -1,7 +1,7 @@
-/* The modules of FreeType that a device's render check uses
- * (third_party/freetype/device.cmake): the readers of TrueType and CFF
- * fonts and what they need, the hinter and the rasterizer. FreeType includes
- * this file in place of its own list, which names every module it has. */
+/* The modules of FreeType in a firmware (third_party/freetype/device.cmake):
+ * the readers of TrueType and CFF fonts and what they need, the hinter, and the
+ * rasterizer. FreeType includes this file instead of its own list, which names
+ * every module. */
 FT_USE_MODULE(FT_Module_Class, autofit_module_class)
 FT_USE_MODULE(FT_Driver_ClassRec, tt_driver_class)
 FT_USE_MODULE(FT_Driver_ClassRec, cff_driver_class)

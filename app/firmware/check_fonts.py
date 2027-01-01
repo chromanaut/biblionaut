@@ -1,4 +1,11 @@
-"""Check a full or cache-preserving v7 pack against the reader's font pins."""
+"""Checks a version 7 font partition image against the checksums that the firmware
+expects.
+
+    check_fonts.py IMAGE CHECKSUMS
+
+IMAGE is builtin/fonts.bin or builtin/fonts-update.bin, which omits the glyph
+store. CHECKSUMS lists the CRC-32 of each font file, one per line in hex.
+"""
 
 from pathlib import Path
 from struct import unpack_from

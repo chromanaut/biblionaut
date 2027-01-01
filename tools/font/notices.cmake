@@ -1,8 +1,11 @@
-# Writes OUT, the notices that go with a fonts image: the license files that
-# LICENSES names, one after another, each with its typeface's copyright
-# notice.
+# Writes the notices of a fonts image to OUT: an introduction, and then the
+# license files in LICENSES, each of which begins with its typeface's copyright
+# notice. SCRIPT_FONTS adds the copyright notices of the script fonts.
+# CUSTOM_READING replaces the introduction, for an image whose reading fonts
+# come from the person who builds it.
 #
-#   cmake "-DLICENSES=a.txt;b.txt" -DOUT=... -P notices.cmake
+#   cmake "-DLICENSES=a.txt;b.txt" -DOUT=... [-DSCRIPT_FONTS=ON]
+#         [-DCUSTOM_READING=ON] -P notices.cmake
 cmake_minimum_required(VERSION 3.25)
 
 set(bn_notices "Notices for the fonts in this fonts image

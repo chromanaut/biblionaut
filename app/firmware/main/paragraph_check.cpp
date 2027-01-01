@@ -1,5 +1,7 @@
-// Standalone X4 diagnostic. The font, both plans and expected checksums
-// are in the application. No board, panel, card or partition writes.
+// The X4 paragraph check (docs/render-check.md), a separate firmware. The
+// application contains the font, both plans, and the expected checksums. The
+// check does not start the board, the panel, or the card, and does not write to
+// flash.
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
@@ -33,9 +35,9 @@ using Bytes = std::span<const std::uint8_t>;
 extern const std::uint8_t kSample[] asm("paragraph_bin");
 extern const std::uint32_t kSampleBytes asm("paragraph_bin_length");
 // NOLINTEND(portability-no-assembler)
-// Use the size of the X4 reader's primary workspace (docs/import-memory.md).
-// Keep the task, its control block and all working storage in one aligned
-// block.
+// The size of the book viewer's primary workspace on the X4
+// (docs/import-memory.md). The stack, the task's control block, and all working
+// memory must fit in it.
 constexpr std::size_t kBudget = 110612;
 constexpr std::size_t kStack = 28 * 1024;
 static_assert(sizeof(StackType_t) == 1);
@@ -56,6 +58,8 @@ static_assert(sizeof(Workspace::region) >= 60 * 1024);
 std::uint64_t Now() { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 unsigned U(std::uint64_t n) { return static_cast<unsigned>(n); }
 
+// Removes the next part of the sample, which begins with its length, and
+// returns it. Returns an empty span if the sample is too short.
 Bytes Take(Bytes& source) {
   if (source.size() < 4) {
     return {};
@@ -71,8 +75,8 @@ Bytes Take(Bytes& source) {
   return result;
 }
 
-// Record the furthest end of any request as well as peak live bytes.
-// Fragmentation can make a region of the latter size too small.
+// FreeType's heap, and the furthest end of any block in it. Because of
+// fragmentation, a region as large as the peak use can be too small.
 struct Memory {
   core::RegionHeap heap;
   std::uint8_t* base;

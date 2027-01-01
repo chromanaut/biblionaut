@@ -1,4 +1,5 @@
-// Build the optional partition image without linking font data into the app.
+// bn-builtin-pack builds the image of the book viewer's fonts partition
+// (docs/fonts.md; draw/builtin_face.h describes the layout).
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -31,8 +32,10 @@ namespace {
 using bn::draw::BuiltinFace;
 using bn::draw::FaceRole;
 
-// Keep the X4 auto-hinter on its measured Latin set. Superscripts and
-// ordinals can allocate additional script tables even inside Latin-1.
+// Returns whether FreeType hints the character's glyph. The auto-hinter
+// allocates tables for each script and feature that it meets, and only the
+// tables for these characters are known to fit on an X4. Superscripts and
+// ordinals, even those in Latin-1, would need more tables.
 bool HintCharacter(std::uint32_t c) {
   return (c >= 0x20 && c <= 0x7E) || (c >= 0xA0 && c <= 0xA9) || (c >= 0xAB && c <= 0xB1) || (c >= 0xB4 && c <= 0xB8) ||
          (c >= 0xBB && c <= 0x24F) || (c >= 0x1E00 && c <= 0x1EFF) || (c >= 0x2000 && c <= 0x200A) ||
@@ -42,8 +45,8 @@ bool HintCharacter(std::uint32_t c) {
 }
 
 bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std::size_t& page) {
-  // The installed raster preset limits flash use. A scalable face needs
-  // only a mapping for each character, independent of the reading size.
+  // Map every character that the font has. The plan needs only a few bytes for
+  // each, and does not depend on the sizes.
   constexpr std::array<bn::font_tool::CodePoints, 2> kScalars{{{0, 0xD7FF}, {0xE000, 0x10FFFF}}};
   const auto role = BuiltinFace::kFiles[index].family.kind;
   std::vector<std::uint8_t> file;
@@ -60,8 +63,9 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
   if (!mapped.Bind(file, plan)) {
     return false;
   }
-  // Include the ligature outputs the reader selects for this text.
-  // File glyph numbers can be shared by multiple plan entries.
+  // The characters whose measurements each row holds. The last two words add
+  // the glyphs of the font's ligatures. Two characters can share a glyph, so
+  // the index can have fewer entries than this text has characters.
   constexpr std::string_view kText =
       " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_\x60"
       "abcdefghijklmnopqrstuvwxyz{|}~ “”—‘’–…«» ffi ffl";
@@ -83,10 +87,10 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
   bn::core::StoreLe32(slot, 4, static_cast<std::uint32_t>(index));
   bn::core::StoreLe32(slot, 8, static_cast<std::uint32_t>(file.size()));
   bn::core::StoreLe32(slot, 12, static_cast<std::uint32_t>(plan.size()));
-  // A block needs its line box before the first word reaches the setter.
+  // These measurements let the viewer lay out common text without opening the
+  // font.
   const auto rows = slot.subspan(20, BuiltinFace::kMetricsBytes);
-  // Symbol files have no Latin seed. Keep their space and line box
-  // so warm measurements need no file mapping.
+  // A symbol file's rows need only the line metrics and the space.
   for (auto size = BuiltinFace::kFirstSize; size <= BuiltinFace::kLastSize; ++size) {
     if (metrics.PrepareParagraph(size, symbols ? " " : kText, BuiltinFace::kBaseCount,
                                  bn::font_tool::SizeMetrics::Coverage::kReplace) !=
@@ -117,7 +121,7 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
       }
       base.emplace(number, i);
     }
-    // The same text must select the same glyphs at every size.
+    // All rows share one index, so each size must select the same glyphs.
     std::size_t at = 0;
     auto records = row.subspan(BuiltinFace::kLines);
     for (const auto& [number, local] : base) {
@@ -142,8 +146,9 @@ bool Add(std::span<std::uint8_t> pack, std::size_t index, const char* path, std:
   }
   bn::core::StoreLe32(slot, 16, bn::core::Crc32(rows, bn::core::Crc32(file)));
   std::ranges::copy(file, data.begin());
-  // End the plan on a page boundary. The reader keeps it mapped
-  // without the font, even when the two share a physical page.
+  // The plan ends at the end of the last page. The viewer can then map the plan
+  // without the font file, and a plan that fits in a page needs only one page
+  // of address space.
   std::ranges::copy(plan, slot.last(plan.size()).begin());
   std::printf("%s: %zu font bytes, %zu plan bytes\n", path, file.size(), plan.size());
   return true;
@@ -162,7 +167,9 @@ bool AddScript(std::span<std::uint8_t> slot, const std::string& path) {
   return true;
 }
 
-// The same preset supplies the menu names and the files in the directory.
+// Builds the raster image with the reading families of the preset `path`, so
+// that the Text menu shows their names. `preset` receives the combined presets,
+// which also name the files for the directory.
 bool ReadingImage(const std::string& path, const std::string& presets, const std::string& fonts,
                   bn::font_tool::Preset& preset, std::vector<std::uint8_t>& pack) {
   std::vector<bn::font_tool::PresetText> texts;
@@ -269,8 +276,8 @@ int main(int argc, char** argv) {
     }
     pins << std::hex << std::uppercase << std::setfill('0') << std::setw(8) << check.Plan().Checksum() << '\n';
   }
-  // The update ends on the erase boundary immediately before the glyph
-  // store. It is the same pack, with no writes to the last MiB.
+  // The update ends where the glyph store begins, so the device keeps its
+  // glyphs.
   const auto write = [&](const char* path, std::size_t length) {
     std::ofstream out(path, std::ios::binary);
     out.write(reinterpret_cast<const char*>(pack.data()), static_cast<std::streamsize>(length));

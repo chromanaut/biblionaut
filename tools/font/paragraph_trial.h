@@ -17,14 +17,19 @@
 
 namespace bn::font_tool {
 
+// The number of steps in the paragraph check (docs/render-check.md) with the
+// small plan, and with the default plan. Each step prepares, lays out, and
+// draws one passage.
 inline constexpr std::size_t kTrialPages = 3;
 inline constexpr std::size_t kDefaultPages = 6;
+// The step whose text needs the prebuilt face.
 inline constexpr std::size_t kMixedStep = 4;
 inline constexpr std::string_view kMixedText = "Café Αθήνα Москва";
 
 struct PageResult {
-  // Check the path as well as its output. The last page must reuse
-  // the selection that preceded the mixed-script page.
+  // Returns whether `step` measured the expected number of new glyphs, and used
+  // the prebuilt face only for the mixed text. The last step must reuse the
+  // glyphs that the check measured before the mixed text.
   bool Matches(bool full, std::size_t step) const {
     constexpr std::array<std::size_t, kDefaultPages> kMeasured = {31, 8, 0, 24, 0, 0};
     return step < kMeasured.size() && fallback == (step == kMixedStep) &&
@@ -46,9 +51,12 @@ struct PageResult {
   std::uint32_t checksum = 0;
 };
 
-// One fresh object per run. Open the same upright font as the bound
-// plan and call Page for each step in order without closing the font.
+// The working memory of one run. Use a new object for each run, and call Page()
+// for each step in order with one open face of the plan's font. The font must
+// be upright.
 struct ParagraphTrial {
+  // Runs `step` and fills in `result`. With `full`, step 0 prepares every glyph
+  // of the plan. Returns false if any part fails.
   bool Page(FT_Face font, const draw::FacePlan& plan, bool full, draw::Face fallback, std::size_t step,
             std::uint64_t (*now)(), PageResult& result);
   alignas(4) std::array<std::uint8_t, 8192> scratch{};
@@ -63,6 +71,8 @@ struct ParagraphTrial {
   fonts::Picture picture;
 };
 
+// Fixed buffers in place of the growable ones, so that drawing allocates
+// nothing outside FreeType.
 struct ParagraphBuffers : fonts::OutlineBuffers {
   void Bind(ParagraphTrial& trial) { Bind(trial.work, trial.picture); }
   void Bind(fonts::GlyphWork& work, fonts::Picture& picture) {

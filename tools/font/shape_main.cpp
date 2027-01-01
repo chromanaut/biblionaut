@@ -130,7 +130,8 @@ bool CheckBook(bn::core::Storage& card, const char* indicPath) {
   if (!fonts.Picture(sink.last).empty()) {
     return false;
   }
-  // No room for a bitmap must never shift the following text.
+  // Without memory for bitmaps, a word must still have its width, so that the
+  // text after it does not move.
   bn::fonts::BookFonts full(worker, card, files, {});
   full.OpenBook("/zip");
   while (full.StepOpen()) {

@@ -14,8 +14,7 @@
 #include "font/resident_face.h"
 #include "fonts/glyph.h"
 
-// BN_COURIER_PRIME_DIR is the folder that the build downloaded Courier Prime's
-// font files into: the real font that these tests keep open.
+// The build downloads Courier Prime to BN_COURIER_PRIME_DIR.
 
 namespace {
 
@@ -31,8 +30,8 @@ std::vector<std::uint8_t> FontBytes(const char* file) {
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-// The sum of the checksums of the printable ASCII characters of `bytes`,
-// each drawn alone as the builder draws a glyph.
+// Returns the sum of the checksums of the printable ASCII characters, each
+// drawn alone as the builder draws it.
 std::uint32_t DrawnAlone(const std::vector<std::uint8_t>& bytes) {
   FT_Library library = nullptr;
   FT_Face face = nullptr;
@@ -71,7 +70,7 @@ TEST(ResidentFace, GoesAroundItsSetAndDrawsTheSamePicturesEachTime) {
   const std::vector<std::uint8_t> bytes = FontBytes("CourierPrime-Regular.ttf");
   ResidentFace face;
   ASSERT_TRUE(face.Open(RenderCheckFont{.name = "regular", .bytes = bytes}, kSize, false, {}));
-  // Batches of 47 end where the set ends, twice around.
+  // The set has 94 glyphs, so two batches of 47 draw it once.
   for (int round = 0; round < 2; ++round) {
     std::uint32_t sum = 0;
     for (int half = 0; half < 2; ++half) {
@@ -82,8 +81,8 @@ TEST(ResidentFace, GoesAroundItsSetAndDrawsTheSamePicturesEachTime) {
     }
     EXPECT_EQ(sum, face.Checksum()) << round;
   }
-  // A batch that passes the end of the set goes on from its start: these
-  // three draw the set twice between them.
+  // After the last glyph of the set, a batch continues at the first, so these
+  // three batches draw the set twice.
   const std::uint32_t first = face.DrawNext(90).checksum;
   const ResidentFace::Batch across = face.DrawNext(8);
   EXPECT_EQ(across.drawn, 8U);
@@ -99,7 +98,6 @@ TEST(ResidentFace, HasTheLatinCharactersBeyondAsciiWhenAsked) {
   ASSERT_TRUE(latin.Open(RenderCheckFont{.name = "regular", .bytes = bytes}, kSize, true, {}));
   EXPECT_GT(latin.Glyphs(), ascii.Glyphs() + 50);
   EXPECT_NE(latin.Checksum(), ascii.Checksum());
-  // Drawing more glyphs takes no less of FreeType's memory.
   EXPECT_GE(latin.Memory().most, ascii.Memory().most);
 }
 
@@ -119,11 +117,11 @@ TEST(ResidentFace, DrawsTheSamePicturesWithFreeTypesMemoryInARegionAndReportsWha
   ASSERT_TRUE(face.Open(RenderCheckFont{.name = "regular", .bytes = bytes}, kSize, true, region));
   EXPECT_EQ(face.Checksum(), plain.Checksum());
   const ResidentMemory memory = face.Memory();
-  // FreeType requests the same memory wherever it comes from.
+  // FreeType requests the same memory from the region as from the C library.
   EXPECT_EQ(memory.held, fromTheHeap.held);
   EXPECT_EQ(memory.most, fromTheHeap.most);
   EXPECT_EQ(memory.refused, 0U);
-  // The region's own figures count its cost for each piece as well.
+  // The region also needs memory for its own records.
   EXPECT_GT(memory.regionUsed, memory.held);
   EXPECT_GE(memory.regionMost, memory.regionUsed);
   EXPECT_GE(memory.regionMost, memory.most);
@@ -131,7 +129,7 @@ TEST(ResidentFace, DrawsTheSamePicturesWithFreeTypesMemoryInARegionAndReportsWha
   EXPECT_LE(memory.regionReached, region.size());
   EXPECT_GT(memory.regionLargestFree, 0U);
 
-  // A region as large as what the face reached is enough for it again.
+  // A region slightly larger than the furthest byte used is large enough.
   std::vector<std::uint8_t> snug(memory.regionReached + 4096);
   ResidentFace again;
   ASSERT_TRUE(again.Open(RenderCheckFont{.name = "regular", .bytes = bytes}, kSize, true, snug));

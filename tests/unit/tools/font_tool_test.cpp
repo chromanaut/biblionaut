@@ -24,9 +24,8 @@
 #include "font/sizes.h"
 #include "font_image.h"
 
-// BN_COURIER_PRIME_DIR is the folder that the build downloaded Courier Prime's
-// font files to (third_party/courier-prime): the real font that these tests run
-// the builder on.
+// The build downloads Courier Prime (third_party/courier-prime) to
+// BN_COURIER_PRIME_DIR.
 
 namespace {
 
@@ -135,11 +134,10 @@ TEST(FontPreset, ResolvesAFileAgainstThePresetsFolderUnlessItsPathIsAbsolute) {
       "serif bold     /Library/Fonts/Bold.ttf\n";
   const Preset preset = ReadPreset(text, "/home/someone/presets");
   ASSERT_TRUE(preset.ok) << preset.error;
-  // The file is the rest of the line, with its spaces, but not those at its
-  // end.
+  // The path is the rest of the line, including its spaces, but without those
+  // at the end.
   EXPECT_EQ(preset.faces[0].path, "/home/someone/presets/Fonts/My Serif Regular.ttf");
   EXPECT_EQ(preset.faces[1].path, "/Library/Fonts/Bold.ttf");
-  // With no folder, a file's path is its name as written.
   EXPECT_EQ(ReadPreset(text, "").faces[0].path, "Fonts/My Serif Regular.ttf");
 }
 
@@ -157,7 +155,7 @@ TEST(FontPreset, SkipsCommentsAndEmptyLinesAndSortsTheSizes) {
   ASSERT_EQ(preset.faces.size(), 1U);
   EXPECT_EQ(preset.faces[0].path, "/p/Mono.ttf");
   EXPECT_EQ(preset.faces[0].line, 6U);
-  // Naming no characters leaves the choice to the builder.
+  // A preset without characters uses the default ones.
   EXPECT_TRUE(preset.characters.empty());
   EXPECT_FALSE(bn::font_tool::DefaultCharacters().empty());
 }
@@ -173,10 +171,9 @@ TEST(FontPreset, IncludesTheReplacementCharacterAmongTheDefaultCharacters) {
   };
   EXPECT_TRUE(drawn(0x41));
   EXPECT_TRUE(drawn(0x2019));
-  // Layout puts U+FFFD in place of a byte that is not UTF-8, so the builder
-  // must request U+FFFD from a font that has a glyph for it.
+  // The layout code shows U+FFFD for a byte that is not valid UTF-8.
   EXPECT_TRUE(drawn(0xFFFD));
-  // And nothing next to it: the builder draws none of the blocks around it.
+  // The other characters of the block are not in the set.
   EXPECT_FALSE(drawn(0xFFFC));
   EXPECT_FALSE(drawn(0xFFFE));
 }
@@ -256,7 +253,7 @@ TEST(FontPreset, AcceptsTheFallbackMoreThanOnceForAStyleAndKeepsItsFilesInTheOrd
   EXPECT_EQ(preset.faces[2].path, "/p/Second.ttf");
   EXPECT_EQ(preset.faces[3].path, "/p/Third.ttf");
   EXPECT_EQ(preset.faces[3].line, 5U);
-  // A preset names any other role only once for each style.
+  // Any other role can have only one file for each style.
   for (const std::string role : {"serif", "sans", "mono"}) {
     std::string text = "sizes 20\n";
     text += role;
@@ -310,21 +307,20 @@ TEST(FontPreset, ReadsSeveralPresetsAsOne) {
   ASSERT_TRUE(preset.ok) << preset.error;
   EXPECT_EQ(preset.sizes, (std::vector<std::uint16_t>{22, 26, 30}));
   ASSERT_EQ(preset.faces.size(), 3U);
-  // Each part's files are found from its own folder.
+  // Each part has its own folder.
   EXPECT_EQ(preset.faces[0].path, "/fonts/a/Serif.ttf");
   EXPECT_EQ(preset.faces[1].path, "/abs/Sans.ttf");
   EXPECT_EQ(preset.faces[2].path, "/elsewhere/Mono-Bold.ttf");
   EXPECT_EQ(preset.faces[2].line, 2U);
   EXPECT_EQ(preset.characters, (std::vector<CodePoints>{{0x41, 0x41}}));
 
-  // An error names the part that it is in, and a face may be named only once
-  // across all the parts.
+  // An error names its part. A face can be named only once in all parts.
   std::vector<bn::font_tool::PresetText> wrong = parts;
   wrong[2].text = "mono bold Mono-Bold.ttf\nmono heavy Mono-Heavy.ttf\n";
   EXPECT_EQ(bn::font_tool::ReadPresets(wrong).error.rfind("mono.preset: line 2: a style is ", 0), 0U);
   wrong[2].text = "serif regular Other.ttf\n";
   EXPECT_EQ(bn::font_tool::ReadPresets(wrong).error, "mono.preset: line 1: serif regular was named already, on line 1");
-  // Parts that list no sizes among them, or name no faces, are not a preset.
+  // The parts together need sizes and faces.
   EXPECT_EQ(bn::font_tool::ReadPresets(std::span(parts).subspan(1, 1)).error, "no sizes are given");
   EXPECT_EQ(bn::font_tool::ReadPresets(std::span(parts).first(1)).error, "no faces are named");
   EXPECT_EQ(bn::font_tool::ReadPresets({}).error, "no sizes are given");
@@ -344,20 +340,19 @@ TEST(FontPreset, ReadsEachOfTheRepositorysPresetsAsAWholePresetWithEitherMonospa
       }
       const Preset preset = bn::font_tool::ReadPresets(parts);
       ASSERT_TRUE(preset.ok) << family << " with " << mono << ": " << preset.error;
-      // The five steps of the ladder.
+      // The five sizes of the ladder.
       EXPECT_EQ(preset.sizes, (std::vector<std::uint16_t>{22, 26, 30, 34, 38}));
       EXPECT_TRUE(preset.characters.empty());
-      // And the capitals a paragraph may begin with, as outlines.
+      // The outlines of the capitals for drop caps.
       EXPECT_EQ(preset.outlines.size(), bn::font_tool::DefaultOutlines().size());
-      // A serif and a sans in four styles each, and a monospace face in two.
-      // Every family except Noto also has a fallback face, because Noto is what
-      // the others fall back to (symbols.preset adds faces of symbols to the
-      // fallback of each).
+      // The serif and the sans role have four styles each, and the monospace
+      // role has two. Noto is the fallback of the other families, and has none
+      // itself. symbols.preset adds symbol fonts to the fallback of each
+      // family.
       std::map<FaceRole, std::set<std::uint8_t>> styles;
       for (const bn::font_tool::FaceFile& face : preset.faces) {
         styles[face.role].insert(face.style);
-        // Each file is in the folder that the build downloads to, in its
-        // family's own folder.
+        // Each file must be in its family's folder, inside the download folder.
         EXPECT_EQ(face.path.rfind("/downloaded/", 0), 0U) << face.path;
         const std::string in = face.path.substr(12, face.path.find('/', 12) - 12);
         const std::string wanted = face.role == FaceRole::kMono       ? mono
@@ -391,8 +386,9 @@ TEST(FontPreset, AddsTheRepositorysSymbolCharactersAndNotosSymbolFacesAfterAnyFa
     };
     const Preset preset = bn::font_tool::ReadPresets(parts);
     ASSERT_TRUE(preset.ok) << family << ": " << preset.error;
-    // The default set, the blocks of symbols, the full block that books black
-    // out text with and the three shades, and the two- and three-em dashes.
+    // The default characters, the blocks of symbols, the full block (which
+    // books use to black out text), the three shades, and the two-em and
+    // three-em dashes.
     std::vector<CodePoints> wanted = bn::font_tool::DefaultCharacters();
     wanted.insert(wanted.end(), {{0x2070, 0x209F},
                                  {0x2300, 0x23FF},
@@ -402,8 +398,8 @@ TEST(FontPreset, AddsTheRepositorysSymbolCharactersAndNotosSymbolFacesAfterAnyFa
                                  {0x2600, 0x27BF},
                                  {0x2E3A, 0x2E3B}});
     EXPECT_EQ(preset.characters, wanted) << family;
-    // The fallback's files, in the order in which they lend glyphs: the
-    // family's own fallback first, if it has one, then Noto's faces of symbols.
+    // The family's own fallback comes first, and then Noto's symbol fonts. The
+    // builder searches the files in this order.
     std::vector<std::string> fallback;
     for (const bn::font_tool::FaceFile& face : preset.faces) {
       if (face.role == FaceRole::kFallback) {
@@ -429,8 +425,8 @@ TEST(FontPreset, AddsTheRepositorysSymbolCharactersAndNotosSymbolFacesAfterAnyFa
 
 // ---- The image, from a real font ----
 
-// A preset of Courier Prime's regular and bold as the monospace face, with
-// `rest` after them.
+// Returns a preset with the regular and the bold of Courier Prime as the
+// monospace role, followed by `rest`.
 Preset CourierPreset(const std::string& rest) {
   const Preset preset = ReadPreset(
       "mono regular CourierPrime-Regular.ttf\n"
@@ -441,7 +437,7 @@ Preset CourierPreset(const std::string& rest) {
   return preset;
 }
 
-// How much ink a glyph's picture has.
+// Returns the sum of the ink levels of a glyph's pixels.
 std::uint32_t InkOf(const Glyph& glyph) {
   std::uint32_t ink = 0;
   for (std::uint32_t y = 0; y < glyph.height; ++y) {
@@ -458,7 +454,7 @@ TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageThatFontImageOpens) {
   EXPECT_TRUE(built.warnings.empty());
   FontImage fonts;
   ASSERT_EQ(fonts.Open(built.image), FontStatus::kOk);
-  // The regular at both sizes, then the bold.
+  // The regular at both sizes, and then the bold.
   ASSERT_EQ(fonts.Faces(), 4U);
   ASSERT_EQ(built.faces.size(), 4U);
   const std::vector<std::pair<std::uint8_t, std::uint16_t>> wanted = {{0, 16}, {0, 28}, {kBold, 16}, {kBold, 28}};
@@ -467,7 +463,7 @@ TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageThatFontImageOpens) {
     EXPECT_EQ(face.Role(), FaceRole::kMono);
     EXPECT_EQ(face.Style(), wanted[i].first);
     EXPECT_EQ(face.Size(), wanted[i].second);
-    // Every ASCII character that the preset requests, and glyph 0.
+    // The 95 printable ASCII characters, and the missing glyph.
     EXPECT_EQ(face.Glyphs(), 96U);
     EXPECT_EQ(built.faces[i].glyphs, 96U);
     EXPECT_EQ(built.faces[i].lacking, 0U);
@@ -476,7 +472,7 @@ TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageThatFontImageOpens) {
     EXPECT_EQ(built.faces[i].descent, face.Descent());
     EXPECT_EQ(built.faces[i].lineHeight, face.LineHeight());
     EXPECT_EQ(built.faces[i].xHeight, face.XHeight());
-    // A face's metrics are plausible for a typeface at that size.
+    // The metrics must be plausible for a typeface at this size.
     EXPECT_GT(face.Ascent(), face.Size() / 2);
     EXPECT_LE(face.Ascent(), face.Size() * 3 / 2);
     EXPECT_GT(face.Descent(), 0);
@@ -484,7 +480,7 @@ TEST(FontBuild, DrawsEachFaceAtEachSizeIntoAnImageThatFontImageOpens) {
     EXPECT_GE(face.LineHeight(), face.Size());
     EXPECT_GT(face.XHeight(), face.Size() / 4);
     EXPECT_LT(face.XHeight(), face.Ascent());
-    // Its pictures are those of its characters and of glyph 0.
+    // `pictureBytes` is the sum of the bitmaps of all glyphs.
     Glyph glyph;
     ASSERT_TRUE(face.Missing(glyph));
     std::size_t pictures = glyph.picture.size();
@@ -504,15 +500,18 @@ TEST(FontBuild, StoresTheFontsUnderlineAndStrikeOutForEachFaceInWholePixels) {
   FontImage fonts;
   ASSERT_EQ(fonts.Open(built.image), FontStatus::kOk);
   EXPECT_TRUE(fonts.HasLines());
-  // Courier Prime's em is 2048 units. The top of its regular's underline is 185
-  // units below the baseline and the underline is 130 thick; the bold's is 155
-  // below and as thick. Both strike out 554 up, 130 thick. The builder converts
-  // each to pixels at the size, rounded to the nearest pixel with a half
-  // rounded up. At 16, the regular's top is 1.45 below, the bold's 1.21, and
-  // the strike-out is 4.33 up and 1.02 thick. At 28, the tops are 2.53 and 2.12
-  // below, and the strike-out is 7.57 up and 1.78 thick. At 6 the lines are
-  // 0.38 thick, and are drawn a pixel thick: the regular's top is 0.54 below,
-  // the bold's 0.45, which puts it on the baseline, and the strike-out 1.62 up.
+  // Courier Prime has 2,048 units per em. The underline begins 185 units below
+  // the baseline in the regular, and 155 in the bold. The strike-out is 554
+  // units above it. All of these lines are 130 units thick. The builder rounds
+  // each value to the nearest pixel, and halves up, but no line is thinner than
+  // one pixel.
+  //
+  // In pixels, the regular's underline, the bold's underline, the strike-out,
+  // and the thickness are:
+  //
+  //   - Size 6: 0.54, 0.45, 1.62, and 0.38.
+  //   - Size 16: 1.45, 1.21, 4.33, and 1.02.
+  //   - Size 28: 2.53, 2.12, 7.57, and 1.78.
   struct Wanted {
     std::int16_t underline;
     std::uint16_t thickness;
@@ -528,7 +527,7 @@ TEST(FontBuild, StoresTheFontsUnderlineAndStrikeOutForEachFaceInWholePixels) {
     EXPECT_EQ(lines.underlineThickness, wanted[i].thickness) << i;
     EXPECT_EQ(lines.strikeout, wanted[i].strikeout) << i;
     EXPECT_EQ(lines.strikeoutThickness, wanted[i].strikeoutThickness) << i;
-    // And the build reports what it put in the image.
+    // The build reports the same values.
     EXPECT_EQ(built.faces[i].underline, lines.underline) << i;
     EXPECT_EQ(built.faces[i].underlineThickness, lines.underlineThickness) << i;
     EXPECT_EQ(built.faces[i].strikeout, lines.strikeout) << i;
@@ -548,7 +547,7 @@ TEST(FontBuild, StoresTheSameAdvanceForEveryGlyphOfAMonospaceFace) {
     Glyph glyph;
     ASSERT_TRUE(face.Find('M', glyph));
     const std::uint16_t advance = glyph.advance;
-    // About six tenths of the size, in quarters of a pixel.
+    // The advance is about 0.6 em, in quarters of a pixel.
     EXPECT_GT(advance, size * 2);
     EXPECT_LT(advance, size * 3);
     for (std::uint32_t codePoint = 0x20; codePoint <= 0x7E; ++codePoint) {
@@ -558,7 +557,7 @@ TEST(FontBuild, StoresTheSameAdvanceForEveryGlyphOfAMonospaceFace) {
     if (size == 20) {
       at20 = advance;
     } else {
-      // The advance is the outline's, so twice the size is twice as far.
+      // The advance comes from the outline, so it doubles with the size.
       EXPECT_EQ(advance, at20 * 2);
     }
   }
@@ -579,12 +578,12 @@ TEST(FontBuild, DrawsALetterWithInkInItsPlaceAndASpaceWithNone) {
 
   Glyph x;
   ASSERT_TRUE(regular.Find('x', x));
-  // It stands on the baseline and is as tall as the face's x-height.
+  // The x begins at the baseline, and is as tall as the x-height.
   EXPECT_EQ(x.top, regular.XHeight());
   EXPECT_LE(x.height - x.top, 1);
   EXPECT_GE(x.height, x.top);
   EXPECT_GT(InkOf(x), 0U);
-  // Some pixel of it is in full ink, but it is not a solid block of ink.
+  // At least one pixel has full ink, but the glyph is not a solid block.
   bool full = false;
   for (std::uint32_t y = 0; y < x.height; ++y) {
     for (std::uint32_t at = 0; at < x.width; ++at) {
@@ -594,8 +593,8 @@ TEST(FontBuild, DrawsALetterWithInkInItsPlaceAndASpaceWithNone) {
   EXPECT_TRUE(full);
   EXPECT_LT(InkOf(x), 3U * x.width * x.height / 2);
 
-  // A p goes below the baseline, a d above the x; a full stop is small and
-  // low.
+  // The p extends below the baseline, the d is taller than the x, and the
+  // period is small and low.
   Glyph p;
   Glyph d;
   Glyph stop;
@@ -607,26 +606,25 @@ TEST(FontBuild, DrawsALetterWithInkInItsPlaceAndASpaceWithNone) {
   EXPECT_LT(stop.top, x.top);
   EXPECT_LT(InkOf(stop), InkOf(x));
 
-  // The bold has more ink than the regular for the same letter.
+  // The bold has more ink.
   Glyph boldX;
   ASSERT_TRUE(bold.Find('x', boldX));
   EXPECT_GT(InkOf(boldX), InkOf(x));
 
-  // Glyph 0 is the font's own glyph for a character it lacks, and the face
-  // draws something for it.
+  // The missing glyph has an advance width.
   Glyph missing;
   ASSERT_TRUE(regular.Missing(missing));
   EXPECT_GT(missing.advance, 0);
 }
 
 TEST(FontBuild, LeavesOutCharactersTheFontHasNoGlyphFor) {
-  // Characters of the private use area, where Courier Prime has no glyphs,
-  // among letters that it has, with some characters named twice.
+  // Courier Prime has no glyphs in the private use area. Some characters appear
+  // twice.
   const Built built =
       BuildImage(CourierPreset("sizes 18\ncharacters U+0061-U+0063 U+E000-U+E00F\ncharacters U+0062-U+0064 U+0041\n"));
   ASSERT_TRUE(built.ok) << built.error;
   ASSERT_EQ(built.faces.size(), 2U);
-  EXPECT_EQ(built.faces[0].glyphs, 6U);  // A, a to d, and glyph 0.
+  EXPECT_EQ(built.faces[0].glyphs, 6U);  // A, a to d, and the missing glyph.
   EXPECT_EQ(built.faces[0].lacking, 16U);
   FontImage fonts;
   ASSERT_EQ(fonts.Open(built.image), FontStatus::kOk);
@@ -647,12 +645,11 @@ TEST(FontBuild, MakesTheSameImageEveryTime) {
   ASSERT_TRUE(first.ok) << first.error;
   ASSERT_TRUE(second.ok);
   EXPECT_EQ(first.image, second.image);
-  // With no characters named, the builder draws the set that the firmware is
-  // built to show: more than ASCII, and less than the whole set, because no
-  // font has all of it.
+  // The default characters are far more than ASCII, and no font has all of
+  // them.
   EXPECT_GT(first.faces[0].glyphs, 200U);
   EXPECT_GT(first.faces[0].lacking, 0U);
-  // The image records its own length.
+  // The header has the length of the image.
   ASSERT_GE(first.image.size(), 16U);
   std::size_t said = 0;
   for (std::size_t i = 0; i < 4; ++i) {
@@ -670,7 +667,7 @@ TEST(FontBuild, RecordsTheLayoutChecksumWhereAMappedReaderCanReadIt) {
   FontImage mapped;
   ASSERT_EQ(mapped.Open(map), FontStatus::kOk);
   ASSERT_TRUE(mapped.LayoutChecksum());
-  EXPECT_EQ(map.Maps(), 2U);  // The header, then the head including the checksum.
+  EXPECT_EQ(map.Maps(), 2U);  // The header, and then the header with all records and the checksum.
   EXPECT_LT(map.MappedBytes(), first.image.size());
   FontImage whole;
   ASSERT_EQ(whole.Open(first.image), FontStatus::kOk);
@@ -681,8 +678,8 @@ TEST(FontBuild, RecordsTheLayoutChecksumWhereAMappedReaderCanReadIt) {
 }
 
 TEST(FontBuild, WarnsOfEachStyleThatASerifOrSansLacks) {
-  // Courier Prime standing in for a serif with a regular and a bold, and a
-  // sans with an italic alone.
+  // The serif role has only regular and bold, and the monospace role only
+  // regular.
   const Preset preset = ReadPreset(
       "sizes 16\n"
       "characters U+0041-U+005A\n"
@@ -693,12 +690,11 @@ TEST(FontBuild, WarnsOfEachStyleThatASerifOrSansLacks) {
   ASSERT_TRUE(preset.ok) << preset.error;
   const Built built = BuildImage(preset);
   ASSERT_TRUE(built.ok) << built.error;
-  // The monospace face need not have more styles than it has.
+  // The builder does not warn about the styles of the monospace role.
   ASSERT_EQ(built.warnings.size(), 2U);
   EXPECT_EQ(built.warnings[0].find("serif italic is not named"), 0U) << built.warnings[0];
   EXPECT_EQ(built.warnings[1].find("serif bold-italic is not named"), 0U) << built.warnings[1];
-  // The serif's faces come before the monospace one's, whatever the order
-  // they were named in.
+  // The serif faces always come before the monospace ones.
   ASSERT_EQ(built.faces.size(), 3U);
   EXPECT_EQ(built.faces[0].role, FaceRole::kSerif);
   EXPECT_EQ(built.faces[1].style, kBold);
@@ -712,8 +708,7 @@ TEST(FontBuild, WarnsOfEachStyleThatASerifOrSansLacks) {
   EXPECT_EQ(bold.warnings[0], "no role has a regular face");
 }
 
-// The glyph that a face assigns a character, in the form that a test compares:
-// its measures and its picture's bytes.
+// A copy of a glyph's measurements and bitmap, for comparison.
 struct GlyphSeen {
   std::uint16_t advance = 0;
   std::uint8_t width = 0;
@@ -734,12 +729,12 @@ GlyphSeen Seen(const Glyph& glyph) {
 }
 
 TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHasIt) {
-  // Noto Sans kerns, and Courier Prime has some mathematical symbols that Noto
-  // Sans lacks, such as the division slash. Noto Sans has Greek, which Courier
-  // Prime lacks, and neither has U+E000. Courier Prime's glyph for the division
-  // slash is number 395, which is Noto Sans's number for the omicron, and Noto
-  // Sans kerns the omicron after a tau. The first file's kerning must not apply
-  // to a lent glyph through the glyph's number in the file that lends it.
+  // Noto Sans has Greek, which Courier Prime lacks, and no division slash
+  // (U+2215), which Courier Prime has. Neither has U+E000.
+  //
+  // The division slash is glyph 395 of Courier Prime, and glyph 395 of Noto
+  // Sans is the omicron, which Noto Sans kerns after a tau. That kerning must
+  // not apply to the division slash.
   const std::string noto = std::string(BN_TEST_NOTO_DIR) + "/NotoSans-Regular.ttf";
   const std::string courier = std::string(BN_COURIER_PRIME_DIR) + "/CourierPrime-Regular.ttf";
   const std::string characters = "sizes 24\ncharacters U+0041 U+0056 U+03A4 U+03B1 U+03BF U+2215 U+E000\n";
@@ -761,8 +756,8 @@ TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHa
   const Built both = build({noto, courier});
   const Built turned = build({courier, noto});
   ASSERT_TRUE(alone.ok && lender.ok && both.ok && turned.ok);
-  // Each image has one face, the fallback's regular, with its glyph 0 and the
-  // characters that any of its files has.
+  // The fallback's only face has the missing glyph and every character that at
+  // least one file has.
   ASSERT_EQ(both.faces.size(), 1U);
   EXPECT_EQ(alone.faces[0].glyphs, 6U);
   EXPECT_EQ(alone.faces[0].lent, 0U);
@@ -785,7 +780,7 @@ TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHa
   const Face courierFace = lenderImage.FaceAt(0);
   const Face bothFace = bothImage.FaceAt(0);
   const Face turnedFace = turnedImage.FaceAt(0);
-  // The face is the first file's: its measures, its lines and its glyph 0.
+  // The metrics, the lines, and the missing glyph come from the first file.
   EXPECT_EQ(bothFace.Role(), FaceRole::kFallback);
   EXPECT_EQ(bothFace.Ascent(), notoFace.Ascent());
   EXPECT_EQ(bothFace.Descent(), notoFace.Descent());
@@ -801,7 +796,7 @@ TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHa
   ASSERT_TRUE(turnedFace.Missing(seen));
   ASSERT_TRUE(courierFace.Missing(want));
   EXPECT_EQ(Seen(seen), Seen(want));
-  // The face draws each character as the first file that has it draws it.
+  // Each character comes from the first file that has it.
   for (const std::uint32_t codePoint : {0x41U, 0x56U, 0x3A4U, 0x3B1U, 0x3BFU}) {
     ASSERT_TRUE(bothFace.Find(codePoint, seen)) << codePoint;
     ASSERT_TRUE(notoFace.Find(codePoint, want)) << codePoint;
@@ -822,8 +817,7 @@ TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHa
   ASSERT_TRUE(courierFace.Find(0x2215, want));
   EXPECT_EQ(Seen(slash), Seen(want));
   EXPECT_FALSE(bothFace.Find(0xE000, seen));
-  // The first file's kerning is the face's, and a lent glyph kerns with
-  // nothing.
+  // The kerning comes from the first file. A glyph from another file has none.
   Glyph tau;
   Glyph omicron;
   Glyph aloneTau;
@@ -840,7 +834,6 @@ TEST(FontBuild, DrawsWhatTheFallbacksFirstFileLacksFromTheFirstFileAfterItThatHa
     EXPECT_EQ(bothFace.Kern(other, slash), 0) << codePoint;
     EXPECT_EQ(bothFace.Kern(slash, other), 0) << codePoint;
   }
-  // A face of one file is unchanged.
   EXPECT_EQ(build({noto}).image, alone.image);
 }
 
@@ -855,7 +848,7 @@ TEST(FontBuild, ReportsWhichFileItCannotReadAsAFont) {
             std::string::npos)
       << built.error;
 
-  // A file that exists and is not a font: this test's own source file.
+  // This source file is not a font.
   const Preset notAFont = ReadPreset(std::string("sizes 16\nmono regular ") + __FILE__ + "\n", "");
   ASSERT_TRUE(notAFont.ok);
   const Built second = BuildImage(notAFont);
@@ -863,7 +856,7 @@ TEST(FontBuild, ReportsWhichFileItCannotReadAsAFont) {
   EXPECT_NE(second.error.find("FreeType cannot read it as a font (named on line 2)"), std::string::npos)
       << second.error;
 
-  // And a file that would lend glyphs to the fallback.
+  // The second file of the fallback.
   const Built lending =
       BuildImage(ReadPreset("sizes 16\nfallback regular CourierPrime-Regular.ttf\nfallback regular No-Such-Font.ttf\n",
                             BN_COURIER_PRIME_DIR));
@@ -873,9 +866,10 @@ TEST(FontBuild, ReportsWhichFileItCannotReadAsAFont) {
       << lending.error;
 }
 
-// ---- How many bytes an image's pictures would occupy ----
+// ---- The size of an image's bitmaps in each encoding ----
 
-// A glyph made from `ink`, one level per pixel, `width` pixels wide.
+// A glyph, and its bitmap. GlyphOf() packs `ink`, which has one level for each
+// pixel.
 struct Drawn {
   std::vector<std::uint8_t> packed;
   Glyph glyph;
@@ -889,8 +883,8 @@ Drawn GlyphOf(const std::vector<std::uint8_t>& ink, std::uint8_t width) {
   return drawn;
 }
 
-// The levels of the pixels that `runs` encode, decoded as font/sizes.h states
-// they are written.
+// Decodes `runs` from the format that font/sizes.h describes. Returns the level
+// of each pixel.
 std::vector<std::uint8_t> RunsUndone(const std::vector<std::uint8_t>& runs) {
   std::vector<std::uint8_t> ink;
   for (const std::uint8_t run : runs) {
@@ -899,8 +893,8 @@ std::vector<std::uint8_t> RunsUndone(const std::vector<std::uint8_t>& runs) {
   return ink;
 }
 
-// What zlib inflates `deflated` to, with room for `size` bytes. `deflated` is a
-// stream with nothing around it.
+// Returns the bytes that zlib inflates from `deflated`, a raw Deflate stream.
+// `size` is the expected number of bytes.
 std::vector<std::uint8_t> Inflated(const std::vector<std::uint8_t>& deflated, std::size_t size) {
   std::vector<std::uint8_t> out(size + 1);
   z_stream stream{};
@@ -917,19 +911,16 @@ std::vector<std::uint8_t> Inflated(const std::vector<std::uint8_t>& deflated, st
 }
 
 TEST(FontSizes, WritesAPictureAsRunsOfPixelsOfOneLevel) {
-  // Eighty pixels of full ink: a run of 64, the longest a run can be, and one
-  // of 16.
+  // A run has at most 64 pixels.
   const Drawn block = GlyphOf(std::vector<std::uint8_t>(80, 3), 8);
   EXPECT_EQ(bn::font_tool::RunLength(block.glyph), (std::vector<std::uint8_t>{0xFF, 0xCF}));
-  // Runs continue from one row to the next, and a single pixel is a run.
+  // A run can continue on the next row, or have only one pixel.
   const std::vector<std::uint8_t> ink = {0, 0, 0, 1, 1, 0, 3, 3, 3, 3, 3, 2};
   const Drawn mixed = GlyphOf(ink, 4);
   EXPECT_EQ(bn::font_tool::RunLength(mixed.glyph), (std::vector<std::uint8_t>{0x02, 0x41, 0x00, 0xC4, 0x80}));
-  // A picture of no pixels has no runs.
   EXPECT_TRUE(bn::font_tool::RunLength(Glyph{}).empty());
 
-  // Whatever the picture, its runs decode to its pixels. The test makes up
-  // pictures of every shape, with runs of every length among them.
+  // Generate random bitmaps of many shapes, with runs of many lengths.
   std::uint32_t state = 12345;
   for (int trial = 0; trial < 300; ++trial) {
     const auto next = [&] {
@@ -946,7 +937,8 @@ TEST(FontSizes, WritesAPictureAsRunsOfPixelsOfOneLevel) {
     const Drawn drawn = GlyphOf(made, width);
     const std::vector<std::uint8_t> runs = bn::font_tool::RunLength(drawn.glyph);
     ASSERT_EQ(RunsUndone(runs), made) << trial;
-    // And no two adjacent runs could have been written as one.
+    // Adjacent runs have different levels, unless the first has the maximum
+    // length.
     for (std::size_t i = 1; i < runs.size(); ++i) {
       ASSERT_TRUE((runs[i] >> 6U) != (runs[i - 1] >> 6U) || (runs[i - 1] & 0x3FU) == 63) << trial;
     }
@@ -962,14 +954,14 @@ TEST(FontSizes, CompressesBytesSoThatZlibRestoresThem) {
   const std::vector<std::uint8_t> deflated = bn::font_tool::Deflated(bytes);
   EXPECT_LT(deflated.size(), bytes.size() / 4);
   EXPECT_EQ(Inflated(deflated, bytes.size()), bytes);
-  // A byte, and none.
+  // One byte, and none.
   EXPECT_EQ(Inflated(bn::font_tool::Deflated(std::vector<std::uint8_t>{0x5A}), 1), (std::vector<std::uint8_t>{0x5A}));
   EXPECT_TRUE(Inflated(bn::font_tool::Deflated({}), 0).empty());
 }
 
 TEST(FontSizes, TotalsTheBytesEachEncodingOfThePicturesTakes) {
-  // Two sizes. At 20, a face of 300 glyphs, each twelve by twelve and all alike
-  // except for one pixel, and a face of two glyphs; at 30, a face of 40 glyphs.
+  // At size 20, one face has 300 glyphs that differ in only one pixel, and
+  // another has two glyphs. At size 30, a face has 40 glyphs.
   bn::test::ImageFace many = bn::test::EmptyFace(0, 0, 20);
   for (std::uint32_t i = 0; i < 300; ++i) {
     bn::test::ImageGlyph glyph = bn::test::Block(40, 12, 12, 3);
@@ -989,8 +981,7 @@ TEST(FontSizes, TotalsTheBytesEachEncodingOfThePicturesTakes) {
   ASSERT_TRUE(sizes.ok) << sizes.error;
   EXPECT_EQ(sizes.imageBytes, image.size());
 
-  // MeasureImage adds up the faces of each size together, in order of size, and
-  // counts glyph 0 of each face, eight by twelve, with the rest.
+  // Each size includes the missing glyph of each face, which is 8 by 12 pixels.
   ASSERT_EQ(sizes.sizes.size(), 2U);
   EXPECT_EQ(sizes.sizes[0].size, 20);
   EXPECT_EQ(sizes.sizes[0].faces, 2U);
@@ -1004,7 +995,7 @@ TEST(FontSizes, TotalsTheBytesEachEncodingOfThePicturesTakes) {
   EXPECT_EQ(sizes.all.pictures.asTheyAre, sizes.sizes[0].pictures.asTheyAre + sizes.sizes[1].pictures.asTheyAre);
   EXPECT_EQ(sizes.tableBytes, image.size() - sizes.all.pictures.asTheyAre);
 
-  // Each way's total adds up what its own function produces for each glyph.
+  // Each total is the sum for every glyph.
   bn::draw::FontImage fonts;
   ASSERT_EQ(fonts.Open(image), bn::draw::FontStatus::kOk);
   std::size_t runs = 0;
@@ -1026,25 +1017,24 @@ TEST(FontSizes, TotalsTheBytesEachEncodingOfThePicturesTakes) {
   EXPECT_EQ(all.deflate, deflated);
   EXPECT_EQ(all.best, best);
   EXPECT_EQ(all.bestAsTheyAre + all.bestRunLength + all.bestDeflate, 345U);
-  // Blocks of one level are a few runs each: the best way for them.
+  // Blocks of one level need only a few runs.
   EXPECT_GT(all.bestRunLength, 300U);
   EXPECT_LT(all.runLength, all.asTheyAre / 4);
   EXPECT_LE(all.best, all.runLength);
 
-  // Glyphs alike compress far better together than apart, and the more
-  // together the better.
+  // Similar glyphs compress better in a group, and better still in a larger
+  // one.
   const bn::font_tool::PictureSizes& alike = sizes.sizes[0].pictures;
   EXPECT_LT(alike.groupsOf16, alike.deflate / 2);
   EXPECT_LT(alike.groupsOf64, alike.groupsOf16);
   EXPECT_LT(alike.groupsOf256, alike.groupsOf64);
   EXPECT_LT(alike.wholeFaces, alike.groupsOf256);
-  // A face of fewer glyphs than a group is one group, whatever the group.
+  // A face with fewer glyphs than a group is one group.
   const bn::font_tool::PictureSizes& larger = sizes.sizes[1].pictures;
   EXPECT_EQ(larger.groupsOf64, larger.wholeFaces);
   EXPECT_EQ(larger.groupsOf256, larger.wholeFaces);
   EXPECT_GT(larger.groupsOf16, larger.wholeFaces);
 
-  // MeasureImage rejects bytes that are not an image.
   const bn::font_tool::ImageSizes none = bn::font_tool::MeasureImage(std::span(image).first(image.size() - 1));
   EXPECT_FALSE(none.ok);
   EXPECT_EQ(none.error, "bad image");
@@ -1058,11 +1048,11 @@ TEST(FontSizes, MeasuresTheImageOfARealFont) {
   ASSERT_EQ(sizes.sizes.size(), 2U);
   EXPECT_EQ(sizes.sizes[0].size, 18);
   EXPECT_EQ(sizes.sizes[1].size, 30);
-  // What the builder reported for each face.
+  // The builder reported the same sizes.
   EXPECT_EQ(sizes.sizes[0].pictures.asTheyAre, built.faces[0].pictureBytes + built.faces[2].pictureBytes);
   EXPECT_EQ(sizes.sizes[1].pictures.asTheyAre, built.faces[1].pictureBytes + built.faces[3].pictureBytes);
   EXPECT_EQ(sizes.all.glyphs, 4U * 96U);
-  // Letters drawn in grays compress, and better together.
+  // Real letters also compress, and better in groups.
   const bn::font_tool::PictureSizes& all = sizes.all.pictures;
   EXPECT_LT(all.best, all.asTheyAre);
   EXPECT_LT(all.groupsOf16, all.best);
@@ -1080,8 +1070,8 @@ TEST(FontPreset, ReadsTheOutlinesAPresetRequests) {
       ReadPreset("sizes 20\nserif regular a.ttf\noutlines U+0041-U+0043 U+00C9\noutlines U+0058  # And an X.\n", "/p");
   ASSERT_TRUE(some.ok) << some.error;
   EXPECT_EQ(some.outlines, (std::vector<CodePoints>{{0x41, 0x43}, {0xC9, 0xC9}, {0x58, 0x58}}));
-  // `capitals` names the capitals that a paragraph may begin with, and a preset
-  // may name other characters beside it.
+  // `capitals` is a keyword for the default outlines. Other characters can
+  // follow it.
   const Preset capitals = ReadPreset("sizes 20\nserif regular a.ttf\noutlines capitals U+1E9E\n", "/p");
   ASSERT_TRUE(capitals.ok) << capitals.error;
   ASSERT_EQ(capitals.outlines.size(), bn::font_tool::DefaultOutlines().size() + 1);
@@ -1098,8 +1088,7 @@ TEST(FontPreset, ReadsTheRepositorysPresetForSmallCapitalsAsARequestForThemAlone
   std::ifstream file(std::string(BN_FONT_PRESETS_DIR) + "/small-capitals.preset");
   ASSERT_TRUE(file.good());
   const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-  // The test reads it after a preset of sizes and a face, as the build reads it
-  // with other presets: it adds nothing else.
+  // This preset has no sizes or faces, so add them as the build does.
   const Preset preset = ReadPreset("sizes 20\nserif regular a.ttf\n" + text, BN_FONT_PRESETS_DIR);
   ASSERT_TRUE(preset.ok) << preset.error;
   EXPECT_TRUE(preset.smallCapitals);
@@ -1147,8 +1136,8 @@ TEST(FontPreset, ReadsWhetherAPresetRequestsOldstyleFigures) {
 }
 
 TEST(FontBuild, DrawsNoSmallCapitalsOrOldstyleFiguresOfAFontWithoutThemNorOfAMonospaceFace) {
-  // Courier Prime has neither, as a serif or as the monospace face that it is,
-  // so the image is the same as one built without requesting them.
+  // Courier Prime has no small capitals or old-style figures, so requesting
+  // them does not change the image.
   const std::string faces =
       "sizes 16\ncharacters U+0020-U+007E\nserif regular CourierPrime-Regular.ttf\n"
       "mono regular  CourierPrime-Regular.ttf\n";
@@ -1162,8 +1151,8 @@ TEST(FontBuild, DrawsNoSmallCapitalsOrOldstyleFiguresOfAFontWithoutThemNorOfAMon
     EXPECT_EQ(face.oldstyleFigures, 0U);
   }
 
-  // Noto Sans has both. As the sans it draws them, and as the monospace face
-  // it draws neither.
+  // Noto Sans has both. The builder draws them for the sans role, but not for
+  // the monospace role.
   const std::string noto = std::string(BN_TEST_NOTO_DIR) + "/NotoSans-Regular.ttf";
   const Built mono = BuildImage(ReadPreset("sizes 16\ncharacters U+0020-U+007E\nsans regular " + noto +
                                                "\nmono regular " + noto + "\nsmall-capitals\noldstyle-figures\n",
@@ -1189,22 +1178,22 @@ TEST(FontPreset, ExpandsTheCapitalsKeywordToTheLatinGreekAndCyrillicCapitalsWith
       EXPECT_TRUE(all.insert(codePoint).second) << "U+" << std::hex << codePoint << " appears twice";
     }
   }
-  // 434 capitals, the 14 marks that may stand before one, and ten digits.
+  // 434 capitals, 14 marks that can come before a capital, and 10 digits.
   EXPECT_EQ(all.size(), 458U);
   for (const std::uint32_t has :
        {0x41U, 0x5AU, 0xC9U, 0xDEU, 0x152U, 0x218U, 0x391U,  0x3A9U,  0x410U,  0x42FU, 0x52EU,
         0x22U, 0x27U, 0xA1U, 0xABU, 0xBBU,  0xBFU,  0x2018U, 0x201EU, 0x203AU, 0x30U,  0x39U}) {
     EXPECT_TRUE(all.contains(has)) << std::hex << has;
   }
-  // No lowercase letter, no sign among the letters, and nothing from the blocks
-  // that are left for a preset to name.
+  // Lowercase letters, the multiplication sign, and blocks that a preset must
+  // name itself.
   for (const std::uint32_t hasNot : {0x61U, 0xD7U, 0xDFU, 0x153U, 0x3B1U, 0x430U, 0x1E00U, 0x1F08U, 0x201BU, 0x20U}) {
     EXPECT_FALSE(all.contains(hasNot)) << std::hex << hasNot;
   }
 }
 
-// Courier Prime as a serif in two styles and as the monospace face, at one
-// size, with `rest` after them.
+// Returns a preset with Courier Prime as a serif in two styles and as the
+// monospace role, followed by `rest`.
 Preset SerifPreset(const std::string& rest) {
   const Preset preset = ReadPreset(
       "sizes 16\ncharacters U+0041-U+0044\n"
@@ -1223,7 +1212,7 @@ TEST(FontBuild, KeepsTheOutlinesAPresetRequestsForEveryFaceButAMonospaceOne) {
   ASSERT_EQ(built.outlines.size(), 2U);
   for (const bn::font_tool::BuiltOutlines& outlines : built.outlines) {
     EXPECT_EQ(outlines.role, FaceRole::kSerif);
-    // The font's own measures, in its units.
+    // These are in the font's units.
     EXPECT_EQ(outlines.units, 2048);
     EXPECT_EQ(outlines.ascent, 1600);
     EXPECT_EQ(outlines.descent, 700);
@@ -1250,9 +1239,9 @@ TEST(FontBuild, KeepsTheOutlinesAPresetRequestsForEveryFaceButAMonospaceOne) {
   EXPECT_EQ(face.Units(), 2048);
   EXPECT_EQ(face.CapHeight(), built.outlines[0].capHeight);
   EXPECT_EQ(face.Glyphs(), 4U);
-  // A capital's outline stands on the baseline and is about as high as the
-  // face's capital height. Every glyph of a monospace font has the same
-  // advance, and a space has no outline.
+  // The outline of a capital begins at the baseline, and is about as tall as
+  // the capital height. All glyphs have the same advance, because the font is
+  // monospace.
   bn::draw::OutlineGlyph space;
   ASSERT_TRUE(face.Find(' ', space));
   EXPECT_TRUE(space.outline.empty());
@@ -1273,8 +1262,8 @@ TEST(FontBuild, KeepsTheOutlinesAPresetRequestsForEveryFaceButAMonospaceOne) {
   EXPECT_FALSE(face.Find('D', none));
   EXPECT_FALSE(face.Find(0xE000, none));
 
-  // And LetterPainter fills it into a letter of that height at a given size: at
-  // 100 pixels to the em, 58 pixels, with the bold heavier than the regular.
+  // At 100 pixels per em, LetterPainter must draw a B about 58 pixels tall,
+  // with more ink in the bold.
   const auto inkOf = [&fonts, &space](std::uint8_t style) {
     const bn::draw::OutlineFace of = fonts.FindOutlines(FaceRole::kSerif, style);
     bn::draw::OutlineGlyph glyph;
@@ -1288,7 +1277,9 @@ TEST(FontBuild, KeepsTheOutlinesAPresetRequestsForEveryFaceButAMonospaceOne) {
     }
     EXPECT_EQ(painter.Status(), bn::draw::LetterStatus::kOk);
     EXPECT_NEAR(painter.Measures().height, 58, 3);
-    EXPECT_EQ(painter.Measures().advance, ((space.advance * 400) + 1024) / 2048);  // To the nearest quarter.
+    EXPECT_EQ(painter.Measures().advance, ((space.advance * 400) + 1024) / 2048);  // Rounded to the nearest quarter of
+                                                                                   // a
+                                                                                   // pixel.
     std::uint32_t ink = 0;
     for (std::size_t i = 0; i < std::size_t{painter.Measures().width} * painter.Measures().height; ++i) {
       ink += (std::uint32_t{picture[i / 4]} >> (6U - ((i % 4) * 2))) & 3U;
@@ -1307,8 +1298,8 @@ TEST(FontBuild, BuildsAnImageWithNoOutlinesUnlessThePresetRequestsThem) {
   FontImage fonts;
   ASSERT_EQ(fonts.Open(without.image), FontStatus::kOk);
   EXPECT_EQ(fonts.OutlineFaces(), 0U);
-  // Its faces match those of an image with outlines: the same pictures, each
-  // placed further on by the length of the outlines' records.
+  // Outlines do not change the bitmaps. Each bitmap only moves by the length of
+  // the two outline records.
   const Built with = BuildImage(SerifPreset("outlines capitals\n"));
   ASSERT_TRUE(with.ok) << with.error;
   ASSERT_EQ(with.outlines.size(), 2U);
@@ -1322,17 +1313,16 @@ TEST(FontBuild, BuildsAnImageWithNoOutlinesUnlessThePresetRequestsThem) {
   EXPECT_EQ(after.pictureAt, before.pictureAt + (2 * 36));
   EXPECT_EQ(std::vector<std::uint8_t>(after.picture.begin(), after.picture.end()),
             std::vector<std::uint8_t>(before.picture.begin(), before.picture.end()));
-  // Courier Prime has the capitals of Latin and little else: of the 458
-  // requested, most of the Greek and Cyrillic are lacking.
+  // Courier Prime lacks most of the Greek and Cyrillic capitals.
   EXPECT_EQ(with.outlines[0].glyphs + with.outlines[0].lacking, 458U);
   EXPECT_GT(with.outlines[0].glyphs, 100U);
   EXPECT_GT(with.outlines[0].lacking, 100U);
 }
 
-// ---- Stems lined up with the pixels ----
+// ---- Aligned stems ----
 
-// The runs of ink along the row of a glyph's picture that is `up` pixels above
-// the baseline, each written as its pixels' levels: "332" for two pixels of
+// Returns the runs of ink in the row that is `up` pixels above the baseline.
+// Each run is a string of its pixels' levels, such as "332" for two pixels of
 // full ink and one of dark gray.
 std::vector<std::string> RunsAcross(const Glyph& glyph, int up) {
   std::vector<std::string> runs;
@@ -1364,11 +1354,10 @@ Preset NotoSansPreset(const std::string& rest) {
 }
 
 TEST(FontBuild, DrawsEveryStemOfAnUprightFaceAlikeInEveryLetter) {
-  // Noto Sans's lowercase stems all have the same width, and a row across these
-  // letters halfway up the x-height meets their stems and nothing else. Each
-  // stem is drawn as the same columns of ink in every one of these letters, at
-  // every size of the ladder. Drawn where their outlines put them, the stems of
-  // these letters take two to four forms at each size.
+  // The lowercase stems of Noto Sans all have the same width. In these letters,
+  // a row halfway up the x-height crosses only stems. Every stem must have the
+  // same columns of ink. Without alignment, they would have two to four
+  // different forms at each size.
   const Built built = BuildImage(NotoSansPreset("sizes 22 26 30 34 38\ncharacters U+0061-U+007A\n"));
   ASSERT_TRUE(built.ok) << built.error;
   FontImage fonts;
@@ -1376,7 +1365,7 @@ TEST(FontBuild, DrawsEveryStemOfAnUprightFaceAlikeInEveryLetter) {
   ASSERT_EQ(fonts.Faces(), 5U);
   for (std::size_t i = 0; i < fonts.Faces(); ++i) {
     const Face face = fonts.FaceAt(i);
-    // Each way a stem is drawn, and the letters in which it is drawn that way.
+    // The letters for each form of a stem.
     std::map<std::string, std::string> stems;
     for (const char letter : std::string_view("hilmnru")) {
       Glyph glyph;
@@ -1390,16 +1379,16 @@ TEST(FontBuild, DrawsEveryStemOfAnUprightFaceAlikeInEveryLetter) {
       said.append(" ").append(run).append(" in ").append(letters).append(";");
     }
     EXPECT_EQ(stems.size(), 1U) << face.Size() << " px:" << said;
-    // Among them are b, d, h, i, k, l, m, n, p, q, r and u, which have straight
-    // stems, and not o, which is round.
+    // The letters with a straight stem include b, d, h, i, k, l, m, n, p, q, r,
+    // and u, but not the round o.
     EXPECT_GE(built.faces[i].stemsLinedUp, 12U);
     EXPECT_LT(built.faces[i].stemsLinedUp, 26U);
   }
 }
 
 TEST(FontBuild, RecordsHowFarItMovedAGlyphsSidesExceptInAFontOfOneWidth) {
-  // In Noto Sans at 30 pixels, the n's stems are moved, and so its sides;
-  // an o has no stems, and its sides are where its outline puts them.
+  // The stems of the n move, and its sides move with them. The o has no stems,
+  // so its sides do not move.
   const Built noto = BuildImage(NotoSansPreset("sizes 30\ncharacters U+0061-U+007A\n"));
   ASSERT_TRUE(noto.ok) << noto.error;
   FontImage fonts;
@@ -1409,8 +1398,8 @@ TEST(FontBuild, RecordsHowFarItMovedAGlyphsSidesExceptInAFontOfOneWidth) {
     Glyph glyph;
     ASSERT_TRUE(fonts.FaceAt(0).Find(letter, glyph)) << letter;
     moved += glyph.leftMoved != 0 || glyph.rightMoved != 0 ? 1 : 0;
-    // A stem moves at most a pixel, plus a pixel if the builder shifts the
-    // whole glyph back.
+    // A stem moves less than a pixel, and the builder may also shift the whole
+    // glyph by a pixel.
     EXPECT_LT(std::abs(glyph.leftMoved), 128) << letter;
     EXPECT_LT(std::abs(glyph.rightMoved), 128) << letter;
   }
@@ -1420,8 +1409,8 @@ TEST(FontBuild, RecordsHowFarItMovedAGlyphsSidesExceptInAFontOfOneWidth) {
   EXPECT_EQ(o.leftMoved, 0);
   EXPECT_EQ(o.rightMoved, 0);
 
-  // Courier Prime's letters all have one width, and keep it: the builder lines
-  // up their stems, and the glyphs record no move of their sides.
+  // In a monospace font, the builder aligns the stems but records no moves of
+  // the sides, so that every advance stays the same.
   const Built courier = BuildImage(CourierPreset("sizes 20 30\ncharacters U+0061-U+007A\n"));
   ASSERT_TRUE(courier.ok) << courier.error;
   ASSERT_EQ(fonts.Open(courier.image), FontStatus::kOk);

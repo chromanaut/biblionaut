@@ -1,6 +1,7 @@
-// Standalone check. Only the explicit visual variant starts the board
-// and panel. The optional stress run reads the installed script slots.
-// No variant mounts the card or writes the font partition.
+// The multilingual shaping check (docs/fonts.md), a separate firmware. Only a
+// build with BN_SHAPING_PANEL starts the board and the panel. A build with
+// BN_SHAPING_STRESS reads the script fonts in the font partition. No build
+// mounts the card or writes to the partition.
 #include <esp_rom_sys.h>
 #include <esp_timer.h>
 #include <freertos/FreeRTOS.h>
@@ -106,8 +107,9 @@ bool Run(const font::ShapeSample& sample, Workspace& w, std::span<std::uint8_t> 
 }
 
 #ifdef BN_SHAPING_PANEL
-// The X4 and T5 both read clockwise. Rotate narrow strips on demand,
-// borrowing the finished worker's heap as the display buffer.
+// The page that the panel shows. People hold the X4 and the T5 turned
+// clockwise, so Strip() rotates the page, one narrow strip at a time. Strip()
+// uses the workspace's region as its buffer, because shaping has finished.
 class SamplePage final : public bn::core::PanelPicture {
  public:
   SamplePage(Workspace& w, bn::core::DisplaySize size) : w_(w), size_(size) {}
@@ -140,7 +142,7 @@ class SamplePage final : public bn::core::PanelPicture {
     const unsigned row = y / height;
     const unsigned local = y % height;
     if (row && local == 0 && x > 32 && x + 32 < size_.height) return 2;
-    // Center the 30 px line and a 2x inspection copy around their ink.
+    // Center the 30 px line and a copy at twice the size.
     const unsigned top = (height - 192U) / 2;
     if (local < top || local >= top + 192U) return 3;
     const bool zoom = local >= top + 64;
@@ -164,7 +166,7 @@ class SamplePage final : public bn::core::PanelPicture {
 };
 
 void FinishRefresh(bn::core::Display& display) {
-  // A failed controller can remain busy until it is started again.
+  // A failed controller can stay busy until its next start.
   while (display.Busy() && !display.Failed()) {
     display.Tick(bn::hw::SystemClock().NowUs() + 8000);
     vTaskDelay(1);
@@ -203,8 +205,8 @@ bool Present(Workspace& w, std::span<const font::ShapeSample, 4> samples) {
 #endif
 
 #ifdef BN_SHAPING_STRESS
-// Use only the installed script slots. The storage object is never started,
-// no book is opened, and this writer cannot change the partition.
+// Gives BookFonts only the installed script fonts. Replace() always fails, so
+// the run cannot change the partition. The run never starts the card.
 class Probe final : public bn::fonts::BookFonts::Worker, public bn::fonts::FontSources::Flash {
  public:
   explicit Probe(Workspace& workspace) : workspace_(workspace) {}
@@ -337,8 +339,8 @@ bool Stress(Workspace& workspace) {
       return false;
     }
   }
-  // Let the punctuation fit but refuse the rest of the word. Neither
-  // stale handles nor a partial allocation may survive the retry.
+  // Offer enough memory for the period but not for the whole word. The failed
+  // attempt must leave no handles and no allocated bytes.
   bn::draw::PageInk loan;
   fonts->UsePageInk(loan);
   loan.Offer(std::span(pictures).last(160));

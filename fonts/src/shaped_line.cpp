@@ -20,8 +20,9 @@
 #include "core/utf8.h"
 
 namespace {
-// Both libraries use C hooks without a context argument. Never give a
-// borrowed heap to an interned language or another process-lifetime object.
+// The heap of the current call. The allocation hooks of both libraries have no
+// context argument. An object that a library keeps between calls must not use
+// this heap (Initialize()).
 bn::fonts::ShapeMemory active{};
 bool exhausted = false;
 
@@ -63,10 +64,13 @@ auto Hold(T* p) {
   return std::unique_ptr<T, decltype(Release)>(p, Release);
 }
 
-// HarfBuzz lazily allocates its Unicode and OpenType function tables.
-// Initialize them once outside the worker heap, which is reused immediately
-// after shaping. HB_TINY has no exit handlers. Never intern a language
-// from book content here, since the language table would grow for life.
+// Makes HarfBuzz allocate its Unicode and OpenType function tables, which it
+// keeps, from static storage. Otherwise it would allocate them during the first
+// call, from a heap that the caller then reuses.
+//
+// Never pass a language from a book to HarfBuzz. It keeps every language that
+// it has seen for the life of the process, and would allocate the record from
+// the heap of the current call.
 bool Initialize() {
   alignas(16) static std::array<std::uint8_t, kShapingTables> storage{};
   core::RegionHeap heap(storage);
@@ -152,8 +156,8 @@ ShapedLine Prepare(std::span<const std::uint8_t> file, unsigned pixels, std::str
   for (std::size_t i = 0; i < SBLineGetRunCount(line.get()); ++i) {
     const auto& run = runs[i];
     const bool rtl = (run.level & 1U) != 0;
-    // Bidi runs arrive in visual order. Script runs arrive in logical
-    // order. Intersect in the direction of this run, preserving context.
+    // SheenBidi lists the direction runs in visual order, and the script runs
+    // in the order of the text. Reverse the script runs in a right-to-left run.
     for (std::size_t j = 0; j < count; ++j) {
       const auto& script = scripts[rtl ? count - 1 - j : j];
       const auto first = std::max(script.offset, run.offset);

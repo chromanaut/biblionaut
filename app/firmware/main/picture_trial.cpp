@@ -34,8 +34,8 @@ static_assert(reader::kBooksFolder == "/.bn-sizes/books" && reader::kReaderFolde
 constexpr std::size_t kBackAfter = 2;
 constexpr std::size_t kLastPage = 4;
 constexpr std::size_t kSavedChapter = 0;
-// On resume, turn back to the first page that needs two more sizes,
-// then forward again to leave the saved passage in place.
+// A resumed run shows the saved page, turns back, and turns forward again, so
+// that the saved place stays the same.
 constexpr std::size_t kResumePages = 3;
 constexpr std::string_view kName = "reader.epub";
 // NOLINTBEGIN(portability-no-assembler): labels of the embedded EPUB.
@@ -52,8 +52,8 @@ bool Remove(core::Storage& card, std::string_view path) noexcept {
   return status == StorageStatus::kOk || status == StorageStatus::kNotFound;
 }
 
-// Only the disposable trial folder uses this setting. A resume must
-// pick up the previous tour's size and book without rewriting either.
+// Writes the settings of a new run to the trial's folder. For a resume, checks
+// instead that the saved settings have the command's size, family, and book.
 bool PrepareSize(core::Storage& card) noexcept {
   const reader::BodySize requested{GlyphTrialSize(), hw::PanelDensity()};
   reader::SettingsFile file(card);
@@ -78,8 +78,11 @@ bool PrepareSize(core::Storage& card) noexcept {
   return file.Write(reader::kSettingsPath, settings) == core::SlotStatus::kOk;
 }
 
-// The desktop menu test records the same six pages, then reopens the last.
-// Equal consecutive sizes indicate a page turn rather than a menu change.
+// The body size of each of the six pages that the menu script shows. If two
+// consecutive sizes are equal, the script turns the page instead of changing
+// the size. The desktop test
+// FontReader.ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize uses the
+// same sizes but does not change the family.
 constexpr std::array<std::uint16_t, 6> kBodies = {30, 29, 31, 30, 30, 31};
 
 bool StartBook(core::Storage& card) noexcept {
@@ -114,8 +117,10 @@ void Press(const reader::App& app, reader::ScreenSwitcher& switcher, core::Butto
   switcher.OnInput({.timeUs = now, .button = button, .kind = core::InputEventKind::kRelease});
 }
 
-// Drive one idle screen at a time. Send adjacent steps together to exercise
-// the same coalescing as a reader pressing twice during a refresh.
+// Presses the button that the menu script needs on this screen. Returns false
+// if the screen is not one that the script expects. MenuStep() sends a change
+// of two sizes as two presses at once, like a reader who presses twice during a
+// refresh.
 bool MenuStep(reader::App& app, reader::ScreenSwitcher& switcher) noexcept {
   const auto& book = switcher.Book();
   if (book.Shown() == 0 || book.Shown() >= kBodies.size() || GlyphTrialResumes()) {
@@ -135,8 +140,8 @@ bool MenuStep(reader::App& app, reader::ScreenSwitcher& switcher) noexcept {
     Press(app, switcher, leaving ? core::Button::kBack : core::Button::kConfirm);
     return true;
   }
-  // Switch the real typeface control on the first preview. A failed
-  // switch must stop the script instead of repeatedly sending Right.
+  // Change the family once, on the first preview. If that fails, stop instead
+  // of pressing Right again.
   if (UsesSizeMenu() && book.Role() != draw::FaceRole::kSans) {
     static bool asked = false;
     if (asked || book.Shown() != 1 || book.ShownMenuMark() != 0 || book.ShownMenuText(0).label != "Typeface") {
@@ -212,7 +217,7 @@ bool PictureTrialFinished(reader::App& app, reader::ScreenSwitcher& switcher) no
     app.Stream().SendText("picture trial: wrong menu or preview");
     return true;
   }
-  // Each press must show another page. Stop if the book ends too early.
+  // Stop if a press did not show another page.
   static std::size_t shown = 0;
   if (!book.HasPage() || book.BookName() != kName || book.Shown() == shown) {
     app.Stream().SendText("picture trial: missing page");
@@ -256,8 +261,8 @@ bool PictureTrialFinished(reader::App& app, reader::ScreenSwitcher& switcher) no
   line.Text(" body ").Number(book.Size());
   app.Stream().SendText(line.View());
 
-  // The idle viewer has finished its delayed progress write. The next
-  // boot must open directly on this same line.
+  // The viewer has saved its place before it becomes idle. A resumed run must
+  // open at the same line.
   const bool resumed = GlyphTrialResumes() && book.Shown() == 1;
   auto last = GlyphTrialResumes() ? kResumePages : kLastPage;
   if (UsesSizeMenu()) {

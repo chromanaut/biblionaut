@@ -84,8 +84,9 @@ using test::BookRuns;
 using test::viewer::Fixture;
 using Placed = ui::GlyphPanel::Placed;
 
-// The device opens the font in a separate task. On the host keep it
-// open and borrow the reader's workspace just for paragraph preparation.
+// Supplies measured paragraphs and glyphs to the viewer. On a device, a
+// separate task opens the font. Here, the font stays open, and only the
+// preparation of a paragraph borrows the viewer's workspace.
 class Source final : public layout::ParagraphSource, public ui::GlyphPanel::GlyphSource {
  public:
   Source(FT_Face face, const draw::FacePlan& plan, SizeMetrics& pictures, draw::GlyphStore& store)
@@ -125,8 +126,10 @@ class Source final : public layout::ParagraphSource, public ui::GlyphPanel::Glyp
     return &measure;
   }
 
-  // Replace printable ASCII as the device does. Other pictures, including
-  // ligatures, stay in the image. Keep the new bytes through both passes.
+  // Replaces the bitmaps of printable ASCII characters, as the device does, and
+  // checks that they equal the image's. Other bitmaps, including those of
+  // ligatures, stay in the image. The new bytes must last through both passes
+  // of the page.
   void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept override {
     const auto face = fonts.FaceAt(0);
     buffers_.clear();
@@ -205,8 +208,9 @@ std::vector<std::uint8_t> ReadBytes(const std::string& path) {
   return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
-// This viewer has one measured face. Keep the selection fixed until the
-// viewer stops, so a local index names the same glyph throughout the page.
+// Supplies every glyph of a viewer that has one measured face. The face's
+// glyphs do not change while the viewer runs, so a glyph's index can be its
+// handle.
 class RuntimeSource final : public ui::GlyphPanel::GlyphSource {
  public:
   RuntimeSource(SizeMetrics& metrics, draw::GlyphStore& store) : metrics_(metrics), store_(store) {}
@@ -237,7 +241,7 @@ class RuntimeSource final : public ui::GlyphPanel::GlyphSource {
         ++hits;
       }
       ASSERT_EQ(picture.picture.size(), draw::PictureBytes(placed.width, placed.height));
-      // PictureFor can return scratch space shared by all misses.
+      // PictureFor() can return its only scratch bitmap, so copy the bytes.
       pageBytes_ += picture.picture.size();
       peakBytes = std::max(peakBytes, pageBytes_);
       bytes.assign(picture.picture.begin(), picture.picture.end());
@@ -322,7 +326,8 @@ TEST(FontReader, SharesTheRuntimeGlyphKeysWithTheDeviceWorker) {
   EXPECT_FALSE(sample.Select(plan, bn::trials::kRuntimeSample));
   bn::fonts::RuntimeFace runtime;
   bn::fonts::RuntimeFace::Work work;
-  // A valid seed for the wrong size must leave the slot reusable.
+  // This seed is valid, but for another size. After the failure, the face must
+  // still be usable.
   const auto bodySeed = ReadBytes(BN_TEST_BODY_SEED);
   ASSERT_GT(bodySeed.size(), 4U);
   EXPECT_FALSE(runtime.Seed(sample, bn::trials::kRuntimeSize, bodySeed));
@@ -337,8 +342,8 @@ TEST(FontReader, SharesTheRuntimeGlyphKeysWithTheDeviceWorker) {
   ASSERT_EQ(host.PrepareParagraph(bn::trials::kRuntimeSize, bn::trials::kRuntimeSample, bn::fonts::kSelectionLimit),
             SizeMetrics::Preparation::kReady);
   ASSERT_TRUE(std::ranges::equal(runtime.Tables(), std::span(tables).first(runtime.Tables().size())));
-  // Compare every byte of the embedded tables, including metrics for
-  // sample glyphs the illustrated book never draws.
+  // Compare the whole seed with new tables, including the glyphs that the
+  // sample book never uses.
   bn::fonts::RuntimeFace body;
   std::array<std::uint8_t, ReaderMeasure::kTableBytes> bodyTables{};
   ASSERT_TRUE(body.Measure(face, sample, work, bodyTables, ReaderMeasure::kSize));
@@ -378,8 +383,8 @@ TEST(FontReader, SharesTheRuntimeGlyphKeysWithTheDeviceWorker) {
 }
 
 TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
-  // One bounded alphabet for the whole book. No chapter scan or reference
-  // pixels are needed to prepare the reader's layout image.
+  // One selection of glyphs is enough for the whole book, so the viewer can lay
+  // out pages without a scan of the chapter or the installed bitmaps.
   const auto book = ReadBytes(BN_TEST_RUNTIME_BOOK);
   ASSERT_FALSE(book.empty());
   const auto bytes = ReadBytes(std::string(BN_TEST_NOTO_DIR) + "/NotoSerif-Regular.ttf");
@@ -440,8 +445,8 @@ TEST(FontReader, ReadsAt31PixelsWithoutInstalledGlyphs) {
     return glyph.kind == Placed::Kind::kStored && glyph.picture == ligature.index;
   }));
 
-  // Use the same placement checksum as the X4 trace. It includes the
-  // handle, so the device must use this selection and local numbering.
+  // The trace of an X4 has the same checksum of the placements. It includes the
+  // handles, so the device must select the same glyphs in the same order.
   const auto record = [&](const char* name) {
     const auto page = trial.viewer->Glyphs();
     std::uint32_t sum = 0;
@@ -568,7 +573,7 @@ TEST(FontReader, ChecksMeasurementIdentityWrapAndIncompleteSnapshots) {
     EXPECT_EQ(cache.Count(), 0U);
     EXPECT_FALSE(cache.Find(7, 1, 31, value));
   }
-  // A row must name a populated file slot even if the CRC is valid.
+  // The row refers to an empty file slot, although the checksum is correct.
   auto badSlot = valid;
   badSlot[9] = 0;
   const auto data = std::span<const std::uint8_t>(badSlot);
@@ -610,7 +615,7 @@ TEST(FontReader, TransfersOnlyPopulatedMeasurementsAndRejectsPartialRows) {
     cache.Remember(7, 2, 31, expected);
     ASSERT_TRUE(cache.Save(card, "/two"));
     EXPECT_EQ(card.Contents("/two").size(), 68U + 24U);
-    // A shorter file must never reuse an old row in the same workspace.
+    // After a longer file, a shorter one must not leave old rows in the buffer.
     ASSERT_TRUE(cache.Load(card, "/one"));
     EXPECT_FALSE(cache.Find(7, 2, 31, value));
     for (const auto length : {67U, 68U, 79U, 81U, 92U, static_cast<unsigned>(capacity)}) {
@@ -629,7 +634,8 @@ TEST(FontReader, UsesExtraMeasurementSpaceOnlyWhenTheWorkspaceCanLendIt) {
   reader::ReaderWorkspace workspace;
   const auto sizes = reader::WorkspaceSizesFor(480);
   ASSERT_TRUE(workspace.Reserve(sizes));
-  // No reservation on failure. A smaller cache can still fit.
+  // The large cache does not fit, and the failure reserves nothing, so a
+  // smaller one still fits.
   const auto minimum = sizes.first - Cache::kBytes;
   EXPECT_TRUE(workspace.PageCache(Cache::kWideBytes, minimum).empty());
   EXPECT_EQ(workspace.PageCache(Cache::kBytes, minimum).size(), Cache::kBytes);
@@ -670,7 +676,8 @@ TEST(FontReader, SeparatesBodySizesInOneWorkspaceAndRejectsMisplacedSnapshots) {
   test::FakeStorage card;
   ASSERT_EQ(card.Start(), core::StorageStatus::kOk);
   std::array<std::uint8_t, Cache::kBytes> bytes{};
-  // A space with no ink and a glyph from another family at a CSS size.
+  // A space, which has no ink, and a glyph of another family at a size from a
+  // style sheet.
   const bn::fonts::GlyphMetrics space{32, 0, 0, 0, 0, 0, 0};
   const bn::fonts::GlyphMetrics other{102, 20, 26, -3, 19, -4, 5};
   for (const bool reopening : {false, true}) {
@@ -698,8 +705,8 @@ TEST(FontReader, SeparatesBodySizesInOneWorkspaceAndRejectsMisplacedSnapshots) {
   EXPECT_EQ(card.written.size(), 17U);
   EXPECT_EQ(card.OpenCount(), 0);
 
-  // A deferred save may run after a size change. A fresh view of
-  // those same bytes must not write another size's pending entries.
+  // A delayed save can run after the size changes. A new cache on the same
+  // bytes must not write the entries that wait to be saved for another size.
   Cache large(bytes, Cache::Policy::kFifo, 31);
   ASSERT_TRUE(large.Load(card, "/m31.bin"));
   large.Remember(7, 4, 31, other);
@@ -759,11 +766,13 @@ TEST(FontReader, KeepsReusedMeasurementsAcrossImportWithoutWritingOnHits) {
   }
   cache.Remember(0, 2, 287, expected);
   EXPECT_FALSE(cache.Save(card, "/metrics"));
-  // Every row had a second chance. One full sweep evicts the next row.
+  // Every row was used since the last eviction, so the cache clears the "used"
+  // mark of every row, and then evicts the next row.
   cache.Remember(0, 3, 30, expected);
   EXPECT_FALSE(cache.Find(0, 2, 31, value));
   EXPECT_TRUE(cache.Find(0, 3, 30, value));
-  // Even a dictionary turnover must never alias a different file.
+  // The cache has a slot for each built-in font file. When it needs another, it
+  // clears all rows. A row must never match another file.
   for (std::uint32_t file = 1; file <= 12; ++file) {
     auto distinct = expected;
     distinct.advance = static_cast<std::uint16_t>(file);
@@ -786,8 +795,9 @@ TEST(FontReader, RebuildsASelectionFromThePackAndFlashWithoutASnapshot) {
   constexpr draw::FaceId kId{{draw::FaceRole::kSerif}, draw::kItalic};
   std::uint32_t first = 0;
   for (const bool warm : {false, true}) {
-    // Serif italic needs one header page and one plan page. Only
-    // the first run also has room for its nine TrueType pages.
+    // Serif italic needs one page of the map for its header and one for its
+    // plan. Only the first run also has room for the nine pages of the font
+    // file.
     core::MemoryByteMap map(pack, 65536, warm ? 2 : 11);
     draw::GlyphStore store;
     ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
@@ -875,8 +885,8 @@ TEST(FontReader, RestoresKerningAndLigaturesWithoutOpeningFreeType) {
   const auto count = cache.Count();
   EXPECT_GT(count, 0U);
   const auto original = core::Crc32(source.faces[0].Tables());
-  // Replace the slot. Rebuilding from individual entries must reproduce
-  // all table bytes, including substitution and kerning data.
+  // Three other sizes evict the face. The cache must then produce exactly the
+  // same tables, including the ligatures and the kerning.
   for (const auto size : {22, 23, 24}) {
     ASSERT_TRUE(run(static_cast<std::uint16_t>(size), "AV").Valid());
   }
@@ -902,7 +912,8 @@ TEST(FontReader, KeepsBothTablesWhenTheirUnionExceedsTheByteLimit) {
   constexpr auto kRole = draw::FaceRole::kSerif;
   constexpr auto kFirst = "ABCDEFG";
   constexpr auto kSecond = "HIJKLMN";
-  // Fit either word alone but not both, well below the 40-entry limit.
+  // The buffer has room for the tables of either word, but not of both
+  // together, although their glyphs are far below the limit of a selection.
   std::array<std::uint8_t, bn::fonts::MetricCache::kBytes> bytes{};
   bn::fonts::MetricCache cache(bytes);
   cache.Clear();
@@ -926,8 +937,8 @@ TEST(FontReader, KeepsBothTablesWhenTheirUnionExceedsTheByteLimit) {
   ASSERT_TRUE(runs.ForRun({{kRole}}, 32, kFirst).Valid());
   ASSERT_TRUE(runs.ForRun({{kRole}}, 32, kSecond).Valid());
   EXPECT_EQ(source.attempts, built);
-  // A cached slot limit must never open the file. A long preview or
-  // failed replacement must not evict the previous usable selection.
+  // If a word exceeds the limit, the code must not open the font file again.
+  // Neither a long prefetch nor a failed replacement can evict the usable face.
   const auto original = core::Crc32(faces[0].Tables());
   runs.Prefetch({{kRole}}, 32, kOversized);
   EXPECT_FALSE(source.declined);
@@ -968,8 +979,8 @@ TEST(FontReader, ReusesDisjointTablesAndEvictsOnlyTheLeastRecentlyUsed) {
   ASSERT_TRUE(runs.ForRun({{draw::FaceRole::kSans}}, 31, "AV").Valid());
   const auto built = source.attempts;
   for (int pass = 0; pass < 4; ++pass) {
-    // This preview fits in an empty slot, but cannot extend either
-    // serif table. The words already have separate complete tables.
+    // The prefetched text fits in an empty slot, but in neither serif face.
+    // Each word already has a complete face, so nothing is built.
     runs.Prefetch({{kRole}}, 31, "abcdefghijklm ABCDEFGHIJKLM");
     ASSERT_TRUE(serif(kUpper).Valid());
     ASSERT_TRUE(serif(kLower).Valid());
@@ -979,7 +990,7 @@ TEST(FontReader, ReusesDisjointTablesAndEvictsOnlyTheLeastRecentlyUsed) {
   ASSERT_TRUE(serif(kUpper).Valid());
   ASSERT_TRUE(serif(kLower).Valid());
   EXPECT_EQ(source.attempts, built + 1);
-  // A new size displaces the stale sans table, not either serif table.
+  // The new size evicts the sans face, which was used least recently.
   ASSERT_TRUE(runs.ForRun({{kRole}}, 32, "AV").Valid());
   ASSERT_TRUE(serif(kUpper).Valid());
   ASSERT_TRUE(serif(kLower).Valid());
@@ -1061,7 +1072,7 @@ TEST(FontReader, BatchesAroundUnsupportedWordsWithoutOfferingPartialFaces) {
     EXPECT_FALSE(runs.ForRun({{kRole}}, 27, text).Valid());
     EXPECT_EQ(source.declined, BookRuns::Fallback::kCharacter);
   }
-  // A direction override needs more than a simple glyph substitution.
+  // A direction override needs shaping, not only the substitution of glyphs.
   std::array<char, core::kMostCharacterBytes> direction{};
   const auto length = core::EncodeCharacter(0x202E, direction);
   EXPECT_FALSE(runs.ForRun({{kRole}}, 27, {direction.data(), length}).Valid());
@@ -1192,8 +1203,8 @@ TEST(FontReader, DrawsSymbolsFromSeparateFilesAtTheRequestedSizeAfterMappingEvic
   for (const auto handle : handles) {
     EXPECT_FALSE(source.Picture(handle).empty());
   }
-  // Cycle through the symbol files again after the drawing pass evicted
-  // the body. Each single character now goes to its winning file directly.
+  // Drawing evicted the body face. Each symbol must now go directly to the file
+  // that has it.
   source.bindings = 0;
   for (const auto text : {"B♈", "C☞", "A∑", "D🂡"}) {
     const auto& run = measure.ForText(0, text);
@@ -1217,7 +1228,7 @@ TEST(FontReader, EndsLookaheadBeforeASplitUtf8Character) {
   measure.UseRunFaces(source.runs);
   measure.SetFace(0, fonts.Find(draw::FaceRole::kSerif, 0, 30));
   measure.SetRunFace(0, {{draw::FaceRole::kSerif}}, 27);
-  // The 128-byte preview ends two bytes into a three-byte dash.
+  // The prefetch limit of 128 bytes ends inside the three bytes of the dash.
   measure.Prefetch(std::string(125, 'a') + "z—next", 0);
   ASSERT_EQ(source.opens, 1U);
   ASSERT_TRUE(source.runs.ForRun({{draw::FaceRole::kSerif}}, 27, "az").Valid());
@@ -1262,7 +1273,8 @@ TEST(FontReader, GrowsRunMetricsWithoutRenumberingOrDroppingEarlierPictures) {
   EXPECT_FALSE(source.runs.ForRun({{FaceRole::kSerif}}, 48, "zoo").Valid());
   EXPECT_EQ(source.opens, 2U);
   EXPECT_EQ(source.faces[0].Count(), count);
-  // Only one file fits. Reclaim it even though two slots are free.
+  // The map has room for only one font file, so the code must release the
+  // serif's file, although two slots are free.
   ASSERT_TRUE(source.runs.ForRun({{FaceRole::kSans}}, 30, "office").Valid());
   EXPECT_GT(source.refused, 0U);
   draw::Glyph current;
@@ -1411,7 +1423,8 @@ TEST(FontReader, KeepsExtraHandlesStableWhenThePageRunsOutOfRoom) {
   page.Bind(buffer, Page::Retention::kAcrossPages);
   draw::PageInk spare;
   std::array<std::uint8_t, 2049> tail{};
-  // Room for the pointer table alone must not strand a partial loan.
+  // The spare bytes have room only for the pointer table. The failure must
+  // return them all.
   spare.Offer(std::span(tail).last(300));
   const auto keep = [&](std::uint32_t id) { return page.Keep(draw::FaceRole::kMono, 2, 24, id, {}, &spare); };
   for (std::uint32_t i = 0; i < Page::kCapacity; ++i) {
@@ -1460,8 +1473,8 @@ TEST(FontReader, RetiresPreferredPicturesBeforeThePanelReclaimsItsSpareBytes) {
   auto& page = source.pictures;
   using Role = draw::FaceRole;
   using Page = bn::fonts::PageGlyphs;
-  // Two slots with and without borrowed ink, then a profile with
-  // more resident slots than page handles, as on the X4.
+  // Test two slots, with and without borrowed bytes, and then more slots for
+  // kept bitmaps than handles on the page, as on an X4.
   for (const auto bytes : {512U, 1024U, 2048U}) {
     SCOPED_TRACE(bytes);
     const std::uint16_t slots = bytes == 2048 ? 4 : 2;
@@ -1508,8 +1521,8 @@ TEST(FontReader, RetiresPreferredPicturesBeforeThePanelReclaimsItsSpareBytes) {
     EXPECT_EQ(page.Pending(), 0U);
     if (slots == 4) {
       const auto used = page.RamBytes();
-      // The same picture can move to a page-only handle and back
-      // without allocating new ink or leaving a second hash entry.
+      // A bitmap can move to an extra handle and back without another
+      // allocation or a duplicate hash entry.
       for (int turn = 0; turn < 3; ++turn) {
         spare.Offer(tail);
         ASSERT_NO_FATAL_FAILURE(keep(Role::kSerif, 'W', 0));
@@ -1550,7 +1563,7 @@ TEST(FontReader, KeepsDrawingSmallerGlyphsWhenNeitherInkBufferFitsTheFirst) {
   core::MemoryByteMap map(pack, 65536, 30);
   draw::GlyphStore store;
   BookRuns source(map, store, library);
-  // Leave room for the periods but not the large W.
+  // The buffer has room for the periods, but not for the large W.
   std::array<std::uint8_t, 224> buffer{};
   auto& page = source.pictures;
   page.Bind(buffer, bn::fonts::PageGlyphs::Retention::kAcrossPages,
@@ -1629,8 +1642,8 @@ TEST(FontReader, BorrowsFlashAndKeepsFreshInkWhenTheStoreFillsOrFails) {
   store.Close();
   bytes.fill(0xFF);
   ASSERT_EQ(store.Open(flash, {.groupSectors = 1, .slots = 2}), draw::GlyphStoreStatus::kOk);
-  // A structurally valid record with the wrong metrics must not
-  // displace the correct drawing or cause an erase.
+  // The record is valid, but has the wrong metrics. It must not replace the
+  // correct bitmap, or make the store erase a group.
   const auto& plan = source.runs.FileFor({})->Plan();
   const draw::GlyphKey key{
       .font = plan.Checksum(), .glyph = plan.FontGlyph(plan.Index('A')), .size = 31, .rules = bn::fonts::kGlyphRules};
@@ -1733,7 +1746,7 @@ TEST(FontReader, ReadsOnlyFlashMissesFromTheCardAndPromotesThemToRam) {
   EXPECT_EQ(source.loaded.unusedBytes, 0U);
   EXPECT_EQ(source.loaded.readBytes, 4 * Card::kIndex);
   EXPECT_EQ(core::Crc32(source.Picture(1)), sum);
-  // Save D separately. B and C now point behind the latest group.
+  // Save D in its own group. The index now refers to B and C in an older group.
   ASSERT_NO_FATAL_FAILURE(place("D"));
   ASSERT_EQ(card.Save(source.pictures).saved, 1U);
   source.GiveBackMemory();
@@ -1762,10 +1775,12 @@ TEST(FontReader, ReadsOnlyFlashMissesFromTheCardAndPromotesThemToRam) {
   EXPECT_EQ(source.loaded.reads, 3U);
   source.card = &card;
 
-  // The range and the attached picture data still need separate checks.
+  // The index can be correct while a glyph's data is damaged, so each has its
+  // own checksum.
   const auto valid = storage.Contents("/glyphs");
   ASSERT_EQ(valid.size(), Card::kFirst + 4 * Card::kIndex);
-  // A stale length hint past EOF must fall back to the index pointers.
+  // The directory's hint of the group's length extends past the end of the
+  // file. CardGlyphs must then use the pointers in the index.
   auto stale = valid;
   for (std::size_t at = Card::kIndex; at < Card::kFirst; at += Card::kIndex) {
     const auto dir = std::span(stale).subspan(at, Card::kIndex);
@@ -1837,8 +1852,9 @@ TEST(FontReader, TreatsStaleInterruptedAndUnavailableCardGlyphsAsMisses) {
     EXPECT_EQ(source.pictures.Totals().drawn, 1U);
     EXPECT_EQ(core::Crc32(source.Picture(0)), expected);
   };
-  // Also exercise stale rules, metrics, glyph IDs and lengths inside a
-  // valid checksum. A valid group still has to match the measured face.
+  // Each of these groups has a correct checksum, but another version of the
+  // rules, or other metrics, glyph numbers, or lengths. It must still match the
+  // measured face.
   for (const auto offset : {0U, 4U, 8U, 10U, 11U, 12U, 14U, 16U, 20U, 22U}) {
     auto copy = valid;
     const auto group = std::span(copy).subspan(kGroupAt);
@@ -1853,8 +1869,8 @@ TEST(FontReader, TreatsStaleInterruptedAndUnavailableCardGlyphsAsMisses) {
     storage.Put("/glyphs", copy);
     ASSERT_NO_FATAL_FAILURE(miss());
   }
-  // A range index can survive while its target sector is missing or
-  // out of bounds. Reject those pointers without asking the card for data.
+  // The index is valid, but refers to no sectors, or to sectors past the end of
+  // the file. The code must reject these without reading the group.
   for (const auto sectors : {0U, 9U}) {
     auto copy = valid;
     const auto index = std::span(copy).subspan(Card::kFirst, Card::kIndex);
@@ -1893,7 +1909,8 @@ TEST(FontReader, TreatsStaleInterruptedAndUnavailableCardGlyphsAsMisses) {
   EXPECT_EQ(card.Save(source.pictures).saved, 0U);
   storage.PutBack();
   ASSERT_EQ(storage.Start(), core::StorageStatus::kOk);
-  // Lose power during the range write, directory update, header write or sync.
+  // Cut the power at the write of the group and the index, of the directory,
+  // and of the header, and at the sync.
   storage.unsynced = test::FakeStorage::Unsynced::kKept;
   storage.tornBytes = 24;
   storage.tornSpoilsSectors = true;
@@ -1910,9 +1927,9 @@ TEST(FontReader, TreatsStaleInterruptedAndUnavailableCardGlyphsAsMisses) {
     EXPECT_EQ(core::Crc32(source.Picture(0)), before);
     EXPECT_EQ(storage.OpenCount(), 0);
   }
-  // Extend the one-group fixture to the full default byte budget.
-  // Leave A indexed at the start of the file. B shares its range but
-  // has no entry, so neither lookup needs to scan the unused tail.
+  // Extend the file to the default limit, with A still in the first group. B is
+  // in the same range as A, but has no entry, so a search must not scan the
+  // unused bytes.
   {
     auto full = valid;
     full.resize(Card::kDefaultLimit);
@@ -1935,8 +1952,8 @@ TEST(FontReader, TreatsStaleInterruptedAndUnavailableCardGlyphsAsMisses) {
     EXPECT_EQ(source.loaded.hits, 1U);
     ASSERT_NO_FATAL_FAILURE(miss());
   }
-  // Fill two different byte budgets with one-sector records for B.
-  // The missing glyph must cost only three index reads, even after wrap.
+  // Fill files of two sizes with groups that have only B. A search for the
+  // missing glyph needs only three reads, even after the file wraps around.
   for (const auto groups : {8U, 256U}) {
     const auto limit = Card::kFirst + Card::kIndex * 2 * groups;
     Card bounded(storage, "/glyphs", scratch, limit);
@@ -1980,8 +1997,8 @@ TEST(FontReader, TreatsStaleInterruptedAndUnavailableCardGlyphsAsMisses) {
   }
 }
 
-// Stress the directory independently of ring wrap. Save just one
-// visible glyph per range, then ask for all of them again without saving.
+// Tests the directory without filling the file. Saves one visible glyph from
+// each range, and then requests all of them again without saving.
 void SparseCardCoverage(bn::fonts::CardGlyphs::Growth growth) {
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
@@ -2055,7 +2072,7 @@ void SparseCardCoverage(bn::fonts::CardGlyphs::Growth growth) {
             if (result.hits != 0) {
               EXPECT_EQ(result.reads, 4U);
               ++hits;
-              // Exclude header and directory, shared by all ranges.
+              // Leave out the header and the directory, which all ranges share.
               reachable += result.readBytes - 2 * Card::kIndex;
             } else {
               EXPECT_LE(result.reads, 3U);
@@ -2236,8 +2253,8 @@ TEST(FontReader, ProtectsSplitDirectorySectorsOnWrapAndRejectsInterruptedGrowth)
   ASSERT_GT(added.size(), 1U);
   const auto full = storage.Contents("/glyphs");
   Card bounded(storage, "/glyphs", scratch, full.size());
-  // Rewrite the same ranges twice. Index and group writes must skip
-  // all appended directory sectors, including one at the end.
+  // Write all ranges again, twice. No index or group may overwrite an added
+  // directory sector, including the last.
   for (int pass = 0; pass < 2; ++pass) {
     for (std::uint16_t size = 22; size <= 38; ++size) {
       ASSERT_NO_FATAL_FAILURE(place(size));
@@ -2258,8 +2275,8 @@ TEST(FontReader, ProtectsSplitDirectorySectorsOnWrapAndRejectsInterruptedGrowth)
     EXPECT_LE(source.loaded.reads, 4U);
   }
 
-  // Reject bad bucket numbers and out-of-file directory sectors even
-  // with an intact header checksum.
+  // The header has a correct checksum, but an invalid bucket number, or a
+  // directory sector outside the file.
   for (const auto offset : {10U, 16U, 144U}) {
     auto bad = full;
     const auto header = std::span(bad).first(Card::kIndex);
@@ -2272,7 +2289,8 @@ TEST(FontReader, ProtectsSplitDirectorySectorsOnWrapAndRejectsInterruptedGrowth)
     EXPECT_EQ(core::Crc32(source.Picture(0)), expected);
   }
 
-  // Interrupt the pair, sibling, old directory, header or sync.
+  // Cut the power at the write of the index and the group, the added directory
+  // sector, the old one, and the header, and at the sync.
   storage.unsynced = test::FakeStorage::Unsynced::kKept;
   storage.tornBytes = 24;
   storage.tornSpoilsSectors = true;
@@ -2305,7 +2323,7 @@ TEST(FontReader, EvictsRetiredInkWithoutMovingHandlesOrKeepingFlashViews) {
   measured.width = 128;
   measured.height = 96;
   const auto keep = [&](std::uint32_t glyph) { return page.Keep(kRole, 7, 31, glyph, measured); };
-  // Only two of these fit in the ink budget.
+  // The page has room for only two of these bitmaps.
   std::array<std::uint8_t, draw::PictureBytes(128, 96)> ink{};
   const draw::StoredGlyph record{.width = 128, .height = 96, .picture = ink};
   for (std::uint8_t glyph = 1; glyph <= 3; ++glyph) {
@@ -2330,7 +2348,7 @@ TEST(FontReader, EvictsRetiredInkWithoutMovingHandlesOrKeepingFlashViews) {
   page.Clear();
   page.Clear();
   EXPECT_TRUE(page.PictureAt(0).empty());
-  // Eviction must preserve the address of the second picture.
+  // The eviction must not move the second bitmap.
   ASSERT_EQ(keep(3), 0U);
   ASSERT_EQ(keep(2), 1U);
   ASSERT_NO_FATAL_FAILURE(resolve());
@@ -2342,7 +2360,7 @@ TEST(FontReader, EvictsRetiredInkWithoutMovingHandlesOrKeepingFlashViews) {
   EXPECT_TRUE(std::ranges::equal(page.PictureAt(1), ink));
   ink.fill(3);
   EXPECT_TRUE(std::ranges::equal(page.PictureAt(0), ink));
-  // All current handles are pinned. A third picture stays mapped.
+  // The page uses both kept bitmaps, so the third stays in the mapped flash.
   ASSERT_EQ(keep(1), 2U);
   ASSERT_NO_FATAL_FAILURE(resolve());
   EXPECT_EQ(page.RamCount(), 2U);
@@ -2356,8 +2374,9 @@ TEST(FontReader, EvictsRetiredInkWithoutMovingHandlesOrKeepingFlashViews) {
   EXPECT_TRUE(std::ranges::equal(page.PictureAt(0), ink));
   ASSERT_EQ(keep(1), 1U);
   EXPECT_TRUE(page.PictureAt(1).empty());
-  // Retire a partly placed list. A new file, size, family or metric
-  // must never use the old picture, even at the same file glyph index.
+  // Clear a page that is only partly placed. Another font file, size, role, or
+  // advance width must not match the kept bitmap, even with the same glyph
+  // number.
   page.Clear();
   EXPECT_EQ(page.Keep(kRole, 8, 31, 2, measured), 0U);
   EXPECT_EQ(page.Keep(kRole, 7, 32, 2, measured), 1U);
@@ -2506,7 +2525,7 @@ std::vector<Placed> RuntimeInk(const Fixture& trial, const BookRuns& source) {
     if (g.kind == Placed::Kind::kStored) {
       const auto ink = source.Picture(g.picture);
       EXPECT_EQ(ink.size(), draw::PictureBytes(g.width, g.height));
-      // A handle is local to one view. Compare its pixels instead.
+      // Handles differ between viewers, so compare the pixels.
       g.picture = core::Crc32(ink);
       result.push_back(g);
     }
@@ -2534,8 +2553,8 @@ TEST(FontReader, MatchesInstalledFiguresAndSmallCapitalsAcrossStyleChanges) {
                   test::BookText("Office x 123 "),
                   test::BookStyle({.bits = small}),
                   test::BookText("Office x 123")};
-  // The invisible joiners and soft hyphen must not add a picture or
-  // let the letters join across them.
+  // An invisible joiner or a soft hyphen must not add a glyph, and no ligature
+  // can cross one.
   chapter.blocks.push_back(test::BookParagraph("«Café»—‘Ł’… €12\u00A034 f\u2060i f\uFEFFi f\u00ADi"));
   chapter.blocks.push_back(block);
   for (const auto role : {draw::FaceRole::kSerif, draw::FaceRole::kSans}) {
@@ -2588,7 +2607,7 @@ TEST(FontReader, PrefetchesRequestedFormsAndDeclinesOnlyRunsNeedingAnAbsentForm)
   ASSERT_TRUE(source.runs.ForRun({{kSerif}}, 27, "ax0", kBoth).Find(draw::kFirstOldstyleFigure, glyph));
   EXPECT_EQ(source.opens, 1U);
 
-  // A plan without substitutions can still serve all unaffected text.
+  // A plan without old-style figures can still supply text that needs none.
   constexpr auto kMono = draw::FaceRole::kMono;
   constexpr draw::LetterForms kFigures{.oldstyleFigures = true};
   source.runs.Prefetch({{kMono}}, 27, "text z9 word", kFigures);
@@ -2599,7 +2618,7 @@ TEST(FontReader, PrefetchesRequestedFormsAndDeclinesOnlyRunsNeedingAnAbsentForm)
     return cache.Find(plan.Checksum(), plan.FontGlyph(plan.Index(c)), 27, metrics);
   };
   EXPECT_TRUE(cached(U't'));
-  EXPECT_FALSE(cached(U'z'));  // The missing form of 9 rules out the whole word.
+  EXPECT_FALSE(cached(U'z'));  // The word has a 9, which has no old-style form, so the whole word is left out.
   EXPECT_TRUE(cached(U'w'));
   ASSERT_TRUE(source.runs.ForRun({{kMono}}, 27, "text", kFigures).Valid());
   ASSERT_TRUE(source.runs.ForRun({{kMono}}, 27, "123").Valid());
@@ -2619,8 +2638,8 @@ TEST(FontReader, PaginatesAlternatingAlphabetsLikeOneWideTable) {
   core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
   draw::GlyphStore store;
   ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
-  // The two alphabets fit together only on the larger profile.
-  // Exercise kerning and ligatures as well as individual letters.
+  // The glyphs of both alphabets fit in one face only with more PSRAM. The text
+  // also has kerning and ligatures.
   test::BookChapter chapter;
   for (int i = 0; i < 16; ++i) {
     chapter.blocks.push_back(test::BookParagraph("the quick brown fox jumps over the lazy dog. office flight."));
@@ -2890,7 +2909,7 @@ TEST(FontReader, UsesRuntimeUiFallbackAndTheReadingBulletForMissingListShapes) {
     const auto size = image.FaceAt(i).Size();
     EXPECT_TRUE(size == 22 || size == 26 || size == 30);
   }
-  // The text of a menu is 22 px on an X4 and 26 px on a T5.
+  // Menus use 22 pixels on an X4, and 26 pixels on a T5.
   for (const auto size : std::array<std::uint16_t, 3>{22, 26, 30}) {
     const auto line = setting.LineIn({draw::FaceRole::kUi}, 0, size);
     ASSERT_EQ(measure.FaceOf(line.style).Size(), size);
@@ -2954,7 +2973,8 @@ TEST(FontReader, IdentitiesCoverFileRulesAndBudgetAndExcludeTransientFailures) {
   BookRuns large(map, store, nullptr);
   large.runs.Configure(bn::fonts::FontBudget::kLargestProfile);
   EXPECT_NE(original, large.runs.LayoutChecksum(*checksum));
-  // A declined stretch that requires shaping is repeatable.
+  // The font always declines text that needs shaping, so the layout checksum
+  // stays valid.
   EXPECT_FALSE(source.runs.ForRun({{draw::FaceRole::kSerif}}, 31, "a\u0301").Valid());
   EXPECT_EQ(setting.LayoutChecksum(), original);
   source.busy = true;
@@ -2972,8 +2992,8 @@ TEST(FontReader, KeepsFourStylesOnOnePageAcrossMappingChangesAndWarmRestarts) {
   core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
   test::BookChapter chapter;
   test::BookBlock block;
-  // Each style uses the same glyph numbers, including a pair and a
-  // ligature. Return to regular after its original mapping has gone.
+  // Every style has the same glyph numbers, a kerned pair, and a ligature. The
+  // regular returns after its mapping was evicted.
   for (const std::uint16_t bits :
        std::array<std::uint16_t, 5>{0, epub::kTextBold, epub::kTextItalic, epub::kTextBold | epub::kTextItalic, 0}) {
     block.pieces.push_back(test::BookStyle({.bits = bits}));
@@ -3003,14 +3023,16 @@ TEST(FontReader, KeepsFourStylesOnOnePageAcrossMappingChangesAndWarmRestarts) {
     core::MemoryByteMap warmMap(pack, 65536, 9);
     for (const bool warm : {false, true}) {
       SCOPED_TRACE(warm);
-      // Warm restart has room for three plans but no additional file.
+      // After a restart, the map has room for three plans, but for no font
+      // file.
       auto& map = warm ? warmMap : coldMap;
       draw::GlyphStore store;
       ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
       BookRuns source(map, store, library);
       source.metrics = &cache;
       if (warm) {
-        // The mapping window forces eviction even with surplus measurement slots.
+        // There are more slots for measurements than needed, but the map still
+        // has to evict.
         source.runs.Configure(bn::fonts::FontBudget::kLargestProfile);
       }
       Fixture trial;
@@ -3090,8 +3112,8 @@ TEST(FontReader, RecountsInstalledPagesAndKeepsTheSavedLineAcrossTheSwitchToFile
   ASSERT_TRUE(trial.viewer->HasPage()) << trial.AllLines();
   ASSERT_TRUE(trial.Choose({"Text"}, true));
   trial.Go(core::Button::kDown);
-  // The installed sizes end at 37. The second paragraph asks for
-  // 123% of it, which changes the page break with the file renderer.
+  // The largest installed size is 37. The second paragraph needs 123% of it, so
+  // the pages change when the viewer draws from font files.
   for (int step = 0; step < 5; ++step) {
     trial.Go(core::Button::kRight);
   }
@@ -3109,8 +3131,9 @@ TEST(FontReader, RecountsInstalledPagesAndKeepsTheSavedLineAcrossTheSwitchToFile
   ASSERT_EQ(trial.viewer->First(), saved);
   trial.Stop();
 
-  // Replace only the font partition and renderer. The book, bundle,
-  // reading settings, page counts and saved place stay on the same card.
+  // Replace only the fonts partition and the viewer's source of glyphs. The
+  // card keeps the book, its bundle, the settings, the page counts, and the
+  // saved place.
   auto pack = ReadBytes(BN_RUNTIME_PACK);
   ASSERT_EQ(pack.size(), draw::BuiltinFace::kPartitionBytes);
   trial.image.assign(pack.begin(), pack.begin() + draw::BuiltinFace::kImageLimit);
@@ -3137,8 +3160,9 @@ TEST(FontReader, RecountsInstalledPagesAndKeepsTheSavedLineAcrossTheSwitchToFile
     EXPECT_EQ(source.coverage.fallback, 0U);
     EXPECT_EQ(trial.Said("restored "), boot != 0) << trial.AllLines();
     EXPECT_EQ(trial.Said("pages, counted in"), boot == 0);
-    // Before the count is available we show the saved line immediately.
-    // A warm start may back up to the beginning of its counted page.
+    // Before the pages are counted, the viewer shows a page that begins at the
+    // saved line. After a restart, it can show the counted page that has the
+    // line, which can begin earlier.
     EXPECT_LE(trial.viewer->First(), saved);
     EXPECT_GT(trial.viewer->Next(), saved);
     if (boot == 1) {
@@ -3319,7 +3343,7 @@ TEST(FontSources, KeepsScriptWordsWithPunctuationAndDigitsInVisualOrder) {
   check("(פרק)", {7, 5, 3, 1, 0});
   check("פרק123", {6, 7, 8, 4, 2, 0});
   check("פרק123.", {9, 6, 7, 8, 4, 2, 0});
-  check("(مرحبا)", {11, 9, 7, 7, 5, 3, 1, 0});  // Base and dot share a cluster.
+  check("(مرحبا)", {11, 9, 7, 7, 5, 3, 1, 0});  // A base letter and its dot share a cluster.
   check("किताब:", {0, 0, 6, 6, 12, 15});
   fonts.ClearPage();
   draw::PageInk ink;
@@ -3367,7 +3391,7 @@ TEST(FontSources, LeavesLatinWordsWithAZeroWidthNoBreakSpaceToTheReadingFace) {
     }
     EXPECT_EQ(worker.jobs, jobs);
   };
-  // Before a book opens, BookFonts has only the built-in script fonts.
+  // Before a book opens, only the built-in script fonts are available.
   ASSERT_TRUE(fonts.Available());
   declines(0);
   fonts.OpenBook("/book");
@@ -3381,7 +3405,7 @@ TEST(FontSources, LeavesLatinWordsWithAZeroWidthNoBreakSpaceToTheReadingFace) {
   for (const auto word : kWords) {
     EXPECT_TRUE(fonts.Shape(word, named, {}, 30, false).ready) << word;
   }
-  // BookFonts must still shape Hebrew words, and U+FEFF must not widen them.
+  // Hebrew words must still be shaped, and U+FEFF must not make them wider.
   const auto plain = fonts.Shape("פרק", 0, {}, 30, false);
   const auto joined = fonts.Shape("פרק\uFEFF", 0, {}, 30, false);
   EXPECT_TRUE(plain.ready);
@@ -3558,11 +3582,12 @@ TEST(FontSources, OpensIsraelSailingWithOneMappingPageAndNoFileRam) {
   EXPECT_EQ(area.flash.Refused(), 0U);
 }
 
-// Opens an EPUB with a font of its own in the viewer, which imports the book
-// first, and then opens it again after a restart. The heading and the paragraphs
-// name that font. It draws the heading's Hebrew and digits. In the paragraphs,
-// the reading face draws the digits, as it draws all ordinary text, the book's
-// font draws the Hebrew, and fonts on the card draw the Arabic and the
+// Opens an EPUB that has its own font, which imports the book, and then opens
+// it again after a restart. The heading and the paragraphs name that font.
+//
+// In the heading, the book's font draws the Hebrew and the digits. In the
+// paragraphs, it draws only the Hebrew. The reading face draws the digits and
+// other ordinary text, and fonts on the card draw the Arabic and the
 // Devanagari.
 void CheckEmbeddedFaces(bool compact, bool fromLibrary = false) {
   using Fonts = bn::fonts::BookFonts;
@@ -3578,7 +3603,7 @@ void CheckEmbeddedFaces(bool compact, bool fromLibrary = false) {
   Fixture trial;
   trial.image = pack;
   trial.display.Resize({.width = 480, .height = 800});
-  // The reading face must draw the Latin word, although it contains U+FEFF.
+  // The reading face must draw the Latin word, although the word has a U+FEFF.
   auto book = test::BookOfChapters(1, 1, "123 said&#xFEFF;—no פרק</p><p dir='rtl'>السَّلَامُ</p><p>क्षि");
   if (fromLibrary) {
     trial.openFirst = false;
@@ -3742,7 +3767,8 @@ TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
     }
     EXPECT_GT(runtime, 0U);
     EXPECT_GT(installed, 0U);
-    // The Text sample uses the runtime font too, outside the book.
+    // The sample in the Text menu also uses the font file, but is not book
+    // text.
     EXPECT_EQ(source->coverage.runtime, runtime);
     EXPECT_EQ(source->coverage.bookRuntime, trial.viewer->MenuOpen() ? 0U : runtime);
     EXPECT_EQ(source->coverage.interface, installed);
@@ -3780,8 +3806,9 @@ TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
   ASSERT_TRUE(trial.Choose({"Books", "mixed"})) << trial.AllLines();
   ASSERT_TRUE(trial.viewer->HasPage());
   check();
-  // Locate the accent by file glyph and size. Installed page chrome
-  // must not count as evidence that the book used the runtime face.
+  // Find the accented letter by its glyph number and size. The installed glyphs
+  // of the page's header and footer do not prove that the book used the font
+  // file.
   const auto& plan = source->runs.FileFor({})->Plan();
   const draw::GlyphKey key{.font = plan.Checksum(),
                            .glyph = plan.FontGlyph(plan.Index(U'é')),
@@ -3835,7 +3862,7 @@ TEST(FontReader, BorrowsUnusedPlacementBytesForLargePagesAndReloadsThemFromCard)
       bn::fonts::CardGlyphs card(storage, "/glyphs", scratch);
       BookRuns source(map, store, library);
       if (many && mode == Mode::kFlash) {
-        // Independent reference with room for all the handles.
+        // This run is the reference, so it needs room for all handles.
         source.runs.Configure(8388608);
       }
       std::array<std::uint8_t, bn::fonts::MetricCache::kWideBytes> bytes{};
@@ -3934,8 +3961,9 @@ TEST(FontReader, SharesMeasurementsAcrossBooksAndSizeChanges) {
   auto pack = ReadBytes(BN_TEST_PACK);
   ASSERT_EQ(pack.size(), draw::BuiltinFace::kPartitionBytes);
   core::MemoryByteMap map(pack, 65536, 30);
-  // The 32 px page needs more ink than the small RAM-only profile
-  // can hold on a 64-bit host. Keep pictures independent of the trial.
+  // On a 64-bit host, the page at 32 pixels does not fit in the smallest
+  // profile without flash. The test compares measurements, so bitmaps can come
+  // from flash.
   core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
   draw::GlyphStore store;
   ASSERT_EQ(store.Open(flash), draw::GlyphStoreStatus::kOk);
@@ -3993,7 +4021,7 @@ TEST(FontReader, SharesMeasurementsAcrossBooksAndSizeChanges) {
         EXPECT_EQ(source.opens == 0, policy != Cache::Policy::kOriginalLimit);
       }
       if (visit.other) {
-        // The second book uses a subset of the first book's glyphs.
+        // The first book uses every glyph of the second.
         EXPECT_EQ(source.opens, 0U);
         EXPECT_GT(source.cached, 0U);
       }
@@ -4014,8 +4042,8 @@ TEST(FontReader, SharesMeasurementsAcrossBooksAndSizeChanges) {
     RecordProperty(mode + "_reads", std::to_string(card.reads.size()));
     RecordProperty(mode + "_writes", std::to_string(card.written.size()));
     if (policy == Cache::Policy::kFifo) {
-      // With separate snapshots only the first visit to each of the
-      // five sizes and the first switch of family add measurements.
+      // With one file for each size, only the first visit to each of the five
+      // sizes and the first change of family add measurements.
       EXPECT_EQ(card.reads.size(), std::size(kVisits) - (bySize ? 5U : 1U));
       EXPECT_EQ(card.written.size(), bySize ? 6U : 9U);
       for (const auto& calls : {&card.reads, &card.written}) {
@@ -4101,8 +4129,8 @@ void CompareBookRuns(RunBook sample, std::size_t psram = 0,
       reader::SettingsFile file(fixture->storage);
       ASSERT_EQ(file.Write(reader::kSettingsPath, settings), core::SlotStatus::kOk);
     }
-    // Only the control may use installed reading glyphs. Exercise the
-    // actual partition and its family table through page turns and resume.
+    // Only the control can use installed glyphs for the book. The other viewer
+    // uses the real partition and its table of families.
     trial.image = ReadBytes(BN_RUNTIME_PACK);
     ASSERT_EQ(trial.image.size(), draw::BuiltinFace::kPartitionBytes);
     if (scaled) {
@@ -4172,7 +4200,7 @@ void CompareBookRuns(RunBook sample, std::size_t psram = 0,
       if (!hot || step == 0 || step == 4) {
         EXPECT_EQ(pictures.Reused(), 0U);
       } else if (step == 5) {
-        // The resumed reader has only seen page two.
+        // Since the restart, the viewer has shown only page two.
         EXPECT_GT(pictures.Reused(), 0U);
         EXPECT_LT(pictures.Reused(), pictures.Count());
       } else {
@@ -4219,20 +4247,20 @@ void CompareBookRuns(RunBook sample, std::size_t psram = 0,
     start();
     ASSERT_NO_FATAL_FAILURE(check(true));
     if (styles) {
-      // Four styles each of serif and sans, plus regular mono.
+      // Four styles of the serif and the sans, and the regular monospace.
       EXPECT_GE(source->opens, 9U);
       if (kind == draw::FaceRole::kSerif) {
         EXPECT_EQ(source->drawOpens, 9U);
       }
     } else if (crowded) {
-      // At most five selections for layout and five for placement.
+      // At most five selections for the layout, and five for the placement.
       EXPECT_LE(source->opens, psram != 0 ? 5U : 10U);
     } else {
       EXPECT_EQ(source->opens, 3U);
     }
     EXPECT_GT(source->drawn, 0U);
     if (useCard) {
-      // Finish any background work the fake panel did not request.
+      // Finish the background work, which the simulated panel does not start.
       while (source->WorkWaiting()) {
         source->Step();
       }
@@ -4252,8 +4280,8 @@ void CompareBookRuns(RunBook sample, std::size_t psram = 0,
     const auto openingOpens = source->drawOpens;
     ASSERT_NO_FATAL_FAILURE(turn(core::Button::kDown));
     if (hot) {
-      // The second body can read the first body's six monospace
-      // glyphs from flash. Neither body should reopen a file to draw.
+      // The second family can read the first's six monospace glyphs from flash.
+      // Neither opens a font file again to draw.
       EXPECT_EQ(openingDraws, flashClosed || kind == draw::FaceRole::kSerif ? 64U : 58U);
       EXPECT_EQ(source->drawn, openingDraws);
       EXPECT_EQ(source->drawOpens, openingOpens);
@@ -4301,8 +4329,8 @@ void CompareBookRuns(RunBook sample, std::size_t psram = 0,
       EXPECT_GT(source->loaded.hits, 0U);
     }
     if (scaled && !crowded) {
-      // Resize the mixed page in the real Text menu, then come back to
-      // the initial size after all three slots have changed.
+      // Change the size in the Text menu. All three slots change, and then the
+      // first size must return.
       for (auto* fixture : {&control, &trial}) {
         fixture->Go(core::Button::kUp);
       }
@@ -4344,7 +4372,7 @@ void CheckSizeLimits(bool filesOnly, bool symbols) {
   ASSERT_FALSE(book.empty());
   draw::FontImage fonts;
   ASSERT_EQ(fonts.Open(installed), draw::FontStatus::kOk);
-  // The three plans and a temporary file must share these pages.
+  // The map has room for the three plans and one font file.
   core::MemoryByteMap map(pack, 65536, symbols ? 22 : 17);
   core::MemoryNorFlash flash(std::span<std::uint8_t>(pack).subspan(draw::BuiltinFace::kStoreAt));
   using draw::FaceRole;
@@ -4400,7 +4428,8 @@ void CheckSizeLimits(bool filesOnly, bool symbols) {
           const auto index = turn % 2;
           ASSERT_EQ(report.installed, index == 0 && !filesOnly ? 2U : 0U);
           if (index == 0) {
-            // Only the raster control uses a bitmap for ab or gh outside 18–47 px.
+            // Only the run with installed fonts uses installed bitmaps for the
+            // letters whose size is outside 18 to 47 pixels.
             ASSERT_GE(page.size(), 17U);
             const auto edge = size == 22 ? 0U : 6U;
             for (const auto i : {edge, edge + 1, 10U, 11U}) {
@@ -4422,7 +4451,8 @@ void CheckSizeLimits(bool filesOnly, bool symbols) {
               ASSERT_TRUE(face.Find(kLetters[i], expected));
               EXPECT_EQ(g.picture, expected.pictureAt);
             }
-            // The mixed alphabet stays at the body size through the non-BMP letter.
+            // The mixed letters, including one outside the Basic Multilingual
+            // Plane, have the size of the body text.
             ASSERT_GE(page.size(), 29U);
             for (const auto& g : page.subspan(16, 8)) {
               ASSERT_EQ(g.kind, Placed::Kind::kStored);
@@ -4558,8 +4588,8 @@ class MixedSource final : public ui::GlyphPanel::GlyphSource, public bn::trials:
   draw::GlyphStore& store_;
 };
 
-// Restart at the same saved line with a fresh set of tables each time.
-// The picture store is independent of the one-size layout seed.
+// Restarts at the same saved line with new tables in each run. The glyph store
+// does not depend on the seed for a single size.
 void ComparePageSeed(Fixture& control, Fixture& trial, MixedSource& source, draw::GlyphStore& store,
                      core::MemoryNorFlash& flash, std::uint16_t visible) {
   using Demand = bn::trials::DemandSizes;
@@ -4613,7 +4643,8 @@ void ComparePageSeed(Fixture& control, Fixture& trial, MixedSource& source, draw
       std::erase(missing, visible);
     }
     if (policy.fixed) {
-      // The fixed size may also be one of the CSS sizes, or already restored.
+      // The seed's size can also be a size from the style sheet, or be restored
+      // already.
       ASSERT_EQ(demand.Seed(30, fixed), std::ranges::contains(missing, 30));
       std::erase(missing, 30);
     }
@@ -4630,7 +4661,7 @@ void ComparePageSeed(Fixture& control, Fixture& trial, MixedSource& source, draw
     EXPECT_EQ(source.measured, measured);
     testing::Test::RecordProperty(policy.name + "_resume_measures", std::to_string(source.measured.size()));
     const auto before = source.measured.size();
-    // Refuse to overwrite a live table, even with another valid seed.
+    // A seed cannot replace a face that is in use, even if the seed is valid.
     EXPECT_FALSE(demand.RestorePageSeed(seed));
     trial.Go(core::Button::kUp);
     control.Go(core::Button::kUp);
@@ -4699,8 +4730,8 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
     ASSERT_FALSE(book.empty());
     fixture->storage.Put(Fixture::EpubOf("book"), book);
     if (scaled) {
-      // Use the same explicit preference on both cards. An adjustable
-      // source can honor 30 px even with only one other size installed.
+      // Both cards have the same preferred size. The source can supply 30
+      // pixels even if another size is the only one installed.
       const auto made = core::MakeDirectories(fixture->storage, reader::kReaderFolder);
       ASSERT_TRUE(made == core::StorageStatus::kOk || made == core::StorageStatus::kExists);
       reader::ReaderSettings settings;
@@ -4768,8 +4799,8 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
   ASSERT_GE(test::viewer::PictureTop(trial, reader::kBookMargin, 40, 30), 0) << trial.AllLines();
   ASSERT_GT(source->drawn, 0U);
   const auto first = trial.display.shownLevels;
-  // Even the ASCII prefix of the paragraph containing é must come
-  // from the installed face. Check the selection for every other line.
+  // The whole paragraph with the é must come from the installed face, including
+  // its ASCII letters. Check the face of every other line too.
   const auto page = trial.viewer->Glyphs();
   const auto lines = trial.viewer->Lines();
   const auto fallback = scaled ? 3U : 1U;
@@ -4822,15 +4853,15 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
   if (onDemand) {
     EXPECT_EQ(source->measured, toMeasure);
   } else if (scaled) {
-    // Flash keys must survive a different slot order after restart.
+    // The keys in flash do not depend on the order of the slots.
     const auto drawn = source->drawn;
     ASSERT_NO_FATAL_FAILURE(start(true));
     EXPECT_EQ(source->drawn, 0U);
     EXPECT_EQ(source->hits, drawn);
     EXPECT_EQ(trial.display.shownLevels, first);
     testing::Test::RecordProperty("first_hits", std::to_string(drawn));
-    // The device comparison includes page handles in the placement CRC.
-    // Keep the same order for the first and second page records.
+    // The comparison with a device includes the handles in the checksum of the
+    // placements, so restore the original order.
     ASSERT_NO_FATAL_FAILURE(start());
     EXPECT_EQ(source->drawn, 0U);
   }
@@ -4873,8 +4904,8 @@ void CheckMixedBook(std::uint16_t body, std::span<const std::uint16_t> pixels, b
     EXPECT_EQ(source->measured, std::vector<std::uint16_t>{pixels.front()});
     ASSERT_NO_FATAL_FAILURE(turn(core::Button::kUp));
     EXPECT_EQ(trial.display.shownLevels, first);
-    // Looking back can request the larger sizes in reverse order.
-    // Their handles must still agree with the opening page.
+    // Going back can request the larger sizes in reverse order, but the handles
+    // must not change.
     EXPECT_TRUE(std::ranges::is_permutation(source->measured, toMeasure));
     const bn::trials::MixedPage back(trial.viewer->Glyphs(), fonts, *source);
     EXPECT_EQ(back.failed, 0U);
@@ -4948,11 +4979,11 @@ TEST(FontReader, ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize) {
     ASSERT_TRUE(built.ok) << built.error;
     fixture->image = built.image;
     fixture->display.Resize({.width = 480, .height = 800});
-    fixture->margin = 24;  // The X4 menu trial starts with the same inset.
+    fixture->margin = 24;  // The menu trial on an X4 has the same margin.
     fixture->storage.Put(Fixture::EpubOf("book"), book);
   }
-  // The X4 reads this same EPUB with a different installed font pack.
-  // Compare only book pages, where every glyph comes from the runtime face.
+  // An X4 reads the same EPUB with other installed fonts. Compare only book
+  // pages, where every glyph comes from the font file.
   draw::FontImage fonts;
   ASSERT_EQ(fonts.Open(trial.image), draw::FontStatus::kOk);
   unsigned visit = 0;
@@ -5001,7 +5032,7 @@ TEST(FontReader, ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize) {
     trial.Settle();
     EXPECT_EQ(trial.viewer->ShownMenuText(trial.viewer->ShownMenuMark()).value, std::to_string(pixels) + " px");
     EXPECT_EQ(trial.viewer->Size(), pixels);
-    // The sample uses the new body. Its labels remain installed glyphs.
+    // The sample uses the new size. Its labels are installed glyphs.
     const auto sample = trial.viewer->Glyphs();
     EXPECT_TRUE(std::ranges::any_of(sample, [](const Placed& g) { return g.kind == Placed::Kind::kStored; }));
     EXPECT_TRUE(std::ranges::any_of(sample, [](const Placed& g) { return g.kind == Placed::Kind::kGlyph; }));
@@ -5010,7 +5041,7 @@ TEST(FontReader, ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize) {
       trial.Go(core::Button::kBack);
     }
     ASSERT_NO_FATAL_FAILURE(CompareRuntimePage(control, trial, source));
-    // Reflow can move the line start back to keep the same word in view.
+    // The new line can begin earlier, but must have the same word.
     const auto& first = trial.viewer->Lines().front();
     EXPECT_EQ(first.block, anchor.block);
     EXPECT_LE(first.begin, anchor.into);
@@ -5032,7 +5063,7 @@ TEST(FontReader, ReflowsAtAdjacentPreferredSizesWithOnlyOneInstalledSize) {
   EXPECT_EQ(trial.viewer->Next(), middle);
   EXPECT_EQ(source.drawn, drawn);
 
-  // Reflow a continuation without revisiting the top of its paragraph.
+  // Change the size on a page that begins inside a paragraph.
   for (auto* fixture : {&control, &trial}) {
     fixture->Go(core::Button::kDown);
   }
@@ -5086,7 +5117,7 @@ TEST(FontReader, RejectsStalePageMetricsBeforeMeasuring) {
     EXPECT_EQ(faces[1].Count(), 0U);
   };
 
-  // A different local numbering can have exactly the same glyph count.
+  // Another selection of glyphs with the same number of glyphs.
   auto text = std::string(bn::trials::kRuntimeSample);
   std::ranges::replace(text, 'W', 'Y');
   bn::fonts::RuntimeSelection other;
@@ -5095,7 +5126,7 @@ TEST(FontReader, RejectsStalePageMetricsBeforeMeasuring) {
   ASSERT_FALSE(std::ranges::equal(other.Indices(), sample.Indices()));
   reject(other);
 
-  // Change the font file without changing the selected glyph indices.
+  // Another font file, where the selected glyphs have the same indices.
   auto changed = font;
   changed.push_back(0);
   SizeMetrics metrics;
@@ -5176,7 +5207,8 @@ TEST(FontReader, ChoosesOneFaceAcrossTextItemsAndForcedBreaksEvenAfterResume) {
   ASSERT_EQ(FT_New_Memory_Face(library, bytes.data(), static_cast<FT_Long>(bytes.size()), 0, &face), 0);
   const std::unique_ptr<FT_FaceRec_, decltype(&FT_Done_Face)> closeFace(face, FT_Done_Face);
 
-  // The writer splits after 1,020 bytes, inside the ffi in "office".
+  // The segment writer splits the text at 1,020 bytes, inside the ffi of
+  // "office".
   std::string text = "AV office\n\n";
   while (text.size() + 12 < 1018) {
     text += "A soft wind ";
@@ -5188,8 +5220,8 @@ TEST(FontReader, ChoosesOneFaceAcrossTextItemsAndForcedBreaksEvenAfterResume) {
   style.size = 1230;
   for (const bool fallback : {false, true}) {
     SCOPED_TRACE(fallback);
-    // Only the last item has a missing glyph. The first page must
-    // already use the installed 30 px face if the paragraph ends in é.
+    // Only the last item can have a missing glyph. If the paragraph ends in é,
+    // the first page must already use the installed face at 30 pixels.
     std::vector<std::uint8_t> memory(8 * core::NorFlash::kSectorBytes, 0xff);
     core::MemoryNorFlash flash(memory);
     draw::GlyphStore store;
@@ -5261,15 +5293,17 @@ TEST(FontReader, UsesTheSeedOnlyWithTheMatchingPlanAndCompleteCoverage) {
   layout::FaceMeasure installed;
   EXPECT_EQ(measure.Seed({}), 0U);
   EXPECT_EQ(measure.Seed(std::span(seed).first(seed.size() - 1)), 0U);
-  // Change the last byte of the picture area, which the image does not check.
+  // The last byte before the checksum belongs to a bitmap, which
+  // FontImage::Open() does not check.
   auto& last = seed[seed.size() - 5];
   last ^= 1U;
   EXPECT_EQ(measure.Seed(seed), 0U);
   last ^= 1U;
   EXPECT_FALSE(measure.Reuse("office", installed));
 
-  // Same file, size and sampled characters, different numbering and
-  // kerning plan. Only the checksum can tell the two plans apart.
+  // This plan has the same font file, size, and sampled characters, but other
+  // glyph indices and kerning. Only the seed's checksum can tell the two plans
+  // apart.
   constexpr std::array<font_tool::CodePoints, 5> kSampled = {
       {{32, 126}, {0x2010, 0x2010}, {0x2013, 0x2014}, {0x2018, 0x2019}, {0x201C, 0x201D}}};
   SizeMetrics subset;
@@ -5289,7 +5323,7 @@ TEST(FontReader, UsesTheSeedOnlyWithTheMatchingPlanAndCompleteCoverage) {
   ASSERT_GT(measure.Seed(seed), 0U);
   EXPECT_EQ(measure.Seed(seed), 0U) << "a seed must not replace a selection";
   std::ranges::fill(seed, std::uint8_t{0});
-  // The measure keeps its own copy of the widths.
+  // The object has its own copy of the seed.
   ASSERT_TRUE(subset.Choose(30));
   installed.SetFace(0, subset.Face());
   ASSERT_TRUE(measure.Reuse("office", installed));
@@ -5301,7 +5335,7 @@ TEST(FontReader, UsesTheSeedOnlyWithTheMatchingPlanAndCompleteCoverage) {
   EXPECT_TRUE(measure.Reuse("The office flight.", installed));
   EXPECT_EQ(measure.measured, 0U);
   EXPECT_FALSE(measure.Reuse("The office flight 9.", installed));
-  // ff and fl are present, but their three-letter substitution is not.
+  // The selection has the ligatures of ff and fl, but not of ffl.
   EXPECT_TRUE(measure.Reuse("ff fl", installed));
   EXPECT_TRUE(measure.Reuse("ff\nl", installed));
   EXPECT_TRUE(measure.Reuse("f\nfl", installed));
@@ -5323,7 +5357,7 @@ TEST(FontReader, ReportsTheFirstRestrictionOnAParagraph) {
   ASSERT_TRUE(pictures.Choose(31));
   installed.SetFace(0, pictures.Face());
   EXPECT_EQ(ReaderMeasure::Check(installed, 0, "abc"), Reason::kSize);
-  // Bold at the right size.
+  // The right size, but bold.
   const auto bold = test::FontImageBytes({test::EmptyFace(0, 1, ReaderMeasure::kSize)});
   draw::FontImage image;
   ASSERT_EQ(image.Open(bold), draw::FontStatus::kOk);
@@ -5360,8 +5394,8 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
   const auto built = font_tool::BuildImage(font_tool::ReadPreset(
       "sizes 30\ncharacters U+0020-U+007E U+00E9 U+2010\nserif regular NotoSerif-Regular.ttf\n", BN_TEST_NOTO_DIR));
   ASSERT_TRUE(built.ok) << built.error;
-  // A single missing character or ligature must take the worker path,
-  // reusing the seed's other metrics even if it has to replace the set.
+  // One missing character or ligature needs the font file. Prepare() measures
+  // only that glyph, and reuses the seed's other measurements.
   const auto seed = ReadBytes(BN_TEST_READER_SEED);
   for (const std::string_view text : {"office9", "ffl"}) {
     ReaderMeasure measure(plan);
@@ -5409,15 +5443,15 @@ TEST(FontReader, PreservesPixelsAndPositionAcrossPicturesImportsAndGlyphEviction
     EXPECT_EQ(source.firstHit, pass == 1);
     EXPECT_GE(source.ready, 2U);
     EXPECT_GT(source.declined, 0U);
-    // The decoder still holds its buffers on the next page. The next
-    // chapter import gives them back and replaces the pager.
+    // On the next page, the picture decoder still has its buffers. The import
+    // of the next chapter frees them and replaces the pager.
     control.Go(core::Button::kDown);
     trial.Go(core::Button::kDown);
     ComparePage(control, trial);
     ASSERT_EQ(trial.viewer->Chapter(), 0U) << trial.AllLines();
     EXPECT_GT(source.busyHits, 0U);
-    // Layout can run past a page boundary. Check both offers by
-    // content, independently of the turn that first reached them.
+    // The layout can continue past the end of a page, so check that both
+    // paragraphs were offered, whichever page turn caused it.
     control.Go(core::Button::kDown);
     trial.Go(core::Button::kDown);
     ComparePage(control, trial);

@@ -82,9 +82,9 @@ std::size_t MetricBytes() noexcept {
 
 constexpr std::string_view kCardPath = reader::kGlyphCachePath;
 
-// Keep the file and plan mappings read-only. Never reclaim a group
-// while the panel might still be reading its previous page.
-
+// The font partition and its glyph store. Write() can reach only the store, and
+// only after a font file has passed its checksum. Erase() always fails, because
+// the panel can still be reading bitmaps of the previous page from a group.
 class Flash final : public core::NorFlash {
  public:
   bool Open() noexcept {
@@ -112,7 +112,8 @@ class Flash final : public core::NorFlash {
     return result;
   }
 
-  // A pinned plan alone never enables writes to the glyph store.
+  // Enables writes to the store. OpenFile() does not enable them if it checks
+  // only a plan.
   bool AcceptFont(const draw::BuiltinFace::MappedFont& font) noexcept {
     if (font.Bytes().empty()) {
       return false;
@@ -123,7 +124,7 @@ class Flash final : public core::NorFlash {
 
 #ifdef BN_GLYPH_TRIAL
   bool BindPlan(draw::FacePlan& plan, draw::FaceId id = {}) noexcept {
-    // The single-family controls retire every previous selection first.
+    // BN-FACES uses one face at a time.
     active_ = nullptr;
     verified_ = false;
     plan = {};
@@ -152,7 +153,6 @@ class Flash final : public core::NorFlash {
   bool Erase(std::size_t) noexcept override { return false; }
 
  private:
-  // This writer is confined to the separate glyph store.
   draw::BuiltinFace::FileChecks fileChecks_;
 #ifdef BN_GLYPH_TRIAL
   draw::BuiltinFace control_;
@@ -201,7 +201,6 @@ struct Allocator {
       multi_heap_free(heap, p);
       return nullptr;
     }
-    // Like realloc, a null pointer requests a new block.
     void* block = multi_heap_realloc(heap, p, static_cast<std::size_t>(bytes));
     if (!block) {
       ++failed;
@@ -214,8 +213,8 @@ Allocator& Memory(FT_Memory memory) noexcept { return *static_cast<Allocator*>(m
 
 std::uint64_t Now() noexcept { return static_cast<std::uint64_t>(esp_timer_get_time()); }
 
-// Three resident tables on the C3. PSRAM boards can redirect these
-// spans to a larger allocation at startup.
+// The layout tables of a device without PSRAM. With PSRAM,
+// RunFaces::Configure() allocates larger ones.
 constexpr auto kFaceCount = fonts::RunFaces::kSlots;
 
 constexpr auto kStorageBytes = fonts::FontBudget::kSmallTableBytes;
@@ -244,8 +243,9 @@ struct RunJob {
   draw::FaceId id{};
 };
 
-// One temporary task on the C3. Its stack and FreeType's region come from
-// the otherwise idle picture decoder. Only the caller touches the viewer.
+// One job for the font worker, a temporary task. Without PSRAM, its stack and
+// FreeType's memory come from the workspace of the idle picture decoder. The
+// caller waits for the job, and the job never uses the viewer.
 struct Misses {
   Flash& flash;
   draw::GlyphStore& store;
@@ -303,7 +303,7 @@ struct Misses {
       return trials::RuntimeSizes(measure->faces)
           .Measure(font, sample, *runtimeWork, measure->storage, measure->pixels, nullptr);
     }
-    // The standalone check measures and draws one face without a page.
+    // BN-FACES measures and draws one face without a page.
     if (!run) {
       return selections.front().Draw(font, store, *runtimeWork);
     }
@@ -324,8 +324,8 @@ struct Misses {
   }
 
   void Render(std::span<const std::uint8_t> file) noexcept {
-    // A private heap for this job only. Its bookkeeping lives in the
-    // borrowed workspace too, and exhaustion never spills onto the system heap.
+    // FreeType gets a private heap in the borrowed memory. If the job needs
+    // more, it fails and does not use the system heap.
     Allocator state{.heap = multi_heap_register(memory.data(), memory.size()), .failed = counts.failed};
     if (!state.heap) {
       ++counts.failed;
@@ -356,8 +356,8 @@ struct Misses {
     } else {
       ++counts.failed;
     }
-    // Always run FreeType's destructors. Only its allocations live in
-    // this region, so at shutdown we can reclaim them all together.
+    // Call FreeType's destructors, but skip the separate frees: the whole
+    // private heap ends with the job.
     state.closing = true;
     if (font != nullptr) {
       FT_Done_Face(font);
@@ -367,8 +367,10 @@ struct Misses {
     counts.peak = std::max(counts.peak, static_cast<unsigned>(used));
   }
 
-  // A measurement hit needs neither FreeType nor its deep stack.
-  // Keep the layout call chain off the reader task even on a hit.
+  // The stack of a job that tries the measurement cache first. If the cache has
+  // the measurements, the job does not need FreeType's deep stack. The job
+  // still runs in a separate task, so that its calls do not add to the stack of
+  // the application's task.
   static constexpr std::size_t kProbeStack = 8192;
   static void Probe(void* argument) noexcept {
     auto& job = *static_cast<Misses*>(argument);
@@ -395,8 +397,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
     }
   }
 
-  // Borrow the same temporary space as the worker, only for the
-  // duration of a grouped transfer. Nothing on the panel refers to it.
+  // Loads bitmaps from the card cache or saves them to it. Borrows the worker's
+  // memory only during the transfer.
   void CardStep(bool save) noexcept {
     using Card = fonts::CardGlyphs;
     const auto start = Now();
@@ -436,8 +438,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
 #ifdef CONFIG_SPIRAM
       bytes = std::span(scratch_->memory).last(MetricBytes());
 #else
-      // Keep the worker stack, its control block, measurement scratch
-      // and the full FreeType arena available on the small profile.
+      // Leave enough of the workspace for the worker's stack, its control
+      // block, its scratch memory, and FreeType.
       constexpr auto kMinimum = kStack + sizeof(StaticTask_t) + sizeof(fonts::RuntimeFace::Work) + 65536 + 64;
       bytes = metricSwitcher_->PageCache(MetricBytes(), kMinimum);
       if (bytes.empty() && MetricBytes() > fonts::MetricCache::kBytes) {
@@ -446,7 +448,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
 #endif
     }
     if (metricSwitcher_ && ReaderFontPolicy().bySize) {
-      // Keep every CSS run under the reader's current body size.
+      // Runs of every size use the cache of the current body size.
       const auto body = book_->Size();
       constexpr auto kSizes = fonts::kRuntimeBodySizes;
       if (body < kSizes.first || body > kSizes.last) {
@@ -486,14 +488,13 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
     const auto start = BN_TRACE_NOW();
 #endif
     RunWorker(workspace_, counts, &job);
-    // Only a miss in both the pack and the picture store needs the
-    // card. Read it on the reader task after releasing the worker.
+    // Read the card only if the partition, the RAM cache, and the flash store
+    // all lack a measurement. The worker has ended, so its memory is free.
     if (counts.result == Preparation::kNeedFont && job.cache && job.cache->NeedsLoad()) {
       TransferMetrics(*job.cache, false);
       RunWorker(workspace_, counts, &job);
     }
 #if BN_TRACE_LEVEL >= 3
-    // Nested in the reader's existing page, lookahead and count spans.
     BN_TRACE_SPAN_SINCE(counts.result == Preparation::kLimit ? reader::kSpanFontLimit : reader::kSpanFontMeasure, start,
                         counts.opens);
 #endif
@@ -575,8 +576,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
       return false;
     }
     reader::WorkspaceRegion region({bytes.get(), kTemporary});
-    // CRC of each StoredGlyph head followed by its picture, in sample
-    // order, from the desktop 28 px Noto raster control.
+    // For each face, the CRC-32 of the letters' metrics and bitmaps, as bn-font
+    // builds them at 28 px.
     constexpr std::array<std::uint32_t, draw::BuiltinFace::kFaces.size()> kControl{
         0x209ACCBAU, 0xE8C4A944U, 0x74D855F0U, 0x0D5345A1U, 0x7C862F92U,
         0x8C8E59F3U, 0xF2FF86DCU, 0x70B279C0U, 0x2DE9B5FDU, 0x965496EDU};
@@ -648,8 +649,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
     }
 #endif
 
-    // Validate the partition before opening a writable cache or touching
-    // the reader's settings. Keep the other file mappings lazy.
+    // Check the partition before opening the store for writing. The viewer maps
+    // the other files when it needs them.
     draw::BuiltinFace probe;
     if (!flash_.OpenFile(probe, {{draw::FaceRole::kSerif}}, fonts::RunFaces::Access::kPlan)) {
       esp_rom_printf("Reader fonts unavailable. Install the matching builtin/fonts.bin with fonts-flash.\n");
@@ -668,15 +669,16 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
   }
 
   void Configure(reader::ScreenSwitcher& switcher, std::size_t heapPsramBytes) noexcept {
-    // Reserve the same space for the shared workspace and library
-    // in scripted checks as in the interactive reader.
+    // The workspace and the library also need the memory that a longer
+    // placement list would use.
     if (heapPsramBytes == 0) {
       switcher.LimitPlacements(fonts::FontBudget::kSmallReaderPlacements);
     }
 #ifdef BN_BOOK_SHAPING
 #ifdef BN_COMPACT_BOOK_FONTS
-    // Exchange some placements for persistent word and line storage.
-    // Pictures still grow down from the unused end of the placement list.
+    // Shaping needs permanent memory for words and lines, so reduce the
+    // placement list by as much. Bitmaps of shaped text use the unused end of
+    // the list.
     embedded_.reset(new (std::nothrow) BookMemory(*this));
     if (embedded_) {
       constexpr auto kCost = (sizeof(BookMemory) + sizeof(Placed) - 1) / sizeof(Placed);
@@ -724,9 +726,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
     const auto start = Now();
     const auto written = flash_.Written();
     Counts counts;
-    // Schedule at most one snapshot per page. Layout ahead can add
-    // measurements during refresh. Keep those in RAM until the next
-    // page instead of writing the snapshot after each miss.
+    // Save the measurement cache at most once per page. Measurements that
+    // layout adds during the refresh wait for the next page.
     saveMetrics_ = ReaderFontPolicy().metrics && BorrowMetrics().Pending();
     pictures_.Begin(&SpareInk());
     if (ReaderFontPolicy().keepBody) {
@@ -743,7 +744,7 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
     }
     runCounts_ = nullptr;
     const auto totals = pictures_.Totals();
-    // Only the trial checks the pictures, so the time stops before the check.
+    // Stop the clock here, because only the trial checks the bitmaps below.
     const auto us = static_cast<unsigned>(Now() - start);
 #ifndef BN_GLYPH_TRIAL
     std::array<char, 160> line{};
@@ -842,14 +843,15 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
       stream_->SendText(line.data());
     }
 #endif
-    // Keep the ordinary reader's page path independent of diagnostics.
+    // Skip a page that has no runtime glyphs.
     if (std::ranges::any_of(
             page, [](const Placed& item) { return item.kind == Placed::Kind::kStored && !Embedded(item.picture); })) {
       ResolveRuntime(page);
     }
 #elif defined(BN_LIVE_FONTS)
-    // The library and menu labels use installed pictures. Leave the cover
-    // decoder and the retained reader glyphs alone on installed-only screens.
+    // The library and the menus can consist of raster glyphs alone. Such a
+    // screen must not use the memory of the cover decoder or evict the book's
+    // bitmaps.
     trials::PageCoverage placedCounts;
     placedCounts.Count(page, PageTextCount(), fonts);
     std::array<char, core::kMaxTextLength> coverage{};
@@ -868,8 +870,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
     }
 #else
     ResolveRuntime(page);
-    // Menu rules and highlights are not glyphs. Check the preview and
-    // installed labels separately when the screen becomes idle.
+    // A menu also has lines and highlights, which MixedPage counts as failures.
+    // MenuStep() in picture_trial.cpp checks the menu's glyphs.
     if (book_->MenuOpen()) {
       return;
     }
@@ -931,8 +933,8 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
 #endif
   }
 #ifdef BN_BOOK_SHAPING
-  // OpenReader validated the built-in pack. The second writer is
-  // confined to unused UI padding, even on a failed or partial write.
+  // Writes a book's fonts into the space at BuiltinFace::kSourcesAt, and
+  // nowhere else. OpenReader() has checked the partition.
   class SourceFlash final : public fonts::FontSources::Flash {
    public:
     bool Open(fonts::BookFonts& fonts) noexcept {
@@ -1032,8 +1034,9 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
   void RunWorker(reader::WorkspaceRegion* region, Counts& counts, const RunJob* run,
                  [[maybe_unused]] const Measurement* measure = nullptr) noexcept {
 #ifdef CONFIG_SPIRAM
-    // The worker runs synchronously. ESP-IDF requires its stack and
-    // task control block in internal RAM even when scratch is external.
+    // ESP-IDF requires a task's stack and control block in internal RAM,
+    // although the scratch memory is in PSRAM. One static block is enough,
+    // because only one worker runs at a time.
     alignas(16) static std::array<std::byte, kStack + sizeof(StaticTask_t) + 32> internal;
     reader::WorkspaceRegion local(internal);
     auto* taskRegion = &local;
@@ -1108,13 +1111,14 @@ class ReaderFonts final : public ui::GlyphPanel::GlyphSource, public fonts::RunF
   unsigned batched_ = 0;
   unsigned runUs_ = 0;
 #ifdef CONFIG_SPIRAM
-  // These readers have no shared decoder workspace. Reserve scratch
-  // before choosing the cache profile, keeping the task stack internal.
+  // The worker's memory on a device with PSRAM, where the worker does not
+  // borrow the picture decoder's workspace. OpenReader() allocates this memory
+  // before Configure() chooses the budget.
   struct Scratch {
     static constexpr std::size_t kBytes = 80 * 1024;
     std::array<std::uint8_t, kBytes> memory{};
-    // The stack lives in internal RAM. Keep scratch and 64 KiB for
-    // FreeType even with the larger measurement cache.
+    // The measurement cache at the end must leave room for the job's scratch
+    // memory and 64 KiB for FreeType.
     static_assert(kBytes >= fonts::MetricCache::kWideBytes + sizeof(fonts::RuntimeFace::Work) + 65536 + 64);
     reader::WorkspaceRegion region{std::as_writable_bytes(std::span(memory)).first(kBytes - MetricBytes())};
   };

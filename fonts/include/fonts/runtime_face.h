@@ -29,25 +29,30 @@ namespace bn::fonts {
 
 class MetricCache;
 
-// Local glyph numbers index this list, including ligature outputs.
-// Keep the bound plan alive and unchanged.
+// The glyphs that a measured face (RuntimeFace) has from one font file, as plan
+// indices (draw/face_plan.h). A glyph's local number is its position in this
+// list. The plan must outlive the selection.
 class RuntimeSelection {
  public:
   static constexpr std::size_t kCapacity = FontBudget{}.selection;
   static_assert(kCapacity <= kSelectionLimit);
-  // A growing selection requires full coverage and preserves the previous
-  // indices. Check it before opening the font or borrowing the decoder.
+  // Selects the glyphs that `sample` needs, for font file `id`. With
+  // `previous`, the new selection begins with the indices of that selection. It
+  // then also fails if the plan lacks a character of `sample`. Returns false if
+  // this selection already has glyphs, or if it would have more than `limit`.
   [[nodiscard]] bool Select(const draw::FacePlan& plan, std::string_view sample, draw::FaceId id = {},
                             const RuntimeSelection* previous = nullptr, std::size_t limit = kCapacity,
                             draw::LetterForms forms = {}) noexcept;
   draw::FaceId Id() const noexcept { return id_; }
   draw::FaceRole Role() const noexcept { return id_.family.kind; }
+  // Returns whether the selection has every glyph that `text` needs.
   bool Covers(std::string_view text, draw::LetterForms forms = {}) const noexcept;
   std::span<const std::uint32_t> Indices() const noexcept { return std::span(indices_).first(count_); }
-  // Bind the read-only metrics to the plan, local glyph numbering and
-  // drawing rules used to look up pictures in the store.
+  // Returns the checksum for a seed (RuntimeFace::Seed()), which covers its
+  // tables, the plan, this selection, and kGlyphRules.
   std::uint32_t SeedChecksum(std::span<const std::uint8_t> tables) const noexcept;
-  // After Select succeeds, use only indices below Indices().size().
+  // Valid only after Select() succeeds. FontGlyph() needs an index below
+  // Indices().size().
   const draw::FacePlan& Plan() const noexcept { return *plan_; }
   std::uint32_t FontGlyph(std::size_t index) const noexcept { return Plan().FontGlyph(indices_[index]); }
 
@@ -76,19 +81,26 @@ class RuntimeSelection {
   draw::FaceId id_{};
 };
 
-// One selection at one size. The worker can close FreeType
-// between measuring the face and drawing a page. Only the glyph store has
-// pictures. Never erase a group while the panel still uses the page.
+// Holds the measurements of one selection of glyphs at one size. They form a
+// raster image of one face whose glyphs share a blank bitmap
+// (fonts/measurement.h), so layout can use it like an installed face.
+//
+// RunFaces keeps several of these, and draws pages through PageGlyphs. The
+// trials instead use one face alone: they call Begin(), Request() for each
+// glyph of a page, and Draw() for the glyphs that the store lacks. Those
+// bitmaps stay in the glyph store, so do not erase a group of the store while
+// the panel uses the page.
 class RuntimeFace final : public layout::ParagraphFace {
  public:
   using Work = FontWork;
-  // The caller keeps the selection and table storage alive for this face.
+  // Measures `selection` with FreeType, and keeps the tables in `storage`. Both
+  // must outlive this face, which must be empty.
   [[nodiscard]] bool Measure(FT_Face font, const RuntimeSelection& selection, Work& work,
                              std::span<std::uint8_t> storage, std::uint16_t pixels,
                              ParagraphTimes* times = nullptr) noexcept;
-  // A synchronous request. Both extension and replacement leave the
-  // previous selection usable on a limit or a measurement cache miss.
-  // Only kNeedFont calls for retrying the same request with FreeType.
+  // A request to change the glyphs of `target` to `next`. Apply() first looks
+  // in `cache`. If it returns kNeedFont, repeat the request with the font open.
+  // After kLimit and kNeedFont, `target` still has its previous glyphs.
   struct Update {
     RuntimeFace& target;
     RuntimeSelection& selection;
@@ -101,28 +113,31 @@ class RuntimeFace final : public layout::ParagraphFace {
                                     draw::LineMetrics lines = {}) const noexcept;
   };
   static constexpr std::size_t kMaxSeedBytes = kSeedTableBytes + 4;
-  // A valid seed supplies its tables directly. Keep its bytes unchanged
-  // for the lifetime of this face. A rejected seed leaves the slot free.
+  // Uses tables that the host built, instead of measuring. `seed` holds the
+  // tables and their checksum, and must stay unchanged while this face is in
+  // use. Returns false, and leaves the face empty, if the seed is not valid for
+  // `selection` and `pixels`.
   [[nodiscard]] bool Seed(const RuntimeSelection& selection, std::uint16_t pixels,
                           std::span<const std::uint8_t> seed) noexcept;
-  // Only after every user of the local tables has retired. PageGlyphs
-  // keeps independent handles.
+  // Empties the face. Call this only when nothing uses its tables. The handles
+  // in PageGlyphs do not use them.
   void Reset() noexcept;
   std::span<const std::uint8_t> Tables() const noexcept { return tables_; }
   std::size_t Count() const noexcept { return selection_ != nullptr ? selection_->Indices().size() : 0; }
 
-  // The single-size control substitutes its measured face only at 1 em.
+  // A trial with one size replaces only text at the body size.
   std::uint16_t SizeFor(std::uint16_t, std::uint16_t scale) const noexcept override {
     return scale == 1000 ? Size() : 0;
   }
   std::uint16_t Size() const noexcept { return selection_ != nullptr ? image_.FaceAt(0).Size() : 0; }
+  // Return the face, or an invalid one if it lacks a glyph that `text` needs or
+  // has another size.
   draw::Face For(std::string_view text, std::uint16_t pixels) const noexcept override;
   draw::Face ForRun(std::string_view text, std::uint16_t pixels, draw::LetterForms forms) const noexcept;
-  // Local glyph numbers and offsets can coincide with an installed face.
+  // Returns the local number of `glyph`, or nothing if another face returned
+  // it.
   std::optional<std::uint32_t> Handle(const draw::Glyph& glyph) const noexcept;
 
-  // Start each resolution with Begin, then request each placed local
-  // glyph index. Run Draw once if there are any misses.
   void Begin() noexcept;
   [[nodiscard]] bool Request(std::uint32_t index, draw::GlyphStore& store) noexcept;
   [[nodiscard]] bool Draw(FT_Face font, draw::GlyphStore& store, Work& work) noexcept;
@@ -146,10 +161,19 @@ class RuntimeFace final : public layout::ParagraphFace {
   const RuntimeSelection* selection_ = nullptr;
 };
 
-// A placed glyph outlives the measurement tables that produced it.
-// Keep its file glyph, size and expected metrics until the panel clears.
-// Handles name resident or page-only slots in placement order.
-// No flash reference or borrowed slot survives Clear().
+// Identifies the glyphs that a page places, and finds their bitmaps.
+//
+// RunFaces can replace a measured face while the page still shows its glyphs.
+// The page therefore records each glyph's font file, its number in that file,
+// its size, and its measurements. A handle refers to this record, and the
+// panel's list of placements stores the handle.
+//
+// Call Keep() for each glyph that the page places. Then, each time the panel
+// needs bitmaps, call Begin(), Request() for each handle, and
+// RunFaces::Resolve(). Resolve() looks in RAM, in the glyph store, and on the
+// card, and draws the bitmaps that none of them has. PictureAt() then returns
+// each bitmap, which does not move until Clear() ends the page. Bitmaps that
+// the cache copied to RAM can remain for later pages.
 class PageGlyphs {
  public:
   struct Counts {
@@ -159,43 +183,58 @@ class PageGlyphs {
   };
   static constexpr auto kBytes = FontBudget{}.pictureBytes;
   static constexpr auto kCapacity = FontBudget{}.pageHandles;
+  // Whether the cache keeps bitmaps in RAM after Clear().
   enum class Retention : std::uint8_t { kPage, kAcrossPages };
+  // Sets the cache up in `storage`, which must have budget.pictureBytes.
   void Bind(std::span<std::uint8_t> storage, Retention retention = Retention::kPage, FontBudget budget = {}) noexcept;
   bool Bound() const noexcept { return !handles_.empty(); }
+  // Ends the page. Every handle and every bitmap of it becomes invalid.
   void Clear() noexcept;
-  // Record during placement. An exhausted table returns UINT32_MAX,
-  // which Request rejects. A repeated glyph keeps its original handle.
+  // Returns the handle of a glyph that the page places, which is the same for
+  // every use on the page. Allocates it in `spare` if the page already uses
+  // every handle of the budget.
+  // Returns UINT32_MAX, which Request() rejects, for glyph 0, or if neither has
+  // space.
   [[nodiscard]] std::uint32_t Keep(draw::FaceRole role, std::uint32_t font, std::uint16_t pixels, std::uint32_t glyph,
                                    const draw::Glyph& measured, draw::PageInk* spare = nullptr,
                                    std::uint8_t style = 0) noexcept;
-  // Each resolution requests only the handles still in the panel list.
-  // A second resolution can reuse pictures until Clear retires the page.
-  // Optional extra ink belongs to this page only. It must stay valid
-  // through Clear, including when the card saves pictures after refresh.
+  // Starts to resolve the page, and clears the earlier requests. A second pass
+  // over the same page reuses its bitmaps. Bitmaps that do not fit in the cache
+  // go to `spare`, whose bytes must stay valid until Clear(), because
+  // CardGlyphs::Save() reads them after the refresh.
   void Begin(draw::PageInk* spare = nullptr) noexcept;
-  // Prefer this family and size when retiring a crowded page. Set
-  // after Begin. The choice never changes a live handle or picture.
+  // Sets the role and the size that the cache keeps longest after a page that
+  // needed `spare`. Call this after Begin().
   void Prefer(draw::FaceRole role, std::uint16_t pixels) noexcept {
     preferredRole_ = role;
     preferredSize_ = pixels;
   }
   [[nodiscard]] bool Request(std::uint32_t handle) noexcept;
-  // Look up all families before asking slower storage for any misses.
+  // Finds the requested bitmaps in RAM and in the glyph store.
   void Find(draw::GlyphStore& store) noexcept;
+  // Returns whether the page still lacks a requested bitmap from file `id`.
   bool NeedsDraw(draw::FaceId id) const noexcept;
+  // Returns the number of bitmaps that only RAM has, for CardGlyphs::Save().
   unsigned Pending() const noexcept { return pending_; }
+  // Draws the requested bitmaps that the page still lacks from file `id`, and
+  // writes them to the store, or to RAM if the store does not accept them.
+  // Returns false if it could not draw or keep all of them. Call this on the
+  // font worker.
   [[nodiscard]] bool Draw(FT_Face font, draw::FaceId id, const draw::FacePlan& plan, draw::GlyphStore& store,
                           RuntimeFace::Work& work) noexcept;
-  // Resolved RAM pictures stay at a stable address until Clear().
+  // Returns a bitmap, at the same address until Clear(), or an empty span if
+  // the page has none for the handle.
   std::span<const std::uint8_t> PictureAt(std::uint32_t handle) const noexcept;
   std::size_t Count() const noexcept { return count_; }
   draw::FaceRole RoleAt(std::size_t handle) const noexcept { return At(handle).role; }
   std::uint16_t SizeAt(std::size_t handle) const noexcept { return At(handle).pixels; }
   Counts Totals() const noexcept { return totals_; }
-  // After all misses have ink, retain mapped pictures in spare RAM.
+  // Copies bitmaps from the glyph store to RAM, for later pages. Call this
+  // after the page has every bitmap.
   void Retain() noexcept;
-  // Reused counts requests served by earlier pages. RamCount covers
-  // the current page, while RamBytes includes retired pictures too.
+  // Counts for diagnostics. Reused() counts the requests for which an earlier
+  // page left the bitmap in RAM. RamCount() covers this page, and RamBytes()
+  // also covers bitmaps from earlier pages.
   unsigned Reused() const noexcept { return reused_; }
   std::size_t Resident() const noexcept { return cache_.Count(); }
   unsigned RamCount() const noexcept { return ramCount_; }
@@ -228,14 +267,19 @@ class PageGlyphs {
   Counts totals_;
 };
 
-// Reader body settings. CSS can select sizes outside this range.
+// The text sizes that the reader can choose. A book's styles can make a run
+// larger or smaller than these (RunFaces::RunSizes()).
 inline constexpr layout::BodyRange kRuntimeBodySizes{22, 38};
 
-// A preview can span several layout tables. Collect its missing file
-// glyphs before opening FreeType. Keep the cache unchanged between
-// collection and measurement. A failed preview leaves demand layout intact.
+// Measures all the glyphs of a block's text in one job of the font worker, so
+// that layout then finds the measurements in the metric cache. The text can
+// need more glyphs than one RuntimeFace holds. Call Collect(), then Measure()
+// with the same cache, unchanged. If either fails, layout measures the glyphs
+// later, as it needs them.
 class MetricBatch {
  public:
+  // Lists the glyphs that `cache` lacks. Skips words that the built-in file
+  // cannot draw. Returns false if there is nothing to measure.
   bool Collect(const draw::FacePlan& plan, std::uint16_t pixels, std::string_view text, const MetricCache& cache,
                draw::LetterForms forms = {}) noexcept;
   std::size_t Count() const noexcept { return count_; }
@@ -249,32 +293,64 @@ class MetricBatch {
   std::uint16_t pixels_ = 0;
 };
 
-// Each run borrows one table per contributing face.
-// Placement copies the identity of each glyph before
-// another run can replace its table.
+// Supplies measured faces of the built-in TrueType files to the book viewer,
+// for each stretch of text (docs/fonts.md, The font for each word).
+//
+// ForRun() returns a face that has every glyph of the stretch, and can add a
+// second face for symbols that the first file lacks. If it returns an invalid
+// face, layout uses the interface's face instead. This class has only a few
+// measured faces and mapped plans, and replaces the least recently used. A
+// returned face is therefore valid only until the next request. Placement
+// converts each glyph to a handle with Handle() before it requests another
+// stretch.
+//
+// Call Configure() before any other request. The worker opens the files, and
+// runs the jobs that need FreeType. It must outlive this object, as must
+// `faces` and `storage`.
+//
+// Unavailable() counts temporary failures, such as a mapping that failed. If it
+// rises during layout, the same layout can give another result later, so do not
+// save its page counts.
 class RunFaces final : public layout::RunFaceSource {
  public:
-  // Values appear in diagnostic traces. Exclude speculative previews.
-  enum class Fallback : std::uint8_t { kRole = 1, kSize, kEmpty, kCharacter, kFile, kSelection, kTables, kWorker };
+  // The reason why ForRun() returned no face. The diagnostic stream contains
+  // these numbers, so add new reasons at the end.
+  enum class Fallback : std::uint8_t {
+    kRole = 1,   // The family is not a built-in one.
+    kSize,       // The size is outside RunSizes().
+    kEmpty,      // The text has only spaces.
+    kCharacter,  // The text needs shaping, or has a control character.
+    kFile,       // The file could not be mapped.
+    kSelection,  // The file lacks a character, or the text needs too many glyphs.
+    kTables,     // The measured tables do not fit.
+    kWorker,     // The worker failed.
+  };
   static constexpr std::size_t kSlots = FontBudget{}.metricSlots;
   using FileResult = std::expected<const draw::BuiltinFace*, draw::FontStatus>;
+  // The part of a file to map: its plan and measurements, as the book viewer
+  // does, or all of it, as the trials do.
   enum class Access : std::uint8_t { kPlan, kFile };
-  // The run worker needs only the plan until a cache miss. The
-  // single-face controls borrow the complete file for their lifetime.
+  // Opens file `id` in `pack`. Returns kBadImage if the file's checksum differs
+  // from the checksum in this firmware.
   static FileResult OpenBuiltin(draw::BuiltinFace& file, core::ByteMap& pack, draw::FaceId id,
                                 draw::BuiltinFace::FileChecks& checks, Access access) noexcept;
   static constexpr std::size_t kMappings = kSlots;
+  // The jobs that need the card, a mapping, or FreeType. Each call returns when
+  // its job is done.
   class Worker {
    public:
-    // Rebind only this file. Its borrowers have already retired.
+    // Opens file `id` in `file`, in place of the file that it had.
     virtual FileResult OpenFile(draw::BuiltinFace& file, draw::FaceId id) noexcept = 0;
-    // Called once after RAM and flash lookups and before opening any font.
+    // Supplies bitmaps from the card. If RAM and flash lack a bitmap, Resolve()
+    // calls this once, before it calls Draw().
     virtual void Load(PageGlyphs& page) noexcept = 0;
     virtual bool Draw(PageGlyphs& page, draw::FaceId id, const draw::BuiltinFace& file) noexcept = 0;
+    // Measures the glyphs of a block in advance (MetricBatch).
     virtual void Prefetch(const draw::BuiltinFace& file, draw::FaceRole role, std::uint16_t pixels,
                           std::string_view text, draw::LetterForms forms) noexcept = 0;
     virtual Preparation Measure(const draw::BuiltinFace& file, const RuntimeFace::Update& update) noexcept = 0;
     virtual bool CapitalWork(const draw::BuiltinFace& file, layout::CapitalJob& job) noexcept = 0;
+    // Reports that ForRun() returned no face.
     virtual void Declined(Fallback why) noexcept = 0;
 
    protected:
@@ -295,22 +371,30 @@ class RunFaces final : public layout::RunFaceSource {
     }
     return id;
   }
-  // The returned file is borrowed until the next file request.
+  // Returns file `id` with its plan mapped, or null if it cannot be opened. The
+  // pointer is valid until the next request for a file.
   const draw::BuiltinFace* FileFor(draw::FaceId id) noexcept;
   draw::LineMetrics Metrics(draw::FaceId id, std::uint16_t pixels) noexcept override;
   bool CapitalWork(layout::CapitalJob& job) noexcept override;
   bool Placeholder(draw::FaceId id, std::uint16_t pixels, draw::Glyph& glyph) noexcept override;
-  // Before measuring any runs. The default borrows the three small
-  // control slots and the viewer's page allocation. Larger profiles
-  // own their storage and leave the viewer's memory for bitmaps alone.
+  // Allocates the memory of the FontBudget for this much PSRAM, or of a smaller
+  // budget if the heap has no block for it. Without PSRAM, or if every
+  // allocation fails, this object uses `faces`, `storage`, and the memory that
+  // BindPage() receives.
   void Configure(std::size_t heapPsramBytes) noexcept;
   FontBudget Budget() const noexcept { return extra_ ? extra_->budget : FontBudget{}; }
+  // Returns the number of bytes that BindPage() needs in `fallback`, or zero if
+  // this object has its own memory for bitmaps.
   std::size_t PageBytes() const noexcept { return extra_ ? 0 : PageGlyphs::kBytes; }
   void BindPage(PageGlyphs& page, std::span<std::uint8_t> fallback, PageGlyphs::Retention retention) noexcept;
   draw::FaceRole RoleAt(std::size_t slot) const noexcept { return Info(slot).selection.Role(); }
   const RuntimeFace& FaceAt(std::size_t slot) const noexcept { return faces_[slot]; }
+  // Returns the handle in `page` of a glyph that ForRun()'s faces returned, or
+  // nothing for a glyph of another face.
   std::optional<std::uint32_t> Handle(const draw::Glyph& glyph, PageGlyphs& page,
                                       draw::PageInk* spare = nullptr) const noexcept;
+  // Finds or draws every requested bitmap of `page`. Returns false if one is
+  // missing.
   [[nodiscard]] bool Resolve(PageGlyphs& page, draw::GlyphStore& store) noexcept;
   void Prefetch(draw::FaceId id, std::uint16_t pixels, std::string_view text,
                 draw::LetterForms forms = {}) noexcept override;
@@ -319,21 +403,26 @@ class RunFaces final : public layout::RunFaceSource {
 
  private:
   using Prepared = std::expected<draw::Face, Fallback>;
+  // Prepares `id` for the characters that its file has, and one other file for
+  // the rest, in `fallback`.
   Prepared WithSymbols(draw::FaceId id, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
                        draw::Face& fallback) noexcept;
+  // Finds or measures a face of file `id` that has every glyph of `text`. With
+  // `preview`, the text is a whole block, and a failure only means that layout
+  // measures later.
   Prepared Prepare(draw::FaceId id, std::uint16_t pixels, std::string_view text, draw::LetterForms forms,
                    bool preview) noexcept;
   struct Slot {
     RuntimeSelection selection;
     std::uint32_t used = 0;
   };
-  // Own the mapping alongside its LRU stamp. A larger measurement
-  // cache should not lose its tables when the fourth style is used.
+  // A file with its plan mapped.
   struct Mapping {
     draw::BuiltinFace file;
     draw::FaceId id{};
     std::uint32_t used = 0;
   };
+  // The memory that Configure() allocates.
   struct Expanded {
     std::array<Mapping, FontBudget::kMostPlans> mappings;
     FontBudget budget;
@@ -345,7 +434,9 @@ class RunFaces final : public layout::RunFaceSource {
   const Slot& Info(std::size_t i) const noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
   Slot& Info(std::size_t i) noexcept { return extra_ ? extra_->slots[i] : small_[i]; }
   std::array<Mapping, kMappings> mappings_{};
-  // Code point and source number only. No pointers into borrowed maps.
+  // Records which file has each of the last symbols that the mono file lacks.
+  // An entry is the code point multiplied by the number of sources, plus the
+  // number of the source.
   std::array<std::uint32_t, 16> symbols_{};
   std::uint8_t nextSymbol_ = 0;
   std::uint32_t clock_ = 0;

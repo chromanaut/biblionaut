@@ -30,17 +30,16 @@ void Say(const RenderCheckHost& host, const char* format, Args... args) noexcept
 
 unsigned U(std::uint64_t value) noexcept { return static_cast<unsigned>(value); }
 
-// FreeType's memory, from the C library, counted. A device's build of
-// FreeType has no memory functions of its own
-// (third_party/freetype/device.cmake). Each block begins with its size.
+// Counts FreeType's memory. The trials supply the memory functions, because a
+// device's build of FreeType has none (third_party/freetype/device.cmake).
+// Each block begins with its size.
 struct Counted {
   std::size_t now = 0;
   std::size_t most = 0;
   std::size_t refused = 0;  // Requests refused, by the C library or because of `cap`.
   std::size_t cap = 0;      // The most that FreeType may hold; 0 for no limit.
 };
-// Eight bytes align a block on a 32-bit device, and keep the trials' own cost
-// in a small heap down.
+// On a 32-bit device, 8 bytes keep a block aligned and use little of the heap.
 constexpr std::size_t kHeader = sizeof(void*) == 4 ? 8 : 16;
 // NOLINTBEGIN(cppcoreguidelines-no-malloc, cppcoreguidelines-pro-bounds-pointer-arithmetic)
 void* Allocate(FT_Memory memory, long size) noexcept {
@@ -86,7 +85,7 @@ RenderCheckHost::CacheCounts CacheOf(const RenderCheckHost& host) noexcept {
   return host.cache != nullptr ? host.cache() : RenderCheckHost::CacheCounts{};
 }
 
-// What drawing a set of glyphs took, added up over passes.
+// The cost of drawing a set of glyphs, summed over the passes.
 struct Drawn {
   std::size_t glyphs = 0;
   std::size_t failed = 0;
@@ -94,13 +93,13 @@ struct Drawn {
   fonts::DrawTimes times;
   std::uint64_t codeMisses = 0;
   std::uint64_t dataMisses = 0;
-  // The misses of the batch's first step, hinting, alone.
+  // The misses of a batch's hinting step alone.
   std::uint64_t hintCodeMisses = 0;
   std::uint64_t hintDataMisses = 0;
-  // The sum of the pictures' checksums in one pass, which does not depend on
+  // The sum of the glyphs' checksums in one pass, which does not depend on
   // their order.
   std::uint32_t checksum = 0;
-  bool same = true;  // Whether every pass had that sum.
+  bool same = true;  // Whether every pass had the same checksum.
   int passes = 0;
 
   void Add(const Drawn& pass) noexcept {
@@ -121,7 +120,7 @@ struct Drawn {
   }
 };
 
-// Says what each glyph of `list` is drawn as, four glyphs to a line.
+// Logs each glyph's number, metrics, and checksum, four glyphs per line.
 void ListGlyphs(const RenderCheckHost& host, const char* name, FT_Face face, std::span<const FT_UInt> list,
                 bool lineUpStems, fonts::GlyphWork& work) noexcept {
   fonts::Picture picture;
@@ -153,7 +152,7 @@ void ListGlyphs(const RenderCheckHost& host, const char* name, FT_Face face, std
   }
 }
 
-// Draws each glyph of `list` whole before the next.
+// Draws each glyph of `list` with DrawGlyph().
 Drawn OneAtATime(const RenderCheckHost& host, FT_Face face, std::span<const FT_UInt> list, bool lineUpStems,
                  fonts::GlyphWork& work) noexcept {
   Drawn drawn;
@@ -176,7 +175,7 @@ Drawn OneAtATime(const RenderCheckHost& host, FT_Face face, std::span<const FT_U
   return drawn;
 }
 
-// Draws the glyphs of `list` in batches of `batchSize`, a step at a time.
+// Draws the glyphs of `list` in batches of `batchSize` (GlyphBatch).
 Drawn InBatches(const RenderCheckHost& host, FT_Face face, std::span<const FT_UInt> list, bool lineUpStems,
                 std::size_t batchSize, fonts::GlyphBatch& batch, fonts::GlyphWork& work) noexcept {
   Drawn drawn;
@@ -233,14 +232,14 @@ void SayDrawn(const RenderCheckHost& host, const char* name, unsigned size, cons
       static_cast<unsigned>(drawn.checksum), drawn.same ? "" : " (another pass drew something else)");
 }
 
-// Draws `list` both ways, `passes` times each, and reports. Returns the sum
-// of the pictures' checksums, or 0 if the ways disagree.
+// Draws `list` one glyph at a time and in batches of each size, `passes` times
+// each, and logs the results. If a batch's bitmaps differ from those of single
+// glyphs, its line contains OTHER PICTURES.
 void TrySet(const RenderCheckHost& host, const char* name, FT_Face face, unsigned size, const char* set,
             std::span<const FT_UInt> list, int passes, std::span<const std::size_t> batchSizes) noexcept {
   const bool lineUpStems = !fonts::IsItalic(face);
   auto& counted = *static_cast<Counted*>(face->memory->user);
-  // The set's outlines: how many points they have in all, and the most that
-  // one has.
+  // The number of points in the set's outlines, and the most in one outline.
   std::size_t points = 0;
   std::size_t mostPoints = 0;
   FT_UInt mostAt = 0;
@@ -288,7 +287,7 @@ void TrySet(const RenderCheckHost& host, const char* name, FT_Face face, unsigne
   }
 }
 
-// Shuffles `list` the same way everywhere.
+// Shuffles `list` into the same order on every machine.
 void Shuffle(std::vector<FT_UInt>& list) noexcept {
   std::uint32_t state = 20261222;
   for (std::size_t i = list.size(); i > 1; --i) {
@@ -300,7 +299,7 @@ void Shuffle(std::vector<FT_UInt>& list) noexcept {
   }
 }
 
-// Whether glyph `index` of `face` has an outline with points.
+// Returns whether glyph `index` of `face` has an outline with points.
 bool HasPoints(FT_Face face, FT_UInt index) noexcept {
   return FT_Load_Glyph(face, index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING) == 0 &&
          face->glyph->format == FT_GLYPH_FORMAT_OUTLINE && face->glyph->outline.n_points > 0;
@@ -314,8 +313,8 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
   for (std::uint32_t character = kRenderCheckFirst; character <= kRenderCheckLast; ++character) {
     ascii.push_back(FT_Get_Char_Index(face, character));
   }
-  // As many glyphs at even steps through the font, each the first with
-  // points from its step on.
+  // Divide the font into as many steps, and choose the first glyph with points
+  // in each step.
   std::vector<FT_UInt> spread;
   const auto count = static_cast<std::size_t>(face->num_glyphs);
   const std::size_t step = count / kCharacters;
@@ -331,8 +330,8 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
     Say(host, "%s at %u px: FreeType could not set the size.", name, unsigned{size});
     return;
   }
-  // The hinter examines the face at its first glyph and scales what it found
-  // at the first of a size, outside what the trials time.
+  // FreeType's hinter examines the face at its first glyph, and scales the
+  // results at the first glyph of each size. Keep that out of the timed passes.
   static_cast<void>(FT_Load_Glyph(face, FT_Get_Char_Index(face, 'n'), FT_LOAD_TARGET_LIGHT));
 
   if (profile && trials.profile && host.profile != nullptr) {
@@ -350,7 +349,7 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
       static_cast<void>(InBatches(host, face, ascii, lineUpStems, 12, batch, work));
     }
     host.profile("batches of 12", false);
-    // The hinting step alone, which is most of what a batch still takes.
+    // Profile the hinting step alone, the most expensive step of a batch.
     host.profile("hinting alone", true);
     for (int pass = 0; pass < kProfilePasses; ++pass) {
       for (const FT_UInt index : ascii) {
@@ -367,9 +366,9 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
     std::vector<FT_UInt> shuffled = ascii;
     Shuffle(shuffled);
     TrySet(host, name, face, size, "ASCII shuffled", shuffled, passes, kTwelve);
-    // As many Latin characters beyond ASCII, at even steps from U+00A1 to
-    // U+024F: accented letters and marks, whose glyphs lie apart in the file
-    // and which the hinter treats as it treats ASCII.
+    // Choose as many characters at even steps from U+00A1 to U+024F. Their
+    // glyphs are far apart in the file, but the hinter assigns almost all of
+    // them to the same script as ASCII.
     std::vector<FT_UInt> latin;
     constexpr std::uint32_t kLatinFirst = 0xA1;
     constexpr std::uint32_t kLatinLast = 0x24F;
@@ -393,8 +392,8 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
     std::vector<FT_UInt> shuffled = spread;
     Shuffle(shuffled);
     TrySet(host, name, face, size, "spread shuffled", shuffled, passes, kTwelve);
-    // Half of each, a glyph from one and then a glyph from the other, as a
-    // page's new glyphs might come.
+    // Alternate between the two sets, like the new glyphs of a page that mixes
+    // scripts.
     std::vector<FT_UInt> mixed;
     for (std::size_t i = 0; i < ascii.size() && i < shuffled.size(); i += 2) {
       mixed.push_back(ascii[i]);
@@ -409,11 +408,10 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
       all.push_back(static_cast<FT_UInt>(index));
     }
     TrySet(host, name, face, size, "every glyph", all, passes, kTwelveAndMore);
-    // The glyphs that no character of the font has, such as small capitals,
-    // ligatures and other forms of figures: as many as the ASCII characters,
-    // at even steps. The hinter assigns most of them to no script, and hints
-    // them with its fallback. Then half of them, each after an ASCII
-    // character, as a page that uses a few of them has them.
+    // Find the glyphs that no character maps to, such as small capitals,
+    // ligatures, and alternative figures. The hinter assigns most of them to no
+    // script and hints them with its fallback. Draw some of them alone, and
+    // then mixed with ASCII characters, like a page that uses a few.
     std::vector<bool> mapped(count, false);
     FT_UInt found = 0;
     for (FT_ULong character = FT_Get_First_Char(face, &found); found != 0;
@@ -433,7 +431,7 @@ void TrySize(const RenderCheckHost& host, const char* name, FT_Face face, std::u
       some.push_back(unmapped[k * unmapped.size() / kCharacters]);
     }
     if (!some.empty()) {
-      // HasPoints() loaded glyphs unscaled; FreeType scales again by itself.
+      // HasPoints() loaded unscaled glyphs, but the face keeps its size.
       Say(host, "%s: %u glyphs have points and no character.", name, U(unmapped.size()));
       TrySet(host, name, face, size, "glyphs with no character", some, passes, kTwelve);
       std::vector<FT_UInt> mixed;
@@ -483,7 +481,6 @@ bool RunGlyphTrials(const RenderCheckHost& host, const RenderCheckFont& font, st
       static_cast<unsigned>(face->num_glyphs), fonts::IsItalic(face) ? "italic (stems are not aligned)" : "upright");
   bool first = true;
   for (const std::uint16_t size : sizes) {
-    // `first` selects what a trial does at the first size only.
     TrySize(host, font.name, face, size, passes < 1 ? 1 : passes, trials, first);
     first = false;
   }

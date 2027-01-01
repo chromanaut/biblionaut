@@ -12,8 +12,7 @@ namespace {
 constexpr std::uint32_t kLongestRun = 64;
 constexpr std::array<std::size_t, 3> kGroups = {16, 64, 256};
 
-// The image's length, as its header states it: four bytes starting at offset
-// 8, low byte first (draw/font.h).
+// Returns the image's length from its header (draw/font.h).
 std::size_t LengthSaid(std::span<const std::uint8_t> image) {
   std::size_t length = 0;
   for (std::size_t i = 0; i < 4; ++i) {
@@ -61,13 +60,13 @@ std::vector<std::uint8_t> RunLength(const draw::Glyph& glyph) {
 
 std::vector<std::uint8_t> Deflated(std::span<const std::uint8_t> bytes) {
   z_stream stream{};
-  // zlib's highest compression level, with DEFLATE's full window and no zlib
-  // header, which is what a negative number of window bits requests.
+  // A negative number of window bits selects DEFLATE without zlib's header. 15
+  // bits is its full window.
   if (deflateInit2(&stream, Z_BEST_COMPRESSION, Z_DEFLATED, -15, 9, Z_DEFAULT_STRATEGY) != Z_OK) {
     return {};
   }
   std::vector<std::uint8_t> out(deflateBound(&stream, static_cast<uLong>(bytes.size())));
-  // zlib has a C interface, which declares its input as bytes it may write.
+  // zlib declares its input as writable, but does not write to it.
   stream.next_in = const_cast<Bytef*>(bytes.data());  // NOLINT(cppcoreguidelines-pro-type-const-cast)
   stream.avail_in = static_cast<uInt>(bytes.size());
   stream.next_out = out.data();
@@ -91,8 +90,7 @@ ImageSizes MeasureImage(std::span<const std::uint8_t> image) {
   for (std::size_t number = 0; number < fonts.Faces(); ++number) {
     const draw::Face face = fonts.FaceAt(number);
     PictureSizes pictures;
-    // The glyphs' uncompressed bytes, one after another: what the code
-    // compresses in groups, each group starting at its first glyph.
+    // The face's bitmaps, one after another, and where each begins.
     std::vector<std::uint8_t> together;
     std::vector<std::size_t> begins;
     for (std::uint32_t index = 0; index < face.Glyphs(); ++index) {
@@ -110,7 +108,8 @@ ImageSizes MeasureImage(std::span<const std::uint8_t> image) {
       pictures.asTheyAre += asItIs;
       pictures.runLength += runs;
       pictures.deflate += deflated;
-      // The smallest; where two are equal, the one that is less work to draw.
+      // If two encodings are equally small, choose the one that is easier to
+      // draw.
       if (asItIs <= runs && asItIs <= deflated) {
         pictures.best += asItIs;
         ++pictures.bestAsTheyAre;

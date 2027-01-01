@@ -11,6 +11,7 @@ namespace bn::font_tool {
 
 using FontBytes = std::span<const std::uint8_t>;
 
+// A text, its font, and the glyphs that shaping it must produce.
 struct ShapeSample {
   const char* name;
   std::string_view text;
@@ -21,9 +22,9 @@ struct ShapeSample {
   std::size_t begin = 0;
 };
 
-// Reference glyph IDs, byte clusters, absolute origins and advances at
-// 30 px from hb-shape --utf8-clusters --no-glyph-names --font-size=1920.
-// In the Hebrew line the digit run stays left-to-right.
+// The glyph numbers, byte clusters, origins, and advances at 30 px, in 64ths of
+// a pixel, from hb-shape --utf8-clusters --no-glyph-names --font-size=1920. In
+// the Hebrew line, the digits keep their left-to-right order.
 inline constexpr fonts::PositionedGlyph kArabic[] = {
     {381, 16, 236, -376, 0}, {72, 16, 0, 0, 939},     {11, 14, 939, 0, 576},   {380, 10, 1619, -54, 0},
     {69, 10, 1515, 0, 595},  {380, 4, 2601, -288, 0}, {374, 4, 2605, -522, 0}, {34, 4, 2110, 0, 1273},
@@ -44,8 +45,12 @@ inline auto Samples(FontBytes arabic, FontBytes indic, FontBytes hebrew) {
                     ShapeSample{"digits", "פרק 123", hebrew, kDigits, true, 0x79692041, 7}};
 }
 
+// Returns whether shaping produced the glyphs that `sample` expects.
 bool Matches(const ShapeSample& sample, fonts::ShapedLine line,
              std::span<const fonts::PositionedGlyph> glyphs) noexcept;
+// Draws `glyphs` into a strip in memory and computes its checksum. If `packed`
+// is not empty, also fills it with the strip in the display's format. Returns
+// false if FreeType fails or draws no ink.
 bool RasterLine(fonts::ShapeMemory memory, FontBytes file, std::span<const fonts::PositionedGlyph> glyphs,
                 std::uint32_t& checksum, std::span<std::uint8_t> packed = {}) noexcept;
 }  // namespace bn::font_tool

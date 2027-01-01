@@ -3,70 +3,56 @@
 #include <cstdint>
 #include <span>
 
-// The render check: finds out what drawing glyphs from a font file costs
-// where it runs, and whether the pictures are the same everywhere.
+// The render check measures the time and the memory needed to draw glyphs from
+// a font file, and shows whether a device draws the same bitmaps as `bn-font
+// build`.
 //
-// It draws the printable ASCII characters of a font file at each of several
-// sizes, each as the font builder draws a glyph for a fonts image
-// (fonts/glyph.h): FreeType's light hinting, the stem alignment, FreeType's
-// rasterizer, four levels of ink. For each font it reports:
+// It draws the printable ASCII characters at each size, one at a time and in
+// batches (fonts/glyph.h), and reports FreeType's memory, the time per glyph,
+// and a checksum of each glyph. The same code runs in `bn-font render-check`
+// and in a firmware built with BN_RENDER_CHECK, so compare the checksum lines
+// of the two.
 //
-//   - how much memory FreeType holds once the face is open, after its first
-//     glyph (when its hinter has examined the face), and at its peak, and
-//     the largest block it requested;
-//   - how long a glyph takes, on the first pass over the characters and on
-//     the later ones, and how the time divides among the steps;
-//   - how many glyphs had stems to align;
-//   - a checksum of each glyph's picture and measurements, and one checksum
-//     of them all.
+// The memory figures count only FreeType's own requests. They exclude the
+// heap's overhead, the stack, and the memory for stem alignment and bitmaps.
 //
-// The same code runs in `bn-font render-check` on a desktop and in a
-// firmware built with BN_RENDER_CHECK on a device
-// (app/firmware/main/render_check.h). The lines with checksums are the same
-// wherever the pictures are, so comparing a device's lines with the
-// desktop's shows whether the device draws what bn-font draws.
-//
-// The memory figures count what FreeType requests through its own memory
-// functions. They leave out the heap's own cost for each block, the stack,
-// and what the stem alignment and the picture's bytes use, which the code
-// around FreeType allocates.
+// docs/render-check.md describes the check and its output.
 
 namespace bn::font_tool {
 
-// What the check needs from where it runs.
+// The functions that the check needs from a desktop or a device.
 struct RenderCheckHost {
-  // The time in microseconds since some moment.
+  // Returns the time in microseconds since a fixed moment.
   std::uint64_t (*nowUs)() noexcept = nullptr;
-  // Reports one line, which has no line ending.
+  // Logs one line, and adds the line ending.
   void (*say)(const char* line) noexcept = nullptr;
-  // Called between passes, so that a device can let its other tasks run.
-  // May be null.
+  // Lets a device's other tasks run between passes. May be null.
   void (*rest)() noexcept = nullptr;
-  // Starts a profile of what the processor runs, or stops it and reports it
-  // under `name`. May be null.
+  // Starts a profile of the processor, or stops it and logs it under `name`.
+  // May be null.
   void (*profile)(const char* name, bool start) noexcept = nullptr;
-  // How often the processor has gone to flash so far, because its cache
-  // lacked what it needed. May be null.
+  // The processor's cache misses so far, each of which reads flash.
   struct CacheCounts {
     std::uint32_t codeMisses = 0;
     std::uint32_t dataMisses = 0;
   };
+  // Returns the cache misses so far. May be null.
   CacheCounts (*cache)() noexcept = nullptr;
 };
 
-// A font file in memory that stays where it is during the check.
+// A font file in memory. The bytes must not move during the check.
 struct RenderCheckFont {
   const char* name = "";
   std::span<const std::uint8_t> bytes;
 };
 
-// The characters the check draws, first to last.
+// The first and the last character that the check draws.
 inline constexpr std::uint32_t kRenderCheckFirst = 0x21;
 inline constexpr std::uint32_t kRenderCheckLast = 0x7E;
 
 // Checks `font` at each of `sizes`, in pixels per em, with `passes` passes
 // over the characters at each size (at least one). Returns false if FreeType
-// could not open the font or draw one of the characters.
+// cannot open the font or draw a character.
 bool RunRenderCheck(const RenderCheckHost& host, const RenderCheckFont& font, std::span<const std::uint16_t> sizes,
                     int passes) noexcept;
 

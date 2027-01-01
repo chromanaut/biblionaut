@@ -1,24 +1,23 @@
 #!/usr/bin/env python3
-"""Packs font files into what the render check expects in the fonts partition.
+"""Packs font files into the image that the render check reads from the fonts partition.
 
     render_check_fonts.py PARTITION_BYTES OUT FONT...
 
-The firmware's render check (main/render_check.h) reads the fonts it draws
-from the start of the fonts partition:
+The render check (main/render_check.h) expects this header at the start of the
+fonts partition:
 
     bytes 0 to 7     "BNRENDER"
     bytes 8 to 11    the format, 1
-    bytes 12 to 15   how many fonts follow, at most 8
+    bytes 12 to 15   the number of fonts, at most 8
     then for each    its offset, its length, and its name in 24 bytes, ended
                      by a zero byte
 
-The numbers are little-endian. Each font starts on a multiple of 64 KB, the
-size of the pages in which a device maps flash. A font's name is its file's
-name, cut to 23 characters, which is also the name `bn-font render-check`
-reports it under.
+The numbers are little-endian. Each font starts on a multiple of 64 KiB, the
+size of a flash page that a device maps. A font's name is its file's name, cut
+to 23 bytes, as in the output of `bn-font render-check`.
 
-The check writes to the last megabyte of the partition, so the fonts must end
-before it.
+The check writes to the last MiB of the partition, so the fonts must end before
+it.
 """
 
 import os

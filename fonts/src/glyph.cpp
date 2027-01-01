@@ -30,10 +30,8 @@ PointKind KindOf(unsigned char tag) {
   }
 }
 
-// Aligns the vertical stems of the outline that FreeType has loaded into
-// `slot` (fonts/stems.h). Records in `picture` how far its sides moved, except
-// for a font whose letters all have one width. Returns false if the outline
-// or stem buffers are too small.
+// Aligns the vertical stems of the outline in `slot`, and records the moves of
+// its sides in `picture`. Returns false if `work` is too small.
 bool LineUpOutline(FT_GlyphSlot slot, Picture& picture, GlyphWork& work) {
   const FT_Outline& outline = slot->outline;
   if (slot->format != FT_GLYPH_FORMAT_OUTLINE || outline.n_points == 0 || outline.n_contours == 0) {
@@ -48,7 +46,7 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture, GlyphWork& work) {
                              .y = static_cast<std::int32_t>(outline.points[i].y),
                              .kind = KindOf(outline.tags[i])};
   }
-  // The advance width, converted from 16.16 pixels to 64ths of a pixel.
+  // Dividing by 1024 converts 16.16 pixels to 64ths of a pixel.
   const StemsLinedUp lined = LineUpStems(points, std::span<const std::uint16_t>(outline.contours, outline.n_contours),
                                          static_cast<std::uint16_t>(slot->face->size->metrics.x_ppem),
                                          static_cast<std::int32_t>(slot->linearHoriAdvance / 1024), work.stems);
@@ -57,9 +55,9 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture, GlyphWork& work) {
       outline.points[i].x = points[i].x;
     }
   }
-  // A font whose letters all have one width keeps that width, each letter
-  // the same whole number of pixels after the one before, so that its
-  // columns line up. So its glyphs record no side moves for the pen step.
+  // The moves change the distance between letters (layout/face_measure.h). A
+  // monospaced font must keep one distance so that its columns line up, so its
+  // glyphs record none.
   if (!FT_IS_FIXED_WIDTH(slot->face)) {
     picture.leftMoved = lined.left;
     picture.rightMoved = lined.right;
@@ -68,19 +66,18 @@ bool LineUpOutline(FT_GlyphSlot slot, Picture& picture, GlyphWork& work) {
   return !lined.overflowed;
 }
 
-// Reads the clock of `times`, if there is one.
 std::uint64_t Now(const DrawTimes* times) noexcept {
   return times != nullptr && times->now != nullptr ? times->now() : 0;
 }
 
+// Converts an advance width from 16.16 pixels to quarters of a pixel.
 std::uint16_t Quarters(long advance) {
-  // The advance width, from 16.16 pixels to quarters of a pixel.
   const double quarters = std::round(static_cast<double>(advance) * 4.0 / 65536.0);
   return static_cast<std::uint16_t>(std::clamp(quarters, 0.0, 65535.0));
 }
 
-// Fills in a picture from a glyph's grays, `pitch` bytes to a row, top row
-// first, and its measurements. `advance` is the outline's advance width in
+// Fills in `picture` from a glyph's measurements and its grays. The rows of
+// grays are `pitch` bytes apart, and start with the top row. `advance` is in
 // 16.16 pixels.
 bool Pack(const unsigned char* grays, unsigned width, unsigned rows, int pitch, int left, int top, long advance,
           Picture& picture) {
@@ -105,10 +102,10 @@ bool Pack(const unsigned char* grays, unsigned width, unsigned rows, int pitch, 
   return true;
 }
 
-// The pixel that a coordinate in 64ths of a pixel lies in.
+// Returns the pixel that contains a coordinate in 64ths of a pixel.
 long PixelFloor(long x) noexcept { return (x / 64) - (x % 64 < 0 ? 1 : 0); }
 
-// What a glyph's record holds in a signed byte.
+// The limits of a signed byte in a glyph's record.
 constexpr int kLeastByte = -128;
 constexpr int kMostByte = 127;
 
@@ -124,7 +121,8 @@ struct PixelBox {
   }
 };
 
-// Use the same outward rounding for layout and batched rendering.
+// Returns the pixels that an outline touches, which are the bounds that
+// FT_Render_Glyph() gives a glyph.
 PixelBox Bounds(const FT_Outline& outline) {
   FT_BBox box{};
   FT_Outline_Get_CBox(&outline, &box);
@@ -194,7 +192,6 @@ DrawStatus DrawGlyph(FT_Face face, FT_UInt index, bool lineUpStems, Picture& pic
     return DrawStatus::kNotLoaded;
   }
   const std::uint64_t hinted = Now(times);
-  // A reused picture may follow a glyph with stems, even for a space.
   picture.leftMoved = 0;
   picture.rightMoved = 0;
   picture.stemsLinedUp = false;
@@ -324,8 +321,6 @@ DrawStatus GlyphBatch::Render(FT_Library library, std::size_t at, Picture& pictu
     return DrawStatus::kTooLarge;
   }
   const std::uint64_t start = Now(times);
-  // The picture spans the pixels that the outline touches, as FreeType's own
-  // rendering of a glyph has it.
   FT_Outline outline = OutlineOf(kept);
   const auto box = Bounds(outline);
   if (!box.Fits()) {

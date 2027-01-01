@@ -33,7 +33,7 @@ struct SizeMetrics::Source {
   std::uint32_t checksum = 0;
   FaceFile file;
   MeasurementPlan plan;
-  std::span<const std::uint32_t> selected;  // Local index to full face index.
+  std::span<const std::uint32_t> selected;  // The plan index of each glyph of the current face.
   std::vector<std::uint32_t> owned;
   std::array<std::uint32_t, draw::KerningTable::kMostGlyphs> indices{};
   Workspace workspace;
@@ -204,8 +204,9 @@ std::vector<std::uint8_t> SizeMetrics::PlanImage(HintCharacter hint) const {
     }
   }
   if (hint) {
-    // Aliases must measure and draw identically, including when a later
-    // page retrieves a picture by file glyph number alone.
+    // The map has one bit for each glyph of the font, because the viewer looks
+    // up a stored bitmap by that number alone. All characters that share a
+    // glyph therefore share its hinting.
     const auto largest = *std::ranges::max_element(plan.fontGlyphs);
     image.resize(length + largest / 8 + 1);
     const auto mark = [&](std::uint32_t glyph) {
@@ -301,7 +302,7 @@ SizeMetrics::Preparation SizeMetrics::PrepareParagraph(std::uint16_t size, std::
     source.ClearSize();
     return Preparation::kFailed;
   }
-  // Ligature records use 16-bit local indices.
+  // The records of ligatures have 16-bit glyph indices.
   constexpr std::size_t kMostGlyphs = 65536;
   limit = std::min(limit, kMostGlyphs);
   if (source.plan.MappedKerning().IsOpen()) {
@@ -317,7 +318,6 @@ SizeMetrics::Preparation SizeMetrics::PrepareParagraph(std::uint16_t size, std::
   if (source.plan.face.IsBound()) {
     return source.PrepareMapped(size, text, limit, same, false);
   }
-  // Count distinct entries, independent of paragraph length or repetition.
   std::set<std::uint32_t> needed;
   if (same) {
     needed.insert(source.selected.begin(), source.selected.end());
@@ -380,8 +380,8 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
     return Result::kFailed;
   }
   auto& source = *source_;
-  // The font's own glyph number keeps the key the same in a different character
-  // set, and covers glyphs with no character.
+  // The font's glyph number does not depend on the selected characters, and
+  // ligature glyphs without a character have a number too.
   const draw::GlyphKey key{.font = source.checksum,
                            .glyph = FontGlyph(index),
                            .size = face.Size(),
@@ -412,7 +412,7 @@ SizeMetrics::Result SizeMetrics::PictureFor(std::uint32_t index, draw::GlyphStor
   if (!matches(drawn)) {
     return Result::kFailed;
   }
-  // A full store can decline the write. Its owner decides when to erase.
+  // The store can be full. The caller decides when to erase a group.
   (void)store.Put(key, drawn.Head(), drawn.picture);
   result = drawn;
   return Result::kDrawn;

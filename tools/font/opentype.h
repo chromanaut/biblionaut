@@ -6,20 +6,19 @@
 #include <span>
 #include <vector>
 
-// What the code that reads a font's kerning (font/kerning.h) and the code
-// that reads its ligatures (font/ligatures.h) share. The two tables that
-// hold them, GPOS and GSUB, lay out their scripts, features and lookups the
-// same way, and name glyphs in the same two ways.
-//
-// A table comes from a font, and this code does not trust it to be whole.
+// Reads the parts of OpenType tables that GPOS (font/kerning.h) and GSUB
+// (font/ligatures.h, font/small_capitals.h) have in common: their lists of
+// scripts, features, and lookups, and their two ways to group glyphs (coverage
+// tables and class definitions).
 
 namespace bn::font_tool {
 
-// A font numbers its glyphs in 16 bits.
+// The number of glyphs that 16-bit glyph numbers allow.
 inline constexpr std::size_t kGlyphNumbers = 65536;
 
-// A font's table, whose numbers are big-endian. Reading a number from
-// outside the table returns 0 and sets `damaged`.
+// One table of a font, with big-endian numbers. A font can be damaged, so
+// reading outside the table returns 0 and sets `damaged`, which every copy of
+// this object shares.
 class Table {
  public:
   Table(std::span<const std::uint8_t> bytes, bool& damaged) : bytes_(bytes), damaged_(&damaged) {}
@@ -41,17 +40,17 @@ class Table {
   bool* damaged_;
 };
 
-// A coverage table at `at`: for each glyph, its index among the glyphs that
-// the table covers, or -1 for a glyph that it does not cover.
+// Reads the coverage table at `at`. Returns the coverage index of each glyph
+// number, or -1 for a glyph that the table does not cover.
 std::vector<std::int32_t> Coverage(const Table& table, std::size_t at);
 
-// A table of classes at `at`: the class of each glyph, 0 for one it does
-// not name.
+// Reads the class definition table at `at`. Returns the class of each glyph
+// number, which is 0 for a glyph that the table does not list.
 std::vector<std::uint16_t> Classes(const Table& table, std::size_t at);
 
-// The numbers of the lookups of the feature `tag` (its four letters, the
-// first in the highest byte) for the default language of every script that a
-// GPOS or GSUB table names, merged and in order.
+// Returns the numbers of the lookups that the feature `tag` uses in the default
+// language of every script in a GPOS or GSUB table, merged and sorted. `tag`
+// has the feature's first letter in its highest byte.
 std::set<std::uint16_t> FeatureLookups(const Table& table, std::uint32_t tag);
 
 }  // namespace bn::font_tool

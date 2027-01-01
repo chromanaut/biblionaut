@@ -11,15 +11,22 @@
 
 namespace bn::fonts {
 
-// A book owns the files until Reset. Only the worker holding a View
-// borrows address space. No font engine object outlives that view.
+// Stores the font files of the open book, and the card's script fonts, so that
+// the font worker can read each file as contiguous bytes (docs/fonts.md,
+// Embedded fonts in the book viewer).
+//
+// A file goes into the RAM that the caller provides, if it fits. Otherwise it
+// goes into the unused space of the fonts partition (BuiltinFace::kSourcesAt).
+// The caller transfers one file at a time, and Reset() releases all of them.
+// Close every View before Reset(), because the next book overwrites the space.
 class FontSources {
  public:
   static constexpr auto kSector = core::NorFlash::kSectorBytes;
 
   class Flash {
    public:
-    // Offsets are relative to the source area. Write at most one sector.
+    // Writes at most one sector at `at`, an offset from kSourcesAt. `erase` is
+    // false if every byte there is 0xFF. Returns false if the write fails.
     virtual bool Replace(std::size_t at, std::span<const std::uint8_t> bytes, bool erase) noexcept = 0;
 
    protected:
@@ -33,9 +40,12 @@ class FontSources {
     std::size_t size = 0;
   };
 
-  // Check the optional interface faces once, before the first label.
+  // Finds the built-in script font between two offsets in the partition, and
+  // adds its header to `checksum`. Returns an empty file if the slot is not
+  // valid.
   static File Script(core::ByteMap& partition, std::size_t at, std::size_t end, std::uint32_t& checksum) noexcept;
 
+  // Makes a file readable. Bytes() is empty if it cannot be mapped.
   class View {
    public:
     explicit View(const File& file) noexcept;
@@ -50,12 +60,18 @@ class FontSources {
   };
 
   explicit FontSources(std::span<std::uint8_t> ram) : ram_(ram) {}
-  // Called once after the reader has validated the built-in directory.
+  // Allows files in the partition too. Returns false, and allows only RAM, if
+  // the partition has no free space for them (BuiltinFace::CanStoreSources()).
   bool UseFlash(core::ByteMap& partition, Flash& flash) noexcept;
   void Reset() noexcept;
-  // An entry identifies an embedded face. Otherwise read the card file
-  // itself. Step processes at most one sector, including on the repair
-  // pass. Destroying a pending transfer abandons the unclaimed range.
+  // Copies one font, either `entry` of a book or the whole of `file`. Step()
+  // processes at most one sector, and returns true while work remains. Result()
+  // then returns the file, or an empty File if the transfer failed. If you
+  // destroy a transfer before it ends, its space stays free.
+  //
+  // For a file in flash, the first pass compares the source with the bytes that
+  // are there. If they differ, and the source is valid, a second pass writes
+  // and verifies each changed sector.
   class Transfer {
    public:
     Transfer(FontSources& owner, core::BlockFile& file, epub::ZipEntryReader& zip, const epub::ZipEntry* entry,
@@ -78,6 +94,7 @@ class FontSources {
     bool complete_ = false;
   };
 
+  // Returns the bytes of flash that the files occupy.
   std::size_t FlashBytes() const noexcept { return front_ + (draw::BuiltinFace::kSourceBytes - back_); }
 
  private:

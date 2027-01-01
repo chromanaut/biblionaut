@@ -9,9 +9,9 @@
 #include "font/small_capitals.h"
 #include "opentype_tables.h"
 
-// These tests write tables for ReadSmallCapitals a number at a time, following
-// the description of their layout (the OpenType table GSUB), so that each test
-// exercises one thing that the code must know about them.
+// These tests build the GSUB table from its description in the OpenType
+// specification, without the code of ReadSmallCapitals(). Each test covers one
+// rule of the format.
 
 namespace {
 
@@ -25,19 +25,19 @@ using bn::test::Put16;
 using bn::test::Set16;
 using Bytes = bn::test::TableBytes;
 
-// A single substitution of the first format: `delta` added to each glyph of
-// `glyphs`, keeping 16 bits of the sum.
+// Returns a single substitution of format 1, which adds `delta` to the number
+// of each glyph, modulo 65,536.
 Bytes Delta(const std::vector<std::uint16_t>& glyphs, std::uint16_t delta, bool coverageAsRanges = false) {
   Bytes out;
   Put16(out, 1);
-  Put16(out, 6);  // The coverage comes right after.
+  Put16(out, 6);  // The coverage table follows directly.
   Put16(out, delta);
   Append(out, Coverage(glyphs, coverageAsRanges));
   return out;
 }
 
-// A single substitution of the second format: each of `glyphs`, in order,
-// replaced by the glyph after it.
+// Returns a single substitution of format 2, which replaces the first glyph of
+// each pair with the second.
 Bytes Each(const std::vector<std::pair<std::uint16_t, std::uint16_t>>& pairs) {
   std::vector<std::uint16_t> covered;
   covered.reserve(pairs.size());
@@ -46,7 +46,7 @@ Bytes Each(const std::vector<std::pair<std::uint16_t, std::uint16_t>>& pairs) {
   }
   Bytes out;
   Put16(out, 2);
-  Put16(out, 0);  // The coverage's offset, set below.
+  Put16(out, 0);  // The offset of the coverage table, set below.
   Put16(out, static_cast<std::uint32_t>(pairs.size()));
   for (const auto& [glyph, by] : pairs) {
     Put16(out, by);
@@ -56,13 +56,13 @@ Bytes Each(const std::vector<std::pair<std::uint16_t, std::uint16_t>>& pairs) {
   return out;
 }
 
-// A lookup of single substitutions with these subtables.
+// Returns a lookup of single substitutions.
 Lookup Substituting(std::vector<Bytes> subtables, bool extension = false) {
   return {.type = 1, .flag = 0, .subtables = std::move(subtables), .extension = extension};
 }
 
-// A GSUB table whose one script has `smcp` of all of `lookups`, and
-// `other` of none.
+// Returns a GSUB table with one script, whose feature `feature` uses all of
+// `lookups`.
 Bytes SmallCapitalsBy(const std::vector<Lookup>& lookups, const char* feature = "smcp") {
   std::vector<std::uint16_t> all;
   all.reserve(lookups.size());
@@ -74,7 +74,7 @@ Bytes SmallCapitalsBy(const std::vector<Lookup>& lookups, const char* feature = 
 }
 
 using Found = std::vector<std::uint16_t>;
-// Glyphs 68 to 70 for a, b and c, and 100 for what no lookup covers.
+// The glyphs of a, b, and c, and a glyph that no lookup covers.
 const std::vector<std::uint16_t> kGlyphs = {68, 69, 70, 100};
 
 TEST(FontSmallCapitals, ReadsASubstitutionThatAddsANumberToEachGlyph) {
@@ -82,11 +82,10 @@ TEST(FontSmallCapitals, ReadsASubstitutionThatAddsANumberToEachGlyph) {
   EXPECT_EQ(read.glyphs, (Found{368, 369, 370, 0}));
   EXPECT_EQ(read.subtablesLeftOut, 0U);
   EXPECT_FALSE(read.damaged);
-  // A number that moves a glyph past the last wraps around in 16 bits, as in a
-  // font: it is a negative number written in 16 bits.
+  // The sum wraps around at 16 bits, so a font can write a negative number.
   EXPECT_EQ(ReadSmallCapitals(SmallCapitalsBy({Substituting({Delta({68}, 0xFFFE)})}), kGlyphs).glyphs,
             (Found{66, 0, 0, 0}));
-  // The covered glyphs written as ranges.
+  // A coverage table of ranges.
   EXPECT_EQ(ReadSmallCapitals(SmallCapitalsBy({Substituting({Delta({68, 69, 70}, 10, true)})}), kGlyphs).glyphs,
             (Found{78, 79, 80, 0}));
 }
@@ -95,29 +94,30 @@ TEST(FontSmallCapitals, ReadsASubstitutionThatListsASubstituteForEachGlyph) {
   const FontSubstitutes read =
       ReadSmallCapitals(SmallCapitalsBy({Substituting({Each({{68, 500}, {70, 502}})})}), kGlyphs);
   EXPECT_EQ(read.glyphs, (Found{500, 0, 502, 0}));
-  // And one written as an extension.
+  // The same lookup as an extension.
   EXPECT_EQ(ReadSmallCapitals(SmallCapitalsBy({Substituting({Each({{69, 501}})}, true)}), kGlyphs).glyphs,
             (Found{0, 501, 0, 0}));
 }
 
 TEST(FontSmallCapitals, PassesAGlyphThroughTheLookupsInTurnAndTheFirstSubtableOfEachThatCoversIt) {
-  // The first lookup's first subtable covers a, and its second covers a and b.
-  // The second lookup then replaces the first's substitute for a.
+  // The first subtable covers only a, and the second covers a and b, so a gets
+  // the substitute of the first. The second lookup then replaces that
+  // substitute.
   const Bytes gsub = SmallCapitalsBy(
       {Substituting({Each({{68, 500}}), Each({{68, 600}, {69, 601}})}), Substituting({Each({{500, 700}})})});
   EXPECT_EQ(ReadSmallCapitals(gsub, kGlyphs).glyphs, (Found{700, 601, 0, 0}));
-  // A glyph that is substituted by itself has no small capital.
+  // A glyph that is its own substitute has no small capital.
   EXPECT_EQ(ReadSmallCapitals(SmallCapitalsBy({Substituting({Each({{68, 68}})})}), kGlyphs).glyphs,
             (Found{0, 0, 0, 0}));
 }
 
 TEST(FontSmallCapitals, ReadsOnlySmcpAndCountsSubtablesThatAreNotSingleSubstitutions) {
-  // Nothing under another feature, nor in an empty table or with no table.
+  // Another feature, and no table.
   EXPECT_EQ(ReadSmallCapitals(SmallCapitalsBy({Substituting({Delta({68}, 1)})}, "c2sc"), kGlyphs).glyphs,
             (Found{0, 0, 0, 0}));
   EXPECT_EQ(ReadSmallCapitals({}, kGlyphs).glyphs, (Found{0, 0, 0, 0}));
-  // The code leaves out and counts a subtable of another type, or of a format
-  // that does not exist.
+  // Count a subtable of another lookup type, and one of a format that does not
+  // exist.
   Bytes third = Delta({68}, 1);
   Set16(third, 0, 3);
   const FontSubstitutes read =
@@ -144,15 +144,13 @@ TEST(FontSmallCapitals, ReadsNothingFromOutsideATableThatIsCutShortOrHasAnyByteC
   ASSERT_FALSE(whole.damaged);
   std::size_t damaged = 0;
   for (std::size_t length = 0; length < good.size(); ++length) {
-    // Copied into memory of exactly its own size, so that AddressSanitizer
-    // reports any read past the cut.
+    // Copy the bytes, so that AddressSanitizer catches a read past their end.
     const Bytes cut(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(length));
     const FontSubstitutes read = ReadSmallCapitals(cut, kGlyphs);
     damaged += read.damaged ? 1U : 0U;
     ASSERT_EQ(read.glyphs.size(), kGlyphs.size()) << length;
   }
-  // The code reports every cut table as damaged except the shortest, which do
-  // not contain even one script.
+  // Every truncated table is damaged, except those too short to have a script.
   EXPECT_GT(damaged, good.size() - 12);
   for (std::size_t at = 0; at < good.size(); ++at) {
     for (const std::uint8_t change : {std::uint8_t{0x01}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {

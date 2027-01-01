@@ -1,10 +1,7 @@
-# The sizes that text is drawn at, in pixels per em: the steps of the size
-# ladder. Every face of an image is rasterized at each. The third is the
-# initial text size.
+# The text sizes, in pixels per em. The third is the initial size of a book's
+# text.
 sizes 22 26 30 34 38
 
-# The image also stores the outlines of the capitals that a paragraph may
-# begin with, for every role and style. A drop cap, which stands beside
-# several lines, is far larger than any of these sizes, and is filled from
-# its outline at whatever size its lines require.
+# Drop caps are far larger than these sizes, so the firmware fills them from
+# outlines, at any size.
 outlines capitals

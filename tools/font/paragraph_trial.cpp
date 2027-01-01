@@ -24,9 +24,9 @@ namespace bn::font_tool {
 
 namespace {
 
-// Limit the diagnostic to the Latin repertoire under test. A new
-// script can make the auto-hinter allocate tables it cannot do without.
-// Decide before touching the current selection or loading any glyph.
+// Returns whether the plan has every character of `text`, and all are Latin.
+// For another script, FreeType's hinter allocates more tables, and it can stop
+// the firmware if an allocation fails. Call this before loading any glyph.
 bool CanMeasure(const draw::FacePlan& plan, std::string_view text) {
   for (std::size_t at = 0; at < text.size();) {
     const auto ch = core::CharacterAt(text, at);
@@ -47,8 +47,9 @@ void Add(std::uint32_t& sum, std::uint32_t value) {
   sum = core::Crc32(bytes, sum);
 }
 
-// Include the line boundaries, pen positions and pictures in reading
-// order. Local glyph indices change between the two ways of preparing.
+// Computes a checksum of the line boundaries, the pen positions, and the
+// glyphs in reading order. It uses the font's glyph numbers, because the
+// indices in the face depend on how the run prepared it.
 class Placement final : public layout::TextLineSink, public layout::GlyphSink {
  public:
   void OnLine(const layout::TextLine& line) noexcept override {

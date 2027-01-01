@@ -1,37 +1,38 @@
-// bn-jpeg: reads JPEG pictures with the JPEG reader that the firmware uses,
-// and prints what it decoded: for one file, its header, or its rows as
-// gray; for an EPUB, a line for each JPEG in it.
+// bn-jpeg decodes a JPEG file, or every JPEG in an EPUB, with the firmware's
+// JPEG reader, and prints what it decoded (docs/pictures.md, The tools).
 //
-// For a picture that it reads to the end, the tool prints one line:
+// `read` and `book` print one line for each picture:
 //
 //   STATUS CRC WIDTH HEIGHT KIND REDUCTION ROWS ROOM PASSED SCANS JUNK
 //
-// where STATUS is how the reading ended ("ok", or what went wrong, with a
-// hyphen for a space: "bad-data"). CRC is the CRC-32, in hex, of the rows
-// of gray that JpegReader produced, one after another. WIDTH, HEIGHT and
-// KIND are the header's fields ("-" for each if the header was not read;
-// KIND with a hyphen for a space, "progressive-4:2:0"). REDUCTION is how
-// many times smaller in each direction JpegReader read the picture (1, 2,
-// 4 or 8). ROWS is how many rows JpegReader produced. ROOM is how much
-// memory the rows need at that reduction (what a caller would have to
-// provide JpegReader). PASSED is how many marker segments JpegReader
-// skipped, SCANS how many scans it skipped, and JUNK how many bytes between
-// segments were not a marker. For an EPUB each line ends with the entry's
-// name, and a last line states the totals.
+// STATUS       "ok", or the error, with hyphens for spaces: "bad-data".
+// CRC          The CRC-32 of the output rows, in hex.
+// WIDTH, HEIGHT, KIND
+//              The header's fields, or "-" if JpegReader did not read the
+//              header. KIND has a hyphen for a space: "progressive-4:2:0".
+// REDUCTION    The reduction of the width and the height: 1, 2, 4, or 8.
+// ROWS         The number of output rows.
+// ROOM         The bytes of memory that the rows need at that reduction.
+// PASSED       The number of segments that JpegReader skipped.
+// SCANS        The number of scans that it skipped.
+// JUNK         The number of bytes between segments that were not a marker.
 //
-// The tool reads a progressive picture by every scan that holds Y, as the
-// firmware does when it has the picture in a file of its own, unless the
-// command says `--scans first`. The line for such a picture goes on with
+// For an EPUB, each line ends with the entry's name, and the last line states
+// the totals.
+//
+// Unless the command has `--scans first`, the tool decodes a progressive
+// picture from every scan that holds Y. The line of such a picture continues
+// with
 //
 //   scans DECODED LEFT-OUT
 //
-// which are how many scans JpegReader decoded in step, and how many scans
-// that hold Y it left out for lack of room.
+// DECODED is the number of scans that JpegReader decoded. LEFT-OUT is the
+// number of scans with Y that it left out (JpegReader::ScansLeftOut()).
 //
-// Given a new size, `read` reads the picture at the reduction that the
-// firmware would choose for that size, unless the command specifies one, and
-// also passes the rows through the scaler. CRC and ROWS then describe the
-// new picture, and the line ends with
+// With a new size, `read` also scales the rows. It decodes the picture at the
+// reduction that the firmware would choose for that size if the rows fit in its
+// memory, unless the command has `--reduce`. CRC and ROWS then describe the
+// scaled picture, and the line ends with
 //
 //   scaled NEWWIDTH NEWHEIGHT
 
@@ -62,7 +63,8 @@ void SetStatus(PictureReport& report, JpegStatus status) {
   report.status = bn::tools::OneWord(bn::draw::JpegStatusName(status));
 }
 
-// Reports how `reader` ended, and the header it read, without its reduction.
+// Copies the status and the header of `reader` into `report`, without the
+// reduction.
 void Describe(PictureReport& report, const JpegReader& reader) {
   SetStatus(report, reader.Status());
   report.headerKnown = reader.HeaderKnown();
@@ -71,7 +73,7 @@ void Describe(PictureReport& report, const JpegReader& reader) {
   report.fields = report.headerKnown ? bn::tools::OneWord(bn::draw::JpegKindName(reader.Header())) : "-";
 }
 
-// Reads all of `source` into `whole`. Returns false if it cannot be read.
+// Reads all of `source` into `whole`. Returns false if a read fails.
 bool ReadWhole(bn::core::ByteSource& source, std::vector<std::uint8_t>& whole) {
   std::array<std::uint8_t, 4096> piece{};
   for (;;) {
@@ -161,9 +163,9 @@ class JpegFormat final : public bn::tools::PictureFormat {
     return option == "--scan-room" && bn::tools::ParseNumber(value, scanRoom_);
   }
 
-  // To read a progressive picture by every scan, the second reading copies
-  // the whole picture into memory first, as the firmware copies it into a
-  // file.
+  // Reads the header, and then opens the picture again to decode it. To decode
+  // every scan of a progressive picture, it first copies the picture into
+  // memory, where JpegReader can read it at any offset.
   PictureReport Read(bn::tools::PictureSource& picture, const bn::tools::PictureOptions& options,
                      bn::tools::PictureRows& rows) override {
     PictureReport report;
@@ -236,8 +238,8 @@ class JpegFormat final : public bn::tools::PictureFormat {
  private:
   std::size_t reduce_ = 0;  // 0 lets Read() choose the reduction.
   JpegScans scans_ = JpegScans::kAll;
-  // Enough for kMostScans scans, each with four tables of its own, and for
-  // the averages of the widest picture.
+  // This is enough for kMostScans scans that each have their own Huffman
+  // tables, and for the averages of the widest picture.
   std::size_t scanRoom_ = 1048576;
 };
 

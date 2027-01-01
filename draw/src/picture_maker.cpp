@@ -4,8 +4,7 @@
 
 namespace bn::draw {
 
-// The GIF reader decompresses with its LZW tables in the memory that PNG's
-// inflater uses for its window.
+// The GIF reader's tables must fit in the memory for PNG's window.
 static_assert(GifReader::kTableBytes <= PngReader::kWindowBytes);
 
 const char* PictureMakeStatusName(PictureMakeStatus status) noexcept {
@@ -69,7 +68,7 @@ void PictureMaker::BeginHeader(core::ByteSource& source, core::PictureKind kind)
   sink_ = nullptr;
   kind_ = kind;
   status_ = PictureMakeStatus::kOk;
-  // Without a sink, a reader stops once the header is read.
+  // Without a sink, a decoder stops after the header.
   switch (kind_) {
     case core::PictureKind::kPng:
       png_.Begin(source, nullptr);
@@ -132,13 +131,9 @@ bool PictureMaker::Make(core::ByteSource* source, core::ByteStore* file, std::ui
   }
   std::uint64_t room = 0;
   JpegReduction reduction = JpegReduction::kNone;
-  // A progressive JPEG by every scan, from a file, if its scans fit.
   const JpegScans scans = file != nullptr && WantsFile() ? JpegScans::kAll : JpegScans::kFirst;
   switch (kind_) {
     case core::PictureKind::kJpeg:
-      // The largest reduction at which the decoded picture is still at least
-      // as large as the size it is made at, or a larger one where its rows do
-      // not fit at that: the scaler then enlarges it.
       reduction = JpegReader::ReductionThatFits(jpegHeader_, width, height, memory_.rows.size(), scans);
       readWidth_ = JpegReader::WidthAt(jpegHeader_, reduction, scans);
       readHeight_ = JpegReader::HeightAt(jpegHeader_, reduction, scans);
@@ -286,7 +281,8 @@ bool PictureMaker::Step() noexcept {
 
     case Phase::kMaking: {
 #ifdef BN_PICTURE_JOBS
-      // Drain the last (possibly short) batch before the reader can end.
+      // Once the scaler has every row, pass on all the dithered rows before the
+      // decoder's last steps.
       if (jobs_) {
         const bool used = jobs_->Advance(scaler_.Finished(), *sink_);
         delivered_ = jobs_->RowsMade();
@@ -299,35 +295,31 @@ bool PictureMaker::Step() noexcept {
       const std::uint64_t started = Now();
       sinkUs_ = 0;
       if (scaler_.Ready()) {
-        // A new row, dithered and output. The scaling time is the step's time
-        // minus the dithering time and the sink's time.
+        // This step scales, dithers, and outputs one row. Subtract the time of
+        // the ditherer and the sink from the scaling time.
         const std::uint64_t dithering = times_.dithering;
         static_cast<void>(scaler_.Step());
         times_.scaling += (Now() - started) - sinkUs_ - (times_.dithering - dithering);
       } else {
-        // A step of the picture's reader. The reading time leaves out the time
-        // that the scaler spends on the rows that the step passes to it.
+        // The decoder passes its rows to the scaler within this step. Subtract
+        // the scaler's time from the reading time.
         const std::uint64_t scaling = times_.scaling;
         const bool more = ReaderStep();
         times_.reading += (Now() - started) - (times_.scaling - scaling);
-        // A GIF's image can be far wider than its screen, and the GIF reader
-        // decodes every pixel of the image's rows. The maker checks the count
-        // as soon as the GIF reader has read the image's descriptor, which is
-        // before the GIF reader outputs a row.
+        // A GIF's image can be much wider than its screen. The image
+        // descriptor, which comes before the first row, states the image's
+        // size, and the header does not.
         if (more && kind_ == core::PictureKind::kGif && gif_.ImageKnown() && gif_.ImagePixels() > kMostPixels) {
           Stop();
           status_ = PictureMakeStatus::kTooLarge;
           return false;
         }
-        // The making ends where the reader stops, not at the last row. After
-        // its last row, the PNG reader reads the rest of the picture's data,
-        // to check the CRC of its last chunks, and a wrong CRC there makes the
-        // picture unreadable. The JPEG and GIF readers stop at their last row.
+        // Wait for the decoder to end, even after the last row. The PNG reader
+        // then still checks the CRCs of the last chunks.
         if (!more && !scaler_.Ready()) {
           Stop();
           if (!ReaderOk()) {
-            // The GIF reader finds that a GIF's rows are interlaced only when
-            // they begin.
+            // The GIF reader finds an interlaced image only after the header.
             const bool interlaced = kind_ == core::PictureKind::kGif && gif_.Status() == GifStatus::kInterlaced;
             status_ = interlaced ? PictureMakeStatus::kInterlaced : PictureMakeStatus::kUnreadable;
           } else if (scaler_.Finished()) {
@@ -367,7 +359,7 @@ void PictureMaker::Dithered::Row(std::uint32_t y, std::span<const std::uint8_t> 
   }
 #endif
   const std::uint64_t started = maker_.Now();
-  // The ditherer works in place.
+  // The ditherer changes the row in place, and the scaler's row is constant.
   const std::span<std::uint8_t> row = maker_.memory_.row.first(gray.size());
   std::ranges::copy(gray, row.begin());
   if (!maker_.ditherer_.Row(row)) {

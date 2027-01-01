@@ -18,9 +18,9 @@ using bn::draw::SvgSheetReader;
 using bn::draw::SvgSheetToken;
 using Kind = bn::draw::SvgSheetToken::Kind;
 
-// The tokens an SvgSheetReader returned for a sheet, written out in one fixed
-// form: `.a` or `p` for a selector, `{name=value}` for a declaration, `;` for
-// the end of a rule.
+// The tokens that an SvgSheetReader returned for a sheet, as text: `.a` or `p`
+// for a selector, `{name=value}` for a declaration, and `;` for the end of a
+// rule.
 struct Reading {
   std::string said;
   std::uint8_t dropped = 0;
@@ -64,8 +64,8 @@ Reading Read(std::string_view sheet, std::size_t piece = SIZE_MAX) {
   return reading;
 }
 
-// A random generator that returns the same numbers on every run, so that a
-// failure can be reproduced.
+// Returns a random generator that yields the same numbers on every run, so that
+// a failure is reproducible.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 std::uint8_t Bits(std::initializer_list<SvgSheetDropped> all) {
@@ -103,23 +103,21 @@ TEST(SvgSheet, ACommentSeparatesTheTokensOnItsTwoSides) {
 }
 
 TEST(SvgSheet, ACommentInSelectorsStandsForNoSpace) {
-  // A class's mark and its name may have a comment between them, as may a
-  // name and a comma.
   for (const std::size_t piece : {SIZE_MAX, std::size_t{1}}) {
     const Reading reading = Read("./**/a/* b */,/**/rect/**/{fill:white}", piece);
     EXPECT_EQ(reading.said, ".a rect {fill=white};");
     EXPECT_EQ(reading.dropped, 0u);
   }
-  // Two names in a row are no selector, and neither is one this reader does
-  // not support, with a comment in it or without. The rule after one is read.
+  // A comment does not join two names, and the sheet reader does not support
+  // `.a.b` or `a b`. So it skips each of these rules, and reads the next rule.
   for (const std::string_view selectors : {"re/**/ct", ".a/**/b", "a/**/1", ".a/**/.b", "a/**/ b", "rect,pa/**/th"}) {
     const Reading reading = Read(std::string(selectors) + "{fill:white}path{fill:black}", 1);
     EXPECT_EQ(reading.said, "path {fill=black};") << selectors;
     EXPECT_EQ(reading.dropped, Bits({SvgSheetDropped::kSelector})) << selectors;
   }
-  // The mark that a sheet may begin with is not a name.
+  // The `--` of a mark is not part of a name.
   EXPECT_EQ(Read("<!--/**/rect{fill:white}-->/**/path{fill:black}", 1).said, "rect {fill=white};path {fill=black};");
-  // What a comment split is forgotten with the text it was in.
+  // The sheet reader discards the text on both sides of the comment.
   EXPECT_EQ(Read("@import/**/url(a);rect{fill:white}").said, "rect {fill=white};");
   EXPECT_EQ(Read("a/**/b}rect{fill:white}").said, "rect {fill=white};");
 }
@@ -147,8 +145,7 @@ TEST(SvgSheet, SkipsARuleWithASelectorItDoesNotSupport) {
     EXPECT_EQ(reading.said, ".b {fill=blue};") << selector;
     EXPECT_EQ(reading.dropped, Bits({SvgSheetDropped::kSelector})) << selector;
   }
-  // A single selector that the SvgSheetReader cannot read drops the whole rule,
-  // as in CSS.
+  // As in CSS, one unsupported selector invalidates the whole rule.
   EXPECT_EQ(Read(".a, g path {fill:red}").said, "");
 }
 
@@ -184,7 +181,6 @@ TEST(SvgSheet, ReportsASheetThatEndsInsideARuleCommentOrString) {
     EXPECT_NE(Read(sheet).dropped & Bits({SvgSheetDropped::kUnended}), 0) << sheet;
   }
   EXPECT_EQ(Read(".a{fill:red} <!-- -->").dropped, 0u);
-  // The tokens returned before the end still stand.
   EXPECT_EQ(Read(".a{fill:red}.b{stroke:none").said, ".a {fill=red};.b ");
 }
 
@@ -204,8 +200,8 @@ TEST(SvgSheet, ReadsTheSameInAnyPieces) {
 }
 
 TEST(SvgSheet, ReadsAnyBytesToTheEndWithEveryCallBounded) {
-  // Each sheet is pieces of CSS, and among them, one in five times, a byte of
-  // any value.
+  // Each sheet consists of pieces of CSS, and a fifth of the pieces are one
+  // random byte.
   constexpr std::string_view kParts[] = {".a", "{", "}", ";",  ":",    "fill", " ", ",", "'",   "\"", "\\", "/*",
                                          "*/", "(", ")", "@m", "<!--", "-->",  "g", "#", "red", "\n", "/",  "*"};
   std::mt19937 random = Repeatable(7);
@@ -220,8 +216,7 @@ TEST(SvgSheet, ReadsAnyBytesToTheEndWithEveryCallBounded) {
       }
     }
     const Reading whole = Read(sheet);
-    // Every call consumes a byte or returns a token, and the SvgSheetReader
-    // returns no token without bytes to make it from.
+    // Every call consumes a byte or returns a token.
     EXPECT_LE(whole.calls, (2 * sheet.size()) + 2) << sheet;
     const Reading cut = Read(sheet, 1 + (random() % 5));
     EXPECT_EQ(cut.said, whole.said) << sheet;

@@ -27,7 +27,7 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::string_view kPath = "/.pictures/book";
 constexpr std::uint64_t kOwner = 0x1122334455667788;
 constexpr std::size_t kSector = PictureCache::kSectorBytes;
-// Where the first picture begins in a file with the fewest lists: after its
+// The position of the first picture in a file with the fewest lists: after the
 // header and a sector of lists.
 constexpr std::uint32_t kFirst = 2 * kSector;
 
@@ -42,14 +42,14 @@ PictureKey Key() {
           .list = 3};
 }
 
-// The same picture at another size, which the cache keeps in the same list.
+// Returns the key of the same picture at another size, in the same list.
 PictureKey Sized(std::uint16_t height) {
   PictureKey key = Key();
   key.height = height;
   return key;
 }
 
-// Another picture, of the list `list`.
+// Returns the key of another picture, in the list `list`.
 PictureKey Numbered(std::uint16_t list) {
   PictureKey key = Key();
   key.source += list;
@@ -57,8 +57,7 @@ PictureKey Numbered(std::uint16_t list) {
   return key;
 }
 
-// A cache, and the memory that it gathers rows in: two sectors unless the test
-// passes another size.
+// A cache with its buffer, of two sectors by default.
 struct Gathering {
   explicit Gathering(FakeStorage& storage, std::size_t bytes = 2 * kSector,
                      std::uint32_t mostBytes = PictureCache::kMostFileBytes)
@@ -70,7 +69,7 @@ struct Gathering {
   PictureCache cache;
 };
 
-// Rows for `key`, with bytes that vary from one to the next.
+// Returns rows for `key`, in which neighboring bytes differ.
 Bytes RowsFor(const PictureKey& key, std::uint8_t seed = 0) {
   Bytes rows(PictureCache::RowBytesFor(key) * key.height);
   for (std::size_t at = 0; at < rows.size(); ++at) {
@@ -90,8 +89,9 @@ void Keep(PictureCache& cache, const PictureKey& key, const Bytes& rows, std::sp
   ASSERT_EQ(cache.FinishWrite(listed), PictureCacheStatus::kOk);
 }
 
-// Reads on, `rowsAtATime` rows in a call, after a call that returned `status`.
-// Returns the last status, and leaves the rows read until then in `rows`.
+// Reads the rest of a picture, `rowsAtATime` rows in each call, if `status`,
+// the result of the call that began the read, is kOk. Returns the last status,
+// and sets `rows` to the rows read without an error.
 PictureCacheStatus ReadOn(PictureCache& cache, const PictureKey& key, PictureCacheStatus status, Bytes& rows,
                           std::size_t rowsAtATime = 1) {
   rows.clear();
@@ -107,12 +107,12 @@ PictureCacheStatus ReadOn(PictureCache& cache, const PictureKey& key, PictureCac
   return status;
 }
 
-// Finds the picture of `key`, and reads it from its first row.
+// Searches for the picture of `key`, and reads it.
 PictureCacheStatus ReadBack(PictureCache& cache, const PictureKey& key, Bytes& rows, std::size_t rowsAtATime = 2) {
   return ReadOn(cache, key, cache.BeginRead(key), rows, rowsAtATime);
 }
 
-// Reads the picture of `key` from where `mark` stands.
+// Reads the picture of `key` from `mark` on.
 PictureCacheStatus ReadFrom(PictureCache& cache, const PictureKey& key, const PictureCache::Mark& mark, Bytes& rows) {
   return ReadOn(cache, key, cache.Resume(key, mark, 0), rows);
 }
@@ -123,7 +123,7 @@ bool There(PictureCache& cache, const PictureKey& key) {
   return ReadBack(cache, key, read) == PictureCacheStatus::kOk;
 }
 
-// The bytes of the cache's file on the card.
+// Returns the bytes of the cache's file on the card.
 Bytes& File(FakeStorage& storage) { return storage.entries.at(std::string(kPath)).data; }
 
 std::uint32_t Get32(const Bytes& bytes, std::size_t at) {
@@ -137,10 +137,10 @@ void Put32(Bytes& bytes, std::size_t at, std::uint32_t value) {
   }
 }
 
-// Makes the checksum of the picture's header at `at` right again.
+// Corrects the checksum of the picture's header at `at`.
 void Mend(Bytes& bytes, std::size_t at) { Put32(bytes, at + 48, bn::core::Crc32(std::span(bytes).subspan(at, 48))); }
 
-// The key of a picture with the size `width` by `height`, or in a box of that size.
+// Returns a key with this size, which may also be the size of a box.
 PictureKey SizedTo(std::uint16_t width, std::uint16_t height) {
   PictureKey key = Key();
   key.width = width;
@@ -148,8 +148,8 @@ PictureKey SizedTo(std::uint16_t width, std::uint16_t height) {
   return key;
 }
 
-// Stores the picture `width` by `height`, made from an original of the size
-// `original`, and returns its rows.
+// Stores a picture of this size, made from an original of the size `original`,
+// and returns its rows.
 Bytes KeepOf(PictureCache& cache, PictureSize original, std::uint16_t width, std::uint16_t height, bool listed = true) {
   const PictureKey key = SizedTo(width, height);
   Bytes rows = RowsFor(key, static_cast<std::uint8_t>(width));
@@ -157,15 +157,15 @@ Bytes KeepOf(PictureCache& cache, PictureSize original, std::uint16_t width, std
   return rows;
 }
 
-// How often `storage` opened the cache's file since the test cleared its calls.
-// The fake records no openings, so this counts the reads of the file's header,
-// which the cache makes once for each.
+// Returns how often the cache has opened its file since the test cleared
+// `storage.reads`. The fake does not record openings, so this counts the reads
+// of the file's header, which the cache reads once after each opening.
 std::size_t Openings(const FakeStorage& storage) {
   return static_cast<std::size_t>(std::count_if(storage.reads.begin(), storage.reads.end(),
                                                 [](const FakeStorage::ReadCall& call) { return call.offset == 0; }));
 }
 
-// Someone takes the card out and puts it back.
+// Simulates that someone takes the card out and puts it back.
 void TakeOutAndPutBack(FakeStorage& storage) {
   storage.TakeOut();
   storage.PutBack();
@@ -204,13 +204,13 @@ TEST(PictureCache, CreatesItsFileAndTheFoldersAboveItThatAreMissing) {
   cache.GatherIn(buffer);
   cache.Use("/.reader/cache/pictures", 1, 0);
   EXPECT_EQ(cache.BeginRead(Key()), PictureCacheStatus::kMissing);
-  EXPECT_FALSE(storage.entries.contains("/.reader"));  // Looking for a picture creates nothing.
+  EXPECT_FALSE(storage.entries.contains("/.reader"));  // A search creates nothing.
   Keep(cache, Key(), RowsFor(Key()));
   EXPECT_TRUE(storage.entries.contains("/.reader"));
   EXPECT_TRUE(storage.entries.contains("/.reader/cache"));
   EXPECT_TRUE(storage.entries.contains("/.reader/cache/pictures"));
   EXPECT_TRUE(There(cache, Key()));
-  // A file at the top of the card has no folder to create.
+  // A file in the card's root needs no folder.
   cache.Use("/pictures", 1, 0);
   Keep(cache, Key(), RowsFor(Key()));
   EXPECT_TRUE(There(cache, Key()));
@@ -226,7 +226,7 @@ TEST(PictureCache, PacksEachPixelInAsFewBitsAsItsLevelsNeed) {
   EXPECT_EQ(PictureCache::BitsFor(17), 8U);
   EXPECT_EQ(PictureCache::BitsFor(256), 8U);
   EXPECT_EQ(PictureCache::BitsFor(257), 0U);
-  PictureKey key = Key();  // 13 across.
+  PictureKey key = Key();  // 13 pixels wide.
   EXPECT_EQ(PictureCache::RowBytesFor(key), 2U);
   key.levels = 4;
   EXPECT_EQ(PictureCache::RowBytesFor(key), 4U);
@@ -249,14 +249,12 @@ TEST(PictureCache, ReportsAMissingPicture) {
   Bytes read;
   EXPECT_EQ(ReadBack(made.cache, Key(), read), PictureCacheStatus::kMissing);
   EXPECT_EQ(storage.OpenCount(), 0);
-  // And in a file that has another picture, of another list.
+  // A file with a picture in another list.
   Keep(made.cache, Numbered(4), RowsFor(Numbered(4)));
   EXPECT_EQ(ReadBack(made.cache, Key(), read), PictureCacheStatus::kMissing);
 }
 
 TEST(PictureCache, ReturnsNoPictureForAKeyThatDiffersInAnyPart) {
-  // A change to each part of the key: another file, the same file changed,
-  // another size, other levels, turned differently, another list.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -270,7 +268,7 @@ TEST(PictureCache, ReturnsNoPictureForAKeyThatDiffersInAnyPart) {
   others[4].height = 6;
   others[5].levels = 4;
   others[6].turn = 3;
-  others[7].list = 3 + 128;  // The same list of the 128 that the file has.
+  others[7].list = 3 + 128;  // The same list, because the file has 128.
   Bytes read;
   for (const PictureKey& other : others) {
     EXPECT_EQ(ReadBack(cache, other, read), PictureCacheStatus::kOther);
@@ -280,7 +278,7 @@ TEST(PictureCache, ReturnsNoPictureForAKeyThatDiffersInAnyPart) {
 }
 
 TEST(PictureCache, KeepsEveryPictureOfABook) {
-  // Two hundred pictures, more than the file has lists for, some at two sizes.
+  // There are more pictures than lists, and some pictures have two sizes.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -296,8 +294,7 @@ TEST(PictureCache, KeepsEveryPictureOfABook) {
       Keep(made.cache, key, RowsFor(key, static_cast<std::uint8_t>(number)));
     }
   }
-  // Each takes a sector for its header and one for its rows, after the file's
-  // header and a sector of lists.
+  // Each picture has a sector for its header and one for its rows.
   EXPECT_EQ(File(storage).size(), kFirst + (2 * keys.size() * kSector));
   made.cache.Close();
   Gathering again(storage);
@@ -307,7 +304,7 @@ TEST(PictureCache, KeepsEveryPictureOfABook) {
     ASSERT_EQ(ReadBack(again.cache, key, read), PictureCacheStatus::kOk) << key.list;
     EXPECT_EQ(read, RowsFor(key, static_cast<std::uint8_t>(key.list))) << key.list;
     // The list's entry, at most four headers, and the rows. The first search
-    // reads the file's header too.
+    // also reads the file's header.
     EXPECT_LE(storage.reads.size(), key == keys.front() ? 7U : 6U) << key.list;
   }
 }
@@ -321,8 +318,8 @@ TEST(PictureCache, KeepsItsFileOpenBetweenPictures) {
     Keep(cache, Numbered(list), RowsFor(Numbered(list)));
   }
   EXPECT_EQ(storage.OpenCount(), 1);
-  EXPECT_EQ(Openings(storage), 0U);  // It has been open since the cache created it.
-  // Settle() closes a file that is open for writing, and no other.
+  EXPECT_EQ(Openings(storage), 0U);  // The file is still open from its creation.
+  // Settle() closes the file only if it is open for writing.
   cache.Settle();
   EXPECT_EQ(storage.OpenCount(), 0);
   storage.reads.clear();
@@ -332,7 +329,7 @@ TEST(PictureCache, KeepsItsFileOpenBetweenPictures) {
     EXPECT_EQ(storage.OpenCount(), 1);
   }
   EXPECT_EQ(Openings(storage), 1U);
-  // The same file named again stays open, and another does not.
+  // Use() closes the file only if the new one is different.
   cache.Use(kPath, 10, kOwner);
   EXPECT_EQ(storage.OpenCount(), 1);
   cache.Use("/.pictures/other", 10, kOwner);
@@ -353,7 +350,7 @@ TEST(PictureCache, StartsTheFileOverForAnotherOwnerOrNumberOfLists) {
     cache.Use(kPath, owner ? 10 : 129, owner ? kOwner + 1 : kOwner);
     Bytes read;
     EXPECT_EQ(ReadBack(cache, Numbered(0), read), PictureCacheStatus::kOther);
-    // Looking changes nothing: the first owner's pictures are still there.
+    // A search does not change the file, so the first owner's pictures remain.
     cache.Use(kPath, 10, kOwner);
     EXPECT_TRUE(There(cache, Numbered(0)));
     cache.Use(kPath, owner ? 10 : 129, owner ? kOwner + 1 : kOwner);
@@ -367,7 +364,7 @@ TEST(PictureCache, StartsTheFileOverForAnotherOwnerOrNumberOfLists) {
 }
 
 TEST(PictureCache, StartsAFullFileOver) {
-  // Room for the header, the lists and three pictures of two sectors.
+  // The file has room for three pictures of two sectors.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage, 2 * kSector, kFirst + (6 * kSector));
@@ -380,7 +377,7 @@ TEST(PictureCache, StartsAFullFileOver) {
   EXPECT_EQ(File(storage).size(), kFirst + (2 * kSector));
   EXPECT_TRUE(There(cache, Numbered(3)));
   EXPECT_FALSE(There(cache, Numbered(0)));
-  // One larger than the file can be is not one that the cache can store.
+  // A picture that is larger than the longest file.
   PictureKey large = Key();
   large.height = 4 * kSector;
   EXPECT_EQ(cache.BeginWrite(large), PictureCacheStatus::kMisused);
@@ -402,11 +399,12 @@ TEST(PictureCache, SearchesTheNewestPicturesOfAListAndNoFurther) {
   for (std::uint16_t size = 2; size <= count; ++size) {
     EXPECT_TRUE(There(cache, Sized(size))) << size;
   }
-  // The newest is found first.
+  // The search reads the newest first: the list's entry, and one header.
   storage.reads.clear();
   ASSERT_EQ(cache.BeginRead(Sized(count)), PictureCacheStatus::kOk);
   EXPECT_EQ(storage.reads.size(), 2U);
-  // Stored again, the oldest is the newest.
+  // The search does not reach the oldest picture, so the cache stores it again
+  // as the newest.
   Keep(cache, Sized(1), RowsFor(Sized(1)));
   EXPECT_TRUE(There(cache, Sized(1)));
   EXPECT_FALSE(There(cache, Sized(2)));
@@ -420,10 +418,10 @@ TEST(PictureSize, FitsInABoxWithItsProportions) {
        {Case{{40, 20}, {100, 100}, {100, 50}}, Case{{20, 40}, {100, 100}, {50, 100}},
         Case{{200, 100}, {100, 100}, {100, 50}}, Case{{100, 400}, {100, 100}, {25, 100}},
         Case{{100, 100}, {100, 100}, {100, 100}},
-        // Both sides are rounded down, and neither to nothing.
+        // FittedTo() rounds both sides down, but to at least 1.
         Case{{200, 300}, {67, 101}, {67, 100}}, Case{{300, 7}, {20, 20}, {20, 1}},
         Case{{65535, 1}, {480, 800}, {480, 1}}, Case{{1, 65535}, {480, 800}, {1, 800}},
-        // Whatever a file on the card states.
+        // The largest sizes that a file on the card can contain.
         Case{{1, UINT32_MAX}, {65535, 65535}, {1, 65535}}, Case{{UINT32_MAX, UINT32_MAX}, {65535, 3}, {3, 3}}}) {
     EXPECT_EQ(c.picture.FittedTo(c.box), c.fitted)
         << c.picture.width << "x" << c.picture.height << " in " << c.box.width << "x" << c.box.height;
@@ -444,8 +442,7 @@ TEST(PictureCache, FindsThePictureThatFitsABoxByTheSizeOfItsOriginal) {
     PictureKey picture;
     const Bytes& rows;
   };
-  // A box that is too high for the picture, one that is too wide, and one of the
-  // picture's own size.
+  // The boxes are too high, too high, too wide, and the exact size.
   for (const Case& c :
        {Case{SizedTo(67, 101), SizedTo(67, 100), small}, Case{SizedTo(110, 400), SizedTo(110, 165), large},
         Case{SizedTo(480, 165), SizedTo(110, 165), large}, Case{SizedTo(67, 100), SizedTo(67, 100), small}}) {
@@ -454,7 +451,8 @@ TEST(PictureCache, FindsThePictureThatFitsABoxByTheSizeOfItsOriginal) {
     const PictureCacheStatus status = again.cache.BeginReadFitted(key);
     EXPECT_EQ(status, PictureCacheStatus::kOk) << c.box.width << "x" << c.box.height;
     EXPECT_EQ(key, c.picture) << key.width << "x" << key.height;
-    // The file's header where it opens the file, the list, and at most two pictures.
+    // The file's header after an opening, the list's entry, and at most two
+    // pictures' headers.
     EXPECT_LE(storage.reads.size(), 4U);
     Bytes read;
     EXPECT_EQ(ReadOn(again.cache, key, status, read), PictureCacheStatus::kOk);
@@ -488,16 +486,18 @@ TEST(PictureCache, FindsNoPictureForABoxThatItWouldNotFitAsLargeAsCanBe) {
   EXPECT_EQ(status(another), PictureCacheStatus::kMissing) << "another list";
   EXPECT_EQ(status(SizedTo(0, 70)), PictureCacheStatus::kMisused);
 
-  // A picture stored without the size of its original is found by its own size.
+  // If BeginWrite() did not receive the original's size, only a search for the
+  // picture's own size finds it.
   KeepOf(made.cache, {}, 80, 120);
   EXPECT_EQ(status(SizedTo(80, 120)), PictureCacheStatus::kOther);
   EXPECT_EQ(made.cache.BeginRead(SizedTo(80, 120)), PictureCacheStatus::kOk);
-  // Stored again with it, the picture takes its own place, and is found by both.
+  // With the original's size, the picture replaces its copy, and a search for a
+  // box finds it.
   const std::size_t bytes = File(storage).size();
   KeepOf(made.cache, kOriginal, 80, 120);
   EXPECT_EQ(File(storage).size(), bytes);
   EXPECT_EQ(status(SizedTo(80, 999)), PictureCacheStatus::kOk);
-  // An unlisted one is found by neither.
+  // An unlisted picture.
   KeepOf(made.cache, kOriginal, 90, 135, /*listed=*/false);
   EXPECT_EQ(status(SizedTo(90, 200)), PictureCacheStatus::kDamaged);
 }
@@ -512,7 +512,8 @@ TEST(PictureCache, KeepsTheSizeOfTheOriginalWhenItUnlistsAPicture) {
   File(storage)[at + kSector + 3] ^= 0x10U;
   PictureKey key = SizedTo(40, 70);
   Bytes read;
-  // Another write in between, of a picture with another original.
+  // Store a picture with another original, so that the cache has to read the
+  // first original's size from the file.
   made.cache.End();
   Keep(made.cache, Numbered(9), RowsFor(Numbered(9)), {}, true, {.width = 7, .height = 8});
   const PictureCacheStatus found = made.cache.BeginReadFitted(key);
@@ -545,8 +546,8 @@ TEST(PictureCache, StoresAPictureAgainInItsOwnPlace) {
 }
 
 TEST(PictureCache, FindsNoUnfinishedPictureAndWritesTheNextOverIt) {
-  // Abandoned after some rows, as after a button press: with two sectors of
-  // memory, once the cache has written some of them.
+  // The caller stops after 1,600 bytes of rows, more than fit in the buffer, so
+  // the cache has written some of them.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -572,8 +573,8 @@ TEST(PictureCache, FindsNoUnfinishedPictureAndWritesTheNextOverIt) {
   EXPECT_EQ(cache.Stored().at, before);
   EXPECT_TRUE(There(cache, Sized(6)));
   EXPECT_TRUE(There(cache, Sized(4)));
-  // A cache that has only just started cannot tell what the last one abandoned,
-  // so it begins at the end of the file.
+  // A new cache cannot recognize an unfinished picture at the end of the file,
+  // so it stores the next picture after it.
   cache.Close();
   const std::size_t end = File(storage).size();
   Gathering again(storage);
@@ -584,8 +585,8 @@ TEST(PictureCache, FindsNoUnfinishedPictureAndWritesTheNextOverIt) {
 }
 
 TEST(PictureCache, KeepsTheOldCopyUntilItWritesOverIt) {
-  // A picture begun again and abandoned before its first write leaves the copy
-  // that was there. Once a write has gone over that copy, no search finds it.
+  // The first write has only one row, which stays in the buffer, so the old
+  // copy is intact. The second one overwrites a part of the copy.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -602,18 +603,17 @@ TEST(PictureCache, KeepsTheOldCopyUntilItWritesOverIt) {
   ASSERT_EQ(cache.BeginWrite(key), PictureCacheStatus::kOk);
   ASSERT_EQ(cache.WriteRows(std::span(rows).first(1600)), PictureCacheStatus::kOk);
   EXPECT_EQ(cache.BeginRead(key), PictureCacheStatus::kDamaged) << "the search itself does not find it";
-  EXPECT_TRUE(There(cache, Sized(4)));  // The one before it in the list.
+  EXPECT_TRUE(There(cache, Sized(4)));  // The previous picture in the list.
   Keep(cache, key, rows);
   EXPECT_TRUE(There(cache, key));
 }
 
 TEST(PictureCache, LosesAtMostTheListOfAPictureToALossOfPower) {
-  // The power fails at each change that storing a picture makes, for a new
-  // picture and for one that is there already, of more rows than the memory
-  // holds, and the card keeps all, none or some of what was not synced. The
-  // pictures of other lists are there afterwards. So are the others of the same
-  // list, unless the card kept the list's entry and not the picture that it
-  // leads to.
+  // The power fails after each number of changes to the card, while the cache
+  // stores a picture that is larger than the buffer, as a new one and over a
+  // copy. The card keeps all, none, or some of the unsynced data. Pictures in
+  // other lists must survive. Those in the same list may be lost only if the
+  // card can keep the list's entry without the picture to which it points.
   const PictureKey key = Sized(900);
   for (const auto unsynced : {FakeStorage::Unsynced::kLost, FakeStorage::Unsynced::kKept,
                               FakeStorage::Unsynced::kInPlace, FakeStorage::Unsynced::kLastOnly}) {
@@ -650,7 +650,7 @@ TEST(PictureCache, LosesAtMostTheListOfAPictureToALossOfPower) {
           EXPECT_TRUE(read == RowsFor(key, 2) || (there && read == RowsFor(key, 1)));
         }
         EXPECT_TRUE(!finished || status == PictureCacheStatus::kOk);
-        // And the cache stores pictures as before.
+        // The cache can still store pictures in the file.
         for (const std::uint16_t size : {std::uint16_t{900}, std::uint16_t{4}, std::uint16_t{7}}) {
           Keep(again.cache, Sized(size), RowsFor(Sized(size), 3));
         }
@@ -665,8 +665,9 @@ TEST(PictureCache, LosesAtMostTheListOfAPictureToALossOfPower) {
 }
 
 TEST(PictureCache, ReturnsOnlyWholePicturesAfterAWriteThatTheLossOfPowerCutShort) {
-  // The sector that the card was writing holds garbage. Where that is a sector
-  // of lists, every picture of those lists is made again.
+  // The power loss leaves garbage in the sector that the card was writing. If
+  // it is the sector of entries, a search may find none of the pictures, but it
+  // must not find a wrong one.
   const PictureKey key = Sized(900);
   bool finished = false;
   for (int changes = 0; !finished; ++changes) {
@@ -703,9 +704,9 @@ TEST(PictureCache, ReturnsOnlyWholePicturesAfterAWriteThatTheLossOfPowerCutShort
 }
 
 TEST(PictureCache, FindsNoCopyThatALossOfPowerLeftHalfWrittenOver) {
-  // The picture fits in the memory with its header, and the write over its copy
-  // stops after the header's sector: the rows are still the copy's. No search
-  // finds it then, rather than find it and come to the damage at its last row.
+  // The power fails after the card has written the new header over the copy's,
+  // but not the rows. The search itself must reject this mix, before a caller
+  // reads rows from it.
   bool finished = false;
   for (int changes = 0; !finished; ++changes) {
     SCOPED_TRACE(changes);
@@ -734,8 +735,8 @@ TEST(PictureCache, ReportsAFileThatDiffersFromWhatItWroteAsDamaged) {
   const Bytes rows = RowsFor(Key());
   struct Harm {
     const char* what;
-    std::size_t at;  // A byte changed, or
-    bool cut;        // the file cut short there.
+    std::size_t at;
+    bool cut;  // Whether the file ends at `at`, or has a wrong byte there.
   };
   for (const Harm harm : {Harm{.what = "the file's magic", .at = 0, .cut = false},
                           Harm{.what = "the file's version", .at = 4, .cut = false},
@@ -771,7 +772,7 @@ TEST(PictureCache, ReportsAFileThatDiffersFromWhatItWroteAsDamaged) {
     }
     Bytes read;
     EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kDamaged) << harm.what;
-    // And stores the picture again, where a search finds it.
+    // The cache can store the picture again.
     Keep(cache, Key(), rows);
     EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kOk) << harm.what;
     EXPECT_EQ(read, rows) << harm.what;
@@ -780,8 +781,8 @@ TEST(PictureCache, ReportsAFileThatDiffersFromWhatItWroteAsDamaged) {
 }
 
 TEST(PictureCache, FollowsNoListThatLeadsForward) {
-  // A picture whose header says, with a right checksum, that the one before it
-  // in its list is itself, or comes after it.
+  // The header has a valid checksum, but gives the picture's own position, or a
+  // later one, as the position of the previous picture.
   for (const std::uint32_t before : {kFirst, kFirst + std::uint32_t{2 * kSector}, 0xFFFFFE00U}) {
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -802,9 +803,9 @@ TEST(PictureCache, FollowsNoListThatLeadsForward) {
 }
 
 TEST(PictureCache, FollowsNoListWhosePicturesOverlap) {
-  // A picture whose header says, with right checksums, that its rows run into
-  // the next picture of its list. Stored again in that place, it would write
-  // over the next picture's header.
+  // With valid checksums, a picture's height makes its rows extend into the
+  // next picture of the list. If the cache stored it there again, it would
+  // overwrite the next picture's header.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -812,7 +813,7 @@ TEST(PictureCache, FollowsNoListWhosePicturesOverlap) {
   Keep(cache, Sized(4), RowsFor(Sized(4)));
   Keep(cache, Sized(6), RowsFor(Sized(6)));
   cache.Close();
-  const PictureKey overlapping = Sized(300);  // Two sectors of rows, where there is one before the next picture.
+  const PictureKey overlapping = Sized(300);  // Two sectors of rows, with space for one.
   const std::size_t rowBytes = PictureCache::RowBytesFor(overlapping) * overlapping.height;
   Bytes& file = File(storage);
   file[kFirst + 10] = static_cast<std::uint8_t>(overlapping.height & 0xFFU);
@@ -823,7 +824,7 @@ TEST(PictureCache, FollowsNoListWhosePicturesOverlap) {
   storage.reads.clear();
   EXPECT_EQ(cache.BeginRead(overlapping), PictureCacheStatus::kDamaged);
   EXPECT_EQ(storage.reads.size(), 4U);  // The file's header, the entry, and each picture's header.
-  // Stored again, it goes after all the others, and both can be read.
+  // The cache stores it again at the end of the file.
   Keep(cache, overlapping, RowsFor(overlapping));
   EXPECT_EQ(cache.Stored().at, end);
   EXPECT_TRUE(There(cache, overlapping));
@@ -831,9 +832,7 @@ TEST(PictureCache, FollowsNoListWhosePicturesOverlap) {
 }
 
 TEST(PictureCache, ReportsAFileThatShrinksDuringAReadAsDamagedAtOnce) {
-  // Storage that returns fewer bytes than the file was found to hold: the cache
-  // reports it at that read, and returns none of the memory's earlier contents
-  // as rows.
+  // The cache must not return old contents of the buffer as rows.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -859,15 +858,15 @@ TEST(PictureCache, RejectsInvalidCalls) {
   EXPECT_EQ(cache.BeginRead(levels), PictureCacheStatus::kMisused);
   levels.levels = 257;
   EXPECT_EQ(cache.BeginWrite(levels), PictureCacheStatus::kMisused);
-  // A picture of 3.6 GB, more than the longest file.
+  // A picture of 3.6 GB, which is longer than the longest file.
   PictureKey large = Key();
   large.width = 60000;
   large.height = 60000;
   large.levels = 256;
   EXPECT_EQ(cache.BeginRead(large), PictureCacheStatus::kMisused);
   EXPECT_EQ(cache.BeginWrite(large), PictureCacheStatus::kMisused);
-  // Rows before anything has begun, rows that are not whole, more rows than the
-  // picture has, and a write finished too soon.
+  // Rows without a picture in progress, an incomplete row, too many rows, and
+  // FinishWrite() before the last row.
   const Bytes rows = RowsFor(Key());
   Bytes into(2);
   EXPECT_EQ(cache.WriteRows(std::span(rows).first(2)), PictureCacheStatus::kMisused);
@@ -910,8 +909,7 @@ TEST(PictureCache, RejectsEveryCallUntilItHasAFileAndASectorToGatherIn) {
   Bytes read;
   EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kOk);
   EXPECT_EQ(read, RowsFor(Key()));
-  // Given other memory partway through a read, the cache ends what it had
-  // begun.
+  // A new buffer during a read ends the read.
   ASSERT_EQ(cache.BeginRead(Key()), PictureCacheStatus::kOk);
   cache.GatherIn(small);
   EXPECT_EQ(storage.OpenCount(), 0);
@@ -934,10 +932,9 @@ TEST(PictureCache, ReportsWhenStorageFails) {
   EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kStoreFailed);
   EXPECT_EQ(cache.BeginWrite(Key()), PictureCacheStatus::kStoreFailed);
   EXPECT_EQ(storage.OpenCount(), 0);
-  // What it had stored is still there.
   storage.failReads = false;
   EXPECT_EQ(ReadBack(cache, Key(), read), PictureCacheStatus::kOk);
-  // A sync that fails: what was written may not be on the card.
+  // A failed sync, after which the card may not have the data.
   storage.failSyncs = true;
   ASSERT_EQ(cache.BeginWrite(Sized(6)), PictureCacheStatus::kOk);
   ASSERT_EQ(cache.WriteRows(RowsFor(Sized(6))), PictureCacheStatus::kOk);
@@ -946,8 +943,8 @@ TEST(PictureCache, ReportsWhenStorageFails) {
 }
 
 TEST(PictureCache, OpensAgainAFileThatStorageHasFinished) {
-  // The card taken out and put back: storage fails every call on a file that
-  // was open. The next call opens the file again.
+  // After someone takes the card out and puts it back, storage fails every call
+  // on a file that was open.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -977,9 +974,9 @@ TEST(PictureCache, OpensAgainAFileThatStorageHasFinished) {
 }
 
 TEST(PictureCache, FillsTheRestOfEachSectorWithZeros) {
-  // The cache writes the headers and the end of the rows from the memory that
-  // it gathered the rows in, and the parts of those sectors that it does not
-  // use are zeros: a file has the same bytes whatever that memory held before.
+  // The cache makes the headers and the last sector of rows in the buffer, and
+  // must clear the unused parts. The file then does not depend on the previous
+  // contents of the buffer.
   PictureKey key = Key();
   key.width = 480;
   key.height = 40;
@@ -1011,16 +1008,11 @@ TEST(PictureCache, FillsTheRestOfEachSectorWithZeros) {
 }
 
 TEST(PictureCache, ReadsAndWritesWholeSectorsStartingAtSectorBoundaries) {
-  // A write that begins or ends partway through a sector costs a card a read of
-  // that sector and a write of all of it. So whatever pieces the rows arrive
-  // in, the cache writes them to storage as many whole sectors at a time as it
-  // has memory for, beginning each write where a sector begins. The test passes
-  // a page of the panel in four levels a band at a time, a row at a time and
-  // all at once, to caches with a sector of memory, with eight, with a size
-  // that is not a whole number of sectors, and with more than the picture. It
-  // also passes a picture whose rows are 13 bytes, which, passed a row at a
-  // time, end at every position in a sector, including one byte short of the
-  // sector's end and one byte short of the memory's end.
+  // A card reads a whole sector and writes it back to change a part of it. So
+  // the cache must use as many whole sectors as fit in the buffer, however many
+  // rows the caller passes at once. One of the buffers is not a whole number of
+  // sectors, and one holds the whole picture. The rows of 13 bytes end at every
+  // position in a sector.
   struct Page {
     std::uint16_t width;
     std::uint16_t height;
@@ -1054,8 +1046,9 @@ TEST(PictureCache, ReadsAndWritesWholeSectorsStartingAtSectorBoundaries) {
         }
         ASSERT_EQ(cache.FinishWrite(), PictureCacheStatus::kOk);
 
-        // The header and the rows; the header again, unless they were all in
-        // one write; and the list's sector.
+        // The cache writes the header and the rows, then the header again
+        // unless one write was enough, and then the sector with the list's
+        // entry.
         const std::size_t whole = kSector + rowSectors;
         const std::size_t runs = (whole + used - 1) / used;
         const std::size_t headers = runs == 1 ? 0 : 1;
@@ -1072,7 +1065,7 @@ TEST(PictureCache, ReadsAndWritesWholeSectorsStartingAtSectorBoundaries) {
         EXPECT_EQ(storage.written.back().offset, kSector);
         EXPECT_EQ(storage.written.back().size, kSector);
 
-        // And read back the same way: the list's entry, the header, the rows.
+        // The cache reads the list's entry, the picture's header, and the rows.
         storage.reads.clear();
         Bytes read;
         ASSERT_EQ(ReadBack(cache, key, read, rowsAtATime), PictureCacheStatus::kOk);
@@ -1091,9 +1084,9 @@ TEST(PictureCache, ReadsAndWritesWholeSectorsStartingAtSectorBoundaries) {
 }
 
 TEST(PictureCache, ResumesAReadWhereItStoodAfterReadingAnotherPicture) {
-  // Two pictures whose rows are 13 bytes, so that a read stops partway
-  // through a sector, read a few rows at a time each in turn, as the glyph
-  // panel reads two pictures that stand side by side.
+  // The test reads bands of two pictures alternately, as the glyph panel does
+  // if they are side by side. With rows of 13 bytes, most bands end inside a
+  // sector.
   PictureKey one = Key();
   one.width = 100;
   one.height = 90;
@@ -1135,9 +1128,8 @@ TEST(PictureCache, ResumesAReadWhereItStoodAfterReadingAnotherPicture) {
         ASSERT_EQ(cache.ReadRows(piece), PictureCacheStatus::kOk) << band;
         back[which].insert(back[which].end(), piece.begin(), piece.end());
       }
-      // Each visit reads the rows from the start of the sector that holds the
-      // first of them. A resumed visit reads only the whole sectors that hold
-      // its rows, in one read.
+      // Each read begins at the start of the sector with the band's first row.
+      // After Resume(), one read covers only the sectors with the band's rows.
       ASSERT_FALSE(storage.reads.empty());
       for (const FakeStorage::ReadCall& call : storage.reads) {
         EXPECT_EQ(call.offset % kSector, 0U) << band;
@@ -1160,9 +1152,8 @@ TEST(PictureCache, ResumesAReadWhereItStoodAfterReadingAnotherPicture) {
 }
 
 TEST(PictureCache, ReadsAsMuchAsItsMemoryHoldsOnceTheRowsAResumedReadExpectedAreRead) {
-  // A resumed read that goes on past the rows its caller expected, as the read
-  // of a tall picture does once the shorter picture beside it has ended, reads
-  // as much as the memory holds again.
+  // The caller reads more rows than it passed to Resume(), for example because
+  // the picture is higher than the one beside it.
   PictureKey key = Key();
   key.width = 100;
   key.height = 700;
@@ -1186,8 +1177,8 @@ TEST(PictureCache, ReadsAsMuchAsItsMemoryHoldsOnceTheRowsAResumedReadExpectedAre
   ASSERT_EQ(cache.ReadRows(rest), PictureCacheStatus::kOk);
   back.insert(back.end(), rest.begin(), rest.end());
   EXPECT_TRUE(back == rows);
-  // The sector that holds the next two rows; then as much as the memory holds,
-  // and the rest.
+  // The first read covers the sector with the next two rows. Each later one
+  // fills the buffer, or reads the rest of the picture.
   ASSERT_GE(storage.reads.size(), 3U);
   EXPECT_EQ(storage.reads[0].offset, kFirst + kSector);
   EXPECT_EQ(storage.reads[0].size, kSector);
@@ -1202,7 +1193,7 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
   key.height = 40;
   const Bytes rows = RowsFor(key, 3);
   const std::size_t rowBytes = PictureCache::RowBytesFor(key);
-  // Begins a read, reads some rows, and returns where it stands.
+  // Reads the first `count` rows, and returns a mark.
   const auto markAfter = [&](PictureCache& cache, std::size_t count) {
     EXPECT_EQ(cache.BeginRead(key), PictureCacheStatus::kOk);
     Bytes piece(count * rowBytes);
@@ -1212,8 +1203,8 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
     return mark.value_or(PictureCache::Mark{});
   };
   {
-    // The picture stored again with other rows, in the same place: the cache
-    // has opened the file again, for writing, so it looks at the header.
+    // The cache stores the picture again with other rows. It opens the file
+    // again for that, so Resume() checks the header.
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     Gathering made(storage);
@@ -1222,7 +1213,7 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
     const PictureCache::Mark mark = markAfter(made.cache, 10);
     Keep(made.cache, key, RowsFor(key, 4));
     EXPECT_EQ(made.cache.Resume(key, mark, 0), PictureCacheStatus::kOther);
-    // Or a mark that was made for another picture.
+    // A mark of another picture.
     const PictureCache::Mark later = markAfter(made.cache, 10);
     made.cache.Close();
     PictureKey other = key;
@@ -1231,8 +1222,8 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
     EXPECT_EQ(made.cache.Resume(key, later, 0), PictureCacheStatus::kOk);
   }
   {
-    // While the file stays open, the check of the rows' checksum at the last
-    // row finds it.
+    // The file stays open, so only the checksum at the last row detects the new
+    // rows.
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     Gathering made(storage);
@@ -1241,10 +1232,10 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
     Keep(made.cache, key, RowsFor(key, 4));
     Bytes read;
     EXPECT_EQ(ReadFrom(made.cache, key, mark, read), PictureCacheStatus::kDamaged);
-    EXPECT_TRUE(There(made.cache, key));  // That unlists nothing: the picture there is another.
+    EXPECT_TRUE(There(made.cache, key));  // The cache does not unlist the new picture.
   }
   {
-    // The file cut short, started over, or gone.
+    // The file is too short, has another owner, or is missing.
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     Gathering made(storage);
@@ -1263,7 +1254,7 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
     EXPECT_EQ(made.cache.Resume(key, mark, 0), PictureCacheStatus::kMissing);
   }
   {
-    // A row after the mark changed.
+    // A row after the mark is damaged.
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
     Gathering made(storage);
@@ -1273,7 +1264,7 @@ TEST(PictureCache, ResumesNoReadWhoseFileNowHoldsSomethingElse) {
     ASSERT_EQ(made.cache.Resume(key, mark, 3), PictureCacheStatus::kOk);
     Bytes rest((key.height - 10) * rowBytes);
     EXPECT_EQ(made.cache.ReadRows(rest), PictureCacheStatus::kDamaged);
-    // A mark that cannot be: every row read already, or no picture there.
+    // Invalid marks: after the last row, and at a position without a picture.
     PictureCache::Mark done = mark;
     done.rows = key.height;
     EXPECT_EQ(made.cache.Resume(key, done, 0), PictureCacheStatus::kMisused);
@@ -1301,7 +1292,7 @@ TEST(PictureCache, FindsAPictureNoMoreOnceItHasFoundItsRowsDamaged) {
   Bytes read(rows.size());
   storage.written.clear();
   EXPECT_EQ(cache.ReadRows(read), PictureCacheStatus::kDamaged);
-  // That took one write, of the header's sector.
+  // The cache wrote only the header's sector.
   ASSERT_EQ(storage.written.size(), 1U);
   EXPECT_EQ(storage.written[0].offset, at);
   EXPECT_EQ(storage.written[0].size, kSector);
@@ -1309,18 +1300,18 @@ TEST(PictureCache, FindsAPictureNoMoreOnceItHasFoundItsRowsDamaged) {
   cache.Close();
   Gathering again(storage);  // As after a restart.
   EXPECT_EQ(again.cache.BeginRead(Key()), PictureCacheStatus::kDamaged);
-  EXPECT_TRUE(There(again.cache, Sized(4)));  // The one before it in the list.
+  EXPECT_TRUE(There(again.cache, Sized(4)));  // The previous picture in the list.
   again.cache.Close();
 
-  // A caller with a mark for it reads the same rows as before, and the cache
-  // writes nothing more.
+  // With a mark, the caller reads the same rows again, and the cache does not
+  // write the header again.
   Bytes same;
   storage.written.clear();
   EXPECT_EQ(ReadFrom(cache, Key(), *mark, same), PictureCacheStatus::kDamaged);
   EXPECT_EQ(same, Bytes(read.begin(), read.end() - static_cast<std::ptrdiff_t>(PictureCache::RowBytesFor(Key()))));
   EXPECT_TRUE(storage.written.empty());
 
-  // Stored again, it goes into its own place and is found there.
+  // The cache stores the picture again over the damaged copy.
   Keep(cache, Key(), rows);
   Bytes back;
   EXPECT_EQ(ReadBack(cache, Key(), back), PictureCacheStatus::kOk);
@@ -1351,8 +1342,7 @@ TEST(PictureCache, ReturnsAnUnlistedPictureOnlyToTheCallerThatStoredIt) {
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
   PictureCache& cache = made.cache;
-  // The mark that Stored() returns reads a picture from its first row, listed
-  // or not, without a search.
+  // Stored() returns a mark for a picture, listed or not.
   for (const bool listed : {true, false}) {
     const PictureKey key = Sized(listed ? 4 : 5);
     Keep(cache, key, RowsFor(key), {}, listed);
@@ -1365,7 +1355,7 @@ TEST(PictureCache, ReturnsAnUnlistedPictureOnlyToTheCallerThatStoredIt) {
     EXPECT_EQ(storage.reads.size(), 1U) << listed;
     EXPECT_EQ(cache.BeginRead(key), listed ? PictureCacheStatus::kOk : PictureCacheStatus::kDamaged);
   }
-  // Each time it is stored again, it goes into the same place.
+  // The cache stores the picture over the unlisted copy.
   const std::size_t before = File(storage).size();
   Keep(cache, Sized(5), RowsFor(Sized(5), 1), {}, /*listed=*/false);
   Keep(cache, Sized(5), RowsFor(Sized(5), 2));
@@ -1377,9 +1367,9 @@ TEST(PictureCache, ReturnsAnUnlistedPictureOnlyToTheCallerThatStoredIt) {
 }
 
 TEST(PictureCache, StoresAPictureBesideAnUnlistedCopyOfItThatTheCallerKeeps) {
-  // The same picture twice on a page, unlisted each time: the caller still
-  // reads the first copy when it stores the second. The next visits to the page
-  // write over those two.
+  // A page has the same picture twice, and the caller stores both unlisted. It
+  // still needs the first copy when it stores the second. On later visits to
+  // the page, the cache writes over these two copies.
   FakeStorage storage;
   ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
   Gathering made(storage);
@@ -1399,7 +1389,8 @@ TEST(PictureCache, StoresAPictureBesideAnUnlistedCopyOfItThatTheCallerKeeps) {
     EXPECT_EQ(read, RowsFor(key, visit + 1));
     EXPECT_EQ(File(storage).size(), kFirst + (4 * kSector));
   }
-  // A search passes over an unlisted copy to a listed one before it.
+  // A search skips an unlisted copy, and finds a listed copy after it in the
+  // list.
   Keep(cache, key, RowsFor(key, 9), {}, /*listed=*/false);
   const std::uint32_t newer = std::max(cache.Stored().at, kFirst + std::uint32_t{2 * kSector});
   Keep(cache, key, RowsFor(key, 10), {&newer, 1});
@@ -1415,8 +1406,7 @@ TEST(PictureCache, KeepsNothingInItsMemoryBeforeAPicturesFirstRows) {
   Gathering gathering(storage);
   const PictureKey key = Key();
   const Bytes rows = RowsFor(key);
-  // The caller uses the memory while no picture is open, and again once the
-  // cache has begun one.
+  // The caller uses the buffer before BeginWrite(), and again after it.
   std::ranges::fill(gathering.buffer, std::uint8_t{0xA5});
   ASSERT_EQ(gathering.cache.BeginWrite(key), PictureCacheStatus::kOk);
   std::ranges::fill(gathering.buffer, std::uint8_t{0x5A});
@@ -1429,14 +1419,13 @@ TEST(PictureCache, KeepsNothingInItsMemoryBeforeAPicturesFirstRows) {
 }
 
 TEST(PictureCache, ReportsAFailedRowWriteHoweverLateItFindsOut) {
-  // The cache does not write rows as it receives them, so it finds out that a
-  // card has failed, or is full, only when the memory is full or the picture is
-  // finished.
+  // The cache writes rows only when the buffer is full or the picture is
+  // finished, so it detects a failed or full card only then.
   PictureKey key = Key();
   key.width = 480;
   key.height = 20;
   key.levels = 4;
-  const Bytes rows = RowsFor(key);  // 2,400 bytes: more than the two sectors of memory.
+  const Bytes rows = RowsFor(key);  // 2,400 bytes, which do not fit in the buffer.
   for (const bool lateFailure : {false, true}) {
     FakeStorage storage;
     ASSERT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -1444,7 +1433,7 @@ TEST(PictureCache, ReportsAFailedRowWriteHoweverLateItFindsOut) {
     PictureCache& cache = made.cache;
     ASSERT_EQ(cache.BeginWrite(key), PictureCacheStatus::kOk);
     if (lateFailure) {
-      // The first sectors are written; the rest fails at the end.
+      // The cache writes the first sectors before the failure.
       ASSERT_EQ(cache.WriteRows(std::span(rows).first(1200)), PictureCacheStatus::kOk);
       ASSERT_EQ(cache.WriteRows(std::span(rows).subspan(1200)), PictureCacheStatus::kOk);
       storage.failWrites = bn::core::StorageStatus::kNoSpace;
@@ -1452,7 +1441,7 @@ TEST(PictureCache, ReportsAFailedRowWriteHoweverLateItFindsOut) {
     } else {
       storage.failWrites = bn::core::StorageStatus::kNoSpace;
       EXPECT_EQ(cache.WriteRows(rows), PictureCacheStatus::kStoreFailed);
-      EXPECT_EQ(cache.FinishWrite(), PictureCacheStatus::kMisused);  // No write is in progress now.
+      EXPECT_EQ(cache.FinishWrite(), PictureCacheStatus::kMisused);  // The failure ended the write.
     }
     EXPECT_EQ(storage.OpenCount(), 0);
     storage.failWrites = bn::core::StorageStatus::kOk;

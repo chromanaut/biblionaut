@@ -31,9 +31,8 @@ constexpr std::uint8_t kRestartInterval = 0xDD;
 constexpr std::uint8_t kStartOfScan = 0xDA;
 constexpr std::uint8_t kAdobe = 0xEE;
 
-// The frame headers: 0xC0 to 0xCF, except the three above that share the range.
-// The JPEG reader reads baseline, extended and progressive frames with Huffman
-// coding.
+// Returns whether a marker begins a frame header. Three other markers, named
+// above, are in the same range.
 bool IsFrame(std::uint8_t marker) noexcept {
   return marker >= 0xC0 && marker <= 0xCF && marker != kHuffmanTables && marker != kExtension &&
          marker != kArithmeticConditioning;
@@ -42,18 +41,17 @@ bool IsProgressiveFrame(std::uint8_t marker) noexcept {
   return marker == 0xC2 || marker == 0xC6 || marker == 0xCA || marker == 0xCE;
 }
 
-// The position of each coefficient in its block, in the order the
-// coefficients are coded.
+// The position of each coefficient in its block, in the zigzag order in which a
+// file stores the coefficients.
 constexpr std::array<std::uint8_t, 64> kNatural = {
     0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48,
     41, 34, 27, 20, 13, 6,  7,  14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23,
     30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
 };
 
-// The inverse transform in one dimension: [u][x] is the contribution of
-// frequency u to pixel x, C(u)/2 * cos((2x + 1)u pi / 16), where C(0) is
-// 1/sqrt(2) and every other C(u) is 1, multiplied by 4096 and rounded.
-// Applied in both dimensions, it is T.81's inverse transform (A.3.3).
+// T.81's inverse transform (A.3.3) in one dimension. Entry [u][x] is the
+// contribution of frequency u to pixel x, C(u)/2 * cos((2x + 1)u pi / 16),
+// multiplied by 4096 and rounded. C(0) is 1/sqrt(2), and every other C(u) is 1.
 constexpr std::array<std::array<std::int32_t, 8>, 8> kWhole = {{
     {1448, 1448, 1448, 1448, 1448, 1448, 1448, 1448},
     {2009, 1703, 1138, 400, -400, -1138, -1703, -2009},
@@ -64,11 +62,9 @@ constexpr std::array<std::array<std::int32_t, 8>, 8> kWhole = {{
     {784, -1892, 1892, -784, -784, 1892, -1892, 784},
     {400, -1138, 1703, -2009, 2009, -1703, 1138, -400},
 }};
-// The same transform at a reduction: [u][X] is the average contribution of
-// frequency u to the 2 or 4 full-size pixels that pixel X covers (computed
-// from the cosines, not from the rounded table above). So each pixel decoded
-// at a half or a quarter is the average of the pixels it covers in the block
-// at full size.
+// The same transform for a half and a quarter of the size. Entry [u][X] is the
+// average contribution of frequency u to the 2 or 4 full-size pixels that pixel
+// X covers, computed from the cosines and not from the rounded table above.
 constexpr std::array<std::array<std::int32_t, 4>, 8> kHalf = {{
     {1448, 1448, 1448, 1448},
     {1856, 769, -769, -1856},
@@ -90,16 +86,14 @@ constexpr std::array<std::array<std::int32_t, 2>, 8> kQuarter = {{
     {-261, 261},
 }};
 
-// The limit on a coefficient after the JPEG reader multiplies it by its
-// quantization step: far more than any picture's coefficient (1,024 plus half a
-// step), and small enough that the transform's sums cannot overflow.
+// The limit on a coefficient after multiplication by its quantization step. An
+// encoder's coefficients are far smaller (at most 1,024 plus half a step), and
+// with this limit, the transform's sums cannot overflow.
 constexpr std::int32_t kMostCoefficient = 16383;
-// The limit on the transform's intermediate values between its two passes,
-// which keep 3 fractional bits: more than any picture produces (about
-// 37,000).
+// The limit on the values between the transform's two passes, which have 3
+// fractional bits. An encoder's picture produces at most about 37,000.
 constexpr std::int32_t kMostBetween = 65535;
-// The limit on an average as a scan carries it, before the JPEG reader
-// multiplies it by its quantization step.
+// The limit on an average before multiplication by its quantization step.
 constexpr std::int32_t kMostAverage = 32767;
 
 std::int32_t Clamp(std::int64_t value, std::int32_t most) noexcept {
@@ -110,11 +104,9 @@ std::uint8_t ToPixel(std::int32_t value) noexcept {
   return static_cast<std::uint8_t>(std::clamp<std::int32_t>(value + 128, 0, 255));
 }
 
-// Each row of the three tables has the same values read from either end,
-// with the sign reversed for an odd frequency: the cosine of an even
-// frequency has the same value on either side of the block's middle, and the
-// cosine of an odd frequency has the opposite value. The transform below
-// relies on this, so this check enforces it.
+// Returns whether each row of a table is symmetric about its middle for an even
+// frequency, and antisymmetric for an odd one. The transforms below rely on
+// this.
 template <std::size_t N>
 constexpr bool ReadsTheSameFromEitherEnd(const std::array<std::array<std::int32_t, N>, 8>& table) noexcept {
   for (std::size_t u = 0; u < 8; ++u) {
@@ -129,12 +121,15 @@ constexpr bool ReadsTheSameFromEitherEnd(const std::array<std::array<std::int32_
 static_assert(ReadsTheSameFromEitherEnd(kWhole) && ReadsTheSameFromEitherEnd(kHalf) &&
               ReadsTheSameFromEitherEnd(kQuarter));
 
-// At full size, compute a whole row or column together. In the first
-// four positions, frequencies 0 and 4 combine as a sum or a difference.
-// The products for frequencies 2 and 6 repeat with opposite signs.
-// This leaves six multiplications for the even part instead of sixteen.
-// The second pass has the larger inputs, bounded by kMostBetween. Even
-// the sum of eight products of that size and 2009 fits in 32 bits.
+// Transforms one row or column of a full-size block. As in Transform() below, a
+// pixel and its mirror pixel share their products. Pixels 0 and 3 also share
+// the products of the even frequencies, and so do pixels 1 and 2. Within each
+// pair, the sums of frequencies 0 and 4 are equal, and the sums of 2 and 6
+// differ only in sign. So the even part needs six multiplications instead of
+// sixteen.
+//
+// The sums fit in 32 bits: each has at most eight products of kMostBetween and
+// 2009.
 template <std::size_t Step, class Store>
 void WholeLine(const std::int32_t* line, Store store) noexcept {
   const std::int32_t outer = kWhole[0][0] * (line[0] + line[4 * Step]);
@@ -167,19 +162,16 @@ void WholeBlock(const std::array<std::int32_t, 64>& block, std::array<std::int32
   }
 }
 
-// Converts the block's coefficients into N by N pixels, first down each
-// column of frequencies and then across each row, and writes the rows of
-// pixels `stride` apart. Every coefficient right of `lastAcross` or below
-// `lastDown` is 0.
+// Transforms a block into N by N pixels, first down each column and then across
+// each row, and writes the rows of pixels `stride` bytes apart. Every
+// coefficient right of `lastAcross` or below `lastDown` must be 0.
 //
-// The transform computes a pixel together with its mirror pixel, the one at
-// the same distance from the other end of its row or column. The even
-// frequencies contribute the same to both, and the odd frequencies
-// contribute the same with the sign reversed, so the transform computes
-// each product once for both pixels: one pixel is the sum of the even and
-// odd sums, and the other is their difference. The results equal, bit for
-// bit, what multiplying by the whole table yields, with half the
-// multiplications.
+// Transform() computes each pixel together with its mirror pixel in the same
+// row or column. Even frequencies contribute equally to both, and odd
+// frequencies contribute with opposite signs. So one pixel is the sum of the
+// even and the odd part, and the other is their difference. This halves the
+// multiplications, and gives exactly the same result as multiplying by every
+// entry of the table.
 template <std::size_t N>
 void Transform(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work,
                const std::array<std::array<std::int32_t, N>, 8>& table, std::size_t lastAcross, std::size_t lastDown,
@@ -332,14 +324,14 @@ std::uint64_t JpegReader::RowBytesFor(const JpegHeader& header, JpegReduction as
   }
   const std::uint64_t side = 8 / std::uint64_t{std::to_underlying(ReductionTaken(header, asked, scans))};
   if (header.components == 1) {
-    // A single component is always in a scan by itself, one block per MCU.
+    // In a scan of one component, an MCU is one block (T.81 A.2.2).
     return ((header.width + 7) / 8) * side * side;
   }
   if (header.components != 3 || header.colourAcross > header.grayAcross || header.colourDown > header.grayDown) {
     return 0;
   }
-  // The MCUs across, times Y's blocks across each MCU, times Y's blocks
-  // down. A scan of Y alone needs no more room.
+  // This is the size for a scan of all components, which covers whole MCUs. A
+  // scan of Y alone needs at most as much.
   const std::uint64_t across = header.grayAcross;
   const std::uint64_t units = (header.width + (8 * across) - 1) / (8 * across);
   return units * across * side * header.grayDown * side;
@@ -347,10 +339,9 @@ std::uint64_t JpegReader::RowBytesFor(const JpegHeader& header, JpegReduction as
 
 namespace {
 
-// How many of Y's averages the JPEG reader keeps for an MCU row of a
-// progressive picture, and how many of them to each row of blocks: as many
-// as the MCUs reach across, so that a scan of averages that holds every
-// component has a place for each of Y's.
+// The size of the buffer for Y's averages, in blocks. It covers whole MCUs,
+// because a scan of all components also holds the blocks of Y that fill the
+// last MCU past the picture's edge.
 struct Averages {
   std::uint64_t across = 0;
   std::uint64_t rows = 0;
@@ -370,8 +361,8 @@ std::uint64_t JpegReader::ScanBytesFor(const JpegHeader& header) noexcept {
     return 0;
   }
   const Averages averages = AveragesOf(header);
-  // Each piece begins where its type must, which costs up to
-  // alignof(std::max_align_t) before it.
+  // The arena can add up to alignof(std::max_align_t) bytes of padding before
+  // each piece.
   constexpr std::uint64_t kPieces = 4 + kMostComponents;
   return (averages.across * averages.rows * sizeof(std::int16_t)) + sizeof(std::array<std::uint16_t, 64>) +
          sizeof(Scan) + kInputBytes + (std::uint64_t{header.components} * sizeof(Huffman)) +
@@ -507,9 +498,8 @@ bool JpegReader::Byte(std::uint8_t& out) noexcept {
     if (in_.ended || in_.failed) {
       return false;
     }
-    // A read of a file ends where a read of the buffer's size from the file's
-    // start would, so that on a card every read after a place's first is of
-    // whole sectors.
+    // End each read of a file at a multiple of the buffer's size. Then only the
+    // first read at a new position covers part of a sector.
     const std::ptrdiff_t read = file_ != nullptr
                                     ? file_->ReadAt(in_.offset, {in_.data, in_.size - (in_.offset % in_.size)})
                                     : source_->Read({in_.data, kInputBytes});
@@ -540,13 +530,13 @@ bool JpegReader::Fill(std::span<std::uint8_t> dst) noexcept {
 }
 
 void JpegReader::ReadThroughRows() noexcept {
-  // Whole sectors, from where the card's driver transfers to directly.
+  // The bytes to skip for the alignment that the card's driver needs.
   const std::size_t before =
       (kBufferAlignment - (reinterpret_cast<std::uintptr_t>(rowMemory_.data()) % kBufferAlignment)) % kBufferAlignment;
   if (rowMemory_.size() < before + (2 * kInputBytes)) {
-    return;  // No more room there than in the JPEG reader's own buffer.
+    return;  // A buffer of whole sectors here would not be larger than input_.
   }
-  // The file from the next byte that the JPEG reader has not yet taken.
+  // Drop the buffered bytes, and read them again into the new buffer.
   in_.offset -= static_cast<std::uint32_t>(in_.end - in_.at);
   in_.at = 0;
   in_.end = 0;
@@ -621,7 +611,8 @@ bool JpegReader::SkipScan() noexcept {
       continue;
     }
     sawFF_ = false;
-    // A 0xFF in the coded data, and the restart markers, belong to the scan.
+    // A data byte 0xFF (stored with a 0 after it) and the restart markers are
+    // part of the scan.
     if (byte == 0x00 || (byte >= kFirstRestart && byte <= kLastRestart)) {
       continue;
     }
@@ -638,7 +629,7 @@ bool JpegReader::TakeMarker(std::uint8_t marker) noexcept {
     if (recording_) {
       return StartScans();
     }
-    // The end marker came before the scan that holds the picture's rows.
+    // The picture has ended without the scan that JpegReader decodes.
     return Fail(frameSeen_ ? JpegStatus::kTruncated : JpegStatus::kBadHeader);
   }
   if (marker == kTemporary || (marker >= kFirstRestart && marker <= kLastRestart)) {
@@ -714,8 +705,8 @@ bool JpegReader::ReadSegment() noexcept {
 }
 
 bool JpegReader::ReadAdobe(std::size_t length) noexcept {
-  // "Adobe", its version and two words of flags, and the color transform:
-  // 0 for RGB (or CMYK), 1 for YCbCr, 2 for YCCK.
+  // The segment holds "Adobe", a version, two words of flags, and the color
+  // transform: 0 for RGB or CMYK, 1 for YCbCr, and 2 for YCCK.
   std::array<std::uint8_t, 12> body{};
   segment_ = Segment::kPass;
   if (length < body.size()) {
@@ -776,8 +767,8 @@ bool JpegReader::ReadHuffman() noexcept {
   if (!Fill(std::span(table.values).first(total))) {
     return false;
   }
-  // Assigns the codes shortest first, in increasing order within a length
-  // (T.81 C.2), and rejects a table in which any code is all ones.
+  // Assign the codes in order of length, and in increasing order within a
+  // length (T.81 C.2). JPEG does not allow a code that is all ones.
   std::uint32_t code = 0;
   std::uint32_t at = 0;
   for (std::size_t length = 1; length <= 16; ++length) {
@@ -991,8 +982,8 @@ bool JpegReader::ReadScan(std::size_t length) noexcept {
   if (recording_) {
     return RecordScan(count, start, end, high, low);
   }
-  // The JPEG reader decodes the first scan that has Y: in a progressive
-  // picture, the first scan of Y's averages. It skips every other scan.
+  // Decode the first scan that holds Y, or in a progressive picture, the first
+  // bits of Y's averages. Skip every other scan.
   const bool wanted = hasGray && (!header_.progressive || (start == 0 && high == 0));
   if (!wanted) {
     ++scansPassedOver_;
@@ -1020,7 +1011,8 @@ bool JpegReader::StartRows() noexcept {
   interleaved_ = scanCount_ > 1;
   const Component& gray = components_[0];
   if (interleaved_) {
-    // Y has the most blocks of any component, in both dimensions.
+    // No component has larger sampling factors than Y, so Y's factors set the
+    // size of an MCU.
     mcusAcross_ = (header_.width + (8U * gray.across) - 1) / (8U * gray.across);
     mcusDown_ = (header_.height + (8U * gray.down) - 1) / (8U * gray.down);
     bufferWidth_ = mcusAcross_ * gray.across * blockSide_;
@@ -1119,8 +1111,8 @@ bool JpegReader::Check(bool decoded) noexcept {
     return Fail(JpegStatus::kSourceFailed);
   }
   if (in_.ranOut) {
-    // Data that runs into the end of the file or of the picture is
-    // truncated. Data that runs into any other marker is invalid.
+    // The data is truncated if the file or the picture ends there. It is
+    // invalid if another marker follows.
     return Fail(in_.dataMarker == 0 || in_.dataMarker == kEndOfImage ? JpegStatus::kTruncated : JpegStatus::kBadData);
   }
   return decoded || Fail(JpegStatus::kBadData);
@@ -1141,7 +1133,7 @@ bool JpegReader::DecodeBlock(Component& component, bool wanted) noexcept {
     lastAcross_ = 0;
     lastDown_ = 0;
   }
-  // At an eighth, the JPEG reader needs only the average.
+  // An eighth of the size needs only the average.
   const bool keep = wanted && blockSide_ > 1;
   const Huffman& ac = huffman_[4 + component.acTable];
   for (std::uint32_t k = 1; k < 64;) {
@@ -1195,7 +1187,7 @@ void JpegReader::MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept
   const std::size_t side = blockSide_;
   std::uint8_t* out = rowMemory_.data() + (std::size_t{blockY} * side * bufferWidth_) + (std::size_t{blockX} * side);
   if (!acSeen_ || side == 1) {
-    // Only the average: every pixel has the same value.
+    // Without other coefficients, every pixel has the block's average.
     const std::uint8_t pixel = ToPixel(ShiftDown(block_[0] + 4, 3));
     for (std::size_t y = 0; y < side; ++y) {
       std::fill_n(out + (y * bufferWidth_), side, pixel);
@@ -1212,8 +1204,7 @@ void JpegReader::MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept
 }
 
 JpegStatus JpegReader::Restart(std::uint8_t& next) noexcept {
-  // Before the marker, the only data left can be the bits that pad out the
-  // last byte.
+  // Only the padding bits of the last byte can come before the marker.
   if (in_.bitCount - in_.zeroBits >= 8) {
     return JpegStatus::kBadData;
   }
@@ -1257,13 +1248,14 @@ bool JpegReader::RecordScan(unsigned count, unsigned start, unsigned end, unsign
   for (unsigned i = 0; i < count; ++i) {
     hasGray = hasGray || scanComponents_[i] == 0;
   }
-  // At an eighth, a block is its average.
+  // An eighth of the size needs only the averages.
   if (!hasGray || (start > 0 && reduction_ == JpegReduction::kEighth)) {
     ++scansPassedOver_;
     return skip();
   }
-  // The tables that the scan decodes with: one for each component's averages,
-  // one for other coefficients, and none where it adds a bit to each average.
+  // A scan of first bits of averages needs a table for each component, and a
+  // scan of other coefficients needs one. A scan that refines averages has no
+  // Huffman codes.
   std::array<std::size_t, kMostComponents> tables{};
   std::size_t tableCount = 0;
   if (start > 0) {
@@ -1281,15 +1273,14 @@ bool JpegReader::RecordScan(unsigned count, unsigned start, unsigned end, unsign
   if (!quantizationDefined_[components_[0].table]) {
     return Fail(JpegStatus::kBadScan);
   }
-  // A scan after one that the JPEG reader left out may refine coefficients
-  // that it does not have.
+  // After a scan that JpegReader left out, leave out every later scan too. It
+  // can refine coefficients from the missing scan.
   if (scansLeftOut_ > 0 || scanTotal_ == kMostScans) {
     return leaveOut();
   }
-  // What recording the scan takes at most, each piece begun where its type
-  // must. The scan's buffer, and those of the scans before it, come out of
-  // what is left once the last scan is recorded (StartScans()), so recording
-  // this one must leave the least buffer for each of them.
+  // The most memory that this scan can need, including padding for alignment.
+  // StartScans() allocates the scans' buffers only after the last scan, so keep
+  // enough memory free for the smallest buffer for each scan.
   std::size_t needed = sizeof(Scan) + alignof(Scan) + ((scanTotal_ + 1) * kInputBytes) + kBufferAlignment;
   if (steps_ == nullptr) {
     needed += sizeof(*steps_) + alignof(std::uint16_t);
@@ -1315,8 +1306,7 @@ bool JpegReader::RecordScan(unsigned count, unsigned start, unsigned end, unsign
   if (!room) {
     return leaveOut();
   }
-  // The scan's data begins at the next byte that the JPEG reader has not yet
-  // taken from its buffer.
+  // The scan's data begins at the next byte in the buffer.
   scan->in.offset = in_.offset - static_cast<std::uint32_t>(in_.end - in_.at);
   scan->count = static_cast<std::uint8_t>(count);
   for (unsigned i = 0; i < count; ++i) {
@@ -1333,18 +1323,17 @@ bool JpegReader::RecordScan(unsigned count, unsigned start, unsigned end, unsign
 }
 
 bool JpegReader::StartScans() noexcept {
-  // A picture has its rows only from a scan that holds the first bits of Y's
-  // averages, as a picture read by its first scan has.
+  // Without the first bits of Y's averages, the other scans give no usable
+  // picture.
   bool averagesGiven = false;
   for (std::uint32_t i = 0; i < scanTotal_; ++i) {
     averagesGiven = averagesGiven || (scans_[i]->start == 0 && scans_[i]->high == 0);
   }
   if (!averagesGiven) {
-    // The file ended before that scan, or the JPEG reader left it out.
     return Fail(averagesLeftOut_ ? JpegStatus::kNoRoom : JpegStatus::kTruncated);
   }
-  // The scans share what is left of their room as buffers: whole sectors
-  // each, as many as fit, so that the card is read in few reads.
+  // Divide the remaining memory into equal buffers of whole sectors. Larger
+  // buffers need fewer reads of the card.
   const std::size_t left = scanMemory_.Remaining() - std::min(scanMemory_.Remaining(), kBufferAlignment);
   const std::size_t each = std::min<std::size_t>(kFileBytes, ((left / scanTotal_) / kInputBytes) * kInputBytes);
   for (std::uint32_t i = 0; i < scanTotal_; ++i) {
@@ -1357,8 +1346,8 @@ bool JpegReader::StartScans() noexcept {
   blockSide_ = 8 / std::uint32_t{std::to_underlying(reduction_)};
   blocksAcross_ = (header_.width + 7) / 8;
   blocksDown_ = (header_.height + 7) / 8;
-  // Y's own blocks, which every scan of Y alone holds. A scan of averages
-  // that holds other components too has more of them, out to whole MCUs.
+  // The rows need only the blocks that cover the picture, which are the blocks
+  // in a scan of Y alone. Only averages_ also holds the rest of the last MCU.
   bufferWidth_ = blocksAcross_ * blockSide_;
   rowsPerMcu_ = blockRowsPerMcu_ * blockSide_;
   mcusAcross_ = averagesAcross_ / (componentCount_ == 1 ? 1U : components_[0].across);
@@ -1409,8 +1398,8 @@ bool JpegReader::DecodeAverages() noexcept {
     return true;
   }
   Scan& scan = *scans_[scanAt_];
-  // A scan of Y alone holds Y's own blocks, row by row. A scan of several
-  // components holds a row of MCUs.
+  // A scan of Y alone stores Y's blocks row by row. A scan of several
+  // components stores MCUs, which can have more than one row of Y's blocks.
   const bool together = scan.count > 1;
   const std::uint32_t across = together ? mcusAcross_ : blocksAcross_;
   const std::uint32_t rows = together ? 1 : std::min(blockRowsPerMcu_, blocksDown_ - (mcuY_ * blockRowsPerMcu_));
@@ -1456,9 +1445,8 @@ bool JpegReader::DecodeAverageUnit(Scan& scan, std::uint32_t unitX, std::uint32_
         const std::size_t at =
             (std::size_t{unitRow + down} * averagesAcross_) + (std::size_t{unitX} * blocksAcross) + across;
         if (scan.high != 0) {
-          // One more bit of each average.
           if (Bit() && gray) {
-            // The bit of an average as two's complement holds it.
+            // The scan stores one bit of the average in two's complement.
             const std::uint32_t bits = static_cast<std::uint16_t>(averages_[at]) | (1U << scan.low);
             averages_[at] = static_cast<std::int16_t>(static_cast<std::uint16_t>(bits));
           }
@@ -1483,7 +1471,7 @@ bool JpegReader::DecodeAverageUnit(Scan& scan, std::uint32_t unitX, std::uint32_
 
 bool JpegReader::DecodeBlocks() noexcept {
   const std::uint32_t rows = std::min(blockRowsPerMcu_, blocksDown_ - (mcuY_ * blockRowsPerMcu_));
-  // A block of Y takes a block of each scan of its other coefficients.
+  // JpegReader decodes each block of Y once from every one of these scans.
   const std::size_t each = std::max<std::size_t>(otherScans_, 1);
   for (std::size_t blocks = 0; blocks == 0 || blocks + each <= kScanBlocksPerStep; blocks += each) {
     if (!FinishBlock(unitX_, unitRow_)) {
@@ -1504,8 +1492,8 @@ bool JpegReader::DecodeBlocks() noexcept {
 }
 
 bool JpegReader::FinishBlock(std::uint32_t blockX, std::uint32_t blockRow) noexcept {
-  // The block before this one, of this picture or of the one before it,
-  // left values only up to scannedTo_.
+  // The previous block has no values after scannedTo_, so clear only up to
+  // there.
   std::fill_n(scanned_.begin(), scannedTo_ + 1, 0);
   scannedTo_ = 0;
   scanned_[0] = averages_[(std::size_t{blockRow} * averagesAcross_) + blockX];
@@ -1514,10 +1502,11 @@ bool JpegReader::FinishBlock(std::uint32_t blockX, std::uint32_t blockRow) noexc
     if (scan.start == 0) {
       continue;
     }
-    // A block needs none of a scan's data while the scan has no further
-    // coefficient for it: none at all of a scan of first bits, and none of a
-    // scan that refines if the block has no value yet in the scan's range,
-    // since such a scan then holds a bit only for each value.
+    // Within an end-of-band run, a scan of first bits has no data for the
+    // block. A scan that refines has only one bit for each coefficient that
+    // already has a value, so it has no data if all the coefficients in its
+    // range are 0. With restart markers, RestartScan() must still count the
+    // block.
     if (scan.endOfBand > 0 && scan.restartInterval == 0 && (scan.high == 0 || scannedTo_ < scan.start)) {
       --scan.endOfBand;
       continue;
@@ -1546,7 +1535,7 @@ bool JpegReader::FinishBlock(std::uint32_t blockX, std::uint32_t blockRow) noexc
   return true;
 }
 
-// T.81 G.1.2.2: the first bits of the coefficients from `start` to `end`.
+// Follows T.81 G.1.2.2.
 bool JpegReader::DecodeFirstBits(Scan& scan) noexcept {
   if (scan.endOfBand > 0) {
     --scan.endOfBand;
@@ -1565,8 +1554,9 @@ bool JpegReader::DecodeFirstBits(Scan& scan) noexcept {
         k += 16;
         continue;
       }
-      // This block and the next 2^run - 1 blocks, plus the number in the
-      // next `run` bits, have no further coefficient here.
+      // An end-of-band run: this block and the next ones have no more
+      // coefficients in this scan. The run has 2^run blocks, plus the number in
+      // the next `run` bits.
       scan.endOfBand = (1U << run) - 1U;
       if (run > 0) {
         scan.endOfBand += PeekBits(run);
@@ -1585,15 +1575,13 @@ bool JpegReader::DecodeFirstBits(Scan& scan) noexcept {
   return true;
 }
 
-// T.81 G.1.2.3: one more bit of the coefficients from `start` to `end`. Each
-// coefficient that has a value has a bit here, which adds to its size if it
-// is set. Between them, the scan gives a value, of that bit alone, to
-// coefficients that have none.
+// Follows T.81 G.1.2.3. The scan has one bit for each coefficient that already
+// has a value, and a set bit increases its magnitude. Between these bits, the
+// scan's codes give a first value to other coefficients.
 bool JpegReader::DecodeRefinement(Scan& scan) noexcept {
   const std::uint32_t bit = 1U << scan.low;
   const auto plus = static_cast<std::int32_t>(bit);
   const auto refine = [this, bit, plus](std::int32_t& coefficient) noexcept {
-    // The bit of a coefficient as two's complement holds it.
     if (Bit() && (static_cast<std::uint32_t>(coefficient) & bit) == 0) {
       coefficient += coefficient >= 0 ? plus : -plus;
     }
@@ -1615,8 +1603,8 @@ bool JpegReader::DecodeRefinement(Scan& scan) noexcept {
         }
         fresh = Bit() ? plus : -plus;
       } else if (run != 15) {
-        // This block and the next 2^run - 1 blocks, plus the number in the
-        // next `run` bits, get no new coefficient here.
+        // An end-of-band run, as in DecodeFirstBits(). Here, endOfBand also
+        // counts the current block.
         scan.endOfBand = 1U << run;
         if (run > 0) {
           scan.endOfBand += PeekBits(run);
@@ -1624,9 +1612,9 @@ bool JpegReader::DecodeRefinement(Scan& scan) noexcept {
         }
         break;
       }
-      // Passes `run` coefficients that have no value, and refines each one
-      // that has a value on the way to the next one that has none. After the
-      // block's last value, every coefficient has none.
+      // Skip `run` coefficients that are 0, and stop at the next 0. Refine the
+      // coefficients with a value on the way. All coefficients after scannedTo_
+      // are 0.
       for (; k <= scan.end; ++k) {
         if (k > scannedTo_) {
           k += run;
@@ -1689,8 +1677,9 @@ void JpegReader::MoreBits() noexcept {
           in_.dataEnded = true;
           in_.dataMarker = 0;
         } else if (next != 0x00) {
-          // A marker, or more fill bytes than allowed, which the JPEG reader
-          // treats as a marker that JPEG does not define.
+          // This is a marker, or 0xFF after too many fill bytes. Check()
+          // reports either as invalid data if the block needs more bits, unless
+          // the marker is the end of the picture.
           in_.dataEnded = true;
           in_.dataMarker = next;
         }
@@ -1734,7 +1723,7 @@ std::int32_t JpegReader::ReceiveExtend(unsigned count) noexcept {
   }
   const std::uint32_t bits = PeekBits(count);
   SkipBits(count);
-  // T.81 F.2.2.1: a value below half the range is negative.
+  // Values in the lower half of the range are negative (T.81 F.2.2.1).
   const auto value = static_cast<std::int32_t>(bits);
   if (bits < (1U << (count - 1))) {
     return value - static_cast<std::int32_t>((1U << count) - 1U);

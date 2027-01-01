@@ -1,12 +1,10 @@
-// bn-svg: reads the parts of an SVG drawing with the code that the firmware
-// uses to draw one, and prints how that code interpreted them.
+// bn-svg runs the SVG code of the firmware on a file, and prints how that code
+// interpreted it.
 //
-// `draw` draws a whole SVG file into a picture, in strips, as the firmware
-// does, and reports what it left out of the file. The other two commands
-// read path data, the `d` of a `<path>`, by itself. `path` prints each
-// command in the data, and the straight lines that each command becomes
-// once a transform is applied and its curves are flattened. `fill` draws
-// the shape that the path data outlines.
+// `draw` draws an SVG file into a picture, and reports what the renderer left
+// out. `path` and `fill` read only path data, the `d` of a `<path>`. `path`
+// prints each command, and the lines that it becomes after the transform and
+// the flattening. `fill` draws the shape that the path data outlines.
 
 #include <algorithm>
 #include <array>
@@ -121,8 +119,8 @@ void PrintUsage(const char* program) {
                program, program, program);
 }
 
-// A position as the tool prints it: to four decimal places, which
-// distinguishes any two.
+// Formats a position with four decimal places, which are enough to distinguish
+// any two positions.
 std::string Text(Fixed value) {
   std::array<char, 32> text{};
   std::snprintf(text.data(), text.size(), "%.4f", static_cast<double>(value) / bn::draw::kFixedOne);
@@ -131,7 +129,7 @@ std::string Text(Fixed value) {
 
 std::string Text(Point point) { return Text(point.x) + " " + Text(point.y); }
 
-// Prints the lines it is given.
+// Prints each line that it receives.
 class LinePrinter final : public LineSink {
  public:
   explicit LinePrinter(bool quiet) : quiet_(quiet) {}
@@ -155,7 +153,7 @@ class LinePrinter final : public LineSink {
   bool quiet_;
 };
 
-// Prints each command it receives, and passes it on to be flattened.
+// Prints each command that it receives, and passes the command to `next`.
 class CommandPrinter final : public PathSink {
  public:
   CommandPrinter(PathSink& next, bool quiet) : next_(next), quiet_(quiet) {}
@@ -214,14 +212,14 @@ struct Options {
   std::uint8_t gray = 0;
   std::uint8_t opacity = 255;
   std::string out;
-  // For `draw`: how much memory there is for a file's definitions, and the
-  // thinnest width at which a stroke is drawn.
+  // For `draw`: the bytes of memory for definitions, and the minimum width of a
+  // stroke.
   std::size_t definitions = 32768;
   Fixed thinnest = 0;
   bool spool = false;
 };
 
-// A recording kept in memory (bn::draw::SpoolStore).
+// A recording in memory.
 class MemorySpool final : public bn::draw::SpoolStore {
  public:
   bool Append(std::span<const std::uint8_t> bytes) noexcept override {
@@ -290,9 +288,8 @@ int Fill(const Options& options) {
     return 2;
   }
 
-  // The tool keeps the whole picture so that it can write it out. The
-  // firmware holds one strip of it at a time and passes each strip on when
-  // it is finished.
+  // The tool keeps the whole picture, to write it to a file. The firmware keeps
+  // only one strip at a time.
   const std::size_t stripRows = options.rows == 0 ? options.height : std::min(options.rows, options.height);
   std::vector<std::uint8_t> picture(options.width * options.height, 255);
   std::vector<std::int16_t> cells(bn::draw::Filler::CellsFor(options.width, stripRows));
@@ -313,7 +310,8 @@ int Fill(const Options& options) {
       return 2;
     }
     PathFlattener flattener(filler, matrix, options.tolerance);
-    // Curves that lie entirely outside this strip need not be divided.
+    // The flattener need not divide a curve that is completely outside the
+    // strip.
     flattener.KeepTo({.x = 0, .y = pixels(top)}, {.x = pixels(options.width), .y = pixels(top + rows)});
     SvgPathReader reader(flattener);
     reader.Feed(data);
@@ -354,14 +352,15 @@ int Fill(const Options& options) {
   return 0;
 }
 
-// A length as the summary line prints it: with no more digits than it needs.
+// Formats a length with as few digits as possible, for the summary.
 std::string Brief(Fixed value) {
   std::array<char, 32> text{};
   std::snprintf(text.data(), text.size(), "%g", static_cast<double>(value) / bn::draw::kFixedOne);
   return text.data();
 }
 
-// The number of pixels a length covers, rounded up, and at least one.
+// Returns the number of pixels that a length covers, rounded up, and at least
+// 1.
 std::size_t PixelsFor(std::int64_t length) {
   return static_cast<std::size_t>(std::max<std::int64_t>((length + bn::draw::kFixedOne - 1) / bn::draw::kFixedOne, 1));
 }
@@ -374,8 +373,8 @@ int Draw(const Options& options) {
   const std::size_t piece = options.pieces == 0 ? 1024 : options.pieces;
   const Fixed tolerance = options.toleranceGiven ? options.tolerance : SvgRenderer::kDefaultTolerance;
   const auto pixels = [](std::size_t count) { return static_cast<Fixed>(count * bn::draw::kFixedOne); };
-  // Feeds the file to the renderer a piece at a time: all of it, or only up
-  // to the tag that states the drawing's size.
+  // Passes the file to the renderer in pieces, to the end or only until the
+  // renderer knows the drawing's size.
   const auto read = [&data, piece](SvgRenderer& renderer, bool onlyTheSize) {
     for (std::size_t at = 0; at < data.size(); at += piece) {
       std::string_view bytes(data.data() + at, std::min(piece, data.size() - at));
@@ -386,7 +385,7 @@ int Draw(const Options& options) {
         bytes.remove_prefix(renderer.Step(bytes));
       }
     }
-    // What the file's last bytes left to do, if it ends right after a tag.
+    // A file that ends right after a tag can leave work for the renderer.
     while (renderer.Pending()) {
       static_cast<void>(renderer.Step({}));
     }
@@ -401,8 +400,8 @@ int Draw(const Options& options) {
     return 1;
   };
 
-  // First read the drawing's size, which its first tag states, and from that
-  // work out the picture's size.
+  // The picture's size depends on the drawing's size, which is in the first
+  // tag.
   SvgRenderer renderer;
   std::vector<std::uint8_t> definitions(options.definitions);
   renderer.KeepDefinitionsIn(definitions);
@@ -436,9 +435,8 @@ int Draw(const Options& options) {
     return 1;
   }
 
-  // The tool keeps the whole picture so that it can write it out. The
-  // firmware holds one strip of it at a time and passes each strip on when
-  // it is finished.
+  // The tool keeps the whole picture, to write it to a file. The firmware keeps
+  // only one strip at a time.
   const std::size_t stripRows = options.rows == 0 ? height : std::min(options.rows, height);
   std::vector<std::uint8_t> picture(width * height, 255);
   std::vector<std::int16_t> cells(bn::draw::Filler::CellsFor(width, stripRows));
@@ -446,8 +444,8 @@ int Draw(const Options& options) {
   std::uint64_t lines = 0;
   std::size_t strips = 0;
   if (options.spool) {
-    // Read the file once, into a recording kept in memory, and draw each
-    // strip from that recording.
+    // Record the drawing in one pass over the file, and draw each strip from
+    // the recording.
     const auto bands =
         bn::draw::SpoolWriter::BandsFor(static_cast<std::int32_t>(height), static_cast<std::int32_t>(stripRows));
     if (bands > bn::draw::SpoolWriter::kMostBands) {
@@ -555,8 +553,8 @@ int Draw(const Options& options) {
   return 0;
 }
 
-// Parses a whole number from 0 up to `most`, written out in full. Returns
-// false if `text` is not one.
+// Parses a whole number of at most nine digits. Returns false if `text` is not
+// such a number, or if the number is larger than `most`.
 bool Whole(std::string_view text, std::size_t most, std::size_t& value) {
   if (text.empty() || text.size() > 9) {
     return false;

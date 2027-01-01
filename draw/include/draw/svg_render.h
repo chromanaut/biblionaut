@@ -22,334 +22,210 @@
 
 namespace bn::draw {
 
-// How reading an SVG file ended.
+// The result of reading an SVG file.
 enum class SvgStatus : std::uint8_t {
   kOk = 0,
-  kNotSvg,     // Its first element is not `svg`, or it has none.
-  kMalformed,  // Its tags contain an error. The renderer has drawn what came before it.
-  kTruncated,  // It ended with elements still open. The renderer has drawn all there was of it, if the caller called
-               // SvgRenderer::Step() for as long as SvgRenderer::Pending().
+  kNotSvg,  // The file has no element, or its first element is not `svg`.
+  // The tags contain an error. The renderer has drawn the shapes before it.
+  kMalformed,
+  // The file ended with elements still open. The renderer has drawn every whole
+  // shape, if the caller called Step() until SvgRenderer::Pending() returned
+  // false.
+  kTruncated,
 };
 
-// The name of a status, for diagnostics: "ok", "not svg", "malformed",
-// "truncated".
+// Returns a status's name for diagnostics, such as "not svg".
 const char* SvgStatusName(SvgStatus status) noexcept;
 
-// What a file contained that the renderer did not draw, or did not draw as
-// written. A report has one bit for each.
+// What the renderer leaves out of a drawing, or draws differently. A report has
+// one bit for each.
 enum class SvgLeftOut : std::uint32_t {
-  kText = 1U << 0U,             // `text`: not drawn.
-  kImage = 1U << 1U,            // `image`: not drawn.
-  kUse = 1U << 2U,              // A `use` of something that the renderer has not kept before it: not drawn.
-  kStyleSheet = 1U << 3U,       // Style sheet content that the sheet reader does not support (see SvgSheetReader), or a
-                                // sheet that comes after an element it would style: the renderer ignores that content.
-  kStroke = 1U << 4U,           // A stroke not drawn as written: one painted with a gradient or a pattern (the renderer
-                                // draws its fallback, or nothing); the stroke or the fill of a shape whose path data is
-                                // too long to hold (see SvgRenderer); or dashes beyond Stroker::kMostDashesPerOutline
-                                // in one outline (the rest of the outline is solid).
-  kPaintServer = 1U << 5U,      // A paint that refers to something other than an earlier linear gradient, such as a
-                                // pattern: the renderer draws its fallback, or nothing. Or a gradient whose `href`
-                                // refers to one that the renderer did not find, and inherits nothing from it. Or a
-                                // gradient's stops beyond kMostStops, which the renderer leaves out.
-  kClip = 1U << 6U,             // `clip-path`: the renderer draws what it would have clipped.
-  kMask = 1U << 7U,             // `mask`: skipped.
-  kFilter = 1U << 8U,           // `filter`: skipped.
-  kMarker = 1U << 9U,           // A marker at the corners of an outline: not drawn.
-  kForeign = 1U << 10U,         // `foreignObject`: not drawn.
-  kAnimation = 1U << 11U,       // Animation, or a script: skipped.
-  kUnknownElement = 1U << 12U,  // An element that SVG does not define: neither it nor its contents are drawn.
-  kTooDeep = 1U << 13U,         // Elements nested deeper than kDeepest: not drawn.
-  kLateTransform = 1U << 14U,   // A transform written after path data too long to hold: that shape is not drawn.
-  kBadValue = 1U << 15U,        // An attribute that could not be parsed, or is too long to be a valid value; or a
-                                // declaration of a style sheet that could not, in a rule for an element drawn. Or more
-                                // classes on an element than kLongestClasses holds, in a file with a style sheet.
-  kBadPath = 1U << 16U,         // Path data with an error: drawn up to the error.
-  kHeldNumber = 1U << 17U,      // A number too large, clamped to the largest that fits. Or an `svg` whose contents
-                                // need a scale or a position too large to fit them to its box: not drawn.
-  kGroupOpacity = 1U << 18U,    // `opacity` on a group: applied to each shape in it separately, which changes the
-                                // result where they overlap.
-  kViewportClip = 1U << 19U,    // A nested `svg` rotated by other than a multiple of a quarter turn, or skewed: drawn
-                                // without clipping to its edges.
-  kSwitch = 1U << 20U,          // `switch`: every child is drawn, not only the first that suits.
-  kUnknownEntity = 1U << 21U,   // An entity that the file declares for itself: expanded to nothing.
-  kNoRoom = 1U << 22U,          // More in `defs` than there was room to keep: a `use` of the rest is not drawn. Or
-                                // named elements among what the renderer keeps, nested deeper than kDeepestNamed.
-  kUseLimit = 1U << 23U,        // More bytes drawn again by `use` than kMostReused, or `use` nested deeper than
-                                // kDeepestUse.
-  kProperty = 1U << 24U,        // A property that the renderer does not apply, with a value that changes the drawing:
-                                // `transform`, or an element's position or size, set in `style` or a style sheet and
-                                // not as an attribute; `vector-effect`; or a `paint-order` that puts the stroke first.
+  kText = 1U << 0U,   // `text`, which the renderer does not draw.
+  kImage = 1U << 1U,  // `image`, which the renderer does not draw.
+  // A `use` of an element that the renderer has not kept. It draws nothing.
+  kUse = 1U << 2U,
+  // Style sheet content that SvgSheetReader does not support or that is too
+  // long to keep. Or a sheet that comes after a shape, or after a gradient stop
+  // that one of the sheet's rules could style.
+  kStyleSheet = 1U << 3U,
+  // A stroke that is painted with a gradient or a pattern, which the renderer
+  // draws with the fallback paint that follows the `url()`, or not at all. Or a
+  // stroke or a fill left out because the path data was too long to hold. Or an
+  // outline with more dashes than Stroker::kMostDashesPerOutline, which ends in
+  // a solid stroke.
+  kStroke = 1U << 4U,
+  // A fill that refers to something other than an earlier linear gradient,
+  // which the renderer draws with the fallback paint or not at all. Or a
+  // gradient whose `href` the renderer could not resolve, or with more stops
+  // than kMostStops.
+  kPaintServer = 1U << 5U,
+  // `clip-path`, `mask`, or `filter`. The renderer draws the element without
+  // the effect.
+  kClip = 1U << 6U,
+  kMask = 1U << 7U,
+  kFilter = 1U << 8U,
+  kMarker = 1U << 9U,      // A marker on an outline, which the renderer does not draw.
+  kForeign = 1U << 10U,    // `foreignObject`, which the renderer does not draw.
+  kAnimation = 1U << 11U,  // Animation or a script, which the renderer ignores.
+  // An element that SVG does not define. The renderer skips it with its
+  // contents.
+  kUnknownElement = 1U << 12U,
+  kTooDeep = 1U << 13U,  // Groups nested deeper than kDeepest, which the renderer skips.
+  // A `transform` that follows path data too long to hold. The renderer leaves
+  // the shape out.
+  kLateTransform = 1U << 14U,
+  // A value that is not valid, in an attribute, in `style`, or in a rule for an
+  // element that the renderer drew. Or a value that is too long, in an
+  // attribute or in `style`. Or, in a file with a style sheet, a `class` longer
+  // than kLongestClasses.
+  kBadValue = 1U << 15U,
+  kBadPath = 1U << 16U,  // Path data with an error. The renderer draws the part before it.
+  // A number that is too large, which the renderer clamps. Or an `svg` that
+  // needs a scale or a position too large for a matrix, which the renderer
+  // leaves out.
+  kHeldNumber = 1U << 17U,
+  // `opacity` on a group. The renderer applies it to each shape separately,
+  // which looks different where the shapes overlap.
+  kGroupOpacity = 1U << 18U,
+  // A nested `svg` that is skewed, or rotated by other than a multiple of a
+  // quarter turn. The renderer does not clip it to its edges.
+  kViewportClip = 1U << 19U,
+  kSwitch = 1U << 20U,         // `switch`. The renderer draws every child, not only the first that applies.
+  kUnknownEntity = 1U << 21U,  // An entity that the file declares. It expands to nothing.
+  // A definition that did not fit in the memory. Or a named element inside
+  // kDeepestNamed others, which the renderer keeps only as part of those.
+  kNoRoom = 1U << 22U,
+  kUseLimit = 1U << 23U,  // A `use` beyond kMostReused or kDeepestUse, which draws nothing.
+  // A property that the renderer does not apply, with a value that changes the
+  // drawing: `transform`, a position, or a size set in CSS, `vector-effect`, or
+  // a `paint-order` that puts the stroke first.
+  kProperty = 1U << 24U,
 };
 
-// The meaning of one bit of a report, in a few words: "text", "a stroke".
+// Returns a few words for one bit of a report, such as "a stroke".
 const char* SvgLeftOutName(SvgLeftOut what) noexcept;
 
-// What the renderer did with a file.
+// The renderer's counts for one pass over a file.
 struct SvgReport {
-  std::uint32_t leftOut = 0;    // A bit of SvgLeftOut for each kind of content found.
-  std::uint32_t elements = 0;   // Elements read, counting a used element again each time it is used.
-  std::uint32_t shapes = 0;     // Shapes filled,
-  std::uint32_t strokes = 0;    // and stroked,
-  std::uint32_t widened = 0;    // and how many of those strokes were widened to the minimum width.
-  std::uint32_t commands = 0;   // Commands in their outlines,
-  std::uint32_t lines = 0;      // and the lines those produced.
+  std::uint32_t leftOut = 0;    // A bit of SvgLeftOut for each kind found.
+  std::uint32_t elements = 0;   // The elements read, including each repeat through a `use`.
+  std::uint32_t shapes = 0;     // The shapes filled.
+  std::uint32_t strokes = 0;    // The shapes stroked.
+  std::uint32_t widened = 0;    // The strokes widened to the minimum width.
+  std::uint32_t commands = 0;   // The path commands in the outlines.
+  std::uint32_t lines = 0;      // The lines passed to the canvas.
   std::uint32_t deepest = 0;    // The most groups open at once.
-  std::uint32_t kept = 0;       // Bytes of `defs`, and of hidden elements, kept,
-  std::uint32_t reused = 0;     // and bytes of them read again, for `use`.
-  std::uint32_t rules = 0;      // Rules of style sheets kept,
-  std::uint32_t gradients = 0;  // and linear gradients.
-  std::uint32_t looked = 0;     // Searches of the kept records, at most three per call.
+  std::uint32_t kept = 0;       // The bytes of `defs` and of hidden elements kept.
+  std::uint32_t reused = 0;     // The kept bytes read again for `use`.
+  std::uint32_t rules = 0;      // The style sheet rules kept.
+  std::uint32_t gradients = 0;  // The linear gradients kept.
+  std::uint32_t looked = 0;     // The searches of the kept records.
 
   bool Has(SvgLeftOut what) const noexcept { return (leftOut & std::to_underlying(what)) != 0; }
 };
 
-// Draws an SVG file into a strip of a picture.
+// Draws an SVG file into a strip of a picture. docs/svg.md (A whole file)
+// describes the part of SVG that it supports, the limits, and the design.
 //
-// The caller passes it the file's bytes, one piece at a time, and a Filler set
-// up for the strip. The renderer reads the file once from start to end for each
-// strip, and keeps none of it from one strip to the next. The memory it uses is
-// this object, whatever the file's size, and the memory that the caller
-// provides for the file's definitions (below). The renderer passes a file's
-// longest attribute, the outline of an engraving of megabytes, straight through
-// as it reads it.
+// For each strip, call Begin(), pass the whole file to Step(), call Step() with
+// no bytes while Pending() returns true, and then call Finish(). The renderer
+// keeps nothing of the file from one pass to the next. Report() then lists what
+// it left out.
 //
-// What it draws, and how:
+// The caller provides the memory for definitions: the elements that a `use` can
+// draw, the style sheet rules, and the gradients (KeepDefinitionsIn()). Without
+// that memory, the renderer leaves all of them out. The renderer allocates
+// nothing.
 //
-// - The renderer fits the whole drawing to the picture: its `viewBox`, placed
-//   as `preserveAspectRatio` specifies, or, with no view box, its width and
-//   height stretched to the picture's. It draws nothing outside the picture,
-//   whatever the drawing's `overflow` specifies, unless PlaceOn() turns the
-//   picture by other than a multiple of a quarter turn.
-// - `svg`, `g`, `a` and `switch` are groups: each has a `transform`, and paint
-//   that its contents inherit unless they set their own. A nested `svg` has its
-//   own position, size and view box, and the renderer clips its contents to its
-//   edges unless its `overflow` is "visible" or "auto". A pixel that an edge
-//   crosses keeps the fraction of its coverage that lies inside. For that, the
-//   edges must lie along rows and columns of pixels: the renderer draws all of
-//   an `svg` that a transform has rotated by other than a multiple of a quarter
-//   turn, or skewed, and reports it.
-// - `use` draws again an element that `defs` or a hidden element holds: see
-//   below.
-// - `path`, `rect` (with rounded corners), `circle`, `ellipse`, `polygon` and
-//   `polyline` are shapes, filled as `fill`, `fill-rule`, `fill-opacity` and
-//   `opacity` specify, each written as an attribute, in `style`, or in a rule
-//   of the file's style sheet. The renderer draws a color as a gray. It reads
-//   `style` as CSS reads a list of declarations: a property's name in letters
-//   of either case, ignoring comments outside quoted strings.
-// - It applies a `transform`, and a shape's position and size, only where they
-//   are attributes. CSS can also set those, in `style` or in a rule: the
-//   renderer reports that and does not apply it.
-// - The renderer parses a style sheet, a `<style>` element, as SvgSheetReader
-//   does: rules whose selectors are classes and element names. A rule overrides
-//   an attribute, and `style` overrides a rule. Between rules, a class
-//   overrides an element name, and a later rule overrides an earlier one. A
-//   declaration with "!important", in a rule or in `style`, overrides every one
-//   without it, and between two that have it the same order applies. In a
-//   presentation attribute "!important" makes the value invalid. A
-//   declaration in `style` or in a rule with an invalid value leaves whatever
-//   else sets the property in effect. The renderer reports the value. An
-//   unreadable list of dashes is the exception and makes the stroke solid.
-//   "initial" stands for a property's initial value, "unset" for its parent's
-//   value if SVG inherits the property and for its initial value otherwise,
-//   and "revert" for the value it has where the file styles nothing. In
-//   `style`, "revert-layer" undoes earlier declarations of that property in the
-//   attribute, leaving the rule or presentation attribute in effect.
-//   A rule styles what comes after the sheet in the file, which the renderer
-//   reads once from its start for each strip. The renderer reports a sheet
-//   that comes after a shape, or after a gradient's stop that one of its rules
-//   could style.
-// - A fill can be a linear gradient, `fill="url(#name)"`, which the renderer
-//   draws as one: a gray for each pixel from where the pixel lies along the
-//   gradient, as SVG specifies except in one respect. Over a shape's bounding
-//   box (`gradientUnits="objectBoundingBox"`, the default unless the gradient
-//   specifies otherwise), the box is the one around the outline's points and
-//   its curves' control points, which can be a little larger than the curve. A
-//   gradient inherits what it does not specify from the gradient that its
-//   `href` refers to, linear or radial, and through it from any that one refers
-//   to. It can be anywhere in the file before the shape it fills, and so can
-//   those, except that only one of them may come after the one that refers to
-//   it.
-//   A stop's `stop-color` and `stop-opacity` are written as a shape's paint
-//   is: as attributes, in `style`, or in a rule that selects the stop by its
-//   class or by its name. A `stop-color` of "currentColor" is the stop's own
-//   `color`, or else the `color` of the innermost group being drawn where the
-//   gradient is written: the renderer does not read a `color` that the
-//   `linearGradient` element or `defs` sets.
-// - The renderer strokes shapes, and `line`, as Stroker strokes an outline: as
-//   `stroke`, `stroke-width`, `stroke-opacity`, `stroke-linejoin`,
-//   `stroke-linecap`, `stroke-miterlimit`, `stroke-dasharray` and
-//   `stroke-dashoffset` specify, in the shape's own coordinates. It draws the
-//   stroke over the fill. It does not draw a stroke painted with a gradient. It
-//   draws no stroke thinner than SetThinnestStroke() specifies.
-// - `display` and `visibility` hide elements. With display:contents the
-//   renderer hides a shape or the outer svg. For a group, nested svg or use,
-//   it draws the children without placing, clipping or fading the container.
-// - The renderer skips everything else, and Report() lists what there was: see
-//   SvgLeftOut. A drawing with text or pictures in it comes out without them.
-//
-// Attributes may come in any order. The renderer holds a shape's path data until
-// the tag ends, and reads it once for the fill and again for the stroke. It
-// holds kHeldPathData bytes itself, and longer data in the memory for
-// definitions, in what the file has left free there. It draws data too long for
-// that too as it arrives, with what the tag has specified by then and with what
-// the style sheet's rules set for the element's name and for the classes that
-// the tag has specified by then, and so:
-//
-// - If a transform follows the data in the same tag, the renderer leaves the
-//   shape out and reports it.
-// - The renderer either fills or strokes the data. It strokes the data if by
-//   then the shape has a stroke and no fill. If the shape's stroke then
-//   changes, by its own tag or by a rule for a class that the tag specifies
-//   after the data, the renderer leaves the stroke out. Otherwise it fills
-//   the data, and leaves out any stroke that the shape turns out to have. It
-//   reports either case.
-//
-// The renderer must keep what a file defines in one place and uses in another
-// until it is used, and that is the only memory here whose size the file
-// determines. So the caller provides that memory (KeepDefinitionsIn()) for what
-// `defs` holds, the rules of the style sheet, and the gradients. The renderer
-// copies the tags inside `defs` into it as the bytes go by, exactly as written,
-// with a record of where each element that has an `id` begins. It leaves out
-// what it never reads again: the text between the tags, a style sheet's
-// included, and the values of all attributes but `id` on an element that it
-// does not draw, such as an `image` or a gradient. The renderer fills the
-// memory in the order of the file, whatever pieces the file comes in, so what
-// fits is the same however the file is divided into pieces. A `use` then reads
-// its element again from that copy, as if the element stood where the `use`
-// does: translated by the `use`'s `x` and `y` and then transformed by its
-// `transform`, and painted with the `use`'s paint wherever the element does not
-// specify its own. The renderer draws a `symbol` only this way, and as it draws
-// an `svg`: it fits the symbol's view box to the width and height that the
-// `use` specifies, as it does for a used `svg`, and clips the symbol to that
-// size. The symbol instance always has display:inline.
-//
-// A `use` can also refer to an element inside a group that `display` hides, so
-// the renderer keeps what such a group contains in the same way, until a share
-// of the memory is in use (kHiddenShare). A `use` of an element that its own
-// `display` hides draws nothing.
-//
-// Three limits, each reported and none a failure. A `use` can refer only to an
-// element inside `defs` or a hidden group that comes before the `use`, by "#"
-// and the element's `id`, written with no entity in it. The renderer does not
-// keep what does not fit in the memory provided, nor an element with an `id`
-// nested inside more than kDeepestNamed others that have one. And the renderer
-// reads no more than kMostReused bytes again in one pass, and follows one `use`
-// inside another no deeper than kDeepestUse, so that a small file cannot demand
-// endless work through elements that use elements.
-//
-// Step() does a bounded amount of work, so that the caller can do other things
-// between calls. At most, it reads kTokensPerStep tokens from the file's tags
-// or from kept definitions, passes the current outline kMostCommandsPerStep
-// commands, and fills one shape or one stroke. (Stroker bounds what each line
-// of a stroked outline becomes, and bounds a stroke's dashes for each outline.)
-// It reads no more than kReusedPerStep bytes of kept definitions, and no more
-// than kHeldPathData bytes of path data that it holds. It searches the kept
-// records at most three times, and each search covers no more records than the
-// memory provided has room for. It searches once to find what a gradient's
-// `href` refers to, once to style a gradient's stop, and twice to style an
-// element and find the gradient it is filled with. A third search finds the
-// element that a `use` refers to, which it styles and fills as any element. For
-// a shape, the third finds what its gradient's `href` refers to, where that
-// comes after the gradient. The call that begins to draw path data too long to
-// hold searches once, to style the shape. It parses a piece of a style sheet's
-// text in the call that the piece arrives in.
-//
-// The renderer does not trust the file. Whatever its bytes, rendering ends in a
-// status and a report. Used by one task. The object is 8,760 bytes on the
-// device. Half of it is the state that each open group passes on, 124 bytes per
-// group, of which the stroke style is 52. A thirteenth is the reading of a style
-// sheet. A seventeenth each is the stroking, the path data it holds, and the
-// reading of a gradient and the ramp a shape is filled with from it. A twentieth
-// is the tag readers for elements being used again.
+// Step() does a bounded amount of work: at most kTokensPerStep tokens,
+// kMostCommandsPerStep path commands, kMostLooksPerStep searches of the
+// definitions, and one fill or stroke. Any sequence of bytes ends in a status.
+// Used by one task.
 class SvgRenderer {
  public:
-  // The most groups that can be open at once. The renderer skips one more,
-  // with everything inside it, and reports it.
+  // The most groups that can be open at once. The renderer skips a deeper group
+  // and its contents.
   static constexpr std::size_t kDeepest = 32;
-  // A sixteenth of a pixel: how far a line may lie from its curve. Finer than
-  // the flattener's default, because the edges here are antialiased: a line
-  // a quarter of a pixel off changes a pixel by up to a quarter.
+  // The largest distance between a curve and its lines: a sixteenth of a pixel.
+  // Antialiased edges need a finer tolerance than the flattener's default,
+  // which can change a pixel's coverage by up to a quarter.
   static constexpr Fixed kDefaultTolerance = 256;
-  // The bytes of path data that the renderer can hold in this object, and the
-  // most held path data that one call reads. Longer data waits in the memory
-  // for definitions, in what they leave free.
+  // The most bytes of path data that this object holds, and the most held path
+  // data that one call reads. The renderer holds longer data in the free part
+  // of the memory for definitions.
   static constexpr std::size_t kHeldPathData = 512;
-  // The room for held path data that only the text of an entity may use. That
-  // text is a few bytes, and cannot be given back to the tag reader.
+  // Extra space for the text of an entity in path data. The text is a few
+  // bytes, and the renderer cannot return it to the tag reader.
   static constexpr std::size_t kHeldSpare = 16;
   static constexpr std::uint32_t kTokensPerStep = 16;
-  // How many commands of an outline's data one call requests from the path
-  // reader. And the most commands one call can pass an outline: those, one more
-  // (the path reader's own allowance), and two that the end of a tag can
-  // complete: the last of a polygon's points and its close.
+  // The number of commands that one call requests from the path reader.
   static constexpr std::uint32_t kCommandsPerStep = 16;
+  // The most commands that one call passes to an outline. The path reader can
+  // return one command more than requested, and the end of a polygon adds its
+  // last point and its close.
   static constexpr std::uint32_t kMostCommandsPerStep = kCommandsPerStep + 3;
-  // The most lines one call can pass the canvas. Each command becomes at most
-  // kMostLinesPerArc lines. If the outline is stroked, each of those becomes
-  // Stroker's kMostLinesPerLine, a command can end a part of the outline, and
-  // every dash the outline may have can begin and end in the one call.
+  // The most lines that one call passes to the canvas. A command becomes at
+  // most kMostLinesPerArc lines. In a stroke, each of those becomes
+  // Stroker::kMostLinesPerLine, a command can end a subpath, and all of the
+  // outline's dashes can begin and end in one call.
   static constexpr std::uint64_t kMostLinesPerStep =
       (std::uint64_t{kMostCommandsPerStep} *
        ((std::uint64_t{PathFlattener::kMostLinesPerArc} * Stroker::kMostLinesPerLine) + Stroker::kMostLinesPerEnd)) +
       (std::uint64_t{Stroker::kMostDashesPerOutline} * (Stroker::kMostLinesPerLine + Stroker::kMostLinesPerEnd));
-  // The most bytes of definitions that the renderer reads again in one pass, in
-  // total: a megabyte, which is twelve times the most that any drawing in the
-  // books reads. And how deep one `use` may be inside what another draws.
+  // After the renderer has read this many bytes of definitions again in one
+  // pass, it draws no further `use`. Without a limit, a small file whose
+  // elements use each other could demand hours of work.
   static constexpr std::uint32_t kMostReused = 1048576;
+  // The most `use` elements that can be open at once, each inside the element
+  // that the previous `use` draws.
   static constexpr std::size_t kDeepestUse = 4;
-  // The longest `id` a `use` can name.
+  // The longest `id` that a `use` or a gradient can refer to.
   static constexpr std::size_t kLongestId = 64;
-  // How many elements with an `id` can be open at once in `defs`, one inside
-  // another. The renderer does not keep an element nested inside more than
-  // that as something to use, though it keeps the elements it is inside.
+  // The most elements with an `id` that can be open at once in `defs`. A `use`
+  // cannot refer to an element nested deeper, unless that element is empty.
   static constexpr std::size_t kDeepestNamed = 8;
   // The most bytes of kept definitions that one call reads.
   static constexpr std::size_t kReusedPerStep = 1024;
-  // The most memory for definitions that the renderer uses: it stores
-  // positions in that memory as four-byte numbers.
+  // The most memory for definitions that the renderer uses. A record stores a
+  // position in three bytes.
   static constexpr std::size_t kMostKept = 16777216;
-  // What is inside an element that its `display` hides may bring the memory in
-  // use for definitions up to one part in this many, and no more. A `use` can
-  // draw it, but few drawings do, and a hidden layer of a drawing can be larger
-  // than the memory: `defs`, style sheets and gradients need the rest.
+  // The renderer stops keeping the contents of a hidden element when 1 /
+  // kHiddenShare of the memory is in use. Few drawings use those contents, and
+  // `defs`, style sheets, and gradients need the rest of the memory.
   static constexpr std::size_t kHiddenShare = 4;
-  // The cost of keeping one element with an `id`, in addition to its own
-  // bytes. A rule of a style sheet and a gradient cost that too, plus the
-  // bytes of their data.
+  // The size of a record without its data. Each kept element with an `id`, each
+  // style sheet rule, and each gradient needs a record.
   static constexpr std::size_t kBytesPerDefinition = 8;
-  // The most stops of a gradient that the renderer keeps: it leaves out the
-  // rest, and reports them. A gradient in the books has at most five.
+  // The most stops that the renderer keeps of a gradient.
   static constexpr std::size_t kMostStops = GrayRamp::kMostStops;
-  // The most bytes of an element's `class` that the renderer examines (it
-  // ignores and reports a name that ends beyond them), and the most that one
-  // rule of a style sheet keeps of its selectors and its declarations. The
-  // renderer leaves out and reports a rule that needs more.
+  // The most bytes of an element's `class` that the renderer examines. It
+  // ignores a name that ends beyond them.
   static constexpr std::size_t kLongestClasses = 64;
+  // The most bytes that the renderer keeps of a style sheet rule's selectors
+  // and declarations. It leaves out a longer rule.
   static constexpr std::size_t kLongestRule = 256;
-  // How many times one call can search the kept records: for an element that a
-  // style sheet's rules may style and that is filled with a gradient, once for
-  // each of those, and once more for the element that a `use` refers to or for
-  // the later gradient that a shape's gradient inherits from.
+  // The most searches of the kept records in one call: one for the style sheet
+  // rules that match an element, one for the gradient that fills it, and one
+  // for the element that a `use` refers to or for a later gradient that the
+  // first gradient inherits from.
   static constexpr std::uint32_t kMostLooksPerStep = 3;
 
   struct Steps;
 
   SvgRenderer() noexcept;
   ~SvgRenderer() = default;
-  // It holds pointers into itself, so it cannot be copied.
+  // The object contains pointers to its own members, so it cannot be copied.
   SvgRenderer(const SvgRenderer&) = delete;
   SvgRenderer& operator=(const SvgRenderer&) = delete;
 
-  // Provides memory to keep definitions in: what a file's `defs` holds, for
-  // `use` to draw. The memory belongs to the caller, and must last as long as
-  // the renderer is used. Each pass starts it afresh. With none, or with too
-  // little, the renderer does not draw what did not fit where it is used, and
-  // reports it. A drawing's `defs` use at most the length of their contents, up
-  // to the end of the tag that closes them, plus kBytesPerDefinition for each
-  // element in them that has an `id`. What definitions leave free holds a
-  // shape's path data while the renderer reads its tag and draws it. The
-  // renderer uses no more than kMostKept bytes of the memory. The caller
-  // provides it before a pass begins, never in the middle of one.
+  // Provides the memory for definitions, of which the renderer uses at most
+  // kMostKept bytes. Call this before Begin(), never during a pass. The memory
+  // must stay valid while the renderer is in use. Begin() empties the memory.
+  // During a pass, its free part also holds long path data.
+  //
+  // `defs` needs at most the length of its contents and end tag, plus
+  // kBytesPerDefinition for each element inside it that has an `id`. The
+  // renderer leaves out and reports what does not fit.
   void KeepDefinitionsIn(std::span<std::uint8_t> block) noexcept {
     block_ = block.first(std::min(block.size(), kMostKept));
     keptBytes_ = 0;
@@ -358,64 +234,61 @@ class SvgRenderer {
     rules_ = 0;
   }
 
-  // Where the picture goes among the strip's pixels: the renderer fits the
-  // drawing to `width` by `height` (Begin()), and then maps it through
-  // `matrix`. That is how the caller draws a picture rotated into a panel's
-  // rows, or moved to the middle of a page. The renderer clips a nested `svg`
-  // to its edges if they still lie along rows and columns of pixels, as they do
-  // after a quarter turn. Kept from one pass to the next; no transformation
-  // until set.
+  // Sets the transformation from the fitted picture (the `width` and `height`
+  // of Begin()) to the strips' pixels, for example to center the picture on a
+  // page or to rotate it into a panel's rows. Use a multiple of a quarter turn:
+  // the renderer cannot clip a picture, or a nested `svg`, at any other angle.
+  // The matrix applies to all later passes. The default is the identity.
   void PlaceOn(const Matrix& matrix) noexcept { place_ = matrix; }
 
-  // The minimum stroke width, in pixels. The renderer draws a stroke that would
-  // come out thinner than this, measured where its shape's matrix makes it
-  // thinnest, at this width, and counts it in the report. A stroke far under a
-  // pixel wide comes out a light gray, which a panel with few gray levels shows
-  // as a broken line. Zero, the default, draws every stroke at its own width.
-  // Kept from one pass to the next.
+  // Sets the minimum stroke width in pixels, for all later passes. The renderer
+  // widens a thinner stroke to that width, measured in the direction in which
+  // the shape's matrix makes it thinnest. Zero, the default, leaves every
+  // stroke as written. docs/svg.md (Thin strokes) gives the reason.
   void SetThinnestStroke(Fixed pixels) noexcept { thinnest_ = std::max<Fixed>(pixels, 0); }
 
-  // Begins a pass over a file. The whole drawing is `width` by `height` pixels,
-  // and the renderer draws it into `canvas`: a Filler draws the part of it in
-  // its strip there, over what the strip holds, and a SpoolWriter keeps all of
-  // it to draw later (draw/spool.h).
+  // Begins a pass over a file, which draws the picture at `width` by `height`
+  // pixels into `canvas`. A Filler draws the part that is in its strip, over
+  // the pixels already there. A SpoolWriter records the whole picture
+  // (draw/spool.h).
   //
-  // With no canvas, the renderer draws nothing and reads no outline. The pass
-  // finds the drawing's size, which is known as soon as the renderer has read
-  // the first tag, and what a report can contain without drawing.
-  // With steps supplied, call Continue() until it returns false after each
-  // Step(), including the one that consumes the last byte. Each Continue()
-  // handles at most one subdivision, line, dash boundary or filling.
+  // Without a canvas, the renderer draws nothing and skips path data. Such a
+  // pass finds the drawing's size, and the part of the report that needs no
+  // drawing.
+  //
+  // With `steps`, Step() leaves the work on an outline to Continue(). After
+  // each Step(), including the one that consumes the last byte, call Continue()
+  // until it returns false. Each call handles at most one subdivision of a
+  // curve, one line, one dash boundary, or one filling.
   void Begin(Canvas* canvas, Fixed width, Fixed height, Fixed tolerance = kDefaultTolerance,
              Steps* steps = nullptr) noexcept;
   [[nodiscard]] bool Continue() noexcept;
 
-  // Consumes bytes from the front of `bytes`, and returns how many it consumed:
-  // the rest are for the next call. It may consume none and still have done
-  // work, on path data it was holding or on an element that a `use` draws
-  // again, so call it until the bytes are used up. Once the file has an error,
-  // it consumes whatever it is given.
+  // Reads and draws the next part of the file, and returns the number of bytes
+  // consumed. Pass the rest in the next call. A call that works on held path
+  // data, a stroke, or a `use` returns 0, so keep calling. After an error,
+  // consumes all of `bytes`.
   [[nodiscard]] std::size_t Step(std::string_view bytes) noexcept;
 
-  // Whether the bytes that the renderer has consumed leave work for another
-  // call: an outline to read or stroke, or an element that a `use` draws again.
-  // The next call of Step() does that work first, so this matters only at the
-  // end of the file, which a file cut off right after a tag can reach with work
-  // left. Before Finish(), call Step() with no bytes until this is false.
+  // Returns whether the bytes consumed so far leave work for another call of
+  // Step(). At the end of the file, call Step() with no bytes until this is
+  // false, and then Finish().
   bool Pending() const noexcept { return status_ == SvgStatus::kOk && (draining_ || strokeNext_ || reusing_ > 0); }
 
-  // Signals that the file has ended. Discards any work that is Pending().
+  // Ends the pass, and returns the status. Discards any work that is Pending().
   SvgStatus Finish() noexcept;
 
   SvgStatus Status() const noexcept { return status_; }
-  // How many bytes the tag reader had read when it found an error.
+  // Returns the offset in the file at which the tag reader found an error.
   std::uint32_t ErrorOffset() const noexcept { return tags_.ErrorOffset(); }
+  // Returns the size that the file specifies, which is `known` after the first
+  // tag.
   const SvgSize& Size() const noexcept { return size_.Size(); }
   const SvgReport& Report() const noexcept { return report_; }
 
  private:
   enum class Element : std::uint8_t {
-    kIgnored,  // Inside something skipped, or skipped itself.
+    kIgnored,  // An element that the renderer skips.
     kSvg,
     kGroup,
     kPath,
@@ -428,7 +301,7 @@ class SvgRenderer {
     kUse,
   };
 
-  // What an attribute means for the element it is on.
+  // The meaning of an attribute of the current element.
   enum class Attribute : std::uint8_t {
     kIgnored,
     kPathData,  // `d`, or `points`.
@@ -436,22 +309,22 @@ class SvgRenderer {
     kTransform,
     kViewBox,
     kFit,
-    kLength,    // One of the lengths below: `slot_` records which.
-    kProperty,  // A property that `style` could also set: `property_` records which.
-    kId,        // `id`, of an element that the renderer is keeping.
-    kHref,      // The element that a `use` refers to.
-    kClass,     // `class`, for a style sheet's rules.
-    kPaint,     // An attribute of a gradient or of one of its stops: `paintSlot_` records which.
+    kLength,    // A position or a size, which `slot_` identifies.
+    kProperty,  // A property that CSS can also set, which `property_` identifies.
+    kId,        // The `id` of an element that the renderer is keeping.
+    kHref,      // The `href` of a `use`.
+    kClass,     // `class`, for the style sheet's rules.
+    kPaint,     // An attribute of a gradient or of a stop, which `paintSlot_` identifies.
   };
 
-  // The attributes of a gradient, or of one of its stops.
+  // An attribute of a gradient or of a stop.
   enum class PaintSlot : std::uint8_t { kName, kLink, kX1, kY1, kX2, kY2, kUnits, kTransform, kSpread, kOffset };
-  // Which element of a gradient the renderer is reading.
+  // The part of a gradient that the current element defines.
   enum class PaintElement : std::uint8_t { kNone, kGradient, kStop };
 
-  // The lengths an element can have, each in its slot in `lengths_`. A `line`'s
-  // ends, `x1`, `y1`, `x2` and `y2`, use the slots of `x`, `y`, `width` and
-  // `height`, since a percentage refers to the same dimension in both.
+  // The index in `lengths_` of each length that an element can have. The `x1`,
+  // `y1`, `x2`, and `y2` of a `line` use the slots of `x`, `y`, `width`, and
+  // `height`, because their percentages refer to the same dimensions.
   enum Slot : std::uint8_t { kX, kY, kWidth, kHeight, kRadiusX, kRadiusY, kMiddleX, kMiddleY, kRadius, kSlots };
 
   enum class Property : std::uint8_t {
@@ -482,7 +355,7 @@ class SvgRenderer {
     kStopColor,
     kStopOpacity,
     // The renderer does not apply these, and reports them.
-    kTransform,  // In CSS: the attribute is Attribute::kTransform.
+    kTransform,  // `transform` in CSS. The attribute is Attribute::kTransform.
     kVectorEffect,
     kPaintOrder,
   };
@@ -494,35 +367,37 @@ class SvgRenderer {
 
   enum class Display : std::uint8_t { kShown, kNone, kContents };
 
-  // What an element passes on to its contents.
+  // The state that an element passes on to its contents.
   struct Level {
-    Matrix matrix;         // From its coordinates to pixels.
-    Fixed viewWidth = 0;   // The reference for a percentage,
-    Fixed viewHeight = 0;  // horizontally and vertically.
+    Matrix matrix;  // From the element's coordinates to pixels.
+    // The width and the height that percentages refer to.
+    Fixed viewWidth = 0;
+    Fixed viewHeight = 0;
     SvgPaint fill;
-    std::uint8_t color = 0;  // `color`, as a gray, and its opacity: what "currentColor" means.
+    // `color` as a gray and an opacity, which "currentColor" refers to.
+    std::uint8_t color = 0;
     std::uint8_t colorAlpha = 255;
     std::uint8_t fillOpacity = 255;
-    std::uint8_t opacity = 255;     // Every `opacity` from here outwards, multiplied together.
-    std::uint8_t ownOpacity = 255;  // This element's factor alone, for an explicit `inherit`.
+    std::uint8_t opacity = 255;     // The product of the `opacity` of this element and its ancestors.
+    std::uint8_t ownOpacity = 255;  // The `opacity` of this element alone, for an explicit `inherit`.
     bool evenOdd = false;
     bool hidden = false;  // `visibility`.
     SvgPaint stroke = {.kind = SvgPaint::Kind::kNone};
     std::uint8_t strokeOpacity = 255;
     StrokeStyle strokeStyle;
-    bool overflows = true;  // `overflow` allows contents beyond the element's edges.
-    // The contents are clipped to the edges of a box, in pixels: a nested
-    // `svg` does that, and so does everything within it.
+    bool overflows = true;  // Whether `overflow` lets the contents show beyond the element's edges.
+    // Whether the renderer clips the contents to the box from `boxFrom` to
+    // `boxTo`, in pixels.
     bool boxed = false;
     Display display = Display::kShown;
     Point boxFrom;
     Point boxTo;
-    // The gradient that `fill` refers to, if any: where its record ends in the
-    // kept memory. Zero if there is none.
+    // The position of the record of the gradient that `fill` refers to
+    // (Kept::top), or zero.
     std::uint32_t gradient = 0;
   };
 
-  // What a shape is filled with, and what it is clipped to.
+  // The paint for a fill or a stroke, and its clip box.
   struct Filling {
     FillRule rule = FillRule::kNonZero;
     std::uint8_t gray = 0;
@@ -530,18 +405,21 @@ class SvgRenderer {
     bool boxed = false;
     Point boxFrom;
     Point boxTo;
-    // With a gradient: its record, and what the renderer lays it out by.
+    // The position of a gradient's record, or zero. The matrix and the view's
+    // size map the gradient to the shape's pixels.
     std::uint32_t gradient = 0;
     Matrix matrix;
     Fixed viewWidth = 0;
     Fixed viewHeight = 0;
   };
 
-  // A gradient as the renderer reads its tags, before it keeps it. The renderer
-  // draws no radial gradient, and keeps one for the linear gradients that
-  // inherit from it: it has no ends, and passes on those it inherits.
+  // A gradient, before Pack() converts it to a record. The renderer does not
+  // draw a radial gradient, but keeps it for the linear gradients that inherit
+  // from it. A radial gradient has no ends itself, and passes on the ends that
+  // it inherits.
   struct Gradient {
-    // x1, y1, x2 and y2: across the whole of the box, unless it specifies them.
+    // x1, y1, x2, and y2. By default the gradient crosses the box from left to
+    // right.
     std::array<SvgLength, 4> ends = {
         SvgLength(), SvgLength(), {.value = 100 * kNumberOne, .unit = SvgUnit::kPercent}, SvgLength()};
     Matrix transform;
@@ -549,53 +427,55 @@ class SvgRenderer {
     std::array<std::uint8_t, kMostStops> grays{};
     std::array<std::uint8_t, kMostStops> alphas{};
     std::array<char, kLongestId> name{};
-    std::array<char, kLongestId> link{};  // What its `href` refers to, until the renderer has found that.
+    std::array<char, kLongestId> link{};  // The name that an unresolved `href` refers to.
     std::uint8_t nameSize = 0;
     std::uint8_t linkSize = 0;
     std::uint8_t stops = 0;
-    // A bit for each of its ends, its units, transform and spread that it
-    // specifies itself, or that one it inherits from does.
+    // A bit for each of the ends, the units, the transform, and the spread that
+    // the gradient specifies or has inherited.
     std::uint8_t set = 0;
     bool radial = false;
     bool userSpace = false;
     GrayRamp::Spread spread = GrayRamp::Spread::kPad;
   };
 
-  // A record in the kept memory, as its last eight bytes describe it: the
-  // first four hold its kind in the top byte and a number in the rest, and
-  // the second four hold another number. A definition is those eight bytes
-  // and no more: where its element begins, and where its name is. A rule or a
-  // gradient has that first number of bytes of data below them.
+  // A record in the memory for definitions. Its last eight bytes are a header:
+  // the kind in one byte, `number` in three, and `other` in four. For a
+  // definition, `number` is the position of the element among the kept bytes,
+  // and `other` the position of its name. A rule or a gradient has `number`
+  // bytes of data below the header.
   enum class Record : std::uint8_t { kDefinition, kRule, kGradient, kRadialGradient };
   struct Kept {
     std::span<const std::uint8_t> said;
     std::uint32_t number = 0;
     std::uint32_t other = 0;
-    std::uint32_t top = 0;     // Where the record ends, one past its last byte, which identifies it;
-    std::uint32_t bottom = 0;  // and where it begins, which is where the record made after it ends.
+    std::uint32_t top = 0;     // The end of the record, which identifies it.
+    std::uint32_t bottom = 0;  // The start of the record, and the end of the next newer record.
     Record kind = Record::kDefinition;
   };
 
-  // A kept element that a `use` is drawing again.
+  // A kept element that the renderer is drawing for a `use`.
   struct Reuse {
-    SvgTagReader reader;         // Reads it, from where it begins in the kept bytes.
-    std::uint32_t at = 0;        // How far that reading has got.
-    std::uint32_t open = 0;      // How many of its elements are open.
-    std::uint32_t levels = 0;    // How many groups were open when it began,
-    std::uint32_t skipping = 0;  // and how deep in skipped content the reading of the file itself was.
-    bool over = false;           // It has ended, and waits until a reuse that it began has ended.
+    SvgTagReader reader;
+    std::uint32_t at = 0;    // The position of `reader` among the kept bytes.
+    std::uint32_t open = 0;  // The number of open elements.
+    // The values of `depth_` and `skipping_` to restore at the end.
+    std::uint32_t levels = 0;
+    std::uint32_t skipping = 0;
+    // Whether the element has ended. If it was a `use`, this reuse waits for
+    // the reuse that it began.
+    bool over = false;
   };
 
-  // An element in `defs` that has an `id` and is not closed yet: where it
-  // begins among the kept bytes, and where its name begins.
+  // An open element in `defs` that has an `id`.
   struct OpenId {
-    std::uint32_t at = 0;
-    std::uint32_t idAt = 0;
-    std::uint32_t skipping = 0;  // How deep in `defs` it is.
+    std::uint32_t at = 0;        // The position of the element among the kept bytes.
+    std::uint32_t idAt = 0;      // The position of its name.
+    std::uint32_t skipping = 0;  // The value of `skipping_` for its contents.
   };
 
  public:
-  // Extra memory only callers that pause within an outline need.
+  // The extra state of a caller that pauses within an outline (Begin()).
   struct Steps {
     PathFlattener::Steps path;
     Stroker::Progress stroke;
@@ -605,7 +485,7 @@ class SvgRenderer {
   };
 
  private:
-  // Where lines go when nothing is being drawn.
+  // Discards lines, for a pass without a canvas.
   class Nowhere final : public LineSink {
    public:
     void MoveTo(Point /*to*/) noexcept override {}
@@ -617,15 +497,18 @@ class SvgRenderer {
   const Level& Parent() const noexcept { return levels_[depth_]; }
 
   static Property PropertyOf(std::string_view name) noexcept;
-  // Whether `value` is a CSS keyword that stands for another value of any
-  // property; and the value that one of them stands for, or `value` itself if
-  // it is not "initial", "unset" or "revert".
+  // IsCssWide() returns whether `value` is a keyword that every CSS property
+  // accepts, such as "inherit". Resolved() returns the value that "initial",
+  // "unset", or "revert" represents, and any other value unchanged.
   static bool IsCssWide(std::string_view value) noexcept;
   static std::string_view Resolved(Property property, std::string_view value, bool innerSvg) noexcept;
 
-  // These handle what the tag reader reports, one item at a time.
-  // TakeValue() returns how much of the piece it used, and Opened() whether it
-  // drew a shape or began to.
+  // Handle() handles one token, which the tag reader read from `taken` bytes.
+  // If it returns some of those bytes to the tag reader, it reduces `taken`. It
+  // returns whether this call of Step() has done enough work. The other
+  // functions each handle one kind of token. TakeValue() returns the number of
+  // bytes used, and Opened() and Close() return whether they did enough work
+  // for one call.
   void Open(std::string_view name) noexcept;
   void BeginAttribute(std::string_view name) noexcept;
   std::size_t TakeValue(std::string_view piece, bool ofInput) noexcept;
@@ -633,56 +516,54 @@ class SvgRenderer {
   bool Opened(bool empty) noexcept;
   bool OpenedElement(bool empty) noexcept;
   bool Close() noexcept;
-  // Handles one item from the tags. `taken` is how many bytes the item was
-  // read from, and Handle() reduces it if it gives some of them back.
-  // Returns whether that is enough work for one call.
   bool Handle(SvgTagReader& reader, const SvgTagToken& token, std::size_t& taken) noexcept;
 
-  // The kept definitions. BeginKeeping() starts at the contents of the element
-  // whose tag has just ended: `defs`, or one that is `hidden`. Keep() copies
-  // the bytes as they go by.
-  // Define() records that an element whose name is written at `idAt` began at
-  // `at` among them. Find() returns where the element with the name that a
-  // `use` gave began.
-  // FreeRoom() is the part of that memory that holds nothing yet.
+  // The memory for definitions. FreeRoom() returns its free part.
+  // BeginKeeping() starts to keep the contents of the element whose tag has
+  // just ended, which is `defs` or a `hidden` element. Keep() copies bytes of
+  // the file. Define() records that an element at `at` among the kept bytes has
+  // its name at `idAt`. Find() finds the element that the current `use` names.
   std::span<std::uint8_t> FreeRoom() const noexcept;
   void BeginKeeping(bool hidden) noexcept;
   void Keep(std::string_view bytes) noexcept;
   void Define(std::uint32_t at, std::uint32_t idAt) noexcept;
   bool Find(std::uint32_t& at) const noexcept;
-  // Adds a record below the last one, if there is room. Returns whether it did.
+  // Adds a record below the previous record. Returns false if it does not fit.
   bool AddRecord(Record kind, std::uint32_t number, std::uint32_t other, std::span<const std::uint8_t> said) noexcept;
-  // The record that ends at `top`: false if none does. The first record ends
-  // at the memory's end, and each begins where the next one made ends, so
-  // going down from there visits them in the order they were made.
+  // Reads the record that ends at `top`, and returns false if there is none. To
+  // visit the records from oldest to newest, begin at the end of the memory,
+  // and continue at each record's `bottom`.
   bool RecordAt(std::uint32_t top, Kept& kept) const noexcept;
-  // Where the record of the linear gradient with this name ends, or zero. With
-  // `orRadial`, a radial gradient can have the name too.
+  // Returns the position of the record of the linear gradient `name`, or zero.
+  // With `orRadial`, also finds a radial gradient.
   std::uint32_t FindGradient(std::string_view name, bool orRadial) const noexcept;
-  // Gives a gradient whose `href` names another what it does not specify
-  // itself, if the renderer has kept the other. Searches the kept records once.
+  // Copies what `gradient` does not specify from the gradient that its `href`
+  // names, if the renderer has kept that gradient. Searches the records once.
   void InheritFromLink(Gradient& gradient) noexcept;
   // Converts a gradient to a record's data, and back.
   static std::size_t Pack(const Gradient& gradient, std::span<std::uint8_t> said) noexcept;
   static bool Unpack(std::span<const std::uint8_t> said, Gradient& gradient) noexcept;
-  // A `use`: begins drawing again the element it refers to. Then the drawing
-  // itself, a few tokens per call, and its end.
+  // OpenUse() begins to draw the element that a `use` refers to. ReuseSome()
+  // draws it, a few tokens per call, and EndReuse() restores the state from
+  // before the `use`.
   bool OpenUse(bool empty) noexcept;
   void ReuseSome() noexcept;
   void EndReuse() noexcept;
 
-  // Whether the text of a token from inside `defs` is something that the
-  // renderer never reads again, and so does not keep.
+  // Returns whether the renderer can drop the text of a token inside `defs`,
+  // because no `use` needs it.
   bool IsNotReadAgain(const SvgTagToken& token) const noexcept;
 
-  // A style sheet: its text, a piece at a time, and what it means for the
-  // element whose tag is ending.
+  // ReadSheet() parses a piece of a style sheet, EndRule() keeps the current
+  // rule, and Style() applies the matching rules to the current element.
   void ReadSheet(std::string_view piece) noexcept;
   void EndRule() noexcept;
   void Style() noexcept;
-  // A gradient, and each of its stops, as their tags end, and laying out a
-  // gradient for a shape's pixels. Each returns whether it searched the kept
-  // records.
+  // SetPaint() reads an attribute of a gradient or of a stop. AddStop() adds
+  // the current stop to the gradient. EndGradient() keeps the complete
+  // gradient, and returns whether it searched the records. Ramp() maps a
+  // gradient to a shape's pixels, and returns false if the gradient paints
+  // nothing.
   void SetPaint(std::string_view value) noexcept;
   void AddStop() noexcept;
   bool EndGradient() noexcept;
@@ -691,55 +572,59 @@ class SvgRenderer {
   void TakeFillName(std::string_view value) noexcept;
 
   std::size_t TakePathData(std::string_view piece, bool ofInput) noexcept;
-  // The memory that path data waits in, HoldPathData(), which copies as much of
-  // a piece there as fits and returns how much that was, and DropHeld(), which
-  // empties it.
+  // HeldRoom() returns the memory for held path data. HoldPathData() copies the
+  // part of a piece that fits there, and returns its length. DropHeld()
+  // discards the data.
   std::span<std::uint8_t> HeldRoom() noexcept;
   std::size_t HoldPathData(std::string_view piece, bool ofInput) noexcept;
   void DropHeld() noexcept;
-  // `style`: its beginning, its text a piece at a time, and each declaration
-  // in that text.
+  // These handle the start of a `style` attribute, a piece of its text, and
+  // each declaration.
   void BeginStyle() noexcept;
   void TakeStyle(std::string_view piece) noexcept;
   void SetDeclaration(const SvgDeclaration& declaration) noexcept;
-  // Sets a property to a value from an attribute, a rule or, with `fromStyle`,
-  // from `style`, unless a declaration that overrides this one has set it.
+  // Sets a property from an attribute, a rule, or, with `fromStyle`, a `style`
+  // attribute, unless a declaration with higher precedence has set it.
   void SetProperty(Property property, std::string_view value, bool fromStyle, bool important) noexcept;
   // These set a property of a gradient's stop, of any other element, and of a
-  // stroke. Each returns false if the value is not valid and has left the
-  // property as it was, which the caller reports. With `restore`, they set it
-  // to what it was before `style`. `bit` is the property's in `effects_`.
+  // stroke. Each returns false, and leaves the property unchanged, if the value
+  // is not valid. With `restore`, they restore the value from before the
+  // `style` attribute. `bit` is the property's bit in `effects_`.
   [[nodiscard]] bool SetStopProperty(Property property, std::string_view value, bool restore) noexcept;
   [[nodiscard]] bool SetElementProperty(Property property, std::string_view value, std::uint32_t bit,
                                         bool restore) noexcept;
   [[nodiscard]] bool SetStrokeProperty(Property property, std::string_view value, bool inherit,
                                        const Level& parent) noexcept;
-  // Whether a value in a style sheet is valid. It sets the property to find
-  // out, so call it only while the renderer reads a sheet, when no element's
-  // tag is open: the next tag sets every property anew.
+  // Returns whether a value in a style sheet is valid. To find out, it sets the
+  // property of the current element. Call it only while the renderer reads a
+  // sheet, when no tag is open, because the next tag resets every property.
   bool IsValid(Property property, std::string_view value) noexcept;
-  // The properties that hold the current element's position and size, one space
-  // between them. The renderer reads them only as attributes.
+  // Returns the names of the properties for the current element's position and
+  // size, separated by single spaces. The renderer applies them only as
+  // attributes.
   std::string_view GeometryProperties() const noexcept;
   void SetLength(std::string_view value) noexcept;
 
-  // Each returns whether the renderer should draw the element's contents.
+  // OpenRoot() places the file's first `svg`, and OpenInnerSvg() places a
+  // nested `svg`. Each returns whether the renderer should draw the contents.
   bool OpenRoot() noexcept;
   bool OpenInnerSvg() noexcept;
-  // Whether the current shape shows: `gray` is then its fill's gray, and
-  // `alpha` its opacity.
+  // Returns whether the current shape has a visible fill, with its gray and its
+  // opacity.
   bool Shows(std::uint8_t& gray, std::uint8_t& alpha) const noexcept;
-  // Puts the box that a nested `svg` clips its contents to into `pending_`.
+  // Sets the clip box of a nested `svg` in `pending_`.
   void BoxIn(const SvgBox& space) noexcept;
-  // From the current element's coordinates to pixels.
+  // Returns the matrix from the current element's coordinates to pixels.
   Matrix ElementMatrix() noexcept;
+  // Fills or strokes the current shape, or begins to. Returns whether it did
+  // any work.
   bool DrawShape() noexcept;
-  // Whether the current shape has a stroke that shows, and what the stroke is
-  // filled with.
+  // Returns whether the current shape has a visible stroke, with its paint.
   bool StrokeShows(Filling& filling) const noexcept;
-  // An outline goes to the flattener between BeginOutline(), or BeginStroke()
-  // for its stroke, and FillOutline(). For an outline that came as path data,
-  // EndOutline() ends it first.
+  // To draw an outline, call BeginOutline() for its fill or BeginStroke() for
+  // its stroke, pass the outline to OutlineSink(), and call FillOutline(). If
+  // the outline came as path data, call EndOutline() before FillOutline().
+  // Drain() reads some of the held path data.
   PathSink& OutlineSink() noexcept;
   void BeginOutline(const Matrix& matrix) noexcept;
   void BeginStroke(const Matrix& matrix, const StrokeStyle& style) noexcept;
@@ -748,22 +633,24 @@ class SvgRenderer {
   void FillOutline(bool shown, const Filling& filling) noexcept;
   void Paint(bool shown, const Filling& filling) noexcept;
   void Drain() noexcept;
-  // The stroke of the shape whose fill the previous call filled: whether
-  // there is one, and drawing it.
+  // StrokeLater() saves a shape's stroke for the next call of Step(), which
+  // draws it with StrokeNext().
   void StrokeLater(bool stroked, const Filling& stroke) noexcept;
   void StrokeNext() noexcept;
-  // Updates the report's counts with what the current outline has produced.
+  // Adds the current outline's new commands and lines to the report.
   void Tally() noexcept;
-  // These pass the outline of a `rect`, `circle`, `ellipse` or `line`, from
-  // its lengths, to the flattener. Each returns whether there was anything to
-  // outline.
+  // HasOutline() returns whether the current `rect`, `circle`, `ellipse`, or
+  // `line` has a size that SVG draws. The other functions pass the shape's
+  // outline to OutlineSink().
   bool HasOutline() const noexcept;
   void Outline() noexcept;
   void OutlineRect() noexcept;
   void OutlineEllipse(Fixed middleX, Fixed middleY, Fixed radiusX, Fixed radiusY) noexcept;
+  // Returns a length of the current element, or `otherwise` if the element does
+  // not specify it.
   Fixed LengthAt(Slot slot, Fixed otherwise) const noexcept;
-  // The two radii of an `ellipse`, or of a `rect`'s corners before the size of
-  // the `rect` limits them. Neither is less than zero.
+  // Returns the radii of an `ellipse`, or of a `rect`'s corners before the size
+  // of the `rect` limits them. Neither is negative.
   Point Radii() const noexcept;
 
   SvgTagReader tags_;
@@ -772,71 +659,72 @@ class SvgRenderer {
   Nowhere nowhere_;
   PathFlattener flattener_;
   SvgPathReader reader_;
-  // The gray of each pixel of a shape filled with a gradient, computed as the
-  // shape is filled; and a gradient being read.
-  GrayRamp ramp_;
-  Gradient gradient_;
+  GrayRamp ramp_;      // The gradient of the shape that the renderer is filling.
+  Gradient gradient_;  // The gradient that the renderer is reading.
   Fixed width_ = 0;
   Fixed height_ = 0;
   Fixed tolerance_ = kDefaultTolerance;
-  Matrix place_;        // Where the fitted picture goes (PlaceOn()).
-  Fixed thinnest_ = 0;  // The thinnest stroke, in pixels (SetThinnestStroke()).
+  Matrix place_;        // From the fitted picture to the strips' pixels (PlaceOn()).
+  Fixed thinnest_ = 0;  // The minimum stroke width, in pixels (SetThinnestStroke()).
   SvgStatus status_ = SvgStatus::kOk;
   bool rootSeen_ = false;
   SvgReport report_;
   SvgSizeReader size_;
 
-  // levels_[0] is the state that a drawing starts from, and each open group
-  // has the next. `depth_` is how many groups are open.
+  // `levels_[0]` is the initial state, and each open group has the next level.
+  // `depth_` is the number of open groups.
   std::array<Level, kDeepest + 1> levels_{};
   std::uint32_t depth_ = 0;
-  std::uint32_t skipping_ = 0;  // How deep in skipped content; 0 if not in any.
+  std::uint32_t skipping_ = 0;  // The number of open elements whose contents the renderer skips.
 
-  // What the renderer keeps of the file, in the caller's memory: the bytes of
-  // `defs` from the memory's start, and from its end backwards a record of
-  // each element among them that has an `id`, each rule of a style sheet and
-  // each gradient (see Kept).
+  // The caller's memory for definitions. The kept bytes of `defs` grow from its
+  // start, and the records (Kept) from its end.
   std::span<std::uint8_t> block_;
   std::uint32_t keptBytes_ = 0;
   std::uint32_t recordBytes_ = 0;
   std::uint32_t records_ = 0;
   std::uint32_t rules_ = 0;
-  std::uint32_t keepingFrom_ = 0;  // Where in the file the kept bytes would begin, had they all been in one run.
-  bool keeping_ = false;           // Inside `defs`, or an element that `display` hides,
-  bool keepingHidden_ = false;     // which is the second.
+  // The offset in the file of the next byte to keep, minus that byte's position
+  // among the kept bytes.
+  std::uint32_t keepingFrom_ = 0;
+  bool keeping_ = false;        // Whether the renderer keeps the bytes that it reads.
+  bool keepingHidden_ = false;  // Whether the renderer keeps the contents of a hidden element, not of `defs`.
   bool blockFull_ = false;
   std::array<OpenId, kDeepestNamed> openIds_{};
   std::uint32_t openIdCount_ = 0;
-  // The elements being drawn again, nested one inside another.
+  // The kept elements that the renderer is drawing, each inside the previous
+  // element.
   std::array<Reuse, kDeepestUse> reuses_{};
   std::uint32_t reusing_ = 0;
 
-  // A style sheet being read, and the current rule: its selectors, each a
-  // byte for its kind and one for its length, then the name; then its
-  // declarations, each a byte for the property and one for the length of the
-  // value, then the value. The first byte is the number of selectors, and the
-  // byte after them is the number of declarations. kImportant in a property's
-  // byte marks a declaration with "!important". With Property::kNone the
-  // declaration is one that the renderer only reports: its value is then the
-  // name of a property that GeometryProperties() can return, or empty for a
-  // declaration whose value is not valid.
+  // The current style sheet and rule. `rule_` has the format of a kept rule:
+  //
+  // - the number of selectors in one byte, and for each selector its kind (0
+  //   for a class, 1 for an element), the length of its name, and the name;
+  // - the number of declarations in one byte, and for each declaration its
+  //   Property, the length of its value, and the value.
+  //
+  // kImportant in the property's byte marks a declaration with "!important".
+  // Property::kNone marks a declaration that the renderer only reports. Its
+  // value is the name of a property from GeometryProperties(), or is empty if
+  // the declaration's value was not valid.
   static constexpr std::uint8_t kImportant = 0x80;
   static_assert(kProperties <= kImportant);
   SvgSheetReader sheet_;
   std::array<std::uint8_t, kLongestRule> rule_{};
   std::uint32_t ruleSize_ = 0;
-  std::uint32_t settingsAt_ = 0;     // Where the count of declarations is: zero until the first.
-  std::uint32_t sheetSkipping_ = 0;  // How deep in skipped content its text is.
+  std::uint32_t settingsAt_ = 0;     // The position of the number of declarations, or zero before the first.
+  std::uint32_t sheetSkipping_ = 0;  // The value of `skipping_` inside the sheet.
   bool openingSheet_ = false;
   bool inSheet_ = false;
   bool shapeSeen_ = false;
   bool stopSeen_ = false;
-  bool currentStopSeen_ = false;   // A stop used currentColor before the sheet.
-  bool ruleMayStyleStop_ = false;  // A selector names a class or the stop element.
+  bool currentStopSeen_ = false;   // Whether a stop has used currentColor.
+  bool ruleMayStyleStop_ = false;  // Whether a selector of the rule is a class or `stop`.
   bool ruleTooLong_ = false;
 
-  // A gradient being read (`gradient_`, above), and a stop of it.
-  std::uint32_t gradientSkipping_ = 0;  // How deep in skipped content its stops are.
+  // The state of `gradient_`, and its current stop.
+  std::uint32_t gradientSkipping_ = 0;  // The value of `skipping_` inside the gradient.
   PaintElement paintElement_ = PaintElement::kNone;
   PaintSlot paintSlot_ = PaintSlot::kName;
   bool building_ = false;
@@ -845,57 +733,58 @@ class SvgRenderer {
     std::uint8_t gray = 0;
     std::uint8_t alpha = 255;
     std::uint8_t opacity = 255;
-    // Whether stop-color is currentColor, and the color it refers to.
+    // Whether `stop-color` is currentColor, and the stop's `color`.
     bool isCurrent = false;
     std::uint8_t color = 0;
     std::uint8_t colorAlpha = 255;
   };
   StopStyle stopStyle_;
 
-  // The element whose tag is being read.
+  // The current element, whose tag the renderer is reading.
   Element element_ = Element::kIgnored;
   Level pending_;
   SvgFit fit_;
   SvgBox box_;
-  Matrix own_;  // Its `transform`.
+  Matrix own_;  // The element's `transform`.
   bool hasBox_ = false;
   bool hasTransform_ = false;
-  bool unreadable_ = false;  // Its `transform` is too long to hold: it is not drawn.
+  bool unreadable_ = false;  // Whether the `transform` is too long to hold, so the renderer leaves the element out.
   bool lateTransform_ = false;
   bool isInnerSvg_ = false;
   bool isDefs_ = false;
-  bool neverDrawn_ = false;  // In skipped content: not even where a `use` refers to it.
-  // Its `id`, if it is in `defs`: where the `id` is written among the kept
-  // bytes, how long it is, and whether it is written there exactly, with no
-  // entity standing for any of it.
+  bool neverDrawn_ = false;  // Whether the renderer never draws the element, even for a `use`.
+  // The `id` of an element in `defs`: its position among the kept bytes, its
+  // length, and whether it is written without entities.
   bool hasId_ = false;
   bool idPlain_ = true;
   std::uint32_t idAt_ = 0;
   std::uint32_t idLength_ = 0;
-  std::uint32_t tagAt_ = 0;  // Where the element begins among the kept bytes.
-  // What a `use` refers to, and the size it specifies for what it draws.
+  std::uint32_t tagAt_ = 0;  // The position of the element among the kept bytes.
+  // The `id` that a `use` refers to.
   std::array<char, kLongestId> wanted_{};
   std::uint32_t wantedSize_ = 0;
   bool hasWanted_ = false;
-  // Its name and its classes, for a style sheet, and the name its `fill` uses.
+  // The element's name and classes, for the style sheet's rules, and the name
+  // of the gradient that its `fill` refers to.
   std::array<char, 32> elementName_{};
   std::uint8_t elementNameSize_ = 0;
-  std::array<char, kLongestClasses + 1> classes_{};  // With room for the space after the last.
+  std::array<char, kLongestClasses + 1> classes_{};  // With room for the space after the last name.
   std::uint8_t classesSize_ = 0;
   std::array<char, kLongestId> fillName_{};
   std::uint8_t fillNameSize_ = 0;
-  // The element being read is the one a `use` referred to. If it is an `svg`,
-  // it takes its width and height from the `use`, where the `use` sets them.
+  // Whether a `use` refers to the current element. The width and the height of
+  // the `use`, if it has them, then replace those of an `svg` or a `symbol`.
   bool firstOfUse_ = false;
-  bool isSymbol_ = false;  // It is a `symbol`, which the renderer reads as an `svg`.
+  bool isSymbol_ = false;  // Whether the element is a `symbol`, which the renderer draws as an `svg`.
   bool useHasWidth_ = false;
   bool useHasHeight_ = false;
   Fixed useWidth_ = 0;
   Fixed useHeight_ = 0;
-  // Report unsupported effects only once the winning declarations are known.
+  // The unsupported properties that change the element, as PropertyBit()s. The
+  // renderer reports them when the tag ends and the winning values are known.
   std::uint32_t effects_ = 0;
-  // A later revert-layer in the same style attribute can undo any earlier
-  // declaration. Keep the values from before it, never the declarations.
+  // The values from before the `style` attribute. "revert-layer" in that
+  // attribute restores a property from here.
   struct BeforeStyle {
     Level level;
     StopStyle stop;
@@ -904,32 +793,31 @@ class SvgRenderer {
     std::uint32_t effects = 0;
   };
   BeforeStyle beforeStyle_;
-  std::uint32_t fromStyle_ = 0;       // A bit for each Property that `style` has set,
-  std::uint32_t importantStyle_ = 0;  // and for each of those that it set with "!important".
-  std::uint16_t lengthsSet_ = 0;      // A bit for each Slot that was written.
-  // Each of the two needs a wider type before its enum has more values than
-  // the type has bits: the bit of a value past the last would be lost.
+  std::uint32_t fromStyle_ = 0;       // A bit for each Property that `style` has set.
+  std::uint32_t importantStyle_ = 0;  // A bit for each Property that `style` has set with "!important".
+  std::uint16_t lengthsSet_ = 0;      // A bit for each Slot that the element specifies.
   static_assert(kProperties <= std::numeric_limits<decltype(fromStyle_)>::digits);
   static_assert(kSlots <= std::numeric_limits<decltype(lengthsSet_)>::digits);
   std::array<Fixed, kSlots> lengths_{};
 
-  // The attribute being read.
+  // The current attribute.
   Attribute attribute_ = Attribute::kIgnored;
   Property property_ = Property::kNone;
   Slot slot_ = kX;
   bool valueTooLong_ = false;
   std::uint16_t valueSize_ = 0;
-  SvgDeclarationReader::Room value_{};  // Within `style`, the value of a declaration.
+  SvgDeclarationReader::Room value_{};  // The attribute's value, or the value of a declaration in `style`.
   SvgDeclarationReader style_;          // The declarations of a `style` attribute.
 
-  // The current outline. The renderer holds its data until its tag ends, if
-  // it has room for it, and then reads it a few commands per call (draining).
-  // If the data is too long to hold, the renderer reads it as it arrives
-  // (streaming), with whatever transform it has read by then.
-  // Data too long for `held_` moves to the free room between the kept bytes
-  // and the records in `block_`. Nothing else uses that room while the renderer
-  // holds data: it keeps bytes and adds records only as it reads tags that draw
-  // nothing, and reads no tag before it has drawn the shape.
+  // The current outline. The renderer holds its path data until the tag ends,
+  // and then reads a few commands per call (`draining_`). It reads data that is
+  // too long to hold as the data arrives (`streaming_`), with the transform
+  // that the tag has specified by then.
+  //
+  // Data too long for `held_` moves to the free part of `block_`
+  // (`heldInBlock_`). That is safe because the renderer uses that part only
+  // when it reads tags that draw nothing, and it reads no further tag before it
+  // has drawn the shape.
   std::array<std::uint8_t, kHeldPathData + kHeldSpare> held_{};
   std::uint32_t heldSize_ = 0;
   std::uint32_t heldAt_ = 0;
@@ -937,26 +825,25 @@ class SvgRenderer {
   bool hasPathData_ = false;
   bool streaming_ = false;
   bool draining_ = false;
-  bool outlineBad_ = false;     // The outline has been abandoned, and the rest of its data is not read.
-  bool closesOutline_ = false;  // A polygon: its outline is closed when its points end.
-  // The filling for an outline whose tag has ended, while the renderer is
-  // still reading its data.
-  Filling drain_;
-  // A stroke: the current outline passes through the stroker. `flattener_` has
-  // no matrix and passes its lines to `stroker_`, and the stroker passes what
-  // it makes to `strokeOut_`, which has the matrix. A shape's stroke waits for
-  // the call after its fill (`strokeNext_`), with its filling and matrix. An
-  // outline stroked as its data arrives keeps the style it began with, to
-  // check that the style has not changed.
+  bool outlineBad_ = false;     // Whether the renderer has dropped the outline, and ignores the rest of its data.
+  bool closesOutline_ = false;  // Whether the outline is a polygon, which the renderer closes at its end.
+  Filling drain_;               // The paint for the held data that the renderer is reading.
+  // The current stroke. `flattener_` has no matrix while the renderer strokes,
+  // and passes its lines to `stroker_`, which passes the stroke's outline to
+  // `strokeOut_`, which has the matrix. `strokeFilling_` and `strokeMatrix_`
+  // are for a stroke that waits for the next call (`strokeNext_`).
+  // `streamStyle_` is the style with which the renderer began to stroke
+  // streamed data. If the style has changed by the end of the tag, the renderer
+  // drops the stroke.
   Stroker stroker_;
   PathFlattener strokeOut_;
   bool stroking_ = false;
   bool strokeNext_ = false;
-  bool widening_ = false;  // The current stroke is drawn wider, at the minimum width.
+  bool widening_ = false;  // Whether the renderer has widened the current stroke to the minimum width.
   Filling strokeFilling_;
   Matrix strokeMatrix_;
   StrokeStyle streamStyle_;
-  // How much of the current outline the report has counted.
+  // The commands and lines of the current outline that are in the report.
   std::uint32_t talliedCommands_ = 0;
   std::uint32_t talliedLines_ = 0;
 };

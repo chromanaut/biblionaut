@@ -24,7 +24,7 @@ using bn::draw::Number;
 using bn::draw::ScanNumber;
 using bn::draw::SvgNumber;
 
-// The result of scanning the start of `text` as a number.
+// The result of ScanNumber() at the start of `text`.
 struct Reading {
   bool found = false;
   double value = 0;
@@ -40,7 +40,7 @@ Reading Read(std::string_view text) {
   return reading;
 }
 
-// A Number counts 1/2^32ths, so no Number can come nearer than this.
+// The precision of a Number.
 constexpr double kNearest = 1.0 / 4294967296.0;
 
 // A random generator that returns the same numbers on every run, so that a
@@ -104,8 +104,8 @@ TEST(SvgNumber, StopsAtTheFirstCharacterThatIsNotPartOfTheNumber) {
   for (const auto& c : cases) {
     const Reading reading = Read(c.text);
     if (std::string_view(c.text) == "1.e") {
-      // ScanNumber reads the "e" as the start of an exponent that never
-      // follows, and then finds no number: it cannot give the "e" back.
+      // The "e" begins an exponent without digits. SvgNumber cannot take back
+      // the "e", so ScanNumber() finds no number.
       EXPECT_FALSE(reading.found);
       continue;
     }
@@ -152,15 +152,15 @@ TEST(SvgNumber, ClampsANumberTooLargeToTheLargestAndReportsIt) {
   const Reading negative = Read("-17394593339182234");
   EXPECT_TRUE(negative.clamped);
   EXPECT_EQ(negative.value, -kLargest);
-  // A value just inside the range is not clamped.
+  // Value() does not clamp a value just inside the range.
   const Reading inside = Read("1073741823.5");
   EXPECT_FALSE(inside.clamped);
   EXPECT_EQ(inside.value, 1073741823.5);
 }
 
 TEST(SvgNumber, AppliesAnExponentBeforeItClamps) {
-  // Each has more digits before the point than a Number can hold, and an
-  // exponent that brings it within range.
+  // Each number is too large for a Number without its exponent, and within
+  // range with it.
   const struct {
     const char* text;
     double value;
@@ -169,7 +169,8 @@ TEST(SvgNumber, AppliesAnExponentBeforeItClamps) {
                {"1073741825e-1", 107374182.5},
                {"17394593339182234e-10", 1739459.3339182234},
                {"123456789012345678e-12", 123456.789012345678},
-               // More digits than the reader keeps: the rest count as places.
+               // The second of the next three has more digits than SvgNumber
+               // keeps. The other digits count only as decimal places.
                {"100000000000000000000e-18", 100},
                {"123456789012345678999999e-20", 1234.56789012345678},
                {"99999999999.75e-9", 99.99999999975}};
@@ -180,13 +181,13 @@ TEST(SvgNumber, AppliesAnExponentBeforeItClamps) {
     EXPECT_EQ(reading.length, std::string_view(c.text).size()) << c.text;
     EXPECT_FALSE(reading.clamped) << c.text;
   }
-  // An exponent that leaves the number too large still clamps it.
+  // These numbers are too large even with their exponents.
   for (const char* text : {"99999999999e-1", "1073741825e-0", "100000000000000000000e-10", "10737418241e-1"}) {
     const Reading reading = Read(text);
     EXPECT_TRUE(reading.clamped) << text;
     EXPECT_EQ(reading.value, 1073741824.0) << text;
   }
-  // The largest number itself, written with more digits than it needs.
+  // The largest number, with more digits than it needs.
   const Reading largest = Read("10737418240e-1");
   EXPECT_FALSE(largest.clamped);
   EXPECT_EQ(largest.value, 1073741824.0);
@@ -273,13 +274,14 @@ TEST(SvgNumber, ConvertsToALengthAScaleFactorOrAnAngle) {
     EXPECT_TRUE(ScanNumber(text, at, value, held)) << text;
     return value;
   };
-  // A length counts 4096ths, and FixedOf rounds it to the nearest.
+  // FixedOf() rounds to the nearest 4096th.
   EXPECT_EQ(FixedOf(number("1.5"), clamped), 6144);
   EXPECT_EQ(FixedOf(number("-1.5"), clamped), -6144);
   EXPECT_EQ(FixedOf(number("0.0001"), clamped), 0);
   EXPECT_EQ(FixedOf(number("0.0002"), clamped), 1);
   EXPECT_EQ(FixedOf(number("524287.9997"), clamped), 2147483647);
-  // A factor is in 1,048,576ths, so a small one keeps its precision.
+  // CoefficientOf() rounds to the nearest 1,048,576th, so a small factor stays
+  // precise.
   EXPECT_EQ(CoefficientOf(number("1"), clamped), 1048576);
   EXPECT_EQ(CoefficientOf(number("0.015"), clamped), 15729);
   EXPECT_EQ(CoefficientOf(number("-3.532"), clamped), -3703570);
@@ -294,7 +296,7 @@ TEST(SvgNumber, ConvertsToALengthAScaleFactorOrAnAngle) {
   EXPECT_EQ(CoefficientOf(number("2048"), clamped), kFixedMax);
   EXPECT_TRUE(clamped);
 
-  // An angle is given in degrees, and whole turns make no difference.
+  // AngleOfDegrees() drops whole turns.
   EXPECT_EQ(AngleOfDegrees(number("0")), 0u);
   EXPECT_EQ(AngleOfDegrees(number("90")), kQuarterTurn);
   EXPECT_EQ(AngleOfDegrees(number("180")), 2 * kQuarterTurn);

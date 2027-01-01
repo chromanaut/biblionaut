@@ -36,8 +36,7 @@ using Bytes = std::vector<std::uint8_t>;
 constexpr std::uint32_t kWidest = 64;
 constexpr std::size_t kRoom = 4096;
 
-// A `PictureMaker` and its memory, for making pictures up to kWidest pixels
-// wide.
+// A `PictureMaker` and its memory, for pictures up to kWidest pixels wide.
 struct Maker {
   explicit Maker(bn::core::Clock* clock = nullptr, std::size_t room = kRoom,
                  std::size_t windowBytes = PngReader::kWindowBytes)
@@ -57,7 +56,7 @@ struct Maker {
   PictureMaker maker;
 };
 
-// Keeps the rows it receives, and checks that they arrive in order.
+// Stores the rows, and records whether they came in order.
 class Rows final : public RowSink {
  public:
   void Row(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept override {
@@ -70,7 +69,7 @@ class Rows final : public RowSink {
   std::size_t sinceStep = 0;
 };
 
-// An 8-bit gray PNG whose pixel at (x, y) is `gray(x, y)`.
+// Returns an 8-bit gray PNG whose pixel at (x, y) is `gray(x, y)`.
 template <typename Gray>
 Bytes GrayPng(std::uint32_t width, std::uint32_t height, Gray gray) {
   bn::test::PngPicture picture;
@@ -85,7 +84,7 @@ Bytes GrayPng(std::uint32_t width, std::uint32_t height, Gray gray) {
   return bn::test::PngFor(picture, filters);
 }
 
-// A table of GIF colors in which each color is the gray of its index.
+// Returns a GIF's color table in which each color is the gray of its index.
 std::vector<bn::test::GifColour> GrayTable() {
   std::vector<bn::test::GifColour> table;
   table.reserve(256);
@@ -96,8 +95,8 @@ std::vector<bn::test::GifColour> GrayTable() {
   return table;
 }
 
-// A GIF whose pixel at (x, y) is `gray(x, y)`, with its data in blocks of at
-// most `blockBytes`.
+// Returns a GIF whose pixel at (x, y) is `gray(x, y)`, with its data in blocks
+// of at most `blockBytes`.
 template <typename Gray>
 Bytes GrayGif(std::uint32_t width, std::uint32_t height, Gray gray, std::size_t blockBytes = 255) {
   bn::test::GifImage image;
@@ -113,8 +112,8 @@ Bytes GrayGif(std::uint32_t width, std::uint32_t height, Gray gray, std::size_t 
   return gif.Bytes();
 }
 
-// Reads the header of `file`, then makes the picture `width` by `height` in
-// `levels` levels. Returns the status that the maker ended with.
+// Makes the picture in `file` from a ByteSource, at `width` by `height` and in
+// `levels` levels. Returns the maker's final status.
 PictureMakeStatus Make(Maker& m, const Bytes& file, PictureKind kind, std::uint32_t width, std::uint32_t height,
                        std::uint32_t levels, Rows& rows) {
   MemoryByteSource header(file);
@@ -225,7 +224,7 @@ TEST(PictureMaker, OutputsAPictureOfLevelsAtItsOwnSizeUnchanged) {
 TEST(PictureMaker, OutputsWhatTheReaderScalerAndDithererProduceInSequence) {
   const Bytes file = GrayPng(
       40, 30, [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(((x * 37) + (y * 11)) % 256); });
-  // The PNG reader, the scaler and the ditherer, chained by hand.
+  // Connect the PNG reader, the scaler, and the ditherer without the maker.
   class Dither final : public RowSink {
    public:
     explicit Dither(std::uint32_t width) : errors(Ditherer::ErrorsFor(width)) {
@@ -286,11 +285,11 @@ TEST(PictureMaker, DecodesAJpegAtTheLargestReductionThatIsStillAsLargeAsItIsMade
   EXPECT_TRUE(m.maker.Finished());
   EXPECT_EQ(m.maker.Width(), 64U);
   EXPECT_EQ(m.maker.Height(), 48U);
-  // A quarter of the picture is as large as the size it is made at.
+  // At a quarter, the decoded picture already has the requested size.
   EXPECT_EQ(m.maker.ReadWidth(), 16U);
   EXPECT_EQ(m.maker.ReadHeight(), 12U);
   ASSERT_EQ(rows.rows.size(), 12U);
-  // A middle gray in two levels comes out as a mix of both.
+  // A middle gray becomes a mixture of both levels.
   std::size_t black = 0;
   for (const Bytes& row : rows.rows) {
     ASSERT_EQ(row.size(), 16U);
@@ -304,8 +303,9 @@ TEST(PictureMaker, DecodesAJpegAtTheLargestReductionThatIsStillAsLargeAsItIsMade
 }
 
 TEST(PictureMaker, DecodesAJpegSmallerThanItIsMadeWhereItsRowsDoNotFitOtherwise) {
-  // Luminance alone: a row of blocks needs 8 rows of the picture's width at
-  // full size, and 4 of half of it at a half.
+  // The picture has only Y. A row of blocks needs 8 rows of 64 pixels at full
+  // size, 4 rows of 32 at a half, 2 rows of 16 at a quarter, and 1 row of 8 at
+  // an eighth.
   bn::test::JpegPicture picture;
   picture.width = 64;
   picture.height = 48;
@@ -317,10 +317,10 @@ TEST(PictureMaker, DecodesAJpegSmallerThanItIsMadeWhereItsRowsDoNotFitOtherwise)
   const Bytes file = bn::test::JpegFile(picture);
   struct Case {
     std::size_t room;
-    std::uint32_t read;  // How wide the maker reads the picture.
+    std::uint32_t read;  // The expected width of the decoded picture.
   };
-  // Made 40 pixels wide, it is read at full size where that fits, and then at
-  // the first reduction that does, however much larger it is made.
+  // A width of 40 pixels needs the picture at full size. If the rows do not
+  // fit, the maker uses the next larger reduction at which they fit.
   for (const Case& wanted :
        {Case{512, 64}, Case{511, 32}, Case{128, 32}, Case{127, 16}, Case{32, 16}, Case{31, 8}, Case{8, 8}}) {
     Maker m(nullptr, wanted.room);
@@ -332,8 +332,8 @@ TEST(PictureMaker, DecodesAJpegSmallerThanItIsMadeWhereItsRowsDoNotFitOtherwise)
     ASSERT_EQ(rows.rows.size(), 30U) << wanted.room;
     EXPECT_EQ(rows.rows.front().size(), 40U) << wanted.room;
   }
-  // With no room for the smallest, the maker rejects it, and reports how much
-  // room that needs.
+  // If the rows do not fit even at an eighth, the maker rejects the picture,
+  // and reports the memory that an eighth needs.
   Maker m(nullptr, 7);
   Rows rows;
   EXPECT_EQ(Make(m, file, PictureKind::kJpeg, 40, 30, 2, rows), PictureMakeStatus::kNoRoom);
@@ -341,8 +341,8 @@ TEST(PictureMaker, DecodesAJpegSmallerThanItIsMadeWhereItsRowsDoNotFitOtherwise)
   EXPECT_TRUE(rows.rows.empty());
 }
 
-// A gray picture of 64 by 48 whose blocks differ, as a baseline file or as a
-// progressive one with the same coefficients.
+// Returns a gray picture of 64 by 48 pixels with varied blocks. The baseline
+// file and the progressive file have the same coefficients.
 Bytes MixedJpeg(bool progressive) {
   bn::test::JpegPicture picture;
   picture.width = 64;
@@ -366,8 +366,7 @@ Bytes MixedJpeg(bool progressive) {
   return bn::test::JpegFile(picture, options);
 }
 
-// Reads the header of `file`, then makes the picture from a file that the
-// maker reads at any place.
+// Makes the picture in `file` from a ByteStore.
 PictureMakeStatus MakeFromFile(Maker& m, const Bytes& file, PictureKind kind, std::uint32_t width, std::uint32_t height,
                                std::uint32_t levels, Rows& rows) {
   MemoryByteSource header(file);
@@ -399,7 +398,8 @@ TEST(PictureMaker, MakesAProgressiveJpegFromAFileAsItsBaselineTwin) {
   EXPECT_TRUE(m.maker.WantsFile());
   EXPECT_TRUE(m.maker.Finished());
   EXPECT_STREQ(m.maker.KindName(), "progressive gray");
-  // Read at its full size, as its twin is: half of it is narrower than 40.
+  // The maker decodes the picture at full size, because half of it is narrower
+  // than 40 pixels.
   EXPECT_EQ(m.maker.ReadWidth(), 64U);
   EXPECT_EQ(m.maker.ReadHeight(), 48U);
   EXPECT_EQ(m.maker.Reduction(), bn::draw::JpegReduction::kNone);
@@ -467,8 +467,8 @@ TEST(PictureMaker, ReportsATruncatedProgressiveJpegFromAFileAsUnfinished) {
 }
 
 TEST(PictureMaker, MakesAGifAsItsFirstImageOnWhite) {
-  // Four grays, the third of which stands for none; the image does not fill the
-  // screen, and the maker does not read a second image after it.
+  // The third of the four colors is transparent. The image does not fill the
+  // screen, and a second image follows it.
   const std::vector<bn::test::GifColour> table = {{0, 0, 0}, {85, 85, 85}, {170, 170, 170}, {255, 255, 255}};
   bn::test::GifImage image;
   image.left = 2;
@@ -543,7 +543,7 @@ TEST(PictureMaker, ReportsAnInterlacedGifOnceItsRowsBegin) {
   m.maker.BeginHeader(header, PictureKind::kGif);
   while (m.maker.Step()) {
   }
-  // The header does not state that the rows are interlaced.
+  // A GIF's header does not state whether the image is interlaced.
   ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
   MemoryByteSource source(gif.Bytes());
   Rows rows;
@@ -653,9 +653,9 @@ TEST(PictureMaker, RejectsAPictureWhoseRowsNeedMoreThanItsRoom) {
 }
 
 TEST(PictureMaker, RejectsAPictureOverItsPixelLimitOnceItHasReadTheHeader) {
-  // Headers alone, each one pixel past the most and then at it. The GIF's
-  // screen is the picture, whatever its image, and the maker rejects a JPEG by
-  // its full size, however much it would reduce the JPEG when reading it.
+  // Each header is first just over the limit, and then at it. For a GIF, the
+  // limit applies to the screen. For a JPEG, it applies to the full size, even
+  // if the maker would decode the JPEG smaller.
   const auto gifOf = [](std::uint16_t width, std::uint16_t height) {
     bn::test::GifImage image;
     image.indices = {0};
@@ -708,9 +708,9 @@ TEST(PictureMaker, RejectsAPictureOverItsPixelLimitOnceItHasReadTheHeader) {
 }
 
 TEST(PictureMaker, RejectsAPictureOfMoreRowsThanItsRowLimitOnceItHasReadTheHeader) {
-  // Every row takes a step, however narrow, and only a PNG's header can
-  // specify more rows than a JPEG or a GIF can have. Headers alone: one row
-  // past the most, as many rows as pixels allowed, and then the most.
+  // Only a PNG's header can specify more than kMostRows rows. The headers have
+  // one row too many, as many rows as the limit on pixels allows, and
+  // kMostRows.
   const auto pngOf = [](std::uint32_t width, std::uint32_t height) {
     bn::test::PngFile png;
     png.Header(width, height, 8, 0, 0);
@@ -742,10 +742,9 @@ TEST(PictureMaker, RejectsAPictureOfMoreRowsThanItsRowLimitOnceItHasReadTheHeade
 }
 
 TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) {
-  // A screen two pixels wide, and an image 65,535 wide: the GIF reader decodes
-  // every pixel of each of the image's rows that lie on the screen. The file
-  // holds one pixel of data, because the maker rejects the picture before it
-  // reads any.
+  // The image is 65,535 pixels wide, and the screen only two. The GIF reader
+  // decodes every pixel of the image's rows that are on the screen. One pixel
+  // of data is enough, because the maker rejects the picture before the data.
   const auto gifOf = [](std::uint16_t screenHeight, std::uint16_t top, std::uint16_t imageHeight) {
     bn::test::GifImage image;
     image.top = top;
@@ -758,8 +757,8 @@ TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) 
   };
   static_assert(std::uint64_t{65535} * 256 <= PictureMaker::kMostPixels);
   static_assert(std::uint64_t{65535} * 257 > PictureMaker::kMostPixels);
-  // 257 rows of the image on the screen: at its top, and lower down with rows
-  // below the screen that `GifReader` does not decode.
+  // In both files, 257 rows of the image are on the screen. In the second file,
+  // the image also has rows below the screen, which do not count.
   for (const Bytes& file : {gifOf(257, 0, 257), gifOf(300, 43, 65535)}) {
     Maker m;
     Rows rows;
@@ -767,7 +766,7 @@ TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) 
     m.maker.BeginHeader(header, PictureKind::kGif);
     while (m.maker.Step()) {
     }
-    // The header holds the screen's size, which is small.
+    // The header states only the size of the screen, which is small.
     ASSERT_EQ(m.maker.Status(), PictureMakeStatus::kOk);
     MemoryByteSource source(file);
     ASSERT_TRUE(m.maker.Make(source, 2, 8, 2, rows));
@@ -777,20 +776,20 @@ TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) 
     EXPECT_FALSE(m.maker.Finished());
     EXPECT_TRUE(rows.rows.empty());
   }
-  // 256 rows of it on the screen: the maker reads the data, which ends early.
+  // With 256 rows on the screen, the maker begins to read the data, and finds
+  // that it ends early.
   for (const Bytes& file : {gifOf(256, 0, 256), gifOf(300, 44, 65535)}) {
     Maker m;
     Rows rows;
     EXPECT_EQ(Make(m, file, PictureKind::kGif, 2, 8, 2, rows), PictureMakeStatus::kUnreadable);
   }
-  // None of it on the screen: `GifReader` decodes nothing, and the picture is
-  // the white screen.
+  // If no row of the image is on the screen, `GifReader` decodes nothing, and
+  // the picture is white.
   Maker m;
   Rows rows;
   EXPECT_EQ(Make(m, gifOf(300, 300, 65535), PictureKind::kGif, 2, 8, 2, rows), PictureMakeStatus::kOk);
   EXPECT_EQ(rows.rows.size(), 8U);
-  // The maker rejects an interlaced image as interlaced, however many pixels
-  // it has.
+  // For an interlaced image that is also too large, the status is kInterlaced.
   bn::test::GifImage passes;
   passes.width = 65535;
   passes.height = 300;
@@ -804,8 +803,7 @@ TEST(PictureMaker, RejectsAGifWhoseImageHasMorePixelsToDecodeThanItsPixelLimit) 
 }
 
 TEST(PictureMaker, MakesAGifWhoseImageIsWiderThanItsScreen) {
-  // The screen is the picture: the maker makes the part of the image that lies
-  // on it.
+  // The picture shows only the part of the image that is on the screen.
   bn::test::GifImage image;
   image.width = 24;
   image.height = 5;
@@ -848,9 +846,9 @@ TEST(PictureMaker, RejectsMakingAPictureBeforeItKnowsTheHeader) {
 }
 
 TEST(PictureMaker, OutputsAtMostOneRowAStepAndReadsNoMoreThanItsBound) {
-  // Made much taller, so that each row read makes many rows; the GIF's data is
-  // in blocks of one byte, which makes a step of `GifReader` read the most
-  // input.
+  // The test makes the pictures much taller, so each decoded row gives many
+  // output rows. The GIF's data is in blocks of one byte, for which a step of
+  // `GifReader` reads the most input.
   const auto gray = [](std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>((x * 8) + (y * 60)); };
   class Counted final : public bn::core::ByteSource {
    public:
@@ -889,7 +887,7 @@ TEST(PictureMaker, OutputsAtMostOneRowAStepAndReadsNoMoreThanItsBound) {
 
 TEST(PictureMaker, CountsNoneOfTheSinksTimeInItsOwn) {
   bn::test::FakeClock clock;
-  // A sink that takes a second for each row.
+  // A sink that needs one second for each row.
   class Slow final : public RowSink {
    public:
     explicit Slow(bn::test::FakeClock& c) : clock(c) {}

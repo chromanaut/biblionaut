@@ -2,37 +2,35 @@
 
 #include <cstdint>
 
-// Arithmetic for drawing, in integers. The device's processor has no
-// floating-point unit, so positions, factors, sines and angles are each an
-// integer that counts a fixed fraction, and nothing here uses a float or a
-// double.
+// Fixed-point arithmetic for drawing. The device's processor has no
+// floating-point unit, so the drawing code uses only integers.
 //
-// Each kind of number has its own fraction, chosen for the range it must hold:
+// Each type of number has a resolution that suits its range:
 //
-//   Fixed        a length or a position, in 1/4096ths: of a unit of a
-//                drawing, or of a pixel. Up to 524,287 either way.
-//   Coefficient  what a length is multiplied by, in 1/1,048,576ths. Up to
-//                2,047 either way.
-//   Unit         a sine or a cosine, or one coordinate of a point on a
-//                circle of radius one, in 1/2^30ths.
-//   Angle        a full turn is 2^32, so that adding angles wraps around as
-//                turning does.
+//   Fixed        a length or a position, in 1/4096ths of a drawing unit or of
+//                a pixel. Up to 524,287 in either direction.
+//   Coefficient  a factor for a length, in 1/1,048,576ths. Up to 2,047 in
+//                either direction.
+//   Unit         a sine, a cosine, or a coordinate of a point on a circle of
+//                radius one, in 1/2^30ths.
+//   Angle        a fraction of a turn. A full turn is 2^32, so a sum of
+//                angles wraps around at a full turn.
 //
-// They are all plain integers, so the compiler does not detect one used as
-// another: the names are for people reading the code.
+// All of them are plain integers, so the compiler does not reject one type in
+// place of another.
 //
-// Nothing here can overflow. Where a result is too large for its kind, the
-// function clamps it to the largest value that fits and sets a flag that the
-// caller passes, so that a drawing that contains a number beyond these limits
-// ends in a picture and a report, not in a fault.
+// No function here overflows. If a result is too large, the function clamps it
+// to the largest value that fits, and sets the caller's `clamped` flag if it
+// has that parameter. So the renderer still draws a drawing with a number
+// beyond these limits, and the caller can report the number.
 
 namespace bn::draw {
 
 using Fixed = std::int32_t;
 inline constexpr int kFixedBits = 12;
 inline constexpr Fixed kFixedOne = 4096;
-// The limits that a Fixed is clamped to. They are the same distance either side
-// of 0, so that negating a value within them always fits.
+// The limits of a Fixed. They are symmetric, so that negating a value within
+// them always fits.
 inline constexpr Fixed kFixedMax = INT32_MAX;
 inline constexpr Fixed kFixedMin = -INT32_MAX;
 
@@ -61,11 +59,10 @@ struct SinCos {
   Unit cos = kUnitOne;
 };
 
-// `value` divided by two to the power of `bits`, rounded down, whether it is
-// positive or negative: what shifting a number right does, as C++20 defines it.
-// The check that would flag the shift applies older rules, under which the
-// result for a negative number was implementation-defined, so the drawing code
-// makes every such shift here.
+// Returns `value` divided by two to the power of `bits`, rounded down even if
+// it is negative. clang-tidy flags every right shift of a signed number. Before
+// C++20, the result for a negative number depended on the compiler. So the
+// drawing code makes every such shift here.
 constexpr std::int64_t ShiftDown(std::int64_t value, int bits) noexcept {
   return value >> bits;  // NOLINT(bugprone-signed-bitwise)
 }
@@ -73,20 +70,22 @@ constexpr std::int32_t ShiftDown(std::int32_t value, int bits) noexcept {
   return value >> bits;  // NOLINT(bugprone-signed-bitwise)
 }
 
-// `value` if it is between kFixedMin and kFixedMax, which are also the limits
-// of a Coefficient; otherwise the nearer limit, with `clamped` set. It never
-// clears `clamped`, so a caller can pass one flag through a whole calculation.
+// Returns `value` clamped to the range from kFixedMin to kFixedMax, which is
+// also the range of a Coefficient. Sets `clamped` if the value was outside, and
+// never clears it, so that a caller can pass one flag through a whole
+// calculation.
 std::int32_t Clamp32(std::int64_t value, bool& clamped) noexcept;
 
-// The sine and cosine of an angle, accurate to within a few parts in 2^30.
+// Returns the sine and cosine of an angle, with an error below 5 parts in 100
+// million.
 SinCos SinCosOf(Angle angle) noexcept;
 
-// The angle of the point (x, y) as seen from (0, 0): 0 along the x axis,
-// a quarter turn along the y axis. Only the ratio of the two matters, so
-// they may be in any units. 0 if both are 0.
+// Returns the angle of the point (x, y) as seen from (0, 0): 0 along the x
+// axis, and a quarter turn along the y axis. The coordinates may have any unit,
+// because only their ratio matters. Returns 0 if both are 0.
 Angle AngleOf(std::int32_t y, std::int32_t x) noexcept;
 
-// The square root, rounded down.
+// Returns the square root, rounded down.
 std::uint32_t SquareRoot(std::uint64_t value) noexcept;
 
 // A transformation of a point from one coordinate system to another:
@@ -94,7 +93,7 @@ std::uint32_t SquareRoot(std::uint64_t value) noexcept;
 //   x' = a x + c y + e
 //   y' = b x + d y + f
 //
-// The members are in the order in which SVG lists the six numbers.
+// The members are in the order of the six numbers of SVG's matrix().
 struct Matrix {
   Coefficient a = kCoefficientOne;
   Coefficient b = 0;
@@ -106,27 +105,29 @@ struct Matrix {
   friend bool operator==(const Matrix&, const Matrix&) = default;
 };
 
-// The matrix that does what `inner` does and then what `outer` does.
+// Returns the matrix that applies `inner` first, and then `outer`.
 Matrix Multiply(const Matrix& outer, const Matrix& inner, bool& clamped) noexcept;
 
 Point Apply(const Matrix& matrix, Point point, bool& clamped) noexcept;
 
-// A bound on how much `matrix` enlarges: for any input length, neither the
-// horizontal nor the vertical extent of the output is more than this many times
-// the length. So the output length is at most this times the square root of
-// two.
+// Returns a bound on how much `matrix` enlarges a line. The width and the
+// height of the transformed line are each at most the line's length times this
+// bound. So the transformed line's length is at most the square root of two
+// times that product.
 Coefficient LargestScale(const Matrix& matrix) noexcept;
-// The most that `matrix` multiplies any length by, whatever the length's
-// direction: 1 for a turn, and the larger factor for a scale. Within three
-// millionths of the exact value, and clamped to the largest Coefficient.
+// Returns the largest factor by which `matrix` multiplies the length of a line
+// in any direction: 1 for a rotation, and the larger factor for a scale. The
+// error is at most three millionths. Clamps the result to the largest
+// Coefficient.
 Coefficient LongestStretch(const Matrix& matrix) noexcept;
 
 Matrix Translation(Fixed x, Fixed y) noexcept;
 Matrix Scaling(Coefficient x, Coefficient y) noexcept;
-// A turn about (0, 0), from the x axis towards the y axis.
+// Rotates about (0, 0), from the x axis toward the y axis.
 Matrix Rotation(Angle angle) noexcept;
-// A skew: x moves by y times the tangent of the angle, or y moves by x times
-// it. Both clamp the infinite tangent of a quarter turn.
+// Skews: SkewX() adds y times the tangent of the angle to x, and SkewY() adds x
+// times the tangent to y. At a quarter turn the tangent is infinite, and both
+// clamp it.
 Matrix SkewX(Angle angle, bool& clamped) noexcept;
 Matrix SkewY(Angle angle, bool& clamped) noexcept;
 

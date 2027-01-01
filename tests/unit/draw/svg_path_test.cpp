@@ -25,9 +25,9 @@ using bn::draw::SvgPathStatusName;
 // failure can be reproduced.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
-// Records the commands it receives, one at a time: "M 1 2", "L 3 4",
+// Records the commands that it receives, separated by "|": "M 1 2", "L 3 4",
 // "C 1 2 3 4 5 6", "Q 1 2 3 4", "A 5 6 30 1 0 7 8" (two radii, the turn in
-// degrees, the two flags, the endpoint) and "Z", with "|" between them.
+// degrees, the two flags, and the end), and "Z".
 class Written final : public PathSink {
  public:
   void MoveTo(Point to) noexcept override { Add("M", {to}); }
@@ -48,7 +48,7 @@ class Written final : public PathSink {
   }
 
   const std::string& All() const { return text_; }
-  // How many calls it has received.
+  // Returns how many calls this sink has received.
   std::size_t Told() const { return told_; }
 
  private:
@@ -84,7 +84,7 @@ struct Outcome {
   std::uint32_t errorOffset = 0;
 };
 
-// Reads `data` in pieces of `piece` bytes (all at once if 0).
+// Parses `data` in pieces of `piece` bytes, or all at once if `piece` is 0.
 Outcome Draw(std::string_view data, std::size_t piece = 0) {
   Written written;
   SvgPathReader reader(written);
@@ -105,7 +105,7 @@ Outcome Draw(std::string_view data, std::size_t piece = 0) {
   return outcome;
 }
 
-// Returns what a well-formed path draws.
+// Returns the commands of a valid path.
 std::string Drawn(std::string_view data) {
   const Outcome outcome = Draw(data);
   EXPECT_EQ(outcome.status, SvgPathStatus::kOk) << data;
@@ -130,8 +130,7 @@ TEST(SvgPath, ReadsALowercaseCommandRelativeToTheCurrentPoint) {
   EXPECT_EQ(Drawn("M 10 20 l 30 40"), "M 10 20|L 40 60");
   EXPECT_EQ(Drawn("M 10 20 h 30"), "M 10 20|L 40 20");
   EXPECT_EQ(Drawn("M 10 20 v -30"), "M 10 20|L 10 -10");
-  // SvgPathReader measures every point of a relative curve from where the curve
-  // starts.
+  // Every point of a relative curve is relative to the start of the curve.
   EXPECT_EQ(Drawn("M 10 20 c 1 2 3 4 5 6"), "M 10 20|C 11 22 13 24 15 26");
   EXPECT_EQ(Drawn("M 10 20 q 1 2 3 4"), "M 10 20|Q 11 22 13 24");
   EXPECT_EQ(Drawn("M 10 20 s 3 4 5 6"), "M 10 20|C 10 20 13 24 15 26");
@@ -158,9 +157,8 @@ TEST(SvgPath, RepeatsACommandForEachSetOfParameters) {
 }
 
 TEST(SvgPath, MirrorsThePreviousCurvesControlPointForAShorthandCurve) {
-  // The previous cubic ends at (30, 30) after it bends toward (20, 40), so the
-  // next one first bends toward the point at the same distance on the other
-  // side.
+  // The first cubic curve ends at (30, 30), and its last control point is (20,
+  // 40). The next curve's first control point is its mirror image, (40, 20).
   EXPECT_EQ(Drawn("M 0 0 C 10 0 20 40 30 30 S 50 10 60 30"), "M 0 0|C 10 0 20 40 30 30|C 40 20 50 10 60 30");
   EXPECT_EQ(Drawn("M 0 0 c 10 0 20 40 30 30 s 20 -20 30 0"), "M 0 0|C 10 0 20 40 30 30|C 40 20 50 10 60 30");
   EXPECT_EQ(Drawn("M 0 0 S 5 5 10 0 S 15 -5 20 0 20 10 30 10"),
@@ -173,8 +171,8 @@ TEST(SvgPath, MirrorsThePreviousCurvesControlPointForAShorthandCurve) {
 TEST(SvgPath, AShorthandCurveWithNoCurveOfItsKindBeforeItStartsAtTheCurrentPoint) {
   EXPECT_EQ(Drawn("M 5 5 S 10 10 20 5"), "M 5 5|C 5 5 10 10 20 5");
   EXPECT_EQ(Drawn("M 5 5 T 20 5"), "M 5 5|Q 5 5 20 5");
-  // A line in between, or a curve of the other kind, does not count as the
-  // previous curve.
+  // After a line or a curve of the other kind, the first control point is the
+  // current point.
   EXPECT_EQ(Drawn("M 0 0 C 1 1 2 2 3 3 L 5 5 S 6 6 7 7"), "M 0 0|C 1 1 2 2 3 3|L 5 5|C 5 5 6 6 7 7");
   EXPECT_EQ(Drawn("M 0 0 Q 1 1 3 3 S 6 6 7 7"), "M 0 0|Q 1 1 3 3|C 3 3 6 6 7 7");
   EXPECT_EQ(Drawn("M 0 0 C 1 1 2 2 3 3 T 7 7"), "M 0 0|C 1 1 2 2 3 3|Q 3 3 7 7");
@@ -199,7 +197,7 @@ TEST(SvgPath, ReadsAnArcsFlagsWithNothingAfterThem) {
   EXPECT_EQ(Drawn("M0 0a1 1 0 10-5-5"), "M 0 0|A 1 1 0 1 0 -5 -5");
   EXPECT_EQ(Drawn("M0 0a1 1 0 00.5.5"), "M 0 0|A 1 1 0 0 0 0.5 0.5");
   EXPECT_EQ(Drawn("M0 0A8971.87 8971.87 0 0 0-23.70 5"), "M 0 0|A 8971.87 8971.87 0 0 0 -23.7 5");
-  // An arc command written once also repeats like any other command.
+  // An arc command also repeats.
   EXPECT_EQ(Drawn("M0 0a1 1 0 011 1 1 1 0 101 1"), "M 0 0|A 1 1 0 0 1 1 1|A 1 1 0 1 0 2 2");
 }
 
@@ -213,8 +211,8 @@ TEST(SvgPath, StartsWhatFollowsACloseWhereTheOutlineBegan) {
   EXPECT_EQ(Drawn("M 1 1 l 1 0 0 1 z l 5 0"), "M 1 1|L 2 1|L 2 2|Z|M 1 1|L 6 1");
   EXPECT_EQ(Drawn("M 1 1 L 2 2 Z L 3 3"), "M 1 1|L 2 2|Z|M 1 1|L 3 3");
   EXPECT_EQ(Drawn("M 1 1 L 2 2 z h 4 z"), "M 1 1|L 2 2|Z|M 1 1|L 5 1|Z");
-  // A move after closing sets where the next outline begins. A relative move is
-  // measured from where the closed outline began.
+  // A move after a close begins the next subpath. A relative move starts from
+  // where the closed subpath began.
   EXPECT_EQ(Drawn("M 1 1 L 2 2 z m 1 1 l 1 0"), "M 1 1|L 2 2|Z|M 2 2|L 3 2");
   EXPECT_EQ(Drawn("M 1 1 L 2 2 Z M 5 5 L 6 6"), "M 1 1|L 2 2|Z|M 5 5|L 6 6");
   // A second close in a row draws nothing.
@@ -246,7 +244,7 @@ TEST(SvgPath, StopsAtAnErrorAfterPassingOnEverythingBeforeIt) {
       {"M 0 0 K 1 2", "M 0 0", 6},
       {"M 0 0 L 1 2 e", "M 0 0|L 1 2", 12},
       {"M 0 0 # L 1 2", "M 0 0", 6},
-      // A command that lacks some of its numbers.
+      // A command with too few numbers.
       {"M 0", "", 3},
       {"M 0 0 L 1", "M 0 0", 9},
       {"M 0 0 L 1 2 3", "M 0 0|L 1 2", 13},
@@ -255,15 +253,15 @@ TEST(SvgPath, StopsAtAnErrorAfterPassingOnEverythingBeforeIt) {
       {"M 0 0 L", "M 0 0", 7},
       {"M 0 0 L M 1 1", "M 0 0", 8},
       {"M M 1 1", "", 2},
-      // A comma may appear only between numbers, and only one at a time.
+      // A comma may appear only between numbers, and only one.
       {"M,0 0", "", 1},
       {"M 0,,0", "", 4},
       {"M 0 0,", "M 0 0", 6},
       {"M 0 0,L 1 1", "M 0 0", 6},
       {",M 0 0", "", 0},
-      // A close takes no numbers.
+      // A close has no numbers.
       {"M 0 0 L 1 1 Z 2 2", "M 0 0|L 1 1|Z", 14},
-      // A flag is 0 or 1 and nothing else.
+      // A flag is only 0 or 1.
       {"M 0 0 A 1 1 0 2 0 5 5", "M 0 0", 14},
       {"M 0 0 A 1 1 0 0 -1 5 5", "M 0 0", 16},
       {"M 0 0 A 1 1 0 0 .5 5 5", "M 0 0", 16},
@@ -306,7 +304,7 @@ TEST(SvgPath, ReadsTheSameWhereverTheDataIsCut) {
     ASSERT_EQ(cut.drawn, whole.drawn) << piece;
     ASSERT_EQ(cut.commands, whole.commands) << piece;
   }
-  // SvgPathReader also finds an error at the same offset.
+  // The path reader also finds an error at the same offset.
   const std::string_view broken = "M10.5-20.25l1e1,2.5.5.5H40v-3.75C1 2,3 4,5 6s1-1 2-2Q0 0 9 9 9";
   const Outcome wholeBroken = Draw(broken);
   ASSERT_EQ(wholeBroken.status, SvgPathStatus::kBadData);
@@ -319,8 +317,7 @@ TEST(SvgPath, ReadsTheSameWhereverTheDataIsCut) {
 }
 
 TEST(SvgPath, ClampsAPositionOutOfRangeAndReportsIt) {
-  // An arc that is almost straight, with a radius of seventeen digits, as in
-  // two books.
+  // An arc that is almost straight can have a radius of many digits.
   Outcome outcome = Draw("M0 0a17394593339182234 17394593339182234 0 0 0 5 5");
   EXPECT_EQ(outcome.status, SvgPathStatus::kOk);
   EXPECT_TRUE(outcome.clamped);
@@ -337,7 +334,7 @@ TEST(SvgPath, ClampsAPositionOutOfRangeAndReportsIt) {
   EXPECT_TRUE(outcome.clamped);
   EXPECT_EQ(outcome.drawn, "M 400000 0|L 500000 0|L 524288 0|L 524288 0|L 524288 -300000|L 524288 -524288");
 
-  // A control point that mirroring puts beyond the edge.
+  // A mirrored control point out of range.
   outcome = Draw("M0 0C0 0-500000 0 500000 0S0 0 0 0");
   EXPECT_EQ(outcome.status, SvgPathStatus::kOk);
   EXPECT_TRUE(outcome.clamped);
@@ -346,9 +343,8 @@ TEST(SvgPath, ClampsAPositionOutOfRangeAndReportsIt) {
 }
 
 TEST(SvgPath, AddsUpAnyNumberOfSmallRelativeStepsToTheRightPosition) {
-  // A ten-thousandth of a unit is less than half the smallest step a position
-  // can hold. Rounded one at a time, ten thousand of them would add up to zero,
-  // where they should add up to a whole unit.
+  // A ten-thousandth of a unit is less than half the smallest step of a
+  // position. If the path reader rounded each step, they would add up to zero.
   const auto ends = [](const std::string& step, const char* last) {
     std::string data = "M0 0";
     for (int i = 0; i < 10000; ++i) {
@@ -361,16 +357,16 @@ TEST(SvgPath, AddsUpAnyNumberOfSmallRelativeStepsToTheRightPosition) {
   ends("l.0001 .0003", "L 1 3");
   ends("h.0001v-.0002", "L 1 -2");
   ends("t.0001 .0001", "Q 1 1 1 1");
-  // The last curve's control points are where the curve before it ended: a step
-  // short of the end, which is the nearest position to it.
+  // The last curve's control points are where the previous curve ended. That
+  // rounds to a position one step short of this curve's end.
   ends("c0 0 0 0 .00015 -.00005", "C 1.49976 -0.5 1.49976 -0.5 1.5 -0.5");
-  // A relative move after a close starts the next outline from exactly where
-  // the closed one began.
+  // A relative move after a close starts from exactly where the closed subpath
+  // began.
   ends("l.0001 0zm.0001 0", "M 1 0");
 }
 
-// Reads `data` with Step(), requesting `commands` at a time, and checks each
-// call against the bounds that a call must keep.
+// Parses `data` with Step(), `commands` at a time, and checks the bounds of
+// each call.
 Outcome DrawInSteps(std::string_view data, std::uint32_t commands) {
   Written written;
   SvgPathReader reader(written);
@@ -379,18 +375,18 @@ Outcome DrawInSteps(std::string_view data, std::uint32_t commands) {
     const std::uint32_t before = reader.Commands();
     const std::size_t told = written.Told();
     const std::size_t taken = reader.Step(std::string_view(data.data() + at, data.size() - at), commands);
-    // Each call consumes at least one byte, and never goes past the end.
+    // Each call consumes at least one byte, and no byte past the end.
     EXPECT_GT(taken, 0u);
     EXPECT_LE(taken, data.size() - at);
     if (taken == 0) {
       break;
     }
-    // Each call passes on the number of commands requested, or one more,
-    // and each command makes one call to the sink, or two.
+    // A call passes on at most one command more than requested, and each
+    // command makes at most two calls to the sink.
     EXPECT_LE(reader.Commands() - before, commands + 1);
     EXPECT_LE(written.Told() - told, std::size_t{2} * (commands + 1));
-    // A call that stopped before the end had passed on at least the number of
-    // commands requested.
+    // If a call stopped before the end, it passed on at least the commands
+    // requested.
     if (taken < data.size() - at && reader.Status() == SvgPathStatus::kOk) {
       EXPECT_GE(reader.Commands() - before, commands);
     }
@@ -417,8 +413,9 @@ TEST(SvgPath, AStepPassesOnAtMostOneCommandMoreThanRequested) {
     EXPECT_EQ(stepped.drawn, whole.drawn) << commands;
     EXPECT_EQ(stepped.commands, whole.commands) << commands;
   }
-  // The letter that closes an outline can also end a number, and then one byte
-  // completes two commands: the extra one that a step may pass on.
+  // The letter that closes a subpath can also end a number, so one byte
+  // completes two commands. The second is the extra command that Step() may
+  // pass on.
   Written written;
   SvgPathReader reader(written);
   EXPECT_EQ(reader.Step("M0 0L1 2Z", 1), 5u);
@@ -441,7 +438,8 @@ TEST(SvgPath, AStepIsBoundedForAnyBytes) {
     }
     const Outcome whole = Draw(data);
     const Outcome stepped = DrawInSteps(data, 1 + static_cast<std::uint32_t>(random() % 3));
-    // What it draws is also the same as when it reads the data all at once.
+    // The commands are the same as when the path reader parses the data at
+    // once.
     ASSERT_EQ(stepped.status, whole.status) << data;
     ASSERT_EQ(stepped.drawn, whole.drawn) << data;
     ASSERT_EQ(stepped.errorOffset, whole.errorOffset) << data;
@@ -455,7 +453,8 @@ TEST(SvgPath, AfterAnErrorAStepConsumesTheRestUnread) {
   EXPECT_EQ(reader.Step("L1 1 ! L2 2 L3 3", 1), 5u);
   EXPECT_EQ(reader.Step("! L2 2 L3 3", 1), 11u);
   EXPECT_EQ(reader.Status(), SvgPathStatus::kBadData);
-  // So a caller that keeps passing it the data reaches the end of the data.
+  // After an error, Step() consumes all of the text, so a caller that continues
+  // to pass data reaches the end.
   EXPECT_EQ(reader.Step("L4 4 L5 5", 1), 9u);
   EXPECT_EQ(reader.Finish(), SvgPathStatus::kBadData);
   EXPECT_EQ(written.All(), "M 0 0|L 1 1");
@@ -476,8 +475,8 @@ TEST(SvgPath, CanReadAnotherPathAfterAReset) {
 }
 
 TEST(SvgPath, EndsInAStatusForAnyBytes) {
-  // This test is for the sanitizers as much as for the results: it uses text
-  // made of the characters that path data uses, and text made of any bytes.
+  // This test is also for the sanitizers. Its text has the characters of path
+  // data, or any bytes.
   std::mt19937 random = Repeatable(8);
   const std::string_view alphabet = "MmLlHhVvCcSsQqTtAaZz0123456789+-.,eE \n01";
   std::size_t wellFormed = 0;
@@ -498,7 +497,7 @@ TEST(SvgPath, EndsInAStatusForAnyBytes) {
       ASSERT_LE(reader.ErrorOffset(), data.size());
     }
   }
-  // Some generated text must be valid path data, or the test tries nothing.
+  // Some of the texts must be valid, or the test tries too little.
   EXPECT_GT(wellFormed, 100u);
 }
 

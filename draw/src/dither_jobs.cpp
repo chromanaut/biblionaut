@@ -6,7 +6,8 @@ namespace bn::draw {
 
 bool DitherJobs::Batch::Step() noexcept {
   const std::uint64_t start = clock ? clock->NowUs() : 0;
-  // Begin checked the width and the error storage. Every row is that wide.
+  // Row() cannot fail: Ditherer::Begin() checked the width and the errors, and
+  // every row has that width.
   (void)ditherer->Row(left.first(width));
   left = left.subspan(width);
   if (clock) {
@@ -61,7 +62,9 @@ bool DitherJobs::Advance(bool finished, RowSink& sink) noexcept {
   }
   if (run_.Active()) {
     if (run_.Advance(finished || filled_ == limit_)) {
-      // Only fill the next buffer while a worker is making progress.
+      // The producer can fill the other buffer only while the worker runs the
+      // job. If the executor did not accept the job, run_.Advance() ran a step
+      // of it here, and that was this call's work.
       return !run_.Submitted() || Waiting();
     }
     ditheringUs_ += batch_.timeUs;

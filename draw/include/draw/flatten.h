@@ -9,8 +9,7 @@
 
 namespace bn::draw {
 
-// Receives an outline that has been flattened into straight line segments, in
-// pixels.
+// Receives an outline as straight line segments, in pixels.
 class LineSink {
  public:
   // Begins a new subpath of the outline at `to`.
@@ -23,39 +22,31 @@ class LineSink {
   ~LineSink() = default;  // Never destroyed through the interface.
 };
 
-// Flattens an outline in a drawing's own coordinates, including its curves,
-// into straight line segments in pixels.
+// Flattens an outline into straight line segments. It is a PathSink, so an
+// SvgPathReader can pass a path to it. docs/svg.md explains the design.
 //
-// It is a PathSink, so an SvgPathReader can pass a path to it. It transforms
-// each point by `matrix`, and divides each curve into as many line segments as
-// it needs for none of them to lie further from the curve than `tolerance`. A
-// flat curve needs few segments and a tight one many, up to 1,024.
+// The flattener transforms each point by `matrix`, from the drawing's
+// coordinates to pixels. It divides a curve until no segment is further from
+// the curve than `tolerance`, in pixels, or until the curve has
+// kMostLinesPerCurve segments. It passes each segment to the LineSink
+// immediately, and stores none. `sink` must outlast the flattener.
 //
-// It stores none of the outline: it passes each segment to the LineSink as it
-// makes it. The object is 128 bytes on the device, and flattening a curve uses
-// about half a kilobyte of stack.
+// The flattener draws an arc as SVG defines it. If the radii are too short to
+// reach the end point, it lengthens them until they just reach. It draws a line
+// if a radius is zero, or if the arc is within the tolerance of a line, so a
+// radius may have any size.
 //
-// It first converts an arc into curves in the drawing's coordinates, each at
-// most an eighth of a turn and less on an ellipse thousands of pixels across,
-// so that the arc comes out correct whatever `matrix` does to it. It follows
-// what SVG specifies for an arc that cannot be drawn as written: it lengthens
-// radii too short to reach the end point until they are just long enough, and
-// draws an arc with a zero radius as a line. It draws an arc so shallow that it
-// stays within the tolerance of a straight line as that line, which keeps a
-// radius of any size from causing trouble.
-//
-// The cost of each call is bounded, whatever the numbers in it: a line becomes
-// one line segment, a curve at most kMostLinesPerCurve, and an arc at most
-// kMostLinesPerArc.
+// Each call makes a bounded number of segments: one for a line, at most
+// kMostLinesPerCurve for a curve, and at most kMostLinesPerArc for an arc.
+// Flattening a curve uses about half a kilobyte of stack.
 class PathFlattener final : public PathSink {
  public:
   // A quarter of a pixel.
   static constexpr Fixed kDefaultTolerance = 1024;
 
-  // The most line segments that a curve becomes: the flattener halves it at
-  // most ten times. And the most that an arc becomes, which is at most
-  // thirty-two curves: a whole turn, in the smallest pieces that the flattener
-  // ever divides an arc into.
+  // The largest number of segments for a curve, and for an arc. The flattener
+  // halves a curve at most ten times, and divides an arc into at most
+  // thirty-two curves.
   static constexpr std::uint32_t kMostLinesPerCurve = 1024;
   static constexpr std::uint32_t kMostLinesPerArc = 32768;
 
@@ -68,33 +59,34 @@ class PathFlattener final : public PathSink {
   void ArcTo(Fixed radiusX, Fixed radiusY, Angle turn, bool largeArc, bool sweep, Point to) noexcept override;
   void Close() noexcept override;
 
-  // Whether a point came out further away than a position can be, and was
-  // clamped to the limit.
+  // Returns whether a point was beyond the range of a position, so that the
+  // flattener clamped it.
   bool Clamped() const noexcept { return clamped_; }
-  // Line segments passed to the sink so far.
+  // Returns how many segments the flattener has passed to the sink.
   std::uint32_t Lines() const noexcept { return lines_; }
 
-  // The bounding box of every point it has received, before it transforms them
-  // to pixels: the ends of lines, curves and arcs, and a curve's control
-  // points, which contain the curve. HasBounds() is false if it has received
-  // none. The box is the same whatever part of the picture KeepTo() sets.
+  // The box around the points that the flattener has received, in the drawing's
+  // coordinates. It contains the whole outline, and can be larger, because it
+  // includes the control points of curves, and of the curves that replace an
+  // arc. KeepTo() does not change it. HasBounds() returns false before the
+  // first point.
   bool HasBounds() const noexcept { return hasBounds_; }
   Point BoundsFrom() const noexcept { return boundsFrom_; }
   Point BoundsTo() const noexcept { return boundsTo_; }
 
-  // Sets the part of the picture that the caller needs line segments for: the
-  // pixels from `topLeft` to `bottomRight`. The flattener then passes a curve
-  // that lies wholly above that part, below it or to one side of it as one line
-  // segment, from its start to its end, without dividing it. That changes
-  // nothing in what a filled shape covers within the part, because a segment
-  // that lies outside the part counts only through its start and end, and it
-  // saves dividing every curve that is not in the strip being drawn. The
-  // flattener divides an arc wherever the arc lies.
+  // Sets the part of the picture that the caller needs, from `topLeft` to
+  // `bottomRight`, in pixels. If a curve and its control points are wholly
+  // above, below, or to one side of that part, the flattener passes the curve
+  // as a single segment. That saves time when the caller draws a strip. A
+  // filled shape still covers the same area within the part, because only the
+  // two ends of a segment outside the part affect that area. The flattener
+  // always divides an arc into curves, and then applies this to each curve.
   void KeepTo(Point topLeft, Point bottomRight) noexcept;
 
  private:
-  // The remaining halves of a curve, in the order in which they will be
-  // taken off the stack. Quadratics use the first three points.
+  // The pieces of a curve that CurveStep() has not examined yet. The next piece
+  // is the last one in `waiting`. A quadratic curve uses the first three
+  // points.
   struct Curve {
     struct Piece {
       Point p0;
@@ -109,9 +101,10 @@ class PathFlattener final : public PathSink {
   };
 
  public:
-  // One group of commands for a caller that needs to yield between lines.
-  // After passing up to kCommands, call Step until it returns false. A curve
-  // keeps its remaining halves and an arc its remaining cubics between calls.
+  // Holds a group of commands for a caller that must pause between segments.
+  // Pass it at most kCommands commands, and then call Step() until it returns
+  // false. Each call handles one command or one piece of a curve. Between
+  // calls, this object holds the remaining commands and pieces.
   class Steps final : public PathSink {
    public:
     static constexpr std::size_t kCommands = 40;
@@ -137,7 +130,8 @@ class PathFlattener final : public PathSink {
       Angle turn = 0;
     };
     void Push(const Command& command) noexcept;
-    // Room for an arc to expand in front of the commands that follow it.
+    // Step() replaces an arc with its curves, so the array also has room for
+    // the curves of one arc.
     std::array<Command, kCommands + kMostLinesPerArc / kMostLinesPerCurve> commands_;
     std::size_t count_ = 0;
     bool reversed_ = false;
@@ -154,8 +148,8 @@ class PathFlattener final : public PathSink {
   void Bound(Point point) noexcept;
   void Line(Point to) noexcept;
   bool NearlyStraight(Fixed halfX, Fixed halfY, Fixed radiusX, Fixed radiusY) const noexcept;
-  // Whether a curve with these points, which contain the curve, lies wholly to
-  // one side of the part of the picture that KeepTo() set.
+  // Returns whether a curve is wholly to one side of the part that KeepTo()
+  // set. The points are the curve's ends and its control points.
   bool Outside(Point a, Point b, Point c, Point d) const noexcept;
 
   LineSink* sink_;
@@ -164,9 +158,9 @@ class PathFlattener final : public PathSink {
   Fixed tolerance_;
   std::uint64_t flatness_;  // Sixteen times the square of the tolerance.
   bool clamped_ = false;
-  bool kept_ = false;  // KeepTo() has set the part that is needed,
-  Point keptFrom_;     // from here
-  Point keptTo_;       // to here.
+  bool kept_ = false;  // Whether KeepTo() has set a part of the picture.
+  Point keptFrom_;     // The top left corner of that part.
+  Point keptTo_;       // The bottom right corner of that part.
   std::uint32_t lines_ = 0;
   bool hasBounds_ = false;
   Point boundsFrom_;

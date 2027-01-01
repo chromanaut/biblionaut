@@ -62,24 +62,6 @@ layout/include/layout/page_chooser.h
 layout/include/layout/table_columns.h
 
 # Pictures:
-docs/pictures.md
-docs/svg.md
-draw/include/draw/drawing_maker.h
-draw/include/draw/fill.h
-draw/include/draw/gif.h
-draw/include/draw/jpeg.h
-draw/include/draw/letter.h
-draw/include/draw/outline.h
-draw/include/draw/picture_cache.h
-draw/include/draw/picture_maker.h
-draw/include/draw/picture_size.h
-draw/include/draw/png.h
-draw/include/draw/scale.h
-draw/include/draw/spool.h
-draw/include/draw/stroke.h
-draw/include/draw/svg_path.h
-draw/include/draw/svg_render.h
-draw/include/draw/svg_tags.h
 
 # Fonts:
 docs/fonts.md

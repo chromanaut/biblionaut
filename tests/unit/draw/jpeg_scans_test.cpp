@@ -15,13 +15,11 @@
 #include "jpeg_builder.h"
 #include "row_fakes.h"
 
-// These tests pass `JpegReader` progressive pictures in a file that it can
-// read at any place, and so reads by every scan. The test makes each picture
-// twice from the same coefficients, as a progressive file and as a baseline
-// file, and requires the same rows of both, pixel for pixel: `JpegReader`
-// finishes each block from its scans before it turns the block into pixels,
-// so nothing may differ. jpeg_test.cpp compares the rows of baseline files
-// with the pixels that their coefficients produce.
+// These tests read progressive pictures with JpegScans::kAll. They write the
+// same coefficients as a progressive file and as a baseline file, and require
+// equal rows from both. jpeg_test.cpp checks the rows of baseline files.
+//
+// As in draw/jpeg.h, a block's "average" is its DC coefficient.
 
 namespace {
 
@@ -64,7 +62,7 @@ class CountedStore final : public bn::core::ByteStore {
 
   std::size_t Taken() const { return taken_; }
   std::size_t Reads() const { return reads_; }
-  // The store fails every read after this many.
+  // Makes every read after the first `read` reads fail.
   void FailAtRead(std::size_t read) { failAtRead_ = read; }
 
  private:
@@ -86,7 +84,7 @@ struct Reading {
   std::size_t reads = 0;
 };
 
-// How a test reads a file.
+// The options for reading a file.
 struct How {
   JpegReduction reduction = JpegReduction::kNone;
   JpegScans scans = JpegScans::kAll;
@@ -101,9 +99,8 @@ JpegHeader HeaderOf(std::span<const std::uint8_t> file) {
   return peek.Header();
 }
 
-// Reads `file` from a store a step at a time. Checks every step against
-// `JpegReader`'s bound on what it reads, and checks that it returns at most
-// one row.
+// Reads `file` from a store. Expects every step to stay within
+// MostFilePerStep(), and to output at most one row.
 Reading ReadFile(std::span<const std::uint8_t> file, const How& how = {}) {
   const JpegHeader header = HeaderOf(file);
   Bytes rows(static_cast<std::size_t>(JpegReader::RowBytesFor(header, how.reduction, how.scans)), 0xA5);
@@ -142,17 +139,16 @@ Reading ReadFile(std::span<const std::uint8_t> file, const How& how = {}) {
   return reading;
 }
 
-// A random generator that returns the same numbers on every run, so that a
-// failure can be reproduced.
+// Returns a generator with a fixed seed, so that a failure is reproducible.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
-// Draws one number from `random`, in its own statement: the order in which a
-// call's arguments are evaluated is up to the compiler.
+// Draws one number. Call this at most once per statement, because the compiler
+// chooses the order in which it evaluates a call's arguments.
 int Draw(std::mt19937& random, int low, int high) { return std::uniform_int_distribution<int>(low, high)(random); }
 
-// A picture with random coefficients in every block: averages that keep it
-// mostly within the grays, and others of up to `most`, more of them the lower
-// the frequency.
+// Returns a picture with random coefficients in every block. The averages keep
+// most pixels within 0 to 255. The other coefficients are at most `most`, and
+// low frequencies are more common than high ones.
 JpegPicture RandomPicture(std::mt19937& random, std::uint32_t width, std::uint32_t height,
                           std::vector<JpegComponent> components, int most = 12) {
   JpegPicture picture;
@@ -193,7 +189,7 @@ JpegOptions Progressive(std::vector<JpegScan> scans) {
   return options;
 }
 
-// How many of `scans` hold Y: all of them, or only those of averages.
+// Returns how many of `scans` hold Y, or how many hold Y's averages.
 std::uint32_t WithGray(const std::vector<JpegScan>& scans, bool averagesOnly = false) {
   std::uint32_t count = 0;
   for (const JpegScan& scan : scans) {
@@ -203,9 +199,8 @@ std::uint32_t WithGray(const std::vector<JpegScan>& scans, bool averagesOnly = f
   return count;
 }
 
-// Reads the picture as a progressive file written with `options`, at every
-// reduction, and expects the rows of the baseline file with the same
-// coefficients.
+// Writes the picture as a progressive file with `options` and as a baseline
+// file, and expects equal rows from both at every reduction.
 void ExpectTheBaselineRows(const JpegPicture& picture, const JpegOptions& options, const std::string& what) {
   JpegOptions plain;
   plain.restartInterval = options.restartInterval;
@@ -274,7 +269,7 @@ TEST(JpegScans, DecodesEachScanWithTheTablesThatStoodBeforeIt) {
 TEST(JpegScans, ReadsScansInOtherOrdersAndDivisions) {
   std::mt19937 random = Repeatable(14);
   const JpegPicture picture = RandomPicture(random, 53, 38, Colour(2, 2), 200);
-  // Each component's averages in a scan of its own, in three steps.
+  // Each component has separate scans of its averages, in three steps.
   ExpectTheBaselineRows(picture,
                         Progressive({{{0}, 0, 0, 0, 2},
                                      {{1}, 0, 0, 0, 2},
@@ -292,7 +287,7 @@ TEST(JpegScans, ReadsScansInOtherOrdersAndDivisions) {
                                      {{0}, 1, 63, 1, 0},
                                      {{2}, 1, 63, 0, 0}}),
                         "averages apart");
-  // The coefficients divided by frequency alone, the color components first.
+  // No scan refines another, and the color components come first.
   ExpectTheBaselineRows(picture,
                         Progressive({{{1, 2}, 0, 0, 0, 0},
                                      {{1}, 1, 63, 0, 0},
@@ -303,18 +298,19 @@ TEST(JpegScans, ReadsScansInOtherOrdersAndDivisions) {
                                      {{0}, 10, 20, 0, 0},
                                      {{0}, 21, 63, 0, 0}}),
                         "by frequency");
-  // The high frequencies before the low ones, and a scan of one coefficient.
+  // The high frequencies come before the low ones, and one scan has a single
+  // coefficient.
   ExpectTheBaselineRows(
       picture,
       Progressive(
           {{{0, 1, 2}, 0, 0, 0, 0}, {{0}, 33, 63, 0, 1}, {{0}, 2, 32, 0, 1}, {{0}, 1, 1, 0, 0}, {{0}, 2, 63, 1, 0}}),
       "high frequencies first");
-  // A scan that refines the low frequencies alone, in blocks that have
-  // values past them.
+  // One scan refines only the low frequencies, in blocks that also have values
+  // at higher ones.
   ExpectTheBaselineRows(
       picture, Progressive({{{0, 1, 2}, 0, 0, 0, 0}, {{0}, 1, 5, 0, 1}, {{0}, 6, 63, 0, 0}, {{0}, 1, 5, 1, 0}}),
       "a refined band below another");
-  // Averages alone: every other coefficient is 0.
+  // No scan holds other coefficients, so they are all 0.
   JpegPicture flat = picture;
   for (auto& blocks : flat.blocks) {
     for (auto& block : blocks) {
@@ -326,8 +322,8 @@ TEST(JpegScans, ReadsScansInOtherOrdersAndDivisions) {
 
 TEST(JpegScans, ReadsTheLargestCoefficientsAndLongRunsOfBlocks) {
   std::mt19937 random = Repeatable(15);
-  // Coefficients of ten bits, and blocks with nothing but an average for
-  // rows on end, which a scan counts in one run.
+  // The coefficients have up to ten bits. Four of the six rows of blocks have
+  // only averages, which gives long end-of-band runs.
   JpegPicture picture = RandomPicture(random, 256, 48, Gray(), 1023);
   for (std::uint32_t y = 1; y < 5; ++y) {
     for (std::uint32_t x = 0; x < 32; ++x) {
@@ -353,8 +349,8 @@ TEST(JpegScans, ReadsTheLargestCoefficientsAndLongRunsOfBlocks) {
                                      {{0}, 1, 63, 1, 0}}),
                         "a bit at a time");
 
-  // More than 16,383 blocks in one run, the longest kind that a scan codes,
-  // in a scan of first bits and in one that adds a bit.
+  // A run of more than 16,383 blocks needs the longest code for a run. The file
+  // has one in a scan of first bits, and one in a scan that refines.
   JpegPicture wide;
   wide.width = 1040;
   wide.height = 1040;
@@ -373,9 +369,9 @@ TEST(JpegScans, ReadsTheLargestCoefficientsAndLongRunsOfBlocks) {
 }
 
 TEST(JpegScans, BeginsARestartIntervalWithoutTheRunOfBlocksThatTheLastOneLeftUnfinished) {
-  // A damaged file: the run of blocks before a restart marker counts a block
-  // more than the interval has. Like libjpeg, the JPEG reader counts no block
-  // of the next interval in it.
+  // In this damaged file, an end-of-band run is one block longer than the rest
+  // of its restart interval. Like libjpeg, `JpegReader` ends the run at the
+  // restart marker.
   std::mt19937 random = Repeatable(27);
   JpegPicture picture = RandomPicture(random, 64, 40, Gray());
   for (std::uint32_t y = 0; y < 5; ++y) {
@@ -449,7 +445,6 @@ TEST(JpegScans, ChoosesAReductionForAProgressivePictureAsForAnyOtherWhenItReadsE
   EXPECT_EQ(JpegReader::HeightAt(header, JpegReduction::kHalf, JpegScans::kAll), 786U);
   EXPECT_EQ(JpegReader::RowBytesFor(header, JpegReduction::kNone, JpegScans::kAll), 16896U);
   EXPECT_EQ(JpegReader::RowBytesFor(header, JpegReduction::kNone), 264U);
-  // A picture that is not progressive needs no room for scans.
   EXPECT_GT(JpegReader::ScanBytesFor(header), 0U);
   header.progressive = false;
   EXPECT_EQ(JpegReader::ScanBytesFor(header), 0U);
@@ -462,13 +457,12 @@ TEST(JpegScans, LeavesOutTheScansThatItHasNoRoomFor) {
   const Bytes file = JpegFile(picture, Progressive(scans));
   const auto least = static_cast<std::size_t>(JpegReader::ScanBytesFor(HeaderOf(file)));
 
-  // With less than the least, nothing.
   const Reading none = ReadFile(file, {.scanBytes = least - 1});
   EXPECT_EQ(none.status, JpegStatus::kNoRoom);
   EXPECT_EQ(none.rows, 0U);
 
-  // With more, a scan more at a time, until it has them all. What it reads
-  // is the picture as the scans that it decodes leave it.
+  // With more memory, `JpegReader` decodes more scans. The rows must equal the
+  // rows of a file that has only those scans.
   std::uint32_t most = 0;
   for (std::size_t room = least; room < least + 16384; room += 256) {
     const Reading reading = ReadFile(file, {.scanBytes = room});
@@ -479,7 +473,7 @@ TEST(JpegScans, LeavesOutTheScansThatItHasNoRoomFor) {
       continue;
     }
     most = reading.decoded;
-    // The same scans, and no others that hold Y.
+    // Keep the scans that `JpegReader` decoded, and the scans of only color.
     std::vector<JpegScan> kept;
     std::uint32_t gray = 0;
     for (const JpegScan& scan : scans) {
@@ -498,16 +492,15 @@ TEST(JpegScans, LeavesOutTheScansThatItHasNoRoomFor) {
 }
 
 TEST(JpegScans, LeavesOutEveryScanAfterOneThatItHasNoRoomFor) {
-  // The second scan needs room for itself and for its table, and the third,
-  // which adds a bit to the averages and uses no table, only for itself. With
-  // room for the third and not for the second, the JPEG reader decodes
-  // neither: the third adds to a picture that the second has changed.
+  // The third scan refines the averages, and needs less memory than the second
+  // scan, because it has no Huffman table. If the second scan does not fit,
+  // `JpegReader` must leave out the third scan even if the third would fit.
   std::mt19937 random = Repeatable(28);
   const JpegPicture picture = RandomPicture(random, 40, 24, Gray());
   const std::vector<JpegScan> scans = {{{0}, 0, 0, 0, 1}, {{0}, 1, 63, 0, 0}, {{0}, 0, 0, 1, 0}};
   const Bytes file = JpegFile(picture, Progressive(scans));
   const auto least = static_cast<std::size_t>(JpegReader::ScanBytesFor(HeaderOf(file)));
-  std::array<std::uint32_t, 4> rooms{};  // How many rooms decoded each number of scans.
+  std::array<std::uint32_t, 4> rooms{};  // For each number of decoded scans, how many memory sizes gave it.
   for (std::size_t room = least; room < least + 4096; room += 64) {
     const Reading reading = ReadFile(file, {.scanBytes = room});
     ASSERT_EQ(reading.status, JpegStatus::kOk) << room;
@@ -519,8 +512,9 @@ TEST(JpegScans, LeavesOutEveryScanAfterOneThatItHasNoRoomFor) {
     ASSERT_EQ(expected.status, JpegStatus::kOk) << room;
     EXPECT_EQ(reading.pixels, expected.pixels) << room << " bytes, " << reading.decoded << " scans";
   }
-  // Some of the rooms that hold only the first scan would hold the third
-  // with it: more rooms hold one scan than hold two.
+  // The step from one scan to two needs more memory than the step from two to
+  // three. So in some of the sizes that gave one scan, the third scan would
+  // fit.
   EXPECT_GT(rooms[1], rooms[2]);
   EXPECT_GT(rooms[2], 0U);
   EXPECT_GT(rooms[3], 0U);
@@ -541,7 +535,8 @@ TEST(JpegScans, DecodesNoMoreScansThanItsLimit) {
   EXPECT_EQ(reading.leftOut, 22U - JpegReader::kMostScans);
   EXPECT_EQ(reading.passedOver, 2U);
 
-  // The scans of averages and of the first fifteen coefficients.
+  // `JpegReader` decodes only the averages and the first fifteen other
+  // coefficients.
   JpegPicture partly = picture;
   for (auto& block : partly.blocks[0]) {
     for (std::size_t k = 16; k < 64; ++k) {
@@ -555,7 +550,7 @@ TEST(JpegScans, DecodesNoMoreScansThanItsLimit) {
 TEST(JpegScans, RejectsAPictureWithoutAScanOfTheAveragesItDecodes) {
   std::mt19937 random = Repeatable(27);
   const JpegPicture picture = RandomPicture(random, 24, 16, Gray());
-  // The other coefficients alone: the file ends before a scan of averages.
+  // The file has only a scan of other coefficients.
   const Bytes without = JpegFile(picture, Progressive({{{0}, 1, 63, 0, 0}}));
   for (const JpegReduction reduction : kEveryReduction) {
     const Reading reading = ReadFile(without, {.reduction = reduction});
@@ -563,8 +558,8 @@ TEST(JpegScans, RejectsAPictureWithoutAScanOfTheAveragesItDecodes) {
     EXPECT_EQ(reading.rows, 0U);
   }
   EXPECT_EQ(ReadFile(without, {.scans = JpegScans::kFirst}).status, JpegStatus::kTruncated);
-  // The same of a file with more scans than `JpegReader` decodes, none of
-  // them of averages: it left out no scan that would have given the rows.
+  // This file has more than kMostScans scans, and none of averages. The status
+  // must not be kNoRoom, because more memory would not help.
   std::vector<JpegScan> many;
   for (std::uint8_t k = 1; k <= 20; ++k) {
     many.push_back({{0}, k, k, 0, 0});
@@ -573,12 +568,12 @@ TEST(JpegScans, RejectsAPictureWithoutAScanOfTheAveragesItDecodes) {
   EXPECT_EQ(none.status, JpegStatus::kTruncated);
   EXPECT_EQ(none.leftOut, 20U - JpegReader::kMostScans);
 
-  // The scan of averages after the others: with room for both, the picture.
+  // The scan of averages can come last, if both scans fit.
   const Bytes last = JpegFile(picture, Progressive({{{0}, 1, 63, 0, 0}, {{0}, 0, 0, 0, 0}}));
   const Reading whole = ReadFile(last);
   EXPECT_EQ(whole.status, JpegStatus::kOk);
   EXPECT_EQ(whole.pixels, ReadFile(JpegFile(picture)).pixels);
-  // With room for one scan, `JpegReader` leaves the scan of averages out.
+  // With memory for one scan, `JpegReader` leaves out the scan of averages.
   const auto least = static_cast<std::size_t>(JpegReader::ScanBytesFor(HeaderOf(last)));
   const Reading reading = ReadFile(last, {.scanBytes = least});
   EXPECT_EQ(reading.status, JpegStatus::kNoRoom);
@@ -605,8 +600,9 @@ TEST(JpegScans, StopsAtTheFirstRowsThatAScanHasNoDataFor) {
   const Bytes whole = JpegFile(picture, options);
   const Reading expected = ReadFile(whole);
   ASSERT_EQ(expected.status, JpegStatus::kOk);
-  // The last scan holds a bit of each coefficient. Cut in half, it has data
-  // for the first rows of blocks and none for the last.
+  // The last scan refines every coefficient. The file ends in the middle of it,
+  // so the scan has data for the first rows of blocks but not for the last
+  // ones.
   options.scans.pop_back();
   const std::size_t before = JpegFile(picture, options).size();
   ASSERT_LT(before + 40, whole.size());
@@ -628,7 +624,7 @@ TEST(JpegScans, RejectsAScanWhoseRestartMarkerIsNotTheOneDue) {
   options.restartInterval = 4;
   Bytes file = JpegFile(picture, options);
   ASSERT_EQ(ReadFile(file).status, JpegStatus::kOk);
-  // The second restart marker of the last scan.
+  // Find the second restart marker of the last scan.
   std::size_t found = 0;
   for (std::size_t i = file.size() - 2; i > 0 && found == 0; --i) {
     if (file[i] == 0xFF && file[i + 1] == 0xD1) {
@@ -646,7 +642,8 @@ TEST(JpegScans, RejectsAScanThatUsesATableTheFileHasNotDefined) {
   std::mt19937 random = Repeatable(23);
   const JpegPicture picture = RandomPicture(random, 16, 16, Gray());
   Bytes file = JpegFile(picture, Progressive(JpegUsualScans(picture)));
-  // The second scan's header names table 0 for its coefficients: name table 3.
+  // Change the Huffman table in the second scan's header from 0 to 3, which the
+  // file does not define.
   std::size_t scans = 0;
   for (std::size_t i = 0; i + 6 < file.size(); ++i) {
     if (file[i] == 0xFF && file[i + 1] == 0xDA && ++scans == 2) {
@@ -673,8 +670,7 @@ TEST(JpegScans, ReportsAFileThatFailsWhereverItFails) {
   }
 }
 
-// A store that records where each read begins, how long it is, and the
-// memory it reads into.
+// A store that records the offset, the size, and the destination of each read.
 class RecordingStore final : public bn::core::ByteStore {
  public:
   struct Read {
@@ -692,9 +688,9 @@ class RecordingStore final : public bn::core::ByteStore {
     return static_cast<std::ptrdiff_t>(count);
   }
 
-  // The reads of the scans: those from the first that begins before the
-  // end of the read before it. Until then the JPEG reader reads the file
-  // from its start to its end.
+  // Returns the reads that `JpegReader` makes to decode the scans. They begin
+  // with the first read that goes back in the file after a read reached the
+  // end.
   std::span<const Read> OfScans() const {
     for (std::size_t i = 1; i < reads.size(); ++i) {
       if (reads[i].offset < reads[i - 1].offset + reads[i - 1].size &&
@@ -712,8 +708,7 @@ class RecordingStore final : public bn::core::ByteStore {
   std::span<const std::uint8_t> bytes_;
 };
 
-// What a file's reads look like when the JPEG reader has read it with rows
-// in `rows` and scans in `scans`.
+// The result of reading a file from a RecordingStore.
 struct Recorded {
   JpegStatus status = JpegStatus::kOk;
   std::uint32_t decoded = 0;
@@ -758,10 +753,9 @@ TEST(JpegScans, ReadsAFileInWholeSectorsSeveralAtATime) {
   ASSERT_EQ(recorded.status, JpegStatus::kOk);
   ASSERT_EQ(recorded.decoded, WithGray(scans));
 
-  // Every read ends where a sector of the file ends, so on a card every read
-  // of a place but the first is of whole sectors. The JPEG reader begins
-  // partway through a sector once where it goes on through the rows' room,
-  // and once for each scan.
+  // Every read must end at a sector boundary. Only the first read at a new
+  // position can begin inside a sector: once when `JpegReader` begins to read
+  // through the memory for rows, and once for each scan.
   const auto check = [](std::span<const RecordingStore::Read> reads, std::size_t partWay) {
     std::size_t begunPartWay = 0;
     for (const RecordingStore::Read& read : reads) {
@@ -773,11 +767,10 @@ TEST(JpegScans, ReadsAFileInWholeSectorsSeveralAtATime) {
   };
   check(recorded.beforeScans, 1);
   check(recorded.ofScans, recorded.decoded);
-  // With room, it reads the most that it reads at a time, both ways.
   EXPECT_EQ(LongestOf(recorded.beforeScans), JpegReader::kFileBytes);
   EXPECT_EQ(LongestOf(recorded.ofScans), JpegReader::kFileBytes);
-  // So it reads the file twice over in few reads: the file once to find the
-  // scans, and then the scans that hold Y.
+  // `JpegReader` reads the file once to find the scans, and then reads the
+  // scans that hold Y again.
   EXPECT_LT(recorded.beforeScans.size() + recorded.ofScans.size(), (2 * file.size() / JpegReader::kFileBytes) + 16);
 }
 
@@ -794,9 +787,8 @@ TEST(JpegScans, SharesTheRoomThatIsLeftAmongItsScansAsBuffers) {
   ASSERT_EQ(whole.status, JpegStatus::kOk);
   ASSERT_EQ(whole.decoded, all);
 
-  // From the least room up, a sector more at a time. Once the JPEG reader
-  // decodes every scan, each sector more for each scan is a sector more that
-  // a scan reads at a time, up to the most.
+  // Increase the memory by one sector at a time. Once every scan fits, the
+  // buffers must grow by one sector for each sector per scan, up to kFileBytes.
   const auto least = static_cast<std::size_t>(JpegReader::ScanBytesFor(header));
   std::size_t longestBefore = 0;
   std::size_t roomOfTheFirst = 0;
@@ -815,11 +807,12 @@ TEST(JpegScans, SharesTheRoomThatIsLeftAmongItsScansAsBuffers) {
     EXPECT_EQ(recorded.pixels, whole.pixels) << room;
     if (roomOfTheFirst == 0) {
       roomOfTheFirst = room;
-      // With no room to spare, a sector for each scan.
+      // This is the first size at which every scan fits, so each buffer has one
+      // sector.
       EXPECT_EQ(longest, JpegReader::kInputBytes) << room;
     }
     EXPECT_GE(longest, longestBefore) << room;
-    // What the room has gained since then, shared among the scans.
+    // The scans share the memory beyond that size equally.
     const std::size_t gained = (room - roomOfTheFirst) / (all * JpegReader::kInputBytes) * JpegReader::kInputBytes;
     EXPECT_GE(longest, std::min(JpegReader::kFileBytes, JpegReader::kInputBytes + gained)) << room;
     longestBefore = longest;
@@ -829,8 +822,8 @@ TEST(JpegScans, SharesTheRoomThatIsLeftAmongItsScansAsBuffers) {
 }
 
 TEST(JpegScans, FindsTheScansThroughTheRoomForRowsWhereItIsLargeEnough) {
-  // A narrow picture's rows need less than two sectors, a wide one's more
-  // than the most that the JPEG reader reads at a time.
+  // The narrow picture's rows need less than two sectors, and the wide
+  // picture's rows need more than kFileBytes.
   std::mt19937 random = Repeatable(33);
   const JpegPicture narrow = RandomPicture(random, 24, 4800, Gray());
   const JpegPicture wide = RandomPicture(random, 640, 160, Gray());
@@ -841,9 +834,9 @@ TEST(JpegScans, FindsTheScansThroughTheRoomForRowsWhereItIsLargeEnough) {
         static_cast<std::size_t>(JpegReader::RowBytesFor(HeaderOf(file), JpegReduction::kNone, JpegScans::kAll));
     const Reading expected = ReadFile(file);
     ASSERT_EQ(expected.status, JpegStatus::kOk);
-    // With the least room for rows and with more, at every place that the
-    // room can begin: the JPEG reader reads whole sectors into memory that
-    // begins at a multiple of four, which a card's driver does not copy.
+    // Try every alignment of the memory for rows. `JpegReader` must read into
+    // an address that is a multiple of four, so that the card's driver does not
+    // need a copy.
     for (const std::size_t room : {least, least + 700, least + 1500, least + 9000}) {
       for (std::size_t begin = 0; begin < 4; ++begin) {
         Bytes rowMemory(room + begin, 0xA5);
@@ -852,14 +845,14 @@ TEST(JpegScans, FindsTheScansThroughTheRoomForRowsWhereItIsLargeEnough) {
         const Recorded recorded = ReadRecorded(file, rows, std::span<std::uint8_t>(scanMemory).subspan(begin));
         ASSERT_EQ(recorded.status, JpegStatus::kOk) << room << " at " << begin;
         EXPECT_EQ(recorded.pixels, expected.pixels) << room << " at " << begin;
-        // As many sectors as the room holds from such a place, up to the most.
+        // Count the whole sectors after the first aligned address.
         const std::size_t before = (4 - (reinterpret_cast<std::uintptr_t>(rows.data()) % 4)) % 4;
         const std::size_t sectors = (room - before) / JpegReader::kInputBytes;
         const std::size_t longest =
             sectors < 2 ? JpegReader::kInputBytes : std::min(JpegReader::kFileBytes, sectors * JpegReader::kInputBytes);
         EXPECT_EQ(LongestOf(recorded.beforeScans), longest) << room << " at " << begin;
-        // It reads through the rows' room from the frame header on. Room for
-        // one sector is no more than its own buffer, which it then keeps to.
+        // `JpegReader` uses this memory after the frame header, unless it holds
+        // less than two sectors.
         const auto from = reinterpret_cast<std::uintptr_t>(rows.data());
         std::size_t throughRows = 0;
         for (const RecordingStore::Read& read : recorded.beforeScans) {

@@ -10,165 +10,28 @@
 #include "core/byte_store.h"
 #include "draw/row_sink.h"
 
-// Reads a JPEG picture, as ITU-T T.81 defines it.
-//
-// The JPEG reader reads a picture from a ByteSource a piece at a time and never
-// holds the whole picture in memory. It reads the header first, which holds the
-// picture's size and kind, and then, if the caller wants them, the rows, top
-// first, passing each row to a RowSink. It keeps one MCU row of the picture:
-// the 8 to 32 rows of pixels that it decodes together at full size, and fewer
-// when it decodes the picture smaller. It can also read the picture from a
-// ByteStore, a file whose bytes it reads at any place, which it needs to read
-// every scan of a progressive picture (below).
-//
-// Supported pictures:
-//
-//   - Baseline and extended pictures, with Huffman coding and 8 bits per
-//     sample: grayscale (one component) and YCbCr color (three), with any
-//     sampling the standard allows, in one scan or in several.
-//   - Progressive pictures: from a ByteStore, by every scan that holds Y; from
-//     a ByteSource, by their first scan alone (below).
-//   - Restart markers.
-//
-// The output is 8-bit gray, one byte per pixel, from black (0) to white (255).
-// A JPEG's gray is its first component, Y, which is 0.299 of red, 0.587 of
-// green and 0.114 of blue (draw/gray.h), so the JPEG reader turns only Y back
-// from frequencies into pixels. It decodes the two color components only as far
-// as it must to find where Y's next block begins.
-//
-// Downscaling while decoding. The JPEG reader can decode a picture at a half, a
-// quarter or an eighth of its size in each dimension (JpegReduction), which
-// saves work and memory: each 8-by-8 block yields 4 by 4 pixels, 2 by 2 or one.
-// Each output pixel is the average of the full-size pixels it covers in the
-// block, which the JPEG reader computes from the block's frequencies in one
-// transform, without reconstructing the full block. At an eighth, that is the
-// block's average alone, and the JPEG reader does not even store the block's
-// other frequencies. Each side of the decoded picture is the picture's side
-// divided by the reduction, rounded up.
-//
-// Progressive pictures. A progressive picture is coded in scans over the whole
-// picture, each of which adds to every block, and no pixel is final until the
-// last scan. Keeping every block's coefficients between scans would need about
-// two bytes per pixel. The JPEG reader keeps one block's instead, in one of
-// two ways (JpegScans).
-//
-// Every scan, from a ByteStore. A scan changes a block from that block's
-// earlier coefficients and from what the scan itself carries from block to
-// block, and from nothing else. And every scan of Y visits Y's blocks in the
-// same order, except a scan of averages that also holds the color components,
-// which visits them an MCU at a time. So the JPEG reader first reads the file
-// from its start to its end, and records where each scan that holds Y begins
-// and the Huffman tables it uses (it never reads a scan that holds only
-// color). Then it reads those scans in step, each from its own place in the
-// file, through a buffer of its own. For each MCU row it reads the averages from the scans that hold them
-// into a row of averages. Then, for each block, it reads the block's other
-// coefficients from every other scan in the file's order, and turns the
-// finished block into pixels. The rows are those of a baseline picture with
-// the same coefficients, at any reduction. At an eighth, the JPEG reader reads
-// only the scans of averages.
-//
-// What the JPEG reader records for a scan is in the caller's memory: 92 bytes
-// on the device, 912 for each Huffman table that the scan uses and no earlier
-// recorded scan uses unchanged, and the buffer that it reads the scan's part
-// of the file into. Once it has recorded the last scan, the scans share the
-// room that is left as their buffers: each a whole number of a card's
-// sectors, at least one and at most kFileBytes, because a card yields
-// several sectors faster in one read than in a read each. It reads the file
-// in the same way while it looks for the scans, through the room for rows,
-// which holds no row until then, where that room holds two sectors or more.
-// It records at most kMostScans scans.
-// It leaves out a scan that it has no room to record with a buffer of one
-// sector, and every scan after it: the rows are then those of the picture as the scans before it leave it,
-// which is the whole picture, less exact (ScansLeftOut()). It reads the
-// quantization table that Y has at the first scan it records.
-//
-// A file that ends before its end-of-image marker, between segments or inside
-// a scan's coded data, is read as far as its scans go: the reading ends with
-// kTruncated at the first MCU row for which a recorded scan has no data. A
-// picture has rows only if one of its recorded scans holds the first bits of
-// Y's averages. Without one, the reading ends before any row: with kTruncated
-// if the file has no such scan, as when the JPEG reader reads the picture by
-// its first scan, and with kNoRoom if the JPEG reader left that scan out.
-//
-// The first scan alone, from a ByteSource, which yields its bytes only once.
-// The first scan that holds Y's averages provides each block's average, which
-// is the picture at an eighth of its size, and the JPEG reader decodes that
-// scan one MCU row at a time, like any other. So it decodes the picture at an
-// eighth, whatever reduction the caller requests, and does not read the rest
-// of its scans. It treats as zero the low bits of an average that a later scan
-// would refine.
-//
-// Not supported: arithmetic coding, lossless and hierarchical JPEG, samples of
-// 12 or 16 bits, four components (CMYK), color coded as RGB (an Adobe marker
-// before the frame header that states so, or components named R, G and B), a
-// picture whose Y is sampled at a lower rate than another component, and a
-// picture whose height is given only after its first scan (`DNL`). For each of
-// these, the JPEG reader reads the header and rejects the picture with
-// kUnsupported. The JPEG reader ignores the orientation in an Exif block.
-//
-// The file is not trusted. Whatever bytes the file holds, reading ends in a
-// status. Between marker segments, the JPEG reader skips bytes that are not a
-// marker until it finds one (JunkBytes() counts them), as other decoders do.
-// Inside a scan's coded data, a code that no table defines, a coefficient past
-// the end of a block, or a restart marker other than the expected one ends the
-// reading with kBadData. Coded data that runs into the end of the file, or into
-// the end-of-image marker, ends the reading with kTruncated. By then the JPEG
-// reader has passed on the pixel rows of every MCU row that it completed before
-// the error, but not those of the MCU row that holds the error.
-//
-// Memory. The caller supplies room for one MCU row (RowBytesFor()) when it
-// constructs the JPEG reader, and, to read every scan of a progressive
-// picture, room for its scans (ScanBytesFor() is the least). Reading only the
-// header needs no room, so the room may then be empty. The object itself holds
-// the tables (eight of Huffman codes and four of quantization), one block's
-// values and a buffer for its input.
-//
-// Work per call. Each call of Step() does one of the following things and
-// returns. It reads JPEG's first marker. Or it skips up to kSegmentBytes of
-// what lies between segments while it looks for a marker. Or it reads one
-// table, a frame or scan header, or up to kSegmentBytes of a segment that it
-// skips. Or it skips up to kSegmentBytes of a scan that it does not decode. Or
-// it decodes up to kMcusPerStep of a scan's MCUs (each of at most 10 blocks)
-// and turns the Y blocks among them into pixels. Or, of a progressive picture
-// that it reads by every scan, it decodes up to kScanBlocksPerStep blocks of
-// its scans: of one scan of averages, or of the other scans for as many of
-// Y's blocks as that allows, which it finishes and turns into pixels. Or it
-// passes one row to the sink. So, whatever the file, one call consumes at
-// most MostInputPerStep()
-// bytes from its source: MCUs whose blocks have, for each of their 64
-// coefficients, the longest code and the most extra bits possible, with every
-// byte 0xFF and so followed by a 0, with kMostFillBytes fill bytes between
-// the two, and a restart marker after each MCU; plus what the JPEG reader
-// reads ahead into its buffer, kInputBytes. Pictures as encoders write them
-// consume a few hundred bytes per call. From a ByteStore, one call reads at
-// most MostFilePerStep() bytes.
-//
-// Used by one task.
-
 namespace bn::draw {
 
-// The status of reading a picture.
+// The status of reading a JPEG.
 enum class JpegStatus : std::uint8_t {
   kOk = 0,        // No error so far, or the reading finished.
   kNotJpeg,       // The file does not begin with JPEG's start-of-image marker.
-  kBadMarker,     // A marker segment is shorter than any segment can be, or than its contents need; or a second
-                  // start-of-image marker.
-  kBadHeader,     // The frame header is not one that JPEG allows, or a second frame header follows, or a scan or
-                  // the end comes before it.
-  kBadTable,      // A Huffman or quantization table is not one that JPEG allows.
-  kBadScan,       // A scan's header is not one that JPEG allows, or names a component or table that does not exist.
-  kUnsupported,   // A kind of JPEG that this reader does not decode (above). The JPEG reader read the header
-                  // and outputs no rows.
-  kBadData,       // A scan's coded data is not what its tables allow.
-  kTruncated,     // The file ended before its last row. The JPEG reader passed on the rows before that point.
-  kNoRoom,        // The room for rows that the caller supplied is too small for this picture.
-  kSourceFailed,  // The source reported an error.
+  kBadMarker,     // A segment has an invalid length, or the file has a second start-of-image marker.
+  kBadHeader,     // The frame header is invalid, comes twice, or is missing before the first scan or the end.
+  kBadTable,      // A Huffman or quantization table is invalid.
+  kBadScan,       // A scan's header is invalid, or names a component or a table that the file does not define.
+  kUnsupported,   // JpegReader read the header, but does not decode this kind of JPEG (docs/pictures.md).
+  kBadData,       // A scan's coded data is invalid.
+  kTruncated,     // The file, or the picture's data, ended before the last row.
+  kNoRoom,        // The caller's memory for rows or for scans is too small for this picture.
+  kSourceFailed,  // The source or the file reported an error.
 };
 
-// The name of a status, for diagnostics: "ok", "not jpeg", ...
+// Returns the name of a status, for diagnostics: "ok", "not jpeg", ...
 const char* JpegStatusName(JpegStatus status) noexcept;
 
-// How many times smaller in each dimension the JPEG reader decodes a picture.
+// The divisor for the width and the height of a picture that JpegReader decodes
+// smaller.
 enum class JpegReduction : std::uint8_t {
   kNone = 1,
   kHalf = 2,
@@ -176,162 +39,163 @@ enum class JpegReduction : std::uint8_t {
   kEighth = 8,
 };
 
-// Which scans of a progressive picture the JPEG reader decodes (above). It
-// decodes every other picture in the same way with either.
+// Which scans of a progressive picture JpegReader decodes. The choice has no
+// effect on other pictures.
 enum class JpegScans : std::uint8_t {
-  kFirst,  // The first scan of Y's averages alone: the picture at an eighth.
-  kAll,    // Every scan that holds Y: the picture at any reduction. Only from a ByteStore.
+  kFirst,  // Only the first scan with Y's DC coefficients, which gives the picture at an eighth of its size.
+  kAll,    // Every scan that holds Y, at any reduction. Needs a ByteStore.
 };
 
 // The fields of a picture's header.
 struct JpegHeader {
   std::uint32_t width = 0;  // In pixels: from 1 to 65535.
   std::uint32_t height = 0;
-  std::uint8_t components = 0;  // 1 (gray) or 3 (YCbCr) if JpegReader decodes it; otherwise the frame's count.
+  std::uint8_t components = 0;  // JpegReader decodes only 1 (gray) and 3 (YCbCr).
   bool progressive = false;
-  // The sampling factors of Y and of the color components, as the frame
-  // header states them: from 1 to 4 in each dimension. The color components'
-  // factors are 0 for a gray picture.
+  // The sampling factors of Y and of the second component, from 1 to 4. Those
+  // of the second component are 0 for a gray picture.
   std::uint8_t grayAcross = 0;
   std::uint8_t grayDown = 0;
   std::uint8_t colourAcross = 0;
   std::uint8_t colourDown = 0;
 };
 
-// The name of a kind of picture: "gray", or for a color picture its sampling
-// ("4:4:4", "4:2:2", "4:2:0", "4:4:0", "4:1:1", or "ycbcr" for any other),
-// preceded by "progressive" for a progressive picture.
+// Returns the name of a kind of picture. For one component, this is "gray". For
+// three, it is the sampling: "4:4:4", "4:2:2", "4:2:0", "4:4:0", "4:1:1", or
+// "ycbcr" for any other. Both begin with "progressive" for a progressive
+// picture. For four components, the name is "cmyk", and otherwise "other".
 const char* JpegKindName(const JpegHeader& header) noexcept;
 
-// Reads one JPEG picture after another. The rows it passes to a RowSink stay
-// unchanged until the next call of Step().
+// Decodes the Y component of JPEG pictures (ITU-T T.81), one picture after
+// another, into rows of 8-bit gray. docs/pictures.md (JPEG) lists the kinds
+// that it supports, and explains how it works.
+//
+// Call Begin(), and then Step() until it returns false. Without a sink,
+// JpegReader stops after the header. With a sink, it outputs the rows from
+// the top, at most one per step. A row stays unchanged until the next call to
+// Step(). If the reading fails, the sink has the rows of every MCU row before
+// the error.
+//
+// From a ByteSource, JpegReader decodes a progressive picture only at an eighth
+// of its size. From a ByteStore, it can use any reduction (JpegScans).
+//
+// The caller supplies the memory for rows and scans. The object itself is more
+// than 9 KB, so keep it off the stack.
+//
+// In this class, the "average" of a block is its DC coefficient, and the
+// "other" coefficients are the AC coefficients. An MCU is a group of blocks
+// that a scan stores together, and an "MCU row" is a row of MCUs across the
+// picture.
+//
+// Used by one task.
 class JpegReader final {
  public:
-  // The most bytes of a segment, or of what the JPEG reader skips, that one
-  // Step() reads.
+  // The most bytes of a segment, or of skipped data, that one Step() reads.
   static constexpr std::size_t kSegmentBytes = 1024;
   // The most MCUs that one Step() decodes.
   static constexpr std::size_t kMcusPerStep = 8;
-  // The most blocks in an MCU, as the standard defines it.
+  // The most blocks in an MCU, which the standard sets.
   static constexpr std::size_t kMostBlocksPerMcu = 10;
-  // How many bytes the JPEG reader reads from the source at a time: a card's
-  // sector.
+  // The size of a read from the source, which is a sector of a card.
   static constexpr std::size_t kInputBytes = 512;
-  // The most bytes that the JPEG reader reads at a time from one place in a
-  // file whose every scan it reads, where it has the room: whole sectors,
-  // which a card yields faster in one read than in several.
+  // The largest read from a ByteStore for JpegScans::kAll. A card returns
+  // several sectors faster in one read than in several.
   static constexpr std::size_t kFileBytes = 4096;
-  // The most fill bytes (0xFF) before a marker in a scan's coded data, or
-  // between a data byte 0xFF and the 0 that follows it.
+  // The most fill bytes (0xFF) that JpegReader accepts in a scan's coded data,
+  // before a marker or between a data byte 0xFF and the 0 after it.
   static constexpr std::size_t kMostFillBytes = 16;
-  // The most scans of a progressive picture that the JPEG reader records and
-  // decodes in step.
+  // The most scans of a progressive picture that JpegReader decodes.
   static constexpr std::size_t kMostScans = 16;
-  // The most blocks that Step() decodes from the scans of a progressive
-  // picture read by every scan, a block of each scan counting once: as many
-  // as it decodes of any other picture.
+  // The most blocks that one Step() decodes for JpegScans::kAll. A block counts
+  // once for each scan that JpegReader reads it from.
   static constexpr std::size_t kScanBlocksPerStep = kMcusPerStep * kMostBlocksPerMcu;
 
-  // The best reduction at which to decode a picture that is shown at a size:
-  // the largest reduction that still leaves the decoded picture at least that
-  // large in both dimensions. An eighth for a progressive picture read by its
-  // first scan, whatever the size.
+  // Returns the largest reduction at which the decoded picture is at least
+  // `shownWidth` by `shownHeight`, or kNone if there is none. Returns kEighth
+  // for a progressive picture with JpegScans::kFirst.
   static JpegReduction ReductionFor(const JpegHeader& header, std::uint32_t shownWidth, std::uint32_t shownHeight,
                                     JpegScans scans = JpegScans::kFirst) noexcept;
-  // The same, for a caller with `roomBytes` bytes for the picture's rows
-  // (RowBytesFor()): where the rows do not fit at that reduction, the next one
-  // at which they do. The decoded picture can then be smaller than the size it
-  // is shown at, and the caller enlarges it. An eighth where the rows fit at no
-  // reduction.
+  // Returns ReductionFor() if the picture's rows (RowBytesFor()) fit in
+  // `roomBytes` at that reduction. Otherwise returns the next larger reduction
+  // at which they fit, and the decoded picture is then smaller than shown.
+  // Returns kEighth if the rows do not fit at any reduction.
   static JpegReduction ReductionThatFits(const JpegHeader& header, std::uint32_t shownWidth, std::uint32_t shownHeight,
                                          std::size_t roomBytes, JpegScans scans = JpegScans::kFirst) noexcept;
-  // The reduction that the JPEG reader applies to a picture when the caller
-  // requests `asked`: an eighth if the picture is progressive and read by its
-  // first scan.
+  // Returns the reduction that JpegReader uses if the caller requests `asked`:
+  // kEighth for a progressive picture with JpegScans::kFirst, and otherwise
+  // `asked`.
   static JpegReduction ReductionTaken(const JpegHeader& header, JpegReduction asked,
                                       JpegScans scans = JpegScans::kFirst) noexcept;
-  // The picture's sides when decoded at a reduction (ReductionTaken()): each
-  // side divided by the reduction, rounded up.
+  // Return the size of the decoded picture: each side divided by
+  // ReductionTaken(), rounded up.
   static std::uint32_t WidthAt(const JpegHeader& header, JpegReduction asked,
                                JpegScans scans = JpegScans::kFirst) noexcept;
   static std::uint32_t HeightAt(const JpegHeader& header, JpegReduction asked,
                                 JpegScans scans = JpegScans::kFirst) noexcept;
 
-  // How much room the rows of a picture need at a reduction: one MCU row, as
-  // wide as the picture's MCUs reach across, at the decoded size. 0 for the
-  // header of a picture that this reader does not decode.
+  // Returns how many bytes the rows of a picture need: one MCU row at the
+  // decoded size. Returns 0 if JpegReader does not support the number of
+  // components or their sampling.
   static std::uint64_t RowBytesFor(const JpegHeader& header, JpegReduction asked,
                                    JpegScans scans = JpegScans::kFirst) noexcept;
-  // The least room for scans with which the JPEG reader reads a progressive
-  // picture by every scan: a row of Y's averages, and one scan of averages
-  // with a Huffman table for each component. With less, the reading ends
-  // with kNoRoom once the header is read. 0 for a picture that is not
-  // progressive, which needs none, and for the header of a picture that
-  // this reader does not decode.
+  // Returns the fewest bytes of memory for scans that JpegScans::kAll needs,
+  // which are enough for one scan of averages. With less, the reading ends with
+  // kNoRoom after the header. Returns 0 for a picture that is not progressive,
+  // and if RowBytesFor() returns 0.
   static std::uint64_t ScanBytesFor(const JpegHeader& header) noexcept;
 
-  // The most bytes that one Step() consumes from its source, whatever the
-  // file.
+  // Returns the most bytes that one Step() consumes from a ByteSource.
   static constexpr std::size_t MostInputPerStep() noexcept {
-    // A block: the longest code and most extra bits for its average (16 and
-    // 11) and for each of its 63 other coefficients (16 and 10). Every byte
-    // can be a 0xFF, which the file follows with fill bytes and a 0.
+    // The longest code and the most extra bits for a block's average (16 and
+    // 11) and for each of its 63 other coefficients (16 and 10). Every byte can
+    // be 0xFF, with fill bytes and a 0 after it.
     constexpr std::size_t kBlockBits = (16 + 11) + (63 * (16 + 10));
     constexpr std::size_t kBlockBytes = (kMostFillBytes + 2) * ((kBlockBits + 7) / 8);
     // An MCU, and the restart marker after it with its fill bytes.
     constexpr std::size_t kMcu = (kMostBlocksPerMcu * kBlockBytes) + kMostFillBytes + 2;
     constexpr std::size_t kRows = kMcusPerStep * kMcu;
-    // A call that reads a segment: a marker and up to kSegmentBytes.
+    // A step that reads a segment: a marker, its length, and up to
+    // kSegmentBytes.
     constexpr std::size_t kSegment = kSegmentBytes + 4;
     return (kRows > kSegment ? kRows : kSegment) + kInputBytes;
   }
-  // The most bytes that one Step() reads from a file, whatever the file.
+  // Returns the most bytes that one Step() reads from a ByteStore.
   static constexpr std::size_t MostFilePerStep() noexcept {
-    // A block of one scan needs no more than a block of a baseline scan: at
-    // most a code and its extra bits for each coefficient, and in a scan that
-    // refines, a bit for each coefficient that has a value.
+    // A block needs no more bits in a progressive scan than in a baseline scan:
+    // at most a code and its extra bits for each coefficient, or one bit for a
+    // coefficient that the scan refines.
     constexpr std::size_t kBlockBits = (16 + 11) + (63 * (16 + 10));
     constexpr std::size_t kBlockBytes = (kMostFillBytes + 2) * ((kBlockBits + 7) / 8);
-    // Each block can follow a restart marker with its fill bytes. Each scan
-    // reads up to kFileBytes at a time, so its last read can go that far
-    // past what the step decodes.
+    // A restart marker with its fill bytes can come before each block, and each
+    // scan can read up to kFileBytes past the data that the step decodes.
     constexpr std::size_t kBlocks =
         (kScanBlocksPerStep * (kBlockBytes + kMostFillBytes + 2)) + (kMostScans * kFileBytes);
     return kBlocks > MostInputPerStep() ? kBlocks : MostInputPerStep();
   }
 
-  // `rows` is where the JPEG reader keeps an MCU row. The caller supplies it,
-  // and it must last as long as the JPEG reader is in use. It may be empty, or
-  // too small, if the JPEG reader will read only headers: if the caller
-  // requests a picture's rows and they do not fit, the JPEG reader rejects the
-  // picture with kNoRoom once it has read the header. `scans` is where it
-  // keeps what it records of a progressive picture's scans, on the same terms;
-  // it may be empty if the JPEG reader will read no progressive picture by
-  // every scan.
+  // `rows` is the memory for an MCU row (RowBytesFor()), and `scans` is the
+  // memory for the scans of JpegScans::kAll (ScanBytesFor()). Both must outlast
+  // this object. `rows` may be empty if the caller reads only headers, and
+  // `scans` if it never uses kAll. If a picture needs more, the reading ends
+  // with kNoRoom after the header.
   explicit JpegReader(std::span<std::uint8_t> rows, std::span<std::uint8_t> scans = {}) noexcept;
 
   JpegReader(const JpegReader&) = delete;
   JpegReader& operator=(const JpegReader&) = delete;
   ~JpegReader() = default;
 
-  // Prepares to read a picture from `source` at a reduction (an eighth for a
-  // progressive picture). `source` must last until the reading finishes.
-  // With a sink, Step() continues through the picture's rows and passes each
-  // row to the sink. Without one, Step() stops once it has read and checked
-  // the header, and Header() then returns the header's fields. Begin() reads
-  // nothing.
+  // Prepares to read a picture, without reading anything. `sink` may be null,
+  // to read only the header. `source` and `sink` must last until Step() returns
+  // false. JpegReader ignores `reduction` for a progressive picture, and
+  // decodes it at an eighth of its size.
   void Begin(core::ByteSource& source, RowSink* sink, JpegReduction reduction = JpegReduction::kNone) noexcept;
-  // The same, from a file, which the JPEG reader reads from its start, and of
-  // a progressive picture, with `scans` as kAll, every scan that holds Y
-  // again, each from its own place. `file` must last until the reading
-  // finishes.
+  // Does the same for a file that JpegReader can read at any offset.
+  // JpegScans::kAll needs such a file.
   void Begin(core::ByteStore& file, RowSink* sink, JpegReduction reduction = JpegReduction::kNone,
              JpegScans scans = JpegScans::kAll) noexcept;
 
-  // Does the next piece of the reading, a bounded amount (see above). Returns
-  // true if there is more to do, and false once the JPEG reader has read the
-  // header (without a sink), has passed on every row, or has failed: Status()
-  // reports which.
+  // Does the next small part of the work. Returns true if there is more to do.
+  // Returns false once JpegReader has finished or failed (Status()).
   [[nodiscard]] bool Step() noexcept;
 
   // Calls Begin(), and then Step() until it returns false.
@@ -341,51 +205,50 @@ class JpegReader final {
 
   JpegStatus Status() const noexcept { return status_; }
 
-  // Whether the JPEG reader has read and checked the header, and the header's
-  // fields.
+  // Returns whether JpegReader has read the header. It returns true even for a
+  // picture that JpegReader rejects with kUnsupported.
   bool HeaderKnown() const noexcept { return headerKnown_; }
   const JpegHeader& Header() const noexcept { return header_; }
 
-  // Once the header is known: the reduction at which the JPEG reader decodes
-  // the picture, and the picture's size at that reduction.
+  // Return the reduction at which JpegReader decodes the picture, and the size
+  // at that reduction, once it has accepted the header.
   JpegReduction Reduction() const noexcept { return reduction_; }
   std::uint32_t Width() const noexcept { return outWidth_; }
   std::uint32_t Height() const noexcept { return outHeight_; }
 
-  // How many rows the JPEG reader has passed to the sink.
+  // Returns how many rows JpegReader has passed to the sink.
   std::uint32_t RowsGiven() const noexcept { return rowsGiven_; }
-  // How many marker segments the JPEG reader skipped because it does not use
-  // them, how many scans it skipped, and how many bytes between segments were
-  // not a marker.
+  // Return how many segments and scans JpegReader skipped because it does not
+  // need them, and how many bytes between segments were not a marker.
   std::uint32_t SegmentsPassedOver() const noexcept { return segmentsPassedOver_; }
   std::uint32_t ScansPassedOver() const noexcept { return scansPassedOver_; }
   std::uint32_t JunkBytes() const noexcept { return junkBytes_; }
-  // Which scans of the picture the JPEG reader decodes: kAll once it has read
-  // the header of a progressive picture that it reads by every scan.
+  // Returns kAll once JpegReader has accepted the header of a progressive
+  // picture whose rows it decodes with JpegScans::kAll. Otherwise returns
+  // kFirst.
   JpegScans Scans() const noexcept { return recording_ ? JpegScans::kAll : JpegScans::kFirst; }
-  // Of a progressive picture read by every scan: how many scans the JPEG
-  // reader has recorded to decode, and how many scans that hold Y it left out
-  // for lack of room or because the picture has more than kMostScans.
+  // For JpegScans::kAll, return how many scans JpegReader decodes, and how many
+  // scans of Y it left out because they did not fit in the memory for scans or
+  // came after the first kMostScans.
   std::uint32_t ScansRecorded() const noexcept { return scanTotal_; }
   std::uint32_t ScansLeftOut() const noexcept { return scansLeftOut_; }
 
  private:
   static constexpr std::size_t kMostComponents = 4;
-  // Where a buffer for a file's bytes begins: at an address that a card's
-  // driver transfers whole sectors to without a copy of its own.
+  // The alignment that the card's driver needs to transfer whole sectors into a
+  // buffer without a copy.
   static constexpr std::size_t kBufferAlignment = 4;
 
   struct Huffman {
     bool defined = false;
     // The values, in the order of their codes.
     std::array<std::uint8_t, 256> values{};
-    // For each code length from 1 to 16: the largest code of that length
-    // (-1 if none), and the index where its values begin, minus its first
-    // code.
+    // For each code length from 1 to 16, the largest code of that length (-1 if
+    // none), and the index of its first value minus its first code.
     std::array<std::int32_t, 18> largest{};
     std::array<std::int32_t, 17> offset{};
-    // For each value of the next 8 bits: the length of the code that they
-    // begin with if it is 8 bits or fewer (0 if not), and the code's value.
+    // For each combination of the next 8 bits, the length of the code at their
+    // start (0 if the code is longer than 8 bits), and the code's value.
     std::array<std::uint8_t, 256> fastLength{};
     std::array<std::uint8_t, 256> fastValue{};
   };
@@ -395,53 +258,51 @@ class JpegReader final {
     std::uint8_t across = 0;  // Sampling, 1 to 4.
     std::uint8_t down = 0;
     std::uint8_t table = 0;  // Quantization table.
-    // In the scan being decoded: its Huffman tables, and its last average.
+    // The component's Huffman tables and last average in the current scan.
     std::uint8_t dcTable = 0;
     std::uint8_t acTable = 0;
     std::int32_t last = 0;
   };
 
-  // A place that the JPEG reader reads from, with the bytes and the bits that
-  // it has buffered there: the file from its start, or one scan of a
-  // progressive picture.
+  // A position in the file, with the bytes and bits that JpegReader has
+  // buffered there. JpegScans::kAll has one for each scan.
   struct Input {
-    std::uint8_t* data = nullptr;  // Its buffer.
-    // The buffer's size: kInputBytes, or more whole sectors of a file.
-    std::size_t size = kInputBytes;
+    std::uint8_t* data = nullptr;
+    std::size_t size = kInputBytes;  // The size of `data` in bytes, a multiple of a sector.
     std::size_t at = 0;
     std::size_t end = 0;
-    std::uint32_t offset = 0;  // In a file: where its next read begins.
+    std::uint32_t offset = 0;  // The file offset of the next read.
     bool ended = false;
     bool failed = false;
-    // The buffered bits of the coded data: `bitCount` bits at the top of
-    // `bits`, of which the last `zeroBits` are past the end of the data.
+    // The buffered bits of the coded data are the top `bitCount` bits of
+    // `bits`. The last `zeroBits` of them are zeros that MoreBits() added past
+    // the end of the data.
     std::uint32_t bits = 0;
     unsigned bitCount = 0;
     unsigned zeroBits = 0;
-    bool dataEnded = false;       // The JPEG reader has reached a marker or the end of the file.
-    std::uint8_t dataMarker = 0;  // The marker reached; 0 for the end of the file.
-    bool ranOut = false;          // The JPEG reader has consumed a bit past the end of the data.
+    bool dataEnded = false;       // Whether the data has reached a marker or the end of the file.
+    std::uint8_t dataMarker = 0;  // That marker, or 0 for the end of the file.
+    bool ranOut = false;          // Whether JpegReader has consumed a bit past the end of the data.
   };
 
-  // A scan of a progressive picture that the JPEG reader decodes in step with
-  // the others.
+  // A recorded scan of a progressive picture.
   struct Scan {
     Input in;
-    // Its components in order, with the Huffman table and the last average of
-    // each. A scan of coefficients other than averages has one component, and
-    // a scan that refines averages has no tables.
+    // The scan's components in order, with the Huffman table and the last
+    // average of each. A scan of other coefficients has one component. A scan
+    // that refines averages has no tables.
     std::array<const Huffman*, kMostComponents> tables{};
     std::array<std::int32_t, kMostComponents> last{};
     std::array<std::uint8_t, kMostComponents> components{};
     std::uint8_t count = 0;
-    std::uint8_t start = 0;  // Ss and Se: the first and the last coefficient it holds.
+    std::uint8_t start = 0;  // T.81's Ss and Se: the first and the last coefficient in the scan.
     std::uint8_t end = 0;
-    std::uint8_t high = 0;  // Ah: 0 for a scan that holds its coefficients' first bits.
-    std::uint8_t low = 0;   // Al: how many low bits of its coefficients later scans hold.
+    std::uint8_t high = 0;  // T.81's Ah: 0 if the scan holds the first bits of its coefficients.
+    std::uint8_t low = 0;   // T.81's Al: the number of low bits that the scan leaves to later scans.
     std::uint8_t nextRestart = 0;
     std::uint16_t restartInterval = 0;
     std::uint32_t toRestart = 0;
-    // How many more blocks have no further coefficient in this scan.
+    // How many of the next blocks have no new coefficient in this scan.
     std::uint32_t endOfBand = 0;
   };
 
@@ -449,15 +310,15 @@ class JpegReader final {
     kStart,     // Nothing has been read yet.
     kMarker,    // Looking for the next marker.
     kSegment,   // In a marker segment.
-    kSkipScan,  // In the coded data of a scan that the JPEG reader skips.
-    kDecode,    // In the coded data of the scan that the JPEG reader decodes.
-    kAverages,  // Of a progressive picture read by every scan: reading an MCU row's averages.
-    kBlocks,    // The same: finishing that MCU row's blocks from the other scans.
-    kGive,      // An MCU row is complete, and the JPEG reader is passing on its rows.
-    kDone,      // Finished, one way or another.
+    kSkipScan,  // Skipping the coded data of a scan.
+    kDecode,    // Decoding the only scan that JpegReader needs.
+    kAverages,  // Reading the averages of an MCU row (JpegScans::kAll).
+    kBlocks,    // Adding the other coefficients, and making that row's pixels (JpegScans::kAll).
+    kGive,      // Passing the rows of a complete MCU row to the sink.
+    kDone,      // Finished or failed.
   };
 
-  // The kind of the segment being read.
+  // The kind of the current segment.
   enum class Segment : std::uint8_t { kPass, kHuffman, kQuantization, kFrame, kScan, kRestart, kAdobe };
 
   void Reset(RowSink* sink, JpegReduction reduction) noexcept;
@@ -474,72 +335,73 @@ class JpegReader final {
   bool SkipScan() noexcept;
   bool Decode() noexcept;
   bool Give() noexcept;
-  // The file has ended where a marker or a scan's data should continue:
-  // begins the rows of a progressive picture whose scans are recorded, and
-  // otherwise fails with `otherwise`, or as the source did.
+  // Handles the end of the file between segments or in skipped data. Fails with
+  // kSourceFailed if the source failed. Otherwise calls StartScans() if
+  // recording_ is true, or fails with `otherwise`.
   bool EndOfFile(JpegStatus otherwise) noexcept;
-  // Has the JPEG reader read the rest of the file through the room for rows,
-  // kFileBytes at a time where the room allows, until it has found the scans
-  // of a progressive picture: it keeps no row before then.
+  // Uses the memory for rows as the input buffer, if it holds at least two
+  // sectors, until JpegReader has found all the scans. No row needs that memory
+  // earlier.
   void ReadThroughRows() noexcept;
-  // Records the scan whose header the JPEG reader has just read, or leaves
-  // it out. Returns false, with the status set, if the scan's tables are
-  // missing.
+  // Records the scan whose header JpegReader has just read, or skips it.
+  // Returns false, with the status set, if the file has not defined the scan's
+  // tables.
   bool RecordScan(unsigned count, unsigned start, unsigned end, unsigned high, unsigned low) noexcept;
-  // Begins the rows of a progressive picture from its recorded scans, each
-  // with its share of the room that is left as a buffer, or fails if none of
-  // them holds the first bits of Y's averages.
+  // Gives each recorded scan its buffer, and begins the rows. Fails if none of
+  // the scans holds the first bits of Y's averages.
   bool StartScans() noexcept;
   bool DecodeAverages() noexcept;
   bool DecodeBlocks() noexcept;
-  // Decodes one MCU or block of a scan of averages into the row of averages.
+  // Decodes one MCU or block of a scan of averages into averages_.
   bool DecodeAverageUnit(Scan& scan, std::uint32_t unitX, std::uint32_t unitRow) noexcept;
-  // Finishes one block from the scans of its other coefficients, and turns
-  // it into pixels.
+  // Reads the other coefficients of a block from their scans, and transforms
+  // the block into pixels.
   bool FinishBlock(std::uint32_t blockX, std::uint32_t blockRow) noexcept;
-  // Decodes a block's part of a scan that holds the first bits of its
-  // coefficients, or of one that refines them. They return false if its data
+  // Decode a block's part of a scan that holds the first bits of its
+  // coefficients, or of a scan that refines them. They return false if the data
   // is invalid.
   bool DecodeFirstBits(Scan& scan) noexcept;
   bool DecodeRefinement(Scan& scan) noexcept;
-  // At a restart of a scan read in step, if one is due. Returns false, with
-  // the status set, if the marker is not there.
+  // Counts an MCU or block of a recorded scan in its restart interval. At the
+  // end of an interval, first reads the restart marker. Returns false, with the
+  // status set, if the marker is missing.
   bool RestartScan(Scan& scan) noexcept;
-  // After decoding from the input: fails if the source failed or the data
-  // ran out, or if `decoded` is false.
+  // Call this after decoding. Fails if the source failed, if the data ran out,
+  // or if `decoded` is false.
   bool Check(bool decoded) noexcept;
-  // Prepares to decode the scan whose header the JPEG reader has just read.
+  // Prepares to decode the scan whose header JpegReader has just read.
   bool StartRows() noexcept;
-  // Decodes one MCU; returns false, with the status set, if its data is
+  // Decodes one MCU. Returns false, with the status set, if its data is
   // invalid.
   bool DecodeMcu() noexcept;
+  // Decode a block into block_, or only its average. If `wanted` is false, they
+  // only consume the block's data. They return false if the data is invalid.
   bool DecodeBlock(Component& component, bool wanted) noexcept;
   bool DecodeAverage(Component& component, bool wanted) noexcept;
-  // Turns the block's coefficients into pixels at a position in the MCU row.
+  // Transforms block_ into pixels, at a position in the MCU row in blocks.
   void MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept;
-  // At the end of a restart interval: checks for restart marker `next`, and
-  // counts it. Returns the error if the marker is not there.
+  // Reads restart marker `next` at the end of a restart interval, and advances
+  // `next`. Returns an error if the marker is missing.
   JpegStatus Restart(std::uint8_t& next) noexcept;
 
-  // Read bytes from the source through the buffer. Byte() returns false at
-  // the end of the source or if the source failed, and sets ended_ or
-  // failed_.
+  // Reads a byte through the buffer of in_. Returns false at the end of the
+  // source, or if the source failed, and sets in_.ended or in_.failed.
   bool Byte(std::uint8_t& out) noexcept;
-  // Fills all of `dst`, counting its bytes against the segment. Returns
-  // false, with the status set, if the source failed or ended first.
+  // Fills `dst`, and subtracts its bytes from segmentLeft_. Returns false, with
+  // the status set, if the source failed or ended first.
   bool Fill(std::span<std::uint8_t> dst) noexcept;
-  // Read bits of a scan's coded data, with the stuffed byte after each 0xFF
-  // removed. Past the end of the data (a marker, or the end of the file),
-  // the bits are 0, and consuming one of them marks the data as run out.
+  // Read bits of a scan's coded data, without the 0 that follows each byte
+  // 0xFF. Past the end of the data (a marker, or the end of the file), the bits
+  // are 0, and consuming one of them sets in_.ranOut.
   void MoreBits() noexcept;
   std::uint32_t PeekBits(unsigned count) noexcept;
   void SkipBits(unsigned count) noexcept;
   bool Bit() noexcept;
   std::int32_t ReceiveExtend(unsigned count) noexcept;
-  // Decodes the next value with a Huffman table; returns -1 if no code of
-  // the table begins there.
+  // Decodes the next value with a Huffman table. Returns -1 if the next bits
+  // are not a code of the table.
   std::int32_t DecodeValue(const Huffman& table) noexcept;
-  // Restarts the bits at the start of a byte, as at a restart marker.
+  // Discards the buffered bits, as after a restart marker.
   void ResetBits() noexcept;
 
   bool Fail(JpegStatus status) noexcept;
@@ -556,37 +418,36 @@ class JpegReader final {
   JpegReduction asked_ = JpegReduction::kNone;
   JpegReduction reduction_ = JpegReduction::kNone;
 
-  // The buffer for the source, or for the file as the JPEG reader reads it
-  // from its start, and the place it is reading from now.
+  // The buffer for reading the source or the file from its start, and the
+  // current position.
   std::array<std::uint8_t, kInputBytes> input_{};
   Input in_;
-  // The JPEG reader has read a 0xFF and does not yet know what follows it.
+  // Whether the last byte outside decoded data was 0xFF.
   bool sawFF_ = false;
 
   JpegHeader header_;
   bool headerKnown_ = false;
   bool frameSeen_ = false;
   std::uint8_t frameMarker_ = 0;
-  std::int32_t adobeTransform_ = -1;  // As an Adobe marker states it; -1 without one.
+  std::int32_t adobeTransform_ = -1;  // The color transform in an Adobe segment, or -1 without one.
   std::uint16_t restartInterval_ = 0;
   std::uint8_t componentCount_ = 0;
   std::array<Component, kMostComponents> components_{};
   std::array<Huffman, 8> huffman_{};  // Four for averages, then four for the others.
-  // The recorded copy of each of those tables as it is now, if a recorded
-  // scan uses it.
+  // The copy of each of those tables in scanMemory_, or null if no recorded
+  // scan uses the current table.
   std::array<const Huffman*, 8> recorded_{};
-  std::array<std::array<std::uint16_t, 64>, 4> quantization_{};  // In the order coefficients are coded.
+  std::array<std::array<std::uint16_t, 64>, 4> quantization_{};  // In the order in which a file stores coefficients.
   std::array<bool, 4> quantizationDefined_{};
 
-  // The segment being read.
+  // The current segment, and how many of its bytes are left.
   Segment segment_ = Segment::kPass;
   std::size_t segmentLeft_ = 0;
 
-  // The scan that the JPEG reader decodes: its components in order, and which
-  // of them is Y.
+  // The current scan: its components in order, and its position.
   std::array<std::uint8_t, kMostComponents> scanComponents_{};
   std::uint8_t scanCount_ = 0;
-  std::uint8_t successive_ = 0;  // Al: how far the averages of a progressive scan are shifted.
+  std::uint8_t successive_ = 0;  // T.81's Al: the number of low bits that the scan leaves out.
   bool interleaved_ = false;
   std::uint32_t mcusAcross_ = 0;
   std::uint32_t mcusDown_ = 0;
@@ -595,52 +456,53 @@ class JpegReader final {
   std::uint32_t mcusToRestart_ = 0;
   std::uint8_t nextRestart_ = 0;
 
-  // A progressive picture read by every scan: whether this is one, whether
-  // a scan that the JPEG reader left out holds the first bits of Y's
-  // averages, its recorded scans in the file's order, Y's quantization steps
-  // as the first of them found them, and a row of Y's averages,
-  // `averagesAcross_` to each row of blocks.
+  // The members from here to scannedTo_ are for JpegScans::kAll.
+  // Whether JpegReader decodes every scan of this picture, and whether it left
+  // out the scan with the first bits of Y's averages.
   bool recording_ = false;
   bool averagesLeftOut_ = false;
+  // The recorded scans, in the file's order.
   std::array<Scan*, kMostScans> scans_{};
   std::uint32_t scanTotal_ = 0;
   std::uint32_t scansLeftOut_ = 0;
+  // Y's quantization table, as it was at the first recorded scan.
   const std::array<std::uint16_t, 64>* steps_ = nullptr;
+  // Y's averages for an MCU row, with `averagesAcross_` in each row of blocks.
   std::span<std::int16_t> averages_;
   std::uint32_t averagesAcross_ = 0;
-  // Y's blocks across and down the picture, and how many rows of them an
-  // MCU row holds.
+  // The number of Y's blocks across and down the picture, and how many rows of
+  // them an MCU row has.
   std::uint32_t blocksAcross_ = 0;
   std::uint32_t blocksDown_ = 0;
   std::uint32_t blockRowsPerMcu_ = 1;
-  // Where the reading stands in the MCU row: the scan of averages and its
-  // unit, and then the block.
+  // The position in the MCU row: the scan of averages and its MCU or block, and
+  // then the block that receives its other coefficients.
   std::uint32_t scanAt_ = 0;
   std::uint32_t unitX_ = 0;
   std::uint32_t unitRow_ = 0;
-  // How many of the recorded scans hold coefficients other than averages.
+  // The number of recorded scans that hold other coefficients.
   std::uint32_t otherScans_ = 0;
-  // A block's coefficients as its scans leave them, in the order they are
-  // coded, before the JPEG reader multiplies them by their steps; and the
-  // last of them that the scans have given a value so far, 0 for none but
-  // the average. Every coefficient after that one is 0, from one block to
-  // the next and from one picture to the next, so the JPEG reader passes
-  // over the rest of the block without looking at it.
+  // The current block's coefficients before multiplication by their
+  // quantization steps, in the order in which a file stores them, and the index
+  // of the last coefficient with a value. All coefficients after that index are
+  // 0, even between blocks and pictures, so JpegReader does not examine or
+  // clear them.
   std::array<std::int32_t, 64> scanned_{};
   std::uint32_t scannedTo_ = 0;
 
-  // An MCU row, as pixels: `rowsPerMcu_` rows of `bufferWidth_`.
-  std::uint32_t blockSide_ = 8;  // Pixels that a block yields in each dimension: 8 divided by the reduction.
+  // The layout of the MCU row in rowMemory_: `rowsPerMcu_` rows of
+  // `bufferWidth_` pixels.
+  std::uint32_t blockSide_ = 8;  // The width and height of a decoded block: 8 divided by the reduction.
   std::uint32_t bufferWidth_ = 0;
   std::uint32_t rowsPerMcu_ = 0;
   std::uint32_t outWidth_ = 0;
   std::uint32_t outHeight_ = 0;
   std::uint32_t rowsGiven_ = 0;
-  std::uint32_t rowsMade_ = 0;  // The picture's rows in the MCU rows decoded so far.
+  std::uint32_t rowsMade_ = 0;  // The number of the picture's rows that JpegReader has decoded.
 
-  // A block's coefficients, in their positions in the block, and the partly
-  // transformed pixels; whether the block has any coefficient other than its
-  // average, and the rightmost and lowest positions among those it has.
+  // The current block's coefficients, by their positions in the block, and the
+  // values between the two passes of the transform. Then whether the block has
+  // other coefficients, and their rightmost and lowest positions.
   std::array<std::int32_t, 64> block_{};
   std::array<std::int32_t, 64> work_{};
   bool acSeen_ = false;

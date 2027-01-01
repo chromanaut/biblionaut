@@ -50,11 +50,11 @@ struct Sized {
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::size_t steps = 0;
-  std::size_t given = 0;  // Bytes of the file returned in all.
+  std::size_t given = 0;  // The bytes of the file that the source returned.
 };
 
-// Reads a size from the file in pieces of `piece` bytes, and checks every step
-// against the most that it may read of the file.
+// Reads the size of `file` from a source that returns at most `piece` bytes
+// from each read. Checks that every step stays within kMostBytesPerStep.
 Sized SizeOf(const Bytes& file, PictureKind kind, std::size_t piece = 4096) {
   static PictureSizes sizes;
   Counted source(file, piece);
@@ -113,7 +113,7 @@ TEST(PictureSizes, ReadsAPngsSizeFromItsHeaderAndNothingMore) {
   EXPECT_EQ(sized.width, 37U);
   EXPECT_EQ(sized.height, 21U);
   EXPECT_LT(sized.given, file.size()) << "it reads none of the picture's data";
-  // Read a byte at a time, the same size.
+  // One byte at a time.
   const Sized slow = SizeOf(file, PictureKind::kPng, 1);
   EXPECT_TRUE(slow.sized && slow.width == 37 && slow.height == 21);
 }
@@ -169,13 +169,12 @@ TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
   EXPECT_FALSE(svg("<svg").sized) << "a file that ends in its first tag";
   EXPECT_FALSE(svg("<<<").sized) << "no XML";
   EXPECT_FALSE(svg("").sized);
-  // The size is known at the first tag, so `PictureSizes` does not read what
-  // follows.
+  // `PictureSizes` does not read past the first tag, except to fill its buffer.
   const std::string longDrawing = "<svg width='5' height='6'>" + std::string(100000, ' ') + "</svg>";
   sized = SizeOf(Text(longDrawing), PictureKind::kSvg);
   EXPECT_TRUE(sized.sized && sized.width == 5 && sized.height == 6);
   EXPECT_LT(sized.given, 2 * PictureSizes::kSvgBytes);
-  // Nor what follows in a drawing that goes wrong.
+  // `PictureSizes` also stops where the XML is not valid.
   const std::string wrong = "<svg width='5' height='6'<<" + std::string(100000, ' ');
   sized = SizeOf(Text(wrong), PictureKind::kSvg);
   EXPECT_FALSE(sized.sized);
@@ -183,15 +182,16 @@ TEST(PictureSizes, ReadsAnSvgsSizeAsTheDrawingViewerSizesOne) {
 }
 
 TEST(PictureSizes, HoldsNothingThatDrawsAnSvg) {
-  // The importer reserves this memory on a device without PSRAM. What it holds
-  // for an SVG is a piece of the file and the size of its first tag.
+  // The importer needs this memory on devices without PSRAM. For an SVG, the
+  // object must hold only a piece of the file, and the readers of its first
+  // tag.
   constexpr std::size_t kDecoders = sizeof(bn::draw::PngReader) + sizeof(bn::draw::JpegReader);
   EXPECT_LE(sizeof(PictureSizes), kDecoders + PictureSizes::kSvgBytes + 512);
 }
 
 TEST(PictureSizes, ReadsTheSizeOfAJpegItWouldNotDraw) {
-  // Of 12 bits, and arithmetic-coded: `PictureSizes` reads and checks the
-  // header, which holds the picture's size.
+  // The JPEG reader accepts the headers of these two pictures, but cannot
+  // decode 12-bit samples or arithmetic coding.
   bn::test::JpegPicture picture;
   picture.width = 20;
   picture.height = 10;
@@ -235,8 +235,8 @@ TEST(PictureSizes, ForgetsThePreviousPictureWhenItBeginsTheNext) {
   while (sizes.Step()) {
   }
   EXPECT_FALSE(sizes.Size(width, height));
-  // And it forgets the last picture when it begins one of a kind that it does
-  // not read, which ends at once.
+  // After a valid picture, a kind that `PictureSizes` does not read also has no
+  // size.
   bn::core::MemoryByteSource third(png);
   sizes.Begin(third, PictureKind::kPng);
   while (sizes.Step()) {

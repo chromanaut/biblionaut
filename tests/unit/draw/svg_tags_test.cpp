@@ -17,16 +17,16 @@ using bn::draw::SvgTagStatus;
 using bn::draw::SvgTagToken;
 using Kind = bn::draw::SvgTagToken::Kind;
 
-// A random generator that returns the same numbers on every run, so that a
-// failure can be reproduced.
+// Returns a random generator that yields the same numbers on every run, so that
+// a failure is reproducible.
 std::mt19937 Repeatable(std::uint32_t seed) { return std::mt19937(seed); }
 
 // The result of reading a document with an SvgTagReader.
 struct Reading {
-  // Every token the tag reader returned, written out in one fixed form:
-  // `<a b="c">` for an element and its attributes, `/>` where it was empty,
-  // `{text}` for text, `</a>` for its end. Read() joins the pieces of one
-  // value, or of one run of text.
+  // Every token that the tag reader returned, as text: `<a b="c">` for an
+  // element and its attributes, `/>` for the end of an empty element, `{text}`
+  // for text, and `</a>` for an element's end. Read() joins the pieces of a
+  // value or of a run of text.
   std::string said;
   SvgTagStatus status = SvgTagStatus::kOk;
   std::uint32_t errorOffset = 0;
@@ -62,7 +62,6 @@ Reading Read(std::string_view document, std::size_t piece = SIZE_MAX) {
         EXPECT_EQ(taken, bytes.size());
       }
       if (token.ofInput) {
-        // A piece of the input ends where the bytes just consumed end.
         EXPECT_EQ(token.text.data() + token.text.size(), bytes.data() + taken);
       }
       bytes.remove_prefix(std::min(taken, bytes.size()));
@@ -118,18 +117,17 @@ std::string Said(std::string_view document) {
 TEST(SvgTags, ReportsElementsAttributesAndText) {
   EXPECT_EQ(Said("<svg width=\"10\"><g><rect x='1' y=\"2\"/>hello</g></svg>"),
             "<svg width=\"10\"><g><rect x=\"1\" y=\"2\"/>{hello}</g></svg>");
-  // Most places in a tag allow whitespace, and a line end is whitespace.
+  // A tag may contain white space, including line ends.
   EXPECT_EQ(Said("<a\n  b = \"1\"\tc\r\n=\n'2'  >\n</a  >"), "<a b=\"1\" c=\"2\">{\n}</a>");
-  // Either kind of quote may appear inside the other, and a `>` may appear
-  // inside either.
+  // A value may contain the other kind of quote, and `>`.
   EXPECT_EQ(Said("<a b=\"it's\" c='say \"x > y\"'/>"), "<a b=\"it's\" c=\"say \"x > y\"\"/>");
-  // Names with a prefix, with digits, dashes and points, and beyond ASCII.
+  // Names with a prefix, digits, hyphens, periods, and characters beyond ASCII.
   EXPECT_EQ(Said("<svg:path xlink:href='#a' stroke-width='1' a.b_c9='x'/>"),
             "<svg:path xlink:href=\"#a\" stroke-width=\"1\" a.b_c9=\"x\"/>");
   EXPECT_EQ(Said("<\xC3\xA9l\xC3\xA9ment \xC3\xA0='1'/>"), "<\xC3\xA9l\xC3\xA9ment \xC3\xA0=\"1\"/>");
-  // An attribute with an empty value, and one with no value at all.
+  // An attribute with an empty value, and an attribute without a value.
   EXPECT_EQ(Said("<a b='' c d='1'/>"), "<a b= c= d=\"1\"/>");
-  // Text before, between and after elements.
+  // Text before, between, and after elements. The file begins with a BOM.
   EXPECT_EQ(Said("\xEF\xBB\xBF <a>one<b/>two</a>\n"), "{\xEF\xBB\xBF }<a>{one}<b/>{two}</a>{\n}");
 }
 
@@ -160,17 +158,20 @@ TEST(SvgTags, ReportsTheSameTokensHoweverTheBytesAreSplit) {
 
 TEST(SvgTags, ReadsTheFiveEntitiesAndCharactersByNumber) {
   EXPECT_EQ(Said("<a b='&lt;&gt;&amp;&quot;&apos;'>&lt;&gt;&amp;&quot;&apos;</a>"), "<a b=\"<>&\"'\">{<>&\"'}</a>");
-  // In decimal and in hexadecimal, as one byte of UTF-8, two, three and four.
+  // Decimal and hexadecimal references to characters of one, two, three, and
+  // four bytes in UTF-8.
   EXPECT_EQ(Said("<a b='&#65;&#x42;&#X43;&#233;&#x20AC;&#x1F600;&#x10FFFF;'/>"),
             "<a b=\"ABC\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80\xF4\x8F\xBF\xBF\"/>");
-  // The last character of each length, and the first of the next.
+  // The last character of each length, and the first character of the next
+  // length.
   EXPECT_EQ(Said("<a b='&#x7F;&#x80;&#x7FF;&#x800;&#xFFFF;&#x10000;'/>"),
             "<a b=\"\x7F\xC2\x80\xDF\xBF\xE0\xA0\x80\xEF\xBF\xBF\xF0\x90\x80\x80\"/>");
 }
 
 TEST(SvgTags, ExpandsAnUnknownEntityToNothing) {
-  // An entity that a document type could have declared, and numbers that are
-  // not characters: zero, UTF-16 surrogates, and one past the last character.
+  // An entity that a document type could declare, references that are not valid,
+  // and numbers that are not characters: zero, UTF-16 surrogates, and numbers
+  // above the last character.
   for (const std::string_view entity :
        {"&ns_svg;", "&#0;", "&#xD800;", "&#xDFFF;", "&#x110000;", "&#99999999;", "&#;", "&#x;", "&#12a;", "&;"}) {
     const Reading reading = Read("<a b='x" + std::string(entity) + "y'>p" + std::string(entity) + "q</a>");
@@ -191,27 +192,25 @@ TEST(SvgTags, KeepsAnAmpersandThatBeginsNoEntity) {
 }
 
 TEST(SvgTags, SkipsCommentsProcessingInstructionsAndADocumentType) {
-  // An instruction ends at the first `?>`, wherever that is.
+  // An instruction ends at the first `?>`, even inside quotes.
   EXPECT_EQ(Said("<?xml version='1.0'?><a><?php echo '?>'; ?>x</a>"), "<a>{'; ?>x}</a>");
   EXPECT_EQ(Said("<a><?b ? > ?? >?></a>"), "<a></a>");
   EXPECT_EQ(Said("<a><!----><!-- - -- > <b/> ---></a>"), "<a></a>");
   EXPECT_EQ(Said("<!DOCTYPE svg><a/>"), "<a/>");
-  // A document type's internal declarations are in square brackets, and may
-  // contain a `>`, in quotes or not.
+  // A document type has its internal declarations in square brackets. They may
+  // contain `>`, inside or outside quotes.
   EXPECT_EQ(Said("<!DOCTYPE svg PUBLIC '-//W3C//DTD SVG 1.1//EN' \"svg11.dtd\" [\n"
                  "  <!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n  <!ENTITY gt2 '>>'>\n]><a/>"),
             "<a/>");
-  // A comment or a processing instruction among them is skipped whole: a
-  // quote, a bracket or a `>` inside one means nothing.
+  // Quotes, brackets, and `>` mean nothing inside a comment or a processing
+  // instruction between the brackets.
   EXPECT_EQ(Said("<!DOCTYPE svg [\n<!-- it's > a ] comment -- - -->\n<?b ]> isn't ? > ?>\n"
                  "<!ENTITY e \"f\">\n]><a/>"),
             "<a/>");
-  // What only begins as a comment does is not a comment, and a quote after it opens
-  // a value.
+  // `<!-e` does not begin a comment, so the quote after it opens a value.
   EXPECT_EQ(Said("<!DOCTYPE svg [ <!ENTITY e '<!--'> <!-e ']>' > ]><a/>"), "<a/>");
-  // Outside the brackets there are no comments, and a quote opens a value.
+  // Outside the brackets, `<!--` does not begin a comment.
   EXPECT_EQ(Said("<!DOCTYPE svg <!-- ' --> '><a/>"), "<a/>");
-  // The document may be cut anywhere inside each of them.
   const std::string_view document =
       "<!-- a --><?b c?><!DOCTYPE d [ <!-- e's --><?f g'?> <!ENTITY e 'f'> ]><g/><!-- h -->";
   for (std::size_t piece = 1; piece < 12; ++piece) {
@@ -234,7 +233,6 @@ TEST(SvgTags, ReturnsCdataSectionsAsWritten) {
 TEST(SvgTags, TruncatesANameThatIsTooLong) {
   const std::string name(SvgTagReader::kLongestName, 'n');
   EXPECT_EQ(Said("<" + name + " " + name + "='1'></" + name + ">"), "<" + name + " " + name + "=\"1\"></" + name + ">");
-  // One byte more, or a hundred more, yields the same result.
   EXPECT_EQ(Said("<" + name + "X " + name + "YZ='1'></" + name + std::string(100, 'W') + ">"),
             "<" + name + " " + name + "=\"1\"></" + name + ">");
 }
@@ -292,7 +290,7 @@ TEST(SvgTags, ReportsWhereTagsGoWrong) {
       EXPECT_EQ(reading.said, one.said) << one.document;
     }
   }
-  // An empty document, and one of only whitespace, are not tag errors.
+  // A document without tags is not an error.
   EXPECT_EQ(Read("").status, SvgTagStatus::kOk);
   EXPECT_EQ(Read(" \n ").status, SvgTagStatus::kOk);
   EXPECT_STREQ(bn::draw::SvgTagStatusName(SvgTagStatus::kUnbalanced), "unbalanced");
@@ -317,7 +315,7 @@ TEST(SvgTags, ReturnsAgainTheEndOfAPieceTheCallerGivesBack) {
   // and gives the rest back.
   const std::string value = "M0 0L10 10 20 20 30 30 40 40 50 50 60 60 70 70 80 80 90 90z";
   const std::string document = "<path d='" + value + "' e='" + value + "&amp;" + value + "'>" + value + "</path><";
-  // The two values, one after the other, as the tag reader should return them.
+  // The values of both attributes, joined.
   std::string both = value;
   both += value;
   both += '&';
@@ -348,8 +346,7 @@ TEST(SvgTags, ReturnsAgainTheEndOfAPieceTheCallerGivesBack) {
         bytes.remove_prefix(taken);
       }
     }
-    // Giving bytes back has not moved the offset that the tag reader reports
-    // for the error at the end.
+    // GiveBack() also moves the offset back, so the error's offset is right.
     EXPECT_EQ(reader.Finish(), SvgTagStatus::kTruncated);
     EXPECT_EQ(reader.ErrorOffset(), document.size()) << piece;
   }
@@ -372,7 +369,6 @@ TEST(SvgTags, ReportsWhereTheLastTagItBeganStarts) {
         SvgTagToken token;
         const std::size_t used = reader.Next(bytes, token);
         taken += used;
-        // The tag reader counts the bytes it has consumed, whatever the pieces.
         ASSERT_EQ(reader.Offset(), taken) << piece;
         if (token.kind == Kind::kOpen || token.kind == Kind::kClose) {
           places.push_back(reader.TagOffset());
@@ -386,8 +382,8 @@ TEST(SvgTags, ReportsWhereTheLastTagItBeganStarts) {
 }
 
 TEST(SvgTags, EndsAPieceOfAValueFromTheInputAtTheLastByteConsumed) {
-  // So a caller that keeps the bytes can find where a value is written in them:
-  // the value ends at the count of bytes consumed so far.
+  // A caller that keeps the file's bytes can find a value in them, because the
+  // value ends at Offset().
   const std::string_view document = "<a id='name' other=\"x&amp;yz\"/>";
   for (const std::size_t piece : {SIZE_MAX, std::size_t{1}, std::size_t{3}}) {
     SvgTagReader reader;
@@ -411,9 +407,6 @@ TEST(SvgTags, EndsAPieceOfAValueFromTheInputAtTheLastByteConsumed) {
 }
 
 TEST(SvgTags, ReturnsALongValueOrTextInPiecesNoLongerThanTheLimit) {
-  // However many bytes the tag reader receives at once, it limits a piece to
-  // kLongestPiece, so a caller that consumes the front of each piece and gives
-  // the rest back makes it examine no more than that again.
   const std::string value(3000, '1');
   const std::string text(2000, 't');
   const std::string document = "<a d='" + value + "'>" + text + "<![CDATA[" + text + "]]></a>";
@@ -436,8 +429,8 @@ TEST(SvgTags, ReturnsALongValueOrTextInPiecesNoLongerThanTheLimit) {
 }
 
 TEST(SvgTags, EndsInAStatusForAnyBytes) {
-  // The documents are made of the bytes that mean something to the tag reader,
-  // so that they reach each of its states, and of any byte at all.
+  // Three quarters of the documents consist of bytes that mean something to the
+  // tag reader, so that they reach its states. The rest have random bytes.
   std::mt19937 random = Repeatable(31);
   const std::string_view meaningful = "<<<>>>//==\"\"''&&;;!!--[[]]??##xX09 \n\tabcCDATA";
   std::size_t failed = 0;
@@ -450,11 +443,10 @@ TEST(SvgTags, EndsInAStatusForAnyBytes) {
     const std::size_t piece = (i % 3 == 0) ? SIZE_MAX : 1 + (random() % 5);
     const Reading reading = Read(document, piece);
     failed += reading.status == SvgTagStatus::kOk ? 0 : 1;
-    // Each call consumes a byte or returns a token, so there are no more calls
-    // than twice the bytes: no input can make it loop.
+    // Every call consumes a byte or returns a token, so no input makes the
+    // tag reader loop forever.
     ASSERT_LE(reading.calls, (2 * document.size()) + 2) << i;
     ASSERT_LE(reading.errorOffset, document.size()) << i;
-    // Cut into different pieces, the document yields the same result.
     const Reading whole = Read(document);
     ASSERT_EQ(reading.said, whole.said) << i;
     ASSERT_EQ(reading.status, whole.status) << i;

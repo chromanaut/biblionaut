@@ -29,11 +29,11 @@ using bn::test::OutlinePoint;
 
 constexpr Fixed Pixels(int pixels) { return pixels * kFixedOne; }
 
-// A drawn letter: its measures, and its picture as a level of ink per pixel.
+// A letter that LetterPainter drew.
 struct Drawn {
   LetterStatus status = LetterStatus::kNotBegun;
   LetterMeasures measures;
-  std::vector<int> ink;
+  std::vector<int> ink;  // The level of each pixel, from 0 (paper) to 3.
   std::size_t stripRows = 0;
   std::size_t steps = 0;
 
@@ -49,8 +49,8 @@ struct Drawn {
   }
 };
 
-// Draws an outline with enough memory to fill `rows` rows at a time of a letter
-// as wide as a letter can be.
+// Draws an outline, with memory to fill `rows` rows at once of the widest
+// letter.
 Drawn Draw(const std::vector<std::uint8_t>& outline, std::uint16_t units, Fixed size, std::size_t rows = 16,
            std::uint16_t advance = 0) {
   std::vector<std::int16_t> cells(LetterPainter::CellsFor(255, rows));
@@ -75,8 +75,7 @@ Drawn Draw(const std::vector<std::uint8_t>& outline, std::uint16_t units, Fixed 
 }
 
 TEST(LetterPainter, FillsABoxThatLiesOnWholePixelsWithFullInk) {
-  // A square half an em wide, at 20 pixels to an em of 1,000 units, is ten
-  // pixels wide.
+  // At 20 pixels per em, a square of half an em is ten pixels wide.
   const Drawn drawn = Draw(OutlineOf({BoxContour(0, 0, 500, 500)}), 1000, Pixels(20), 16, 600);
   ASSERT_EQ(drawn.status, LetterStatus::kOk);
   EXPECT_EQ(drawn.measures.width, 10);
@@ -88,9 +87,8 @@ TEST(LetterPainter, FillsABoxThatLiesOnWholePixelsWithFullInk) {
 }
 
 TEST(LetterPainter, PlacesThePictureRelativeToThePenAndTheBaseline) {
-  // The box runs from one pixel right of the pen to four, and from two pixels
-  // below the baseline to three above it: at eight pixels to an em of 1,024
-  // units, a pixel is 128 units.
+  // A pixel is 128 units. The box extends from one to four pixels right of the
+  // pen, and from two pixels below the baseline to three above it.
   const Drawn drawn = Draw(OutlineOf({BoxContour(128, -256, 512, 384)}), 1024, Pixels(8));
   ASSERT_EQ(drawn.status, LetterStatus::kOk);
   EXPECT_EQ(drawn.measures.left, 1);
@@ -98,7 +96,7 @@ TEST(LetterPainter, PlacesThePictureRelativeToThePenAndTheBaseline) {
   EXPECT_EQ(drawn.measures.width, 3);
   EXPECT_EQ(drawn.measures.height, 5);
   EXPECT_EQ(drawn.Sum(), 45);
-  // A box can also start left of the pen.
+  // A box that begins left of the pen.
   const Drawn left = Draw(OutlineOf({BoxContour(-640, 0, 640, 200)}), 1024, Pixels(8));
   EXPECT_EQ(left.measures.left, -5);
   EXPECT_EQ(left.measures.width, 10);
@@ -107,8 +105,8 @@ TEST(LetterPainter, PlacesThePictureRelativeToThePenAndTheBaseline) {
 }
 
 TEST(LetterPainter, SetsEachPixelsInkToItsCoverageToTheNearestThird) {
-  // Two pixels and a quarter wide, and one and three quarters high: the third
-  // column is a quarter covered, and the top row three quarters.
+  // The box is 2.25 pixels wide and 1.75 high. It covers a quarter of the third
+  // column, and three quarters of the top row.
   const Drawn drawn = Draw(OutlineOf({BoxContour(0, 0, 225, 175)}), 1000, Pixels(10));
   ASSERT_EQ(drawn.status, LetterStatus::kOk);
   ASSERT_EQ(drawn.measures.width, 3);
@@ -117,7 +115,7 @@ TEST(LetterPainter, SetsEachPixelsInkToItsCoverageToTheNearestThird) {
 }
 
 TEST(LetterPainter, FollowsTheSizeToAFractionOfAPixel) {
-  // 500 units at 20.5 pixels to the em are ten pixels and a quarter.
+  // At 20.5 pixels per em, 500 units are 10.25 pixels.
   const Drawn drawn = Draw(OutlineOf({BoxContour(0, 0, 500, 500)}), 1000, Pixels(20) + (kFixedOne / 2), 16, 500);
   ASSERT_EQ(drawn.status, LetterStatus::kOk);
   EXPECT_EQ(drawn.measures.width, 11);
@@ -126,14 +124,14 @@ TEST(LetterPainter, FollowsTheSizeToAFractionOfAPixel) {
   EXPECT_EQ(drawn.At(10, 5), 1);
   EXPECT_EQ(drawn.At(5, 0), 1);
   EXPECT_EQ(drawn.At(5, 5), 3);
-  // It also follows the font's units: here, an em of 2,048.
+  // An em of 2,048 units.
   const Drawn other = Draw(OutlineOf({BoxContour(0, 0, 1024, 1024)}), 2048, Pixels(20));
   EXPECT_EQ(other.measures.width, 10);
   EXPECT_EQ(other.Sum(), 300);
 }
 
-// Returns a ring: a round outline of four cubic curves, with a smaller one
-// inside it that goes around the other way.
+// Returns the outline of a ring: a circle of four cubic curves, and a smaller
+// one inside it in the opposite direction. If `hole` is 0, returns a disc.
 std::vector<std::uint8_t> Ring(int radius, int hole) {
   const auto circle = [](int r, bool clockwise) {
     const int k = (r * 5523) / 10000;
@@ -154,7 +152,7 @@ std::vector<std::uint8_t> Ring(int radius, int hole) {
 }
 
 TEST(LetterPainter, FillsCurvesAsCurvesAndLeavesAHoleEmpty) {
-  // A disc 40 pixels across: its ink is close to its area.
+  // A disc of 40 pixels has about as much ink as its area.
   const Drawn disc = Draw(Ring(500, 0), 1000, Pixels(40));
   ASSERT_EQ(disc.status, LetterStatus::kOk);
   EXPECT_EQ(disc.measures.width, 40);
@@ -163,7 +161,7 @@ TEST(LetterPainter, FillsCurvesAsCurvesAndLeavesAHoleEmpty) {
   EXPECT_NEAR(disc.Sum() / 3.0, 3.14159 * 400.0, 12.0);
   EXPECT_EQ(disc.At(20, 20), 3);
   EXPECT_EQ(disc.At(0, 0), 0);
-  // A hole half as wide leaves a quarter less ink, and an empty middle.
+  // A hole half as wide removes a quarter of the ink.
   const Drawn ring = Draw(Ring(500, 250), 1000, Pixels(40));
   EXPECT_NEAR(ring.Sum() / 3.0, 3.14159 * 300.0, 12.0);
   EXPECT_EQ(ring.At(20, 20), 0);
@@ -180,8 +178,8 @@ TEST(LetterPainter, DrawsTheSameHoweverManyRowsItFillsAtOnce) {
   for (const std::size_t rows : {1U, 2U, 5U, 11U}) {
     const Drawn strips = Draw(outline, 1000, size, rows);
     ASSERT_EQ(strips.status, LetterStatus::kOk) << rows;
-    // With memory for a letter 255 pixels wide, a narrower letter gets more
-    // rows to a strip.
+    // The memory is for a letter of 255 pixels, so this narrower letter has
+    // more rows in a strip.
     EXPECT_GE(strips.stripRows, rows) << rows;
     EXPECT_EQ(strips.stripRows < 16U, rows < 11U) << rows;
     EXPECT_EQ(strips.steps > whole.steps, rows < 11U) << rows;
@@ -197,7 +195,7 @@ TEST(LetterPainter, DrawsNothingOfAGlyphWithNothingToDraw) {
   EXPECT_EQ(drawn.measures.height, 0);
   EXPECT_EQ(drawn.measures.advance, 100);
   EXPECT_EQ(drawn.steps, 0U);
-  // Nor does it draw anything of a glyph too small to reach a pixel's edge.
+  // A single point has no area. Its bitmap is a pixel wide, without ink.
   const Drawn point = Draw(OutlineOf({{{10, 10, 0}}}), 1000, Pixels(100));
   EXPECT_EQ(point.status, LetterStatus::kOk);
   EXPECT_EQ(point.measures.width, 1);
@@ -210,7 +208,7 @@ TEST(LetterPainter, ClearsThePictureItDrawsIntoAndNoMoreOfIt) {
   std::vector<std::uint8_t> gray(LetterPainter::GrayFor(8, 4));
   std::vector<std::uint8_t> picture(8, 0xFF);
   LetterPainter painter(cells, gray);
-  // Three pixels square: 18 bits, in three bytes.
+  // A bitmap of 3 by 3 pixels has 18 bits, in three bytes.
   ASSERT_EQ(painter.Begin({.index = 0, .advance = 0, .outline = outline}, 100, Pixels(3), picture), LetterStatus::kOk);
   EXPECT_FALSE(painter.Step());
   EXPECT_EQ(painter.Status(), LetterStatus::kOk);
@@ -222,28 +220,25 @@ TEST(LetterPainter, ClearsThePictureItDrawsIntoAndNoMoreOfIt) {
 
 TEST(LetterPainter, RejectsWhatItCannotDraw) {
   const std::vector<std::uint8_t> box = OutlineOf({BoxContour(0, 0, 500, 500)});
-  // No units to the em, and sizes that are not valid.
   EXPECT_EQ(Draw(box, 0, Pixels(20)).status, LetterStatus::kBadSize);
   EXPECT_EQ(Draw(box, 1000, 0).status, LetterStatus::kBadSize);
   EXPECT_EQ(Draw(box, 1000, -Pixels(20)).status, LetterStatus::kBadSize);
   EXPECT_EQ(Draw(box, 1000, LetterPainter::kMostSize + 1).status, LetterStatus::kBadSize);
   EXPECT_EQ(Draw(box, 1000, LetterPainter::kMostSize).status, LetterStatus::kTooLarge);
-  // The largest picture is 255 pixels: 500 units fit at 510 pixels to the em,
-  // but not at 512.
+  // At 510 pixels per em, 500 units are 255 pixels, the largest size.
   EXPECT_EQ(Draw(box, 1000, Pixels(510)).status, LetterStatus::kOk);
   EXPECT_EQ(Draw(box, 1000, Pixels(510)).measures.height, 255);
   EXPECT_EQ(Draw(box, 1000, Pixels(512)).status, LetterStatus::kTooLarge);
   EXPECT_EQ(Draw(OutlineOf({BoxContour(0, 0, 500, 10)}), 1000, Pixels(512)).status, LetterStatus::kTooLarge);
-  // Bytes that are not an outline: LetterPainter finds the damage while it
-  // measures the outline, or while it passes the outline to the flattener.
+  // The painter finds a truncated outline when it measures it, and a cubic
+  // curve with one control point when it draws it.
   std::vector<std::uint8_t> cut = box;
   cut.pop_back();
   EXPECT_EQ(Draw(cut, 1000, Pixels(20)).status, LetterStatus::kDamaged);
   const Drawn curve = Draw(OutlineOf({{{0, 0, 0}, {500, 0, 0}, {500, 500, 2}, {0, 500, 0}}}), 1000, Pixels(20));
   EXPECT_EQ(curve.status, LetterStatus::kDamaged);
 
-  // Too little memory: a picture too small, and too few cells or too little
-  // gray for one row.
+  // Each piece of memory is too small by one.
   std::vector<std::int16_t> cells(LetterPainter::CellsFor(10, 1));
   std::vector<std::uint8_t> gray(LetterPainter::GrayFor(10, 1));
   std::vector<std::uint8_t> picture(PictureBytes(10, 10));
@@ -260,7 +255,6 @@ TEST(LetterPainter, RejectsWhatItCannotDraw) {
   EXPECT_EQ(fewCells.Begin(glyph, 1000, Pixels(20), picture), LetterStatus::kNoMemory);
   LetterPainter littleGray(cells, std::span<std::uint8_t>(gray).first(gray.size() - 1));
   EXPECT_EQ(littleGray.Begin(glyph, 1000, Pixels(20), picture), LetterStatus::kNoMemory);
-  // Measure() alone reports the same status for what it can detect.
   EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 600, .outline = box}, 1000, Pixels(512)),
             std::unexpected(LetterStatus::kTooLarge));
   EXPECT_EQ(LetterPainter::Measure({.index = 0, .advance = 0, .outline = cut}, 1000, Pixels(20)),
@@ -279,12 +273,10 @@ TEST(LetterPainter, ReportsAFacesCapitalHeightAndTheSizeThatProducesIt) {
   bn::draw::FontImage fonts;
   ASSERT_EQ(fonts.Open(image), bn::draw::FontStatus::kOk);
   const bn::draw::OutlineFace face = fonts.OutlinesAt(0);
-  // At 100 pixels to the em, 70 pixels: 4,480 64ths.
+  // At 100 pixels per em, the capitals are 70 pixels high, or 4,480 64ths.
   EXPECT_EQ(LetterPainter::CapitalsAt(face, Pixels(100)), 4480U);
   EXPECT_EQ(LetterPainter::SizeForCapitals(face, 4480), Pixels(100));
   EXPECT_EQ(LetterPainter::SizeForCapitals(face, 64 * 21), Pixels(30));
-  // SizeForCapitals returns at most the largest size, and both functions return
-  // 0 for a face that does not record its capitals, or for no face.
   EXPECT_EQ(LetterPainter::SizeForCapitals(face, 64 * 100000), LetterPainter::kMostSize);
   EXPECT_EQ(LetterPainter::CapitalsAt(face, 0), 0U);
   EXPECT_EQ(LetterPainter::CapitalsAt(bn::draw::OutlineFace{}, Pixels(100)), 0U);

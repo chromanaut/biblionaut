@@ -34,8 +34,8 @@ constexpr Fixed Units(double value) { return static_cast<Fixed>(value * kFixedOn
 
 // ---- Lengths ----
 
-// Returns a length in pixels, where a percentage is of 200, or -1 if `text` is
-// not a length.
+// Returns a length in pixels, or -1 if `text` is not a length. A percentage is
+// of 200.
 double Pixels(std::string_view text) {
   SvgLength length;
   bool clamped = false;
@@ -53,10 +53,10 @@ TEST(SvgValues, ReadsALengthInEachOfItsUnits) {
   EXPECT_DOUBLE_EQ(Pixels("72pt"), 96);
   EXPECT_DOUBLE_EQ(Pixels("3pc"), 48);
   EXPECT_DOUBLE_EQ(Pixels("1in"), 96);
-  // The number is rounded to a 4096th before it is converted to pixels.
+  // LengthIn() rounds the number to a 4096th before it converts the unit.
   EXPECT_NEAR(Pixels("2.54cm"), 96, 0.01);
   EXPECT_NEAR(Pixels("25.4mm"), 96, 0.01);
-  // The "e" of "em" does not start an exponent, but the "e" of "1e2" does.
+  // The "e" of "em" does not begin an exponent, but the "e" of "1e2" does.
   EXPECT_DOUBLE_EQ(Pixels("2em"), 32);
   EXPECT_DOUBLE_EQ(Pixels("2ex"), 16);
   EXPECT_DOUBLE_EQ(Pixels("1e2"), 100);
@@ -78,7 +78,6 @@ TEST(SvgValues, RejectsWhatIsNotALength) {
     SvgLength length = {.value = 7, .unit = SvgUnit::kIn};
     bool clamped = false;
     EXPECT_FALSE(ParseSvgLength(text, length, clamped)) << text;
-    // ParseSvgLength also leaves the length it was given unchanged.
     EXPECT_EQ(length.value, 7) << text;
     EXPECT_EQ(length.unit, SvgUnit::kIn) << text;
   }
@@ -90,8 +89,8 @@ TEST(SvgValues, ClampsALengthThatIsTooLarge) {
   ASSERT_TRUE(ParseSvgLength("400000in", length, clamped));
   EXPECT_EQ(bn::draw::LengthIn(length, 0, clamped), bn::draw::kFixedMax);
   EXPECT_TRUE(clamped);
-  // A percentage as large as a number can be, of the widest whole: LengthIn
-  // clamps the result, where multiplying the two would go past 64 bits.
+  // The product of the largest percentage and the largest whole does not fit 64
+  // bits.
   std::string huge = "8";
   huge.append(30, '9');
   for (const char* sign : {"", "-"}) {
@@ -102,7 +101,7 @@ TEST(SvgValues, ClampsALengthThatIsTooLarge) {
         << sign;
     EXPECT_TRUE(clamped);
   }
-  // A percentage works the same on either side of zero.
+  // A negative whole changes only the sign of the result.
   clamped = false;
   ASSERT_TRUE(ParseSvgLength("37.5%", length, clamped));
   EXPECT_EQ(bn::draw::LengthIn(length, Units(600), clamped), Units(225));
@@ -138,14 +137,14 @@ TEST(SvgValues, RejectsAListWithAnythingElseInIt) {
 
 // ---- Colors ----
 
-// Returns the gray that a color is drawn in, or -1 if `text` is not a color.
+// Returns the gray of a color, or -1 if `text` is not a color.
 int Gray(std::string_view text) {
   std::uint8_t gray = 99;
   std::uint8_t alpha = 99;
   return ParseSvgColour(text, gray, alpha) ? gray : -1;
 }
 
-// Returns how opaque the color is.
+// Returns the alpha of a color, or -1 if `text` is not a color.
 int Alpha(std::string_view text) {
   std::uint8_t gray = 99;
   std::uint8_t alpha = 99;
@@ -156,8 +155,8 @@ TEST(SvgValues, ConvertsAColorToItsLuma) {
   EXPECT_EQ(GrayOf(0, 0, 0), 0);
   EXPECT_EQ(GrayOf(255, 255, 255), 255);
   EXPECT_EQ(GrayOf(128, 128, 128), 128);
-  // Green looks brightest, then red, and blue darkest: 0.587, 0.299 and
-  // 0.114 of the whole.
+  // Green looks brightest, then red, and then blue: 0.587, 0.299, and 0.114 of
+  // the whole.
   EXPECT_NEAR(GrayOf(255, 0, 0), 0.299 * 255, 1);
   EXPECT_NEAR(GrayOf(0, 255, 0), 0.587 * 255, 1);
   EXPECT_NEAR(GrayOf(0, 0, 255), 0.114 * 255, 1);
@@ -178,10 +177,10 @@ TEST(SvgValues, ReadsAColorEachWayItIsWritten) {
   EXPECT_EQ(Gray("#FFFFFF"), 255);
   EXPECT_EQ(Gray("#808080"), 128);
   EXPECT_EQ(Gray(" #333333 "), 0x33);
-  // A single digit stands for that digit twice.
+  // A single digit represents two identical digits.
   EXPECT_EQ(Gray("#abc"), Gray("#aabbcc"));
   EXPECT_EQ(Gray("#f00"), GrayOf(255, 0, 0));
-  // A fourth part sets how opaque the color is.
+  // A fourth component is the alpha.
   EXPECT_EQ(Alpha("#fff"), 255);
   EXPECT_EQ(Alpha("#ff000080"), 128);
   EXPECT_EQ(Gray("#ff000080"), GrayOf(255, 0, 0));
@@ -192,7 +191,7 @@ TEST(SvgValues, ReadsAColorEachWayItIsWritten) {
   EXPECT_EQ(Gray("rgb(50%, 50%, 50%)"), 128);
   EXPECT_EQ(Gray("RGB( 1 , 2 , 3 )"), GrayOf(1, 2, 3));
   EXPECT_EQ(Gray("rgb(10 20 30)"), GrayOf(10, 20, 30));
-  // A part outside its range is clamped to the range.
+  // The parser clamps a component outside the range.
   EXPECT_EQ(Gray("rgb(300, -5, 255.4)"), GrayOf(255, 0, 255));
   EXPECT_EQ(Alpha("rgba(0, 0, 0, 0.5)"), 128);
   EXPECT_EQ(Alpha("rgb(0 0 0 / 50%)"), 128);
@@ -215,7 +214,7 @@ TEST(SvgValues, ReadsAColorEachWayItIsWritten) {
 }
 
 TEST(SvgValues, ReadsTheColorKeywordsOfSvg) {
-  // The first and the last of them by name, and the longest.
+  // The first and the last by name, and the longest.
   EXPECT_EQ(Gray("aliceblue"), GrayOf(240, 248, 255));
   EXPECT_EQ(Gray("yellowgreen"), GrayOf(154, 205, 50));
   EXPECT_EQ(Gray("lightgoldenrodyellow"), GrayOf(250, 250, 210));
@@ -232,9 +231,9 @@ TEST(SvgValues, ReadsTheColorKeywordsOfSvg) {
   EXPECT_EQ(Gray("darkgrey"), 169);
   EXPECT_EQ(Gray("darkgray"), 169);
   EXPECT_EQ(Gray("slategrey"), Gray("slategray"));
-  // The one name that CSS has added since.
+  // The name that CSS adds to those of SVG 1.1.
   EXPECT_EQ(Gray("rebeccapurple"), GrayOf(102, 51, 153));
-  // In letters of either case, with whitespace around it, and opaque.
+  // In letters of either case, with white space around it, and opaque.
   EXPECT_EQ(Gray("SteelBlue"), GrayOf(70, 130, 180));
   EXPECT_EQ(Gray(" LIGHTGOLDENRODYELLOW\n"), GrayOf(250, 250, 210));
   EXPECT_EQ(Alpha("steelblue"), 255);
@@ -244,9 +243,9 @@ TEST(SvgValues, RejectsWhatIsNotAColor) {
   for (const std::string_view text :
        {"", "#", "#12", "#12345", "#1234567", "#ggg", "#12 34", "rgb(1,2)", "rgb(1,2,3", "rgb(1,2,3)x",
         "rgb(1,2,3,4,5)", "rgb(a,b,c)", "rgb", "blurple", "blackk", "none", "currentColor", "0", "url(#a)",
-        // A keyword's beginning, a keyword and more, and two words.
+        // Part of a keyword, a keyword with more letters, and two words.
         "aliceblu", "steel", "lightgoldenrodyelloww", "yellowgreenn", "steel blue",
-        // What CSS allows and this parser does not.
+        // CSS allows these, and this parser does not.
         "hsl(0, 100%, 50%)", "ButtonFace", "color(srgb 1 0 0)"}) {
     EXPECT_EQ(Gray(text), -1) << text;
   }
@@ -266,8 +265,7 @@ TEST(SvgValues, ReadsAPaint) {
   ASSERT_TRUE(ParseSvgPaint("rgba(0,0,0,.25)", paint));
   EXPECT_EQ(paint.alpha, 64);
 
-  // A reference to a paint defined elsewhere, alone and with a paint to use in
-  // its place.
+  // A reference to a gradient or a pattern, alone and with a fallback.
   ASSERT_TRUE(ParseSvgPaint("url(#gradient)", paint));
   EXPECT_TRUE(paint.server);
   EXPECT_EQ(paint.kind, SvgPaint::Kind::kNone);
@@ -299,7 +297,7 @@ TEST(SvgValues, ReadsAnOpacityIn255ths) {
   EXPECT_EQ(solid(" 0.75 "), 191);
   EXPECT_EQ(solid("50%"), 128);
   EXPECT_EQ(solid("100%"), 255);
-  // A value beyond either end is clamped to that end.
+  // The parser clamps a value outside the range.
   EXPECT_EQ(solid("2"), 255);
   EXPECT_EQ(solid("-1"), 0);
   EXPECT_EQ(solid("250%"), 255);
@@ -317,10 +315,10 @@ TEST(SvgValues, ReadsAViewBox) {
   EXPECT_EQ(box, (SvgBox{.x = 0, .y = 0, .width = Units(100), .height = Units(50)}));
   ASSERT_TRUE(ParseSvgViewBox(" -1.5,2 , 3.25\n4e1 ", box, clamped));
   EXPECT_EQ(box, (SvgBox{.x = Units(-1.5), .y = Units(2), .width = Units(3.25), .height = Units(40)}));
-  // Numbers can run together, as they can in path data.
+  // Numbers can follow each other without a separator, as in path data.
   ASSERT_TRUE(ParseSvgViewBox("0 0 10-5", box, clamped));
   EXPECT_EQ(box.height, Units(-5));
-  // ParseSvgViewBox reads a box of no size as it is written.
+  // The parser accepts a box without size.
   ASSERT_TRUE(ParseSvgViewBox("0 0 0 0", box, clamped));
   EXPECT_EQ(box.width, 0);
   EXPECT_FALSE(clamped);
@@ -358,8 +356,8 @@ TEST(SvgValues, ReadsPreserveAspectRatio) {
   }
 }
 
-// Where the matrix that fits `box` into `space` puts the box's corners:
-// left, top, right and bottom, in pixels.
+// The positions of the box's left, top, right, and bottom edges, in pixels,
+// after FitBox()'s matrix.
 struct Placed {
   double left;
   double top;
@@ -391,30 +389,29 @@ void ExpectPlaced(const Placed& placed, double left, double top, double right, d
 }
 
 TEST(SvgValues, FitsABoxIntoASpaceAsTheFitSpecifies) {
-  // A box twice as wide as it is high, fitted into a square: its width fills
-  // the square, and the space left over is above and below it.
+  // The box is twice as wide as it is high. In a square, it fills the width,
+  // and the space that is left over is above and below it.
   const SvgBox box = {.x = Units(10), .y = Units(20), .width = Units(100), .height = Units(50)};
   const SvgBox space = {.x = Units(5), .y = Units(7), .width = Units(200), .height = Units(200)};
   ExpectPlaced(Fitted(box, space, "xMidYMid meet"), 5, 57, 205, 157);
   ExpectPlaced(Fitted(box, space, "xMidYMin"), 5, 7, 205, 107);
   ExpectPlaced(Fitted(box, space, "xMinYMax meet"), 5, 107, 205, 207);
   // Scaled to cover the square, the box is as high as the square and twice as
-  // wide, and the part that overhangs is to the left and the right.
+  // wide, so it extends past the left edge, the right edge, or both.
   ExpectPlaced(Fitted(box, space, "xMidYMid slice"), -95, 7, 305, 207);
   ExpectPlaced(Fitted(box, space, "xMinYMid slice"), 5, 7, 405, 207);
   ExpectPlaced(Fitted(box, space, "xMaxYMax slice"), -195, 7, 205, 207);
   // Stretched, the box fills the square exactly.
   ExpectPlaced(Fitted(box, space, "none"), 5, 7, 205, 207);
 
-  // A tall box into a wide space fits by its height.
+  // A tall box in a wide space fits by its height.
   const SvgBox tall = {.x = 0, .y = 0, .width = Units(10), .height = Units(40)};
   const SvgBox wide = {.x = 0, .y = 0, .width = Units(300), .height = Units(100)};
   ExpectPlaced(Fitted(tall, wide, "xMidYMid"), 137.5, 0, 162.5, 100);
   ExpectPlaced(Fitted(tall, wide, "xMaxYMid"), 275, 0, 300, 100);
 
-  // A box thousands of units across, as a book's drawing can be, lands within a
-  // fiftieth of a pixel of where it should: a factor is exact to a part in a
-  // million, and this one is multiplied by 31,976.
+  // A factor is exact to a part in a million, so the edges of a box 31,976
+  // units wide are within a fiftieth of a pixel.
   const SvgBox large = {.x = 0, .y = 0, .width = Units(31976), .height = Units(20000)};
   const SvgBox page = {.x = 0, .y = 0, .width = Units(480), .height = Units(800)};
   ExpectPlaced(Fitted(large, page, "xMidYMid"), 0, 400 - (240.0 * 20000 / 31976), 480, 400 + (240.0 * 20000 / 31976),

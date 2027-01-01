@@ -1,27 +1,15 @@
-// bn-gif: reads GIF pictures with the GIF reader that the firmware uses,
-// and prints what it decoded: for one file, its header, or its rows as
-// gray; for an EPUB, a line for each GIF in it.
+// bn-gif: reads GIF pictures with the firmware's GIF reader, and prints what
+// the reader decoded. PrintUsage() describes the commands and the lines that
+// they print. docs/pictures.md has examples.
 //
-// For a picture that it reads to the end, the tool prints one line:
+// The line for a picture is:
 //
 //   STATUS CRC WIDTH HEIGHT VERSION COLORS ROWS ROOM PASSED
 //
-// where STATUS is how the reading ended ("ok", or what went wrong, with a
-// hyphen for a space: "bad-data"). CRC is the CRC-32, in hex, of the rows
-// of gray that GifReader produced, one after another. WIDTH, HEIGHT,
-// VERSION and COLORS are the header's fields ("-" for each if the header
-// was not read): the screen's size, "87a" or "89a", and the number of
-// entries in the global color table. ROWS is how many rows GifReader
-// produced. ROOM is how much memory the rows need (what a caller would have
-// to provide GifReader). PASSED is how many extensions before the image
-// GifReader skipped. For an EPUB each line ends with the entry's name, and
-// a last line states the totals.
-//
-// Given a new size, `read` also passes the rows through the scaler, as the
-// firmware does to show a picture at the size that layout assigns it. CRC and
-// ROWS then describe the new picture, and the line ends with
-//
-//   scaled NEWWIDTH NEWHEIGHT
+// STATUS is one word, with hyphens for spaces ("bad-data"). The fields of the
+// header are "-" if the reader did not accept the header. If `read` scales the
+// picture, CRC and ROWS describe the scaled picture, and the line ends with
+// "scaled WIDTH HEIGHT".
 
 #include <cstddef>
 #include <cstdint>
@@ -45,7 +33,7 @@ void SetStatus(PictureReport& report, GifStatus status) {
   report.status = bn::tools::OneWord(bn::draw::GifStatusName(status));
 }
 
-// Reports how `reader` ended, and the header it read.
+// Copies the status and the header of `reader` into `report`.
 void Describe(PictureReport& report, const GifReader& reader) {
   SetStatus(report, reader.Status());
   report.headerKnown = reader.HeaderKnown();

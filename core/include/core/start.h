@@ -3,9 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 
-// Why the device started, as far as its hardware reports it. The diagnostic
-// stream begins with this cause, which shows whether the previous run ended
-// normally, or a crash, a watchdog, or a low supply voltage cut it short.
+// The cause of the device's start, as far as the hardware reports it. The
+// diagnostic stream begins with this cause, which shows whether the previous
+// run ended normally, or a crash, a watchdog, or a low supply voltage cut it
+// short.
 
 namespace bn::core {
 

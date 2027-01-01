@@ -158,15 +158,16 @@ const char* ChapterStateName(ChapterState state) noexcept;
 // A chapter's record.
 struct BundleChapter {
   ChapterState state = ChapterState::kNotImported;
-  // Why a chapter was cut short or refused: an ImportReason as a number
-  // (epub/import_reason.h).
+  // The reason that the chapter was cut short or refused: an ImportReason as a
+  // number (epub/import_reason.h).
   std::uint8_t reason = 0;
   // How many things the importer left out of the chapter, such as content past
   // a limit, the text in a drawing, or a named character that HTML does not
   // define. The count stops at 65,535.
   std::uint16_t leftOut = 0;
-  // Where its segment is in the file, and where the segment's directory is in
-  // the segment. All of these are zero for a chapter that has no segment.
+  // The offset and the length of its segment in the file, and the offset, the
+  // length, and the checksum of the directory in the segment. All of these are
+  // zero for a chapter that has no segment.
   std::uint32_t segmentOffset = 0;
   std::uint32_t segmentBytes = 0;
   std::uint32_t directoryOffset = 0;
@@ -288,9 +289,9 @@ class BundleMaker {
   std::size_t filled_ = 0;
   std::uint32_t pageOffset_ = 0;
 
-  // Where the first slot begins, how long a slot is, and how much of it is
-  // used. Then the slot that BundleMaker is writing: which slot, how many bytes
-  // are done, and their checksum.
+  // The offset of the first slot, the length of a slot, and the length in use.
+  // Then the slot that BundleMaker is writing: its number, the number of bytes
+  // done, and their checksum.
   std::uint32_t slotOffset_ = 0;
   std::uint32_t slotBytes_ = 0;
   std::uint32_t slotUsed_ = 0;
@@ -350,7 +351,7 @@ class Bundle {
   // this time, whose ZIP directory has this checksum.
   bool IsOf(std::uint32_t epubBytes, std::uint32_t epubModified, std::uint32_t epubDirectoryChecksum) const noexcept;
 
-  // Where a table is in the file, how long it is, and its checksum.
+  // A table's offset in the file, its length, and its checksum.
   struct Place {
     std::uint32_t offset = 0;
     std::uint32_t bytes = 0;

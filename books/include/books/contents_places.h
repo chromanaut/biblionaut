@@ -60,7 +60,7 @@ class ContentsPlaces {
   core::BlockFile file_{{}};
   std::array<std::uint8_t, core::kSlotBytes> bytes_{};
   std::uint32_t group_ = UINT32_MAX;  // The group whose sector bytes_ holds.
-  std::size_t at_ = 0;                // Where the entry's row is in bytes_, or 0 if it has none.
+  std::size_t at_ = 0;                // The offset of the entry's row in bytes_, or 0 if it has none.
   bool update_ = false;
   bool dirty_ = false;  // Whether bytes_ has changes that are not written.
 };

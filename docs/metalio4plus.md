@@ -18,19 +18,19 @@ The bootloader goes at 0x2000 in flash, and not at 0x0; `tools/idf flash` writes
 
 On I2C (GPIO0 for data, GPIO1 for the clock):
 
-| Address | Part | What the firmware does with it |
+| Address | Part | Used for |
 |---|---|---|
-| 0x20 | TCA9555 expander | Detects the board by its answer, and switches the lines below |
-| 0x51 | PCF8563 clock | Detects the board by its answer, and keeps the time ([The clock](wall-clock.md)) |
-| 0x68 | TPS65185 | Switches the panel's voltages at each refresh; the chip answers only while it is awake |
-| 0x38 | FT6336U touch controller | Reads it every 5 ms |
-| 0x55 | BQ27220 battery gauge | Reads the battery ([Power](#power)) |
-| 0x6B | CX25601N charger | Sets it up, and reads from it whether USB power is present ([The charger](#the-charger)) |
-| 0x19 | SC7A20H motion sensor | Reads its ID once, for the startup report |
+| 0x20 | TCA9555 expander | Detecting the board, and switching the lines below |
+| 0x51 | PCF8563 clock | Detecting the board, and keeping the time ([The clock](wall-clock.md)) |
+| 0x68 | TPS65185 | Switching the panel's voltages at each refresh. The chip answers only while it is awake |
+| 0x38 | FT6336U touch controller | Reading touch, every 5 ms |
+| 0x55 | BQ27220 battery gauge | Reading the battery ([Power](#power)) |
+| 0x6B | CX25601N charger | Detecting USB power. The firmware also sets up the charger ([The charger](#the-charger)) |
+| 0x19 | SC7A20H motion sensor | The startup report, for which the firmware reads the ID once |
 
 The expander's lines (`hw/parts/tca9555.h`):
 
-| Line | What it does |
+| Line | Function |
 |---|---|
 | P00, P01, P02 | The TPS65185's VCOM_CTRL, PWRUP, and WAKEUP |
 | P03 | Runs the vibration motor while high |
@@ -221,7 +221,7 @@ The board may have no pull-ups, so the firmware enables the chip's on D0, D1, an
 The power port (`hw/metalio4plus/power.cpp`) is the board's `core::Power`.
 It reads the BQ27220 gauge and the CX25601N charger.
 The gauge has TI's default capacity of 3,000 mAh, and not the battery's 2,000 mAh, so its remaining charge and percentage are wrong.
-The application therefore [counts the charge itself](power.md#how-much-charge-is-left), with an [estimated model of the battery](battery-calibration.md).
+The application therefore [counts the charge itself](power.md#battery-level), with an [estimated model of the battery](battery-calibration.md).
 
 ### The charger
 
@@ -329,7 +329,7 @@ ESP-IDF switches the chip's pins off during light sleep, except these, which the
 For the Menu key (GPIO61) and the card's D0 to D2 (GPIO20 to GPIO22), the firmware keeps only the pull-ups on.
 The firmware lets ESP-IDF switch the inputs of these pins off, because an active input can restart the chip as it wakes.
 
-## What the firmware does not drive
+## Unused hardware
 
 - The card's SDMMC mode, with four data lines.
 - The motion sensor, except to read its ID.
@@ -368,8 +368,8 @@ Metalio 4 Plus: the last sleep, which ended 1 starts ago, lasted 55696 s, in whi
 Three more lines report:
 
 - the expander's inputs that had changed at the wakes;
-- how many light sleeps the port tried, how many failed, and what woke the chip from the last (bit 3 is the expander's interrupt line);
-- what the park did, if the port parked the board.
+- the number of light sleeps that the port tried, the number that failed, and the causes of the last wake (bit 3 is the expander's interrupt line);
+- the result of the park, if the port parked the board.
 
 A firmware that drives the panel logs one more line after its first refresh, when the voltages are down:
 

@@ -9,7 +9,7 @@ If the finder then filled the page upward from the heading, an extra line could 
 `PageHistory` (`books/page_history.h`) therefore records the pages that the panel has shown, with the direction in which the finder laid out each one.
 The [page route](page-route.md) owns the history.
 
-## Which pages it records
+## Recorded pages
 
 The viewer calls `Remember()` when the panel has shown a page of text.
 It does not record notes, or pages that a later press skipped.

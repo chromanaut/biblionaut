@@ -16,7 +16,7 @@ Others test code that reads the firmware's own data: its files on the card, and 
 The `region_heap` target tests the heap from which the XML parser allocates.
 [The targets](#the-targets) lists them all.
 
-## What a target checks
+## The checks in a target
 
 The sanitizers report an access outside the code's memory, and undefined behavior.
 [The standard library's checks](checks.md#the-standard-librarys-checks) report an index past the end of an array inside an object, and a read of an empty `std::optional`.
@@ -255,7 +255,7 @@ The table follows the order of `tests/fuzz/targets.txt`.
 | `face_plan` | `draw::FacePlan` | A built-in face's characters, glyphs, and ligatures |
 | `spool` | `draw::SpoolWriter` | A recording of a drawing |
 
-## What fuzzing does not test
+## Limits of fuzzing
 
 - **Time.**
   A target counts the work of a call, and does not measure how long the call takes.

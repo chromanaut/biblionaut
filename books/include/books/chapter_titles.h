@@ -205,9 +205,9 @@ class ChapterTitles {
   // The entry whose title label_ holds, and the title's length.
   const Entry* labelOf_ = nullptr;
   std::size_t labelBytes_ = 0;
-  std::uint32_t at_ = 0;  // Where the next entry of the contents is.
-  // Where the page of the search begins, and the earliest entry after the page
-  // that is not in the window.
+  std::uint32_t at_ = 0;  // The offset of the next entry in the contents table.
+  // The start of the page that the search is for, and the earliest entry after
+  // that page that is not in the window.
   layout::ChapterPlace target_;
   layout::ChapterPlace firstLeftOut_;
   std::uint16_t firstLeftOutIndex_ = UINT16_MAX;

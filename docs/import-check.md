@@ -38,7 +38,7 @@ The [pages check](pages-check.md) also looks for bundles there.
 The check replaces a bundle that the folder already has for a book.
 It changes no other file in the folder, and no book.
 
-## What the check does
+## Procedure
 
 The check imports with the [book importer](book-importer.md), in these parts:
 
@@ -115,13 +115,13 @@ import check: the longest step: 1521 us, opening a book.
 A line with times gives the whole time of one part of the work first.
 The card's share of that time follows: reading (which includes opening files), writing, and syncing.
 
-- **`bundle`** is what the bundle's first page records.
+- **`bundle`** gives the figures that the bundle's first page records.
   `package` and `directory` are the checksums of the package and of the EPUB's ZIP directory.
   `Amiss: 1.` after them means that the table of contents is incomplete, and `Amiss: 2.` that the package file had an error after its spine.
   The check adds the two numbers if both are true.
 - **`chapter`** has a line for each document of the spine.
   The result is `whole`, `cut short` or `refused` with a reason, or `no document`.
-  `left out` is how many things the importer omitted from the chapter, and `dropped` is how many blocks begin with a drop cap.
+  `left out` is the number of things that the importer omitted from the chapter, and `dropped` is the number of blocks that begin with a drop cap.
   `directory` is the checksum of the directory of the chapter's segment.
 - **`none of the book's`** counts pictures that a chapter shows but the book does not have.
   `standing by themselves` counts pictures that are not in a line of text.
@@ -129,7 +129,7 @@ The card's share of that time follows: reading (which includes opening files), w
 - **`rules left out`** counts style rules that a chapter could use but that did not fit in the table.
   If the table had no room for all of the book's rules, one more line reports how many chapters kept only the rules that they can use ([More rules than the table has room for](chapter-import.md#more-rules-than-the-table-has-room-for)).
 - **`read back`** has the length of the bundle, the checksum of its chapters' records, and the checksum of everything after its first page.
-- **`characters`** is how many characters the book uses, in how many rows of 256.
+- **`characters`** is the number of characters that the book uses, and the number of rows of 256 that contain them.
   `and more with no room` follows if a chapter or the book has more rows than the check can keep.
   If the device has a fonts image, the line also reports how many of the characters a page draws, and how many of those no face has.
   `whose faces were not all read` follows if the check could not map a face.
@@ -181,4 +181,4 @@ ctest --preset host -R e2e.ImportCheck
 ```
 
 `e2e.ImportCheck` runs the check in the desktop application, and compares its bundles and its log with those of `bn-bundle`.
-`e2e.CorpusCosts` compares what the check counts for the books in `corpus/` with a baseline ([What the real books cost](costs.md)).
+`e2e.CorpusCosts` compares what the check counts for the books in `corpus/` with a baseline ([Import and layout costs](costs.md)).

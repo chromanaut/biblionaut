@@ -9,7 +9,7 @@
 It passes them to the [face setting](face-setting.md), which measures the text.
 The [page finder](page-finder.md) reads the page's height from them.
 
-## Where the choices come from
+## The source of the choices
 
 `TextChoices` begins with the serif at `TextChoices::kFirstSize`, lines aligned left, and the margin that the application passes to it.
 `UseSaved()` then applies the [settings](settings.md) on the card.
@@ -27,7 +27,7 @@ Its height is also less the space for the [lines above and below a page](page-ch
 If the image has no interface face, those lines use the reader's typeface, so their height depends on the choices.
 `Apply()` therefore passes the choices to the face setting, gets the space that the lines need from `PageChrome`, and then passes the choices again with the remaining height.
 
-## What a choice changes
+## The effects of a choice
 
 Each `Choose...()` function returns whether the layout of pages has changed (`TextChoices::Change`).
 `TextChoices` does not know which pages exist.

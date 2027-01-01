@@ -291,8 +291,9 @@ class LayoutCheck final : public reader::DeviceCheck {
   layout::ParagraphSettings settings_;
   Lines lines_;
   bool timeEveryCall_ = false;
-  Dearest* timing_ =
-      nullptr;  // Where to record the time of each call. Null while the check lays out the text on the card.
+  // The record of each call's time. Null while the check lays out the text on
+  // the card.
+  Dearest* timing_ = nullptr;
 
   // Aligned to four bytes, and a multiple of four bytes long, so that a
   // device's card driver can read into them directly.

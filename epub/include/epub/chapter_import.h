@@ -284,8 +284,8 @@ class ChapterImporter final : private XmlHandler {
     kDone,
   };
   // The part of the document that the importer waits for before it writes the
-  // characters or the picture that it holds. docs/chapter-import.md (What the
-  // importer holds back) explains the states.
+  // characters or the picture that it holds. docs/chapter-import.md (Deferred
+  // content) explains the states.
   enum class Waiting : std::uint8_t {
     // The importer holds neither characters nor a picture.
     kNothing,
@@ -576,7 +576,7 @@ class ChapterImporter final : private XmlHandler {
 
   std::span<char> path_;
   std::size_t pathLength_ = 0;
-  std::span<char> resolvedPath_;  // Where the importer resolves the path of a picture or a link.
+  std::span<char> resolvedPath_;  // The buffer for the resolved path of a picture or a link.
   BookPictures* pictures_ = nullptr;
   core::PictureSizer* sizer_ = nullptr;
   const BookChapters* chapters_ = nullptr;

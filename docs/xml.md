@@ -102,8 +102,8 @@ The parser does not expand entities, so a small document cannot expand into an e
   In a document that names no DTD, XML makes this reference an error, which ends the document unless the parser [repairs](#repairs) it.
 - A reference to an entity that the document declares arrives as text, exactly as the document wrote it (`&me;`).
 
-The parser passes an attribute's value as a whole, so it cannot report the name of an entity inside it.
-Where it would report the name in text, it drops the reference from the value without notice: `alt="caf&eacute;"` arrives as `caf`.
+The parser passes an attribute's value as a whole, so it cannot report the name of an undeclared entity inside it.
+Instead, it drops the reference from the value without notice: `alt="caf&eacute;"` arrives as `caf`.
 
 ## Names and encodings
 

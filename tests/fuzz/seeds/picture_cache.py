@@ -15,7 +15,7 @@ import zlib
 from .registry import write
 
 SECTOR = 512
-FIRST = 2 * SECTOR  # Where a file's first picture begins, after its header and its lists.
+FIRST = 2 * SECTOR  # The offset of a file's first picture, after its header and its lists.
 LISTS = 128
 OWNER = 0x0123456789ABCDEF
 

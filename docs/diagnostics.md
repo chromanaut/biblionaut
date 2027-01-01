@@ -156,7 +156,7 @@ The loop does not pause while the screen or a device check has work that it can 
 Even then, it pauses at least once in each `WorkPolicy::kLongestRunUs`, so that the idle task can run and report to the watchdog.
 
 On the desktop, `BN_TURN_PAUSE_MS` sets the length of the pause in milliseconds.
-Set it to 0 for a run in which only the results matter ([What the real books cost](costs.md)).
+Set it to 0 for a run in which only the results matter ([Import and layout costs](costs.md)).
 Set a longer pause to simulate a slow machine, such as CI's, which runs fewer turns in a second.
 
 ### Producing a crash

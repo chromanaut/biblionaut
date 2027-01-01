@@ -1,6 +1,6 @@
 # Saving reading progress
 
-`reader::ReadingProgress` (`reader/reading_progress.h`) decides when the [book viewer](book-viewer.md#where-a-book-was-left) saves the reader's place and settings.
+`reader::ReadingProgress` (`reader/reading_progress.h`) decides when the [book viewer](book-viewer.md#saving-the-place) saves the reader's place and settings.
 It waits for `kSaveAfterUs` after a page reaches the panel, so that a reader who turns several pages quickly causes only one write to the card.
 On a [tour](book-tour.md), the viewer saves nothing.
 

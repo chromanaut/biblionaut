@@ -311,7 +311,7 @@ def cheapest(parts: list, widths: list[int], rest: int, penalty: int) -> int | N
     return min(best.values())
 
 
-# ---- What bn-lines printed ----
+# ---- The output of bn-lines ----
 
 
 class Line:

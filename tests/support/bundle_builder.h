@@ -38,7 +38,7 @@ struct BookBlock {
   epub::SegmentBlockKind kind = epub::SegmentBlockKind::kParagraph;
   epub::BlockStyle style;
   std::vector<BookPiece> pieces;
-  // Where the block began in its source document. 0 means 100 bytes after the
+  // The block's offset in its source document. 0 means 100 bytes after the
   // previous block's source, or 100 for the first block.
   std::uint32_t source = 0;
 };

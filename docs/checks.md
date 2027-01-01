@@ -64,8 +64,7 @@ The macOS `host-release` job and the Linux `host` job also run the [shaping chec
 The Linux job runs it with the limits of a device without PSRAM (`BN_COMPACT_BOOK_FONTS`).
 If `e2e.DrawnPages` fails, its job uploads an artifact with images of the pages that differ.
 
-CI does not look for new fuzz inputs.
-A separate workflow does (`.github/workflows/fuzz.yml`, [Fuzzing](fuzzing.md)), and no pull request waits for it.
+A separate workflow looks for new fuzz inputs (`.github/workflows/fuzz.yml`, [Fuzzing](fuzzing.md)), and no pull request waits for it.
 
 ## Documents and header comments
 
@@ -79,18 +78,23 @@ A table row is always one line, so the script limits its length (`MOST_IN_A_ROW`
 **Links.**
 Every link must lead to a file that exists, and to a section that exists if the link names one.
 The script does not open web addresses, because a site that is down would fail an unrelated pull request.
-It cannot check a section that a code comment names, because the comment contains no link.
+It does not check the names of sections in code comments.
+
+**Headings and tables.**
+The script rejects a heading or a table cell that begins with "What", "Which", or "Where".
+Use a noun, such as "Contents", which is shorter and easier to find.
+The script does not check comments or other clauses.
 
 **Length.**
 The script limits the words in a document (`MOST_WORDS`) and the lines in a header's comment (`MOST_COMMENT_LINES`), because text tends to grow.
-If a file is over its limit, shorten it.
+Shorten a file that is over its limit.
 If it must be longer, add it to `docs/size-exceptions`, where reviewers see the change.
-Remove a file from the list when you shorten it to fit its limit: the script fails until you do.
+Remove the file from that list once it fits, or the script fails.
 
 **Lists of documents.**
 `docs/README.md` and the table after "Where to start:" in `CLAUDE.md` must each name every document in `docs/`, so that developers can find a new one.
 
-If you name files on the command line, the script checks only those files, and neither the lists of documents nor `docs/size-exceptions`.
+If you name files, the script checks only those files, and neither the lists of documents nor `docs/size-exceptions`.
 Run it without arguments before you hand work over.
 
 ## Hardware includes
@@ -171,7 +175,7 @@ To run only that script, give it an existing build: `tools/check-header-includes
 It names the files that it did not examine.
 If you change device code that only a build switch compiles, build that firmware and run the script on it, because CI does not build every switch.
 
-If a file needs an include but names nothing from it, mark the line `// IWYU pragma: keep`, with the reason.
+[CLAUDE.md](../CLAUDE.md#conventions) explains how to fix the common findings.
 The firmware run does not report unused includes in device code, because another board or switch can need an include that this build does not.
 
 ## Drivers and ports on the desktop
@@ -248,7 +252,7 @@ heavy: waiting: tools/check-tidy.sh, in ~/biblionaut, since 21:43:48, process 46
 ...
 ```
 
-The queue records each turn in `~/.cache/biblionaut/queue/turns.log`, with how long it waited and ran, and how many of the machine's processors were busy.
+The queue records each turn in `~/.cache/biblionaut/queue/turns.log`, with its waiting time, its duration, and the number of busy processors.
 If few processors were busy during a turn that had the whole machine, run that command with `--cores`.
 
 These environment variables change the queue:
@@ -395,7 +399,6 @@ tools/queued docker run --rm --platform linux/amd64 -v "$trial/checkout:/checkou
 ## Dependencies
 
 The file that downloads a library pins the library's version and the SHA-256 of the download.
-`THIRD_PARTY.md` has an entry for each library.
 `tools/setup-idf.sh` pins ESP-IDF by its release and its commit, because someone can move a tag.
 The script checks the commit before it runs anything from the clone.
 

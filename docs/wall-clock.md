@@ -10,7 +10,7 @@ Readers check and set the clock under [Date and time](book-menu.md#date-and-time
 
 The clock that times the firmware's work is a different one (`core/clock.h`), which starts from zero at every start.
 
-## What a clock reports
+## Reading the clock
 
 The clock keeps the reader's local time, without a time zone, in a `core::DateTime` (`core/date_time.h`): a date from 2000 to 2099 and a time of day to the second.
 The device has no source for the correct time, so someone must set the clock.

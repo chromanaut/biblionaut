@@ -9,7 +9,7 @@ The [page drawer](page-drawer.md) draws the pages of a book, which do not use th
 
 Each layer uses only the layers above it in this table.
 
-| Layer | Where | What it does |
+| Layer | Code | Responsibility |
 |---|---|---|
 | Pixels | `GlyphPanel` | Draws glyphs, rectangles, and pictures on the panel ([The glyph panel](glyph-panel.md)) |
 | Shapes and text | `ui/shapes.h`, `ScreenText` | Draws lines, outlines, and the signs minus and plus as rectangles, and lines of text ([The text of a screen](screen-text.md)) |
@@ -82,7 +82,7 @@ The picture is a [bitmap](page-pictures.md#boxes-and-bitmaps) in memory that the
 **A slider** is below everything else in the row.
 On a page for a finger, it has a minus and a plus beside its track, unless the track would then be shorter than `PageLook::leastTrack`.
 
-## Where a finger acts
+## Touch areas
 
 When `PageParts` draws a part that a finger can act on, it adds the part's touch area to the page's `ui::PartSpots` (`ui/part_spots.h`).
 Each area has the kind of the part and a number:

@@ -7,7 +7,7 @@ It is not the [E-Ink 4 Plus](metalio4plus.md), which has another chip and a pane
 
 The firmware drives the panel, the card, the keys, the touch panel, the vibration motor, the diagnostic stream, crash reports, and the fonts partition.
 It reads the battery gauge, and it can switch the device off.
-[What the firmware does not drive](#what-the-firmware-does-not-drive) lists the other parts.
+[Unused hardware](#unused-hardware) lists the other parts.
 
 The maker publishes no schematic.
 The pins and parts in this document come from the maker's firmware for the board and from FreeInk's notes on it (`THIRD_PARTY.md`).
@@ -34,20 +34,20 @@ The simulated motor only stores whether its buzz is on, so that the book menu ha
 
 On I2C (GPIO 41 for data, 42 for the clock):
 
-| Address | Part | What the firmware does with it |
+| Address | Part | Used for |
 |---|---|---|
-| 0x20 | TCA9555 expander | Uses it to detect the board, to switch the rails, and to read the volume keys |
-| 0x51 | PCF8563 clock | Uses it to detect the board, and to keep the date and the time ([The clock](wall-clock.md)) |
-| 0x55 | BQ27220 battery gauge | Uses it to read the battery ([Power](#power)) |
-| 0x6B | CX25601N charger, on newer boards | Reads three of its registers once, for the startup report |
-| 0x15 | CST816S touch controller | Reads it every 5 ms for touch ([The keys and the touch panel](#the-keys-and-the-touch-panel)) |
-| 0x19 | SC7A20H motion sensor | Reads its WHO_AM_I register once, for the startup report |
+| 0x20 | TCA9555 expander | Detecting the board, switching the rails, and reading the volume keys |
+| 0x51 | PCF8563 clock | Detecting the board, and keeping the date and the time ([The clock](wall-clock.md)) |
+| 0x55 | BQ27220 battery gauge | Reading the battery ([Power](#power)) |
+| 0x6B | CX25601N charger, on newer boards | The startup report, for which the firmware reads three registers once |
+| 0x15 | CST816S touch controller | Reading touch, every 5 ms ([The keys and the touch panel](#the-keys-and-the-touch-panel)) |
+| 0x19 | SC7A20H motion sensor | The startup report, for which the firmware reads the WHO_AM_I register once |
 
 The expander's lines, as the maker's firmware names them:
 
-| Line | What it is |
+| Line | Function |
 |---|---|
-| P00 | Selects what the USB socket reaches: the chip while it is high, a camera while it is low |
+| P00 | The target of the USB socket: the chip while the line is high, a camera while it is low |
 | P01, P04 | The amplifier's route, and its power |
 | P05 | The power of the panel and the card |
 | P06 | The main rail: the modem, the Bluetooth audio module, and the vibration motor |
@@ -63,7 +63,7 @@ The expander keeps its registers while the processor restarts, so its lines star
 
 On other pins:
 
-| GPIO | What it is |
+| GPIO | Function |
 |---|---|
 | 0 | BOOT, low while the key is down |
 | 1 | The touch controller's interrupt |
@@ -124,7 +124,7 @@ Without them, the old-image plane still held the previous image after a fast ref
 
 These times were measured on a device, from the trace, starting with the drive voltages off unless the table says otherwise:
 
-| What | Time |
+| Operation | Time |
 |---|---|
 | Starting the panel | 71 ms |
 | Writing one plane of a page, as 30 writes of 20 rows each | 26 ms |
@@ -236,7 +236,7 @@ The [storage check](storage.md#the-storage-check), which writes to the card, has
 **The battery.**
 A BQ27220 gauge measures the voltage, the current, and the charge (`hw/parts/bq27220.h`).
 The gauge counts a full battery as 3,000 mAh, TI's default, so its charge and its percentage may be wrong for this battery.
-The application therefore counts the charge itself from the gauge's measurements, with an [estimated model](battery-calibration.md) of the battery ([How much charge is left](power.md#how-much-charge-is-left)).
+The application therefore counts the charge itself from the gauge's measurements, with an [estimated model](battery-calibration.md) of the battery ([Battery level](power.md#battery-level)).
 
 **USB power.**
 The port reads nothing that shows USB power directly.
@@ -299,7 +299,7 @@ The device stays awake while the port reports USB power.
 The chip's USB unit has no clock while the chip sleeps, so the port may not notice a computer if the battery is full.
 In that case, switch the device off and on: it stays awake for the first minute after each start, and then for as long as it finds the computer.
 
-## What the firmware does not drive
+## Unused hardware
 
 - The charger, which keeps its settings.
 - The modem, the Bluetooth audio module, the amplifier, the microphone, the camera, and the motion sensor.

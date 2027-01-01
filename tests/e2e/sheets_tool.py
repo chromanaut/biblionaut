@@ -82,7 +82,7 @@ def said_by(tool: str, book: Path, *options: str) -> tuple[dict[bytes, list[byte
     return lists, left, figures
 
 
-# ---- What the test makes.
+# ---- The books.
 
 def page(head: str, body: str = "<p>Text.</p>") -> bytes:
     return (f"<?xml version='1.0' encoding='utf-8'?>\n<html xmlns='http://www.w3.org/1999/xhtml'><head>"

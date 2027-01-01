@@ -2,7 +2,7 @@
 
 `reader::ViewerDiagnostics` (`reader/viewer_diagnostics.h`) writes the log lines of the [book viewer](book-viewer.md) about each page: how long each step took, and what the page lacks.
 The viewer measures the times, and passes them with the page.
-The book viewer's document shows these lines and explains them ([What a page costs](book-viewer.md#what-a-page-costs)).
+The book viewer's document shows these lines and explains them ([The cost of a page](book-viewer.md#the-cost-of-a-page)).
 
 ## When the viewer logs
 

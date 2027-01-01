@@ -3,7 +3,7 @@
 This file lists everything that Biblionaut builds against or ships and that this project did not write.
 Before you merge a new dependency, add an entry for it here, and check its license against the component's own license file.
 
-## What Biblionaut builds against or ships
+## Components
 
 ESP-IDF bundles further components under their own licenses.
 Each component that a firmware includes has its own entry here.
@@ -87,7 +87,7 @@ The University of California's headers for RISC-V processors (`riscv/csr.h` and 
 - **License**: BSD-3-Clause, as the headers state it.
   Copyright (c) 2010-2017 The Regents of the University of California; Copyright (c) 2018-2019 The libfemto authors.
 - **How it is obtained**: With ESP-IDF, in its `riscv` component; not in this repository.
-- **Shipped in firmware**: Yes (linked, as what the headers define), in the firmwares of those devices.
+- **Shipped in firmware**: Yes (linked, as the code that the headers define), in the firmwares of those devices.
 
 ### Xtensa support code
 
@@ -417,8 +417,8 @@ CrossPoint is other reader firmware for the X4 and the X3.
 
 [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader).
 
-- **Used for**: How to distinguish an X3 from an X4.
-  CrossPoint shows that the X3 has a fuel gauge, a clock, and a motion sensor on I2C (GPIO 20 and 0), their addresses, which register of each to read, and which values identify the chip.
+- **Used for**: Distinguishing an X3 from an X4.
+  CrossPoint shows that the X3 has a fuel gauge, a clock, and a motion sensor on I2C (GPIO 20 and 0), their addresses, the register to read from each, and the values that identify the chip.
   It also shows that two probes must each find two of the three chips.
 - **License**: MIT.
   Copyright (c) 2025 Dave Allie; since September 2026, Copyright (c) 2025 CrossPoint Reader organization.
@@ -453,7 +453,7 @@ CrossPoint is other reader firmware for the X4 and the X3.
 
 [epdiy](https://github.com/vroland/epdiy), as LilyGo's repository above includes it for the T5 (`lib/epdiy`: the board `src/board/epd_board_v7.c`, the S3's output `src/output_lcd/lcd_driver.c`, and `src/waveforms/epdiy_ED047TC1.h`).
 
-- **Used for**: How to drive the T5's panel.
+- **Used for**: Driving the T5's panel.
   To power the panel, epdiy raises the expander's lines in a fixed order to start the TPS65185, and then polls that chip's power-good register until every rail is good (0xFA).
   Its code for the board sets VCOM to 1600 mV.
   In each frame, a two-bit code drives a pixel: 01 toward black, 10 toward white, and 00 not at all.
@@ -472,7 +472,7 @@ CrossPoint is other reader firmware for the X4 and the X3.
 
 [M5GFX](https://github.com/m5stack/M5GFX).
 
-- **Used for**: How its `Bus_EPD` drives the ED047TC1 on an ESP32-S3.
+- **Used for**: Driving the ED047TC1 on an ESP32-S3, as M5GFX's `Bus_EPD` does.
   `Bus_EPD` uses the LCD unit's i80 bus, with the source driver's start line (STH) as the bus's select line.
   It orders LE and CKV around the bus's transfer for each row.
   It begins a frame with STV low over one rising edge of CKV, and three more rising edges before the first row.
@@ -490,7 +490,7 @@ CrossPoint is other reader firmware for the X4 and the X3.
 
 [T5S3-Reader](https://github.com/ShallowGreen123/T5S3-Reader), a version of CrossPoint for the T5.
 
-- **Used for**: How it drives this board's panel with M5GFX.
+- **Used for**: Driving this board's panel, as T5S3-Reader does with M5GFX.
   It puts the bus's data-or-command line on GPIO 46, which is the radio socket's select line.
   It sends eight bytes that drive nothing after each row.
   It runs the source driver's clock at 16 MHz.
@@ -535,10 +535,10 @@ Only the packed controller program ships in the Eegoread application.
 
 [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk), its notes on the A4 (`docs/eego-a4-support.md`), its profile of the board (`libs/hardware/BoardConfig/include/BoardConfig.h`), and its driver for the A4's panel (`libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp` and `libs/display/FreeInkDisplay/src/lut/Uc8279cA4Luts.h`), as of commit `7216585` (17 December 2026).
 
-- **Used for**: How the A4 and the A4 Lite are wired: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7, and 8, and the level of each while it is pressed; the card's SPI bus; GPIO4, which keeps the board's power on; what GPIO6 does on each kind of unit; the charger's status on GPIO11; the light driver's enable on GPIO12; and, on units without a gauge, the battery's voltage on GPIO10 through a divider of 1.559.
+- **Used for**: The wiring of the A4 and the A4 Lite: the I2C bus on GPIO 1 and 2 and the addresses on it; the keys on GPIO 5, 7, and 8, and the level of each while it is pressed; the card's SPI bus; GPIO4, which keeps the board's power on; the function of GPIO6 on each kind of unit; the charger's status on GPIO11; the light driver's enable on GPIO12; and, on units without a gauge, the battery's voltage on GPIO10 through a divider of 1.559.
   The maker's own firmware (V1.1.7) logs some of these as it starts on an A4 and on an A4 Lite, and those logs agree with the notes on each of these points.
   The logs also show the touch controller's interrupt on GPIO9.
-  How to drive the panel: its SPI bus and its 20 MHz clock; a reset held low for 10 ms, and the waits around it; the initialization sequence and its values, which FreeInk took from the maker's firmware; the partial window's commands and its last byte; the "VCOM and data interval" byte for each kind of refresh; and switching the drive voltages off before a reset.
+  Driving the panel: its SPI bus and its 20 MHz clock; a reset held low for 10 ms, and the waits around it; the initialization sequence and its values, which FreeInk took from the maker's firmware; the partial window's commands and its last byte; the "VCOM and data interval" byte for each kind of refresh; and switching the drive voltages off before a reset.
   The waveform tables of the half and the fast refresh.
   FreeInk states that it took these tables from the maker's firmware V1.0.3.
   The maker's firmware V1.1.7, as read from an A4 Lite, contains the same tables, byte for byte.
@@ -558,13 +558,13 @@ Only the packed controller program ships in the Eegoread application.
 
 [Metalio-E-INK4-Plus](https://github.com/CloudZao/Metalio-E-INK4-Plus), the maker's own firmware for the board, as of commit `6ef40d7c` (11 December 2026).
 
-- **Used for**: How the E-Ink 4 Plus is wired, for the board's hardware version 1.4 (`main/boards/metalio-e-ink4-plus/config.h`): the I2C bus on GPIO 0 and 1 and the addresses on it; the TCA9555's lines (the TPS65185's VCOM_CTRL, PWRUP, WAKEUP, and PWR_GOOD, the keys, and the rest); the panel's pins; the BOOT key on GPIO61; the touch panel's drawn keys, reported at y 1600 and x 100, 200, and 300; and the card's pins.
-  How it drives the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE, and MODE, and XOE low at least 12 us before the rails go down.
-  How it reads the CX25601N charger's part and status registers (`main/boards/common/power/cx25601n/`).
-  How it prepares the board for standby (`main/boards/common/display/epdiy/panel/epd_board_adapter.c`, and `main/sysmgmt/power/policy/README.md`): while the chip sleeps, the expander's lines are outputs at a low level, and the panel's pins are held low.
+- **Used for**: The wiring of the E-Ink 4 Plus, for the board's hardware version 1.4 (`main/boards/metalio-e-ink4-plus/config.h`): the I2C bus on GPIO 0 and 1 and the addresses on it; the TCA9555's lines (the TPS65185's VCOM_CTRL, PWRUP, WAKEUP, and PWR_GOOD, the keys, and the rest); the panel's pins; the BOOT key on GPIO61; the touch panel's drawn keys, reported at y 1600 and x 100, 200, and 300; and the card's pins.
+  Driving the panel (`main/boards/common/display/epdiy/`): the E0470A14-AF's size, its 20 MHz clock, ten clocks after each row's data, VCOM at 1200 mV, the order in which it raises and lowers the expander's lines, XOE, and MODE, and XOE low at least 12 us before the rails go down.
+  Reading the CX25601N charger's part and status registers (`main/boards/common/power/cx25601n/`).
+  Preparing the board for standby (`main/boards/common/display/epdiy/panel/epd_board_adapter.c`, and `main/sysmgmt/power/policy/README.md`): while the chip sleeps, the expander's lines are outputs at a low level, and the panel's pins are held low.
   The battery's voltage at each tenth of its charge, which the maker measured at about 1,000 mA after a charge to 4.3 V (`config.h`, as of commit `8c3359f4`): the estimated battery models of the E-Ink 4 Plus and the E-Ink 4 are based on these values (`docs/battery-calibration.md`).
-  How long it runs the vibration motor, on the expander's P03, at a touch (`main/boards/common/haptics/vibration.cc`, and `BOARD_VIBRATION_FEEDBACK_PULSE_MS` in `config.h`): at its weakest, 35 ms of 50 Hz pulses at 70%.
-  How it drives the front light (`main/boards/common/display/frontlight.cc`, and `FL_COOL_PIN`, `FL_WARM_PIN`, and `BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT` in `config.h`): the cool color's YX6016N driver enabled from GPIO 6 and the warm one's from GPIO 7, each dimmed by a PWM at 20 kHz with a duty cycle of at most 10%, and how it mixes the two colors by warmth.
+  The vibration motor's pulse at a touch, on the expander's P03 (`main/boards/common/haptics/vibration.cc`, and `BOARD_VIBRATION_FEEDBACK_PULSE_MS` in `config.h`): at its weakest, 35 ms of 50 Hz pulses at 70%.
+  Driving the front light (`main/boards/common/display/frontlight.cc`, and `FL_COOL_PIN`, `FL_WARM_PIN`, and `BOARD_FRONTLIGHT_MAX_OUTPUT_PERCENT` in `config.h`): the cool color's YX6016N driver enabled from GPIO 6 and the warm one's from GPIO 7, each dimmed by a PWM at 20 kHz with a duty cycle of at most 10%, and the mix of the two colors by warmth.
 - **License**: MIT.
   Copyright (c) 2025 Shenzhen Xinzhi Future Technology Co., Ltd. and the project's contributors.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -575,15 +575,15 @@ Only the packed controller program ships in the Eegoread application.
 
 [Metalio-E-INK4](https://github.com/CloudZao/Metalio-E-INK4), the maker's own firmware for the board, as of commit `d12f481f` (13 October 2026).
 
-- **Used for**: How the E-Ink 4 is wired (`main/boards/metalio-e-ink-4/config.h`, `main/boards/common/bus/IOExpander.hpp`): the I2C bus on GPIO 41 and 42 and the addresses on it; the TCA9555's lines (the two rails, the amplifier, the USB socket's switch, the volume keys, the touch controller's reset, and the pulses that switch the board off); the power key on GPIO3 and BOOT on GPIO0; the vibration motor on GPIO44, and its pulse of 35 ms (`VIBRATION_MOTOR_PULSE_MS`); and the card's pins.
-  How the touch panel reports (`config.h`, `main/boards/metalio-e-ink-4/display/metalio_touch.c`): in the page's reading orientation, 480 across and 800 down, with the three keys drawn below the page as the points (80, 900), (240, 900), and (400, 900), named Home, Next, and Previous.
+- **Used for**: The wiring of the E-Ink 4 (`main/boards/metalio-e-ink-4/config.h`, `main/boards/common/bus/IOExpander.hpp`): the I2C bus on GPIO 41 and 42 and the addresses on it; the TCA9555's lines (the two rails, the amplifier, the USB socket's switch, the volume keys, the touch controller's reset, and the pulses that switch the board off); the power key on GPIO3 and BOOT on GPIO0; the vibration motor on GPIO44, and its pulse of 35 ms (`VIBRATION_MOTOR_PULSE_MS`); and the card's pins.
+  The touch panel's reports (`config.h`, `main/boards/metalio-e-ink-4/display/metalio_touch.c`): in the page's reading orientation, 480 across and 800 down, with the three keys drawn below the page as the points (80, 900), (240, 900), and (400, 900), named Home, Next, and Previous.
   The controller's interrupt is on GPIO1, and holding its reset line low for 10 ms wakes the controller.
-  How it switches the board off (`main/boards/common/power_policy/power_hw.cc`): both rails kept on, and P13 high for 100 ms and low for 100 ms until the power goes.
-  Which registers of the CX25601N charger it reads (`main/boards/common/power/cx25601n.cc`).
-  How to drive the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins; the booster's soft-start values and the display options that the driver sends during initialization; and the border setting of a partial update.
+  Switching the board off (`main/boards/common/power_policy/power_hw.cc`): both rails kept on, and P13 high for 100 ms and low for 100 ms until the power goes.
+  The registers of the CX25601N charger that it reads (`main/boards/common/power/cx25601n.cc`).
+  Driving the panel (`main/boards/metalio-e-ink-4/display/esp_lcd_panel_ssd1677.c` and `esp_lcd_ssd1677_commands.h`): its SPI pins; the booster's soft-start values and the display options that the driver sends during initialization; and the border setting of a partial update.
   For every refresh, the driver sends the waveform with its gate voltage, source voltages, and VCOM.
   The waveform table of a full refresh, and the voltages of a full and a fast refresh (`main/display/LUT/epd_lut_fastupdate.h` and `epd_lut_partial.h`, the tables that the firmware builds).
-  How long a fast refresh drives a pixel that changes, 13 frames at 50 frames a second (`epd_lut_partial.h`).
+  The time for which a fast refresh drives a pixel that changes: 13 frames at 50 frames a second (`epd_lut_partial.h`).
   The gray pass's voltages, which are also the X4's (`main/display/LUT/epd_lut_4gray.h`); its table is this project's own.
 - **License**: MIT, as the repository's license file states.
   Copyright (c) 2026 CloudZao.
@@ -626,7 +626,8 @@ Only the packed controller program ships in the Eegoread application.
 
 Granlund and Montgomery's division by multiplication (Torbjörn Granlund and Peter L. Montgomery, *Division by Invariant Integers using Multiplication*, PLDI 1994, figure 4.1).
 
-- **Used for**: How `draw/divide.h` divides every pixel of a row by the same number: it computes a multiplier and two shifts once, and they produce the same quotient as division.
+- **Used for**: Dividing every pixel of a row by the same number (`draw/divide.h`).
+  The code computes a multiplier and two shifts once, and they produce the same quotient as division.
 - **License**: A published method.
   No code was taken.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -637,8 +638,8 @@ Granlund and Montgomery's division by multiplication (Torbjörn Granlund and Pet
 
 Crochemore and Perrin's two-way string matching (Maxime Crochemore and Dominique Perrin, *Two-way string-matching*, Journal of the ACM 38(3), 1991).
 
-- **Used for**: How `core/text_search.h` finds one text in another.
-  It splits the text that it looks for at a position that it computes once, and compares one part forward and the other backward, so its time is proportional to the length of the text that it searches.
+- **Used for**: Finding one text in another (`core/text_search.h`).
+  The search splits the text that it looks for at a position that it computes once, and compares one part forward and the other backward, so its time is proportional to the length of the text that it searches.
 - **License**: A published method.
   No code was taken.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -649,7 +650,7 @@ Crochemore and Perrin's two-way string matching (Maxime Crochemore and Dominique
 
 The JPEG standard (ITU-T Recommendation T.81, *Digital compression and coding of continuous-tone still images*, 1992).
 
-- **Used for**: How `draw/jpeg.h` reads a JPEG picture: its markers, Huffman codes, scans, and inverse transform.
+- **Used for**: Reading a JPEG picture (`draw/jpeg.h`): its markers, Huffman codes, scans, and inverse transform.
   For the tests, `tests/support/jpeg_builder.h` and the encoder in `tests/e2e/jpeg_tool.py` write the tests' pictures with the tables of its Annex K (tables K.1 and K.2 of quantization, K.3 to K.6 of Huffman codes) and with the procedure in its section K.2 for making a table of codes for a picture.
 - **License**: A published standard.
   No code was taken.
@@ -666,7 +667,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
   They cover which elements are blocks and which are not displayed, the sizes and margins of headings, the 40 pixels by which a `blockquote` is indented and a list is padded, which elements are bold, italic, underlined, struck through, raised, lowered, or monospace, the one-pixel line around an `hr` (`border-style: inset; border-width: 1px`), and the quotes around a `q` (`q::before { content: open-quote }`, `q::after { content: close-quote }`).
   The tests' independent implementation uses the same values (`tests/e2e/reference/styles.py`).
 - **License**: A published standard.
-  Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the Creative Commons Attribution 4.0 International License, and under the BSD 3-Clause License for what is taken into source code, as its section on intellectual property rights says.
+  Copyright © WHATWG (Apple, Google, Mozilla, Microsoft), under the Creative Commons Attribution 4.0 International License, and under the BSD 3-Clause License for portions that are incorporated into source code, as its section on intellectual property rights says.
   This project did not copy its style sheet.
 - **How it is obtained**: Nothing is downloaded or copied.
   The values are in this project's own table in `epub/src/style_stack.cpp`, and in the test.
@@ -716,7 +717,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 
 [Blink](https://chromium.googlesource.com/chromium/src/+/main/third_party/blink/), Chromium's rendering engine: `InlineLayoutStateStack::ApplyBaselineShift()` in its `third_party/blink/renderer/core/layout/inline/inline_box_state.cc`.
 
-- **Used for**: How far `layout/face_setting.h` shifts raised or lowered text from the baseline: a third of the size plus a pixel above it, and a fifth of the size plus a pixel below it, as Blink shifts `vertical-align: super` and `sub`.
+- **Used for**: The distance by which `layout/face_setting.h` shifts raised or lowered text from the baseline: a third of the size plus a pixel above it, and a fifth of the size plus a pixel below it, as Blink shifts `vertical-align: super` and `sub`.
 - **License**: BSD-3-Clause, as Chromium's `LICENSE` states; the file's header names that `LICENSE`.
   Copyright 2015 The Chromium Authors.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -768,7 +769,8 @@ The Unicode Character Database, version 17.0.0: the property `Default_Ignorable_
 
 Liang's hyphenation method (Franklin Mark Liang, *Word Hy-phen-a-tion by Com-put-er*, Stanford University, 1983), as TeX uses it.
 
-- **Used for**: How `layout/hyphenator.h` finds where a word may be hyphenated: it matches patterns against the word, and the largest number at each position decides.
+- **Used for**: Finding the places at which a word may be hyphenated (`layout/hyphenator.h`).
+  The hyphenator matches patterns against the word, and the largest number at each position decides.
 - **License**: A published method.
   No code and no patterns were taken.
 - **How it is obtained**: Nothing is downloaded or copied.
@@ -779,7 +781,7 @@ Liang's hyphenation method (Franklin Mark Liang, *Word Hy-phen-a-tion by Com-put
 
 The Chicago Manual of Style (University of Chicago Press), its rule for breaking a URL or an e-mail address at the end of a line.
 
-- **Used for**: Where `layout::ParagraphSetter` lets a line end inside an address (`docs/paragraph-setter.md`, Addresses).
+- **Used for**: The places at which `layout::ParagraphSetter` lets a line end inside an address (`docs/paragraph-setter.md`, Addresses).
   A line may end after a colon (but not inside `://`) and after a double slash.
   It may end before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a question mark, a number sign, a percent sign, a comma, or an at sign.
   It may end before or after an equals sign or an ampersand.

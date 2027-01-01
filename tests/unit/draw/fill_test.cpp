@@ -301,7 +301,7 @@ TEST(Fill, SpreadsAShallowLineAcrossThePixelsItCrosses) {
   }
 }
 
-// ---- Which parts are inside ----
+// ---- The inside of an outline ----
 
 Outline FivePointedStar(double middle, double radius) {
   Outline star;

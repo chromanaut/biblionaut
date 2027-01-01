@@ -22,7 +22,7 @@ A press that goes past the start or the end of a note closes the note.
 
 The line below a note's page tells the reader what a press does: open the page's references, turn to the next page, or go back.
 
-## Where a note ends
+## The end of a note
 
 `reader::FootnoteRange` (`books/footnote_range.h`) finds the first block after the note.
 It reads only the chapter's indexes, in steps of the segment reader.

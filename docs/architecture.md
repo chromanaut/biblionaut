@@ -114,7 +114,7 @@ Only `hw/` and `app/firmware` may include the headers of ESP-IDF or FreeRTOS.
 | `hw/t5`, `hw/papers3`, `hw/metalio4plus`, `hw/eegoreada4`, `hw/metalio4` | One board each |
 
 The firmware's component `app/firmware/components/bn_hw` chooses the files for a board.
-The X4 and the X3 share a firmware, which detects the device at startup ([Which device](building.md#which-device)).
+The X4 and the X3 share a firmware, which detects the device at startup ([Selecting a device](building.md#selecting-a-device)).
 The [hardware include check](checks.md#hardware-includes) keeps the shared code from including a board's private headers.
 
 Each port, and each device that the desktop simulates, has a `DeviceConfig` in `hw/devices.h`.
@@ -231,11 +231,11 @@ Neither side may touch them while the other owns them, and the class cannot chec
 Two kinds of work can run on another task while the loop continues: a refresh, and a job ([The job executor](#the-job-executor)).
 Each kind has its own handoff, so a refresh never waits for a job:
 
-| Device | Who drives a refresh | Where jobs can run |
+| Device | Refresh driven by | Jobs run on |
 | --- | --- | --- |
 | T5, PaperS3, and Metalio E-Ink 4 Plus | A [refresh task](panel-and-buttons.md#panels-driven-by-the-processor) on core 1, which owns both images during the refresh | Core 1, at a lower priority than the refresh task |
 | Eegoread A4 and A4 Lite, and Metalio E-Ink 4 | The panel's controller | Core 1 |
-| X4 and X3 | The panel's controller | In the loop only, because the chip has one core |
+| X4 and X3 | The panel's controller | The loop only, because the chip has one core |
 | Desktop | The simulator, in the loop | A second thread |
 
 ### The job executor
@@ -283,10 +283,10 @@ The tasks also share the following state:
 | The numbers that identify tasks in trace records (`hw/task_numbers.h`) | Every task | An atomic count; a task takes the lock only to add itself |
 | Counters and gauges (`core/metrics.h`) | Every task | Atomics |
 | The analog converter of the X4 and the X3 (`hw/xteink/adc.h`) | The timer that reads the buttons, and the loop, which reads the X4's battery | A mutex, for one reading at a time |
-| Whether the input reports touches (`hw/touch_gate.h`) | The task that reads the touch panel, and the loop | An atomic |
-| Whether Power was held long enough to start the device (`hw/power_on_hold.h`) | The timer that reads the buttons, and the loop | An atomic |
+| The touch gate, which is open while the input reports touches (`hw/touch_gate.h`) | The task that reads the touch panel, and the loop | An atomic |
+| The state of the press of Power that starts the device (`hw/power_on_hold.h`) | The timer that reads the buttons, and the loop | An atomic |
 | The front light's level (`hw/light_level.h` on the T5 and the E-Ink 4 Plus) | Any task that sets the light | A mutex |
-| Whether a touch buzzes the vibration motor (`hw/motor_pulse.h`) | The timer that reads the input, and the loop | An atomic; only the timer starts and times a buzz |
+| The setting for a buzz at each touch (`hw/motor_pulse.h`) | The timer that reads the input, and the loop | An atomic; only the timer starts and times a buzz |
 | The I/O expander of the two Metalio boards (`hw/parts/tca9555.h`) | The timer that reads the input, and the tasks that power the panel or put the device to sleep | A mutex, from the read of a port to its write |
 
 [The E-Ink 4 Plus](metalio4plus.md#power) and [the E-Ink 4](metalio4.md#the-vibration-motor) explain how the two boards stop their motor and timers before a sleep.

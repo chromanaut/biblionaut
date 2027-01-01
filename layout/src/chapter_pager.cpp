@@ -847,7 +847,7 @@ void ChapterPager::OnLine(const TextLine& line) noexcept {
   TakeLine(made);
 }
 
-// ---- What the pager does with a block's lines ----
+// ---- The lines of a block ----
 
 PageLine ChapterPager::PageLineOf(const ChapterLine& line, std::uint32_t tag) noexcept {
   return {.height = line.height,

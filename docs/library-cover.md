@@ -8,9 +8,9 @@ Three classes share the work:
 - **`LibraryCover`** (`library/library_cover.h`) makes one cover at the size of its row.
   It uses the book viewer's [`PagePictures`](page-pictures.md), which the viewer does not need while the library shows.
 
-## Which books have a cover
+## Books with a cover
 
-The library can show a book's cover if the [package identifies it](package.md#which-file-is-the-cover), and it is a JPEG, a PNG, or a GIF file.
+The library can show a book's cover if the [package identifies it](package.md#finding-the-cover), and it is a JPEG, a PNG, or a GIF file.
 `LibraryCovers` finds the cover through one of two records:
 
 - **The bundle** of a book that has been opened records which of the book's pictures is the cover.
@@ -32,7 +32,7 @@ The space for a cover is as high as the text of the row, and two thirds as wide 
 The open book's row is higher than the others, and its cover is larger.
 The cover keeps its proportions, and is as large as fits in the space.
 
-## Where it comes from
+## The source of a cover
 
 1. For a book with a bundle, `CoverSearch` (`books/cover_search.h`) reads the bundle's records of pictures until it finds the cover, at most `kRecordsPerStep` in each step.
    The [sleep screen](sleep-drawer.md) also uses `CoverSearch`.
@@ -51,7 +51,7 @@ If the cache is missing or damaged, `PagePictures` makes the cover again.
 `PagePictures` works for one book at a time.
 `LibraryCovers` passes it each book and removes the last one at the end, and the viewer passes it the open book again when the reader returns to a book.
 
-## When the library makes them
+## When the library makes covers
 
 Once the library has read the rows of a page from the index, it proceeds in this order:
 
@@ -65,15 +65,16 @@ Once the library has read the rows of a page from the index, it proceeds in this
 5. **Second drawing.**
    The library draws the page with its covers once the panel has shown the page for `kCoverPauseUs` and no press is waiting.
 
-**Why the library pauses before it draws the covers.**
+**The pause before the second drawing.**
 A press during a refresh has to wait until the refresh ends, about half a second on an X4.
 Without the pause, a reader who turns quickly through the pages would wait for covers that they do not look at.
 With the pause, the library does not draw a page again if the reader leaves it sooner.
 A press that comes after the pause still waits for the refresh that shows the covers.
 The pause begins once the panel has shown the page with its grays, because on an X4 the page's refresh and its grays together take longer than the pause.
 
-**Why every page begins with empty frames**, even if the covers are ready.
-The library draws with a fast refresh, which leaves traces of the previous screen under the grays of a cover.
+**Empty frames in the first drawing.**
+The library draws every page with empty frames first, even if the covers are ready.
+It draws with a fast refresh, which leaves traces of the previous screen under the grays of a cover.
 On an X4, a cover drawn directly over the menu showed the menu's text.
 After the first drawing, the frames hold only white paper.
 If the reader moves the mark, which shows the selected row, on a page that already shows its covers, one drawing is enough.
@@ -99,7 +100,7 @@ It keeps the memory until the worker has finished or the library has canceled th
 The library logs how many covers of a page it made and how many it found in the cache, how long that took, and how many books have no cover.
 It also logs the reason for each cover that it could not make.
 
-## What a row shows
+## The start of a row
 
 | The book | The start of its row |
 |---|---|

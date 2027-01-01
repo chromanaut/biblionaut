@@ -183,7 +183,7 @@ A sheet applies only to the elements that the renderer draws after it, because t
 The renderer reports a sheet that comes after a shape, or after a gradient stop that one of the sheet's rules could style.
 It examines only the first `kLongestClasses` bytes of a `class` attribute, and reports a longer attribute if the file has rules.
 
-### What the renderer draws
+### Supported features
 
 - **Groups**: `svg`, `g`, `a`, and `switch`, each with properties that its contents inherit.
   Each can have a `transform`, except `svg`, where the renderer ignores it.
@@ -236,7 +236,7 @@ If the renderer cannot find a gradient of the chain, it uses only the gradients 
 A stop with `currentColor` uses its own `color`, or the `color` of the group around the gradient.
 It ignores a `color` of the `linearGradient` element or of `defs`.
 
-### What it leaves out
+### Unsupported features
 
 `SvgReport` lists what the renderer left out:
 

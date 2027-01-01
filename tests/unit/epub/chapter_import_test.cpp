@@ -1214,7 +1214,7 @@ TEST(ChapterImport, CapitalizesTheFirstLetterOfEachWord) {
                                 "\xE2\x80\x9CHello\xE2\x80\x9DWorld Xy", "One Two"}));
 }
 
-// ---- How text is set.
+// ---- The style of text.
 
 TEST(ChapterImport, WritesTheSpaceThatTheBookAddsAfterEachCharacter) {
   ImportFixture f;
@@ -2660,7 +2660,7 @@ TEST(ChapterImport, IncludesAGeneratedMarkInADropCap) {
   EXPECT_EQ(f.Dropped(0), 2U);
 }
 
-// ---- What is left out, and what goes wrong.
+// ---- Omissions and failures.
 
 TEST(ChapterImport, WritesNothingThatIsNotShown) {
   ImportFixture f;

@@ -1,4 +1,4 @@
-# What the real books cost
+# Import and layout costs
 
 Two of the device checks count the work that a device does for a book: the [import check](import-check.md) for importing it, and the [pages check](pages-check.md) for laying out its chapters in pages.
 They count reads and writes of the card, steps of the importer and of the pager, blocks, and characters, among others.
@@ -7,7 +7,7 @@ They count reads and writes of the card, steps of the importer and of the pager,
 CTest runs the script as `e2e.CorpusCosts`.
 A change that makes a device do more or less work for these books therefore fails the tests until you rewrite the baseline, and the baseline's diff shows reviewers what the change costs.
 
-## Where the counts come from
+## The source of the counts
 
 The script copies the books into a folder that represents the card, and runs the desktop application over it twice:
 
@@ -20,7 +20,7 @@ Both checks run the code that a device runs, so they count what a device counts 
 The script sets `BN_TURN_PAUSE_MS=0`, so that the application's loop does not pause between turns ([Diagnostics](diagnostics.md)).
 The length of a turn does not affect any count.
 
-## What the script compares
+## The compared figures
 
 The script keeps the figures that are exact and the same in every build, with or without sanitizers, from Clang, GCC, and MSVC.
 It removes the times from a line, and otherwise keeps the check's own wording, so that you can find the line in a device's log.
@@ -107,7 +107,7 @@ CTest therefore passes `--few` in a build that has sanitizers or is not optimize
 With `--few`, the script compares only the books in its list `FEW`, each of which has more of some feature than the others have.
 The baseline always covers every book, so the script rejects `--rewrite` with `--few`.
 
-## What it does not cover
+## Limits
 
 - **Real faces.**
   The pages check uses a made-up face, which needs no fonts image, and no device check counts the work of laying out text in real faces.

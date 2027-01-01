@@ -4,14 +4,14 @@ A budget (`epub/memory_budget.h`) sets how much memory an import gives to the pa
 A large book can need more memory than any of these three has.
 A device with PSRAM has far more memory to spare, so it gets a larger budget than a device without PSRAM.
 A book that is too big for the smaller budget may import completely with the larger one.
-[Limits](limits.md) lists what the reader sees past each limit.
+[Limits](limits.md) lists the effect of each limit on the reader.
 
 | Budget | Devices | Package reader | XML parser | Table of rules |
 |---|---|---|---|---|
 | `kBudgetWithoutPsram` | X4, X3 | 24 KB | 24 KB | 24 KB |
 | `kBudgetWithPsram` | Every other device | 128 KB | 64 KB | 64 KB |
 
-## What the budgets leave out
+## Memory outside the budgets
 
 - **The package reader also gets the chapter importer's working memory** (`ChapterImporter::kWorkBytes`), about 26 KB on any device.
   The importer can lend this memory, because no chapter uses it until the importer has read the package and created the bundle.
@@ -27,7 +27,7 @@ The heap serves any request above that size from PSRAM (`CONFIG_SPIRAM_MALLOC_AL
 
 The book check does not use these budgets, and sets its own sizes.
 
-## Which budget a device gets
+## The choice of budget
 
 The budget depends on the memory that a device has, not on its name or its chip.
 Some ESP32-S3s are sold without PSRAM, and PSRAM can fail to start.

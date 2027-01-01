@@ -25,7 +25,7 @@ Every build that CI makes draws the same pixels, because the pager, the page dra
 The pages use size 30, except `alice-last-page`, which uses the smallest size, 22.
 `PAGES` in the script has the exact arguments.
 
-| Page | What it is | Device, margin, lines | What it shows |
+| Page | Source | Device, margin, lines | Features |
 |---|---|---|---|
 | `rackham-picture` | *Alice's Adventures in Wonderland*, illustrated by Arthur Rackham: the first page of chapter I | X4, 8, ragged | A picture used as a drop cap, a heading, italic, and hyphenated words |
 | `kafka-dropped-capital` | *Die Verwandlung*: the first page of part I | X4, 8, justified | A drop cap beside two lines, filled from its outline, and German text |
@@ -55,7 +55,7 @@ The A4 Lite has the same page as the A4, so the script does not draw on it.
 For these screens, the X3's margin is 24, and the margin of the others is 8.
 At a margin of 8, the drawer leaves more space than that beside a row, so only the X3's screens show that a wider margin moves the rows.
 
-| Screen | Device, size | What it shows |
+| Screen | Device, size | Content |
 |---|---|---|
 | `list-first` | Each, 30 | The first of two pages: no Back, the first row marked, and a foot with only Next |
 | `list-middle` | Each, 30 | Back, a title that is cut short, rows of several kinds, and a foot with Previous and Next |
@@ -68,7 +68,7 @@ At a margin of 8, the drawer leaves more space than that beside a row, so only t
 | `note` | Each, 38 | A title and a text that each need several lines |
 | `page-chrome` | Each, 30 | The header and the footer, with a chapter's title that is cut short |
 | `sleep-caption` | Each, 30 | Centered text at the foot of the page, in one line or two |
-| `sleep-band` | Each, 22 | The band over a page, and what the band removes from the page |
+| `sleep-band` | Each, 22 | The band over a page, without the battery level and the text that the band covers |
 | `battery-band` | Each, 38 | A band with a longer text |
 | `menu`, `menu-statistics`, `menu-reset`, `menu-lifetime` | X4, 30, ragged | Pages of the menu that need no clock |
 | `menu-contents` | X4, 30 | Nested entries, and the current entry |
@@ -78,7 +78,7 @@ At a margin of 8, the drawer leaves more space than that beside a row, so only t
 | `menu-license` | Each, 30 | Prose: the first page of a license text, whose lines depend on the size of the page |
 | `menu-license-last` | X4, 30 | The last page of that text, which the text does not fill |
 | `menu-end` | Each, 30 | The end of a book, with a title of several lines |
-| `menu-books-tabs` | X4, 34 | The library with the mark on its tabs, and what the buttons then do |
+| `menu-books-tabs` | X4, 34 | The library with the mark on its tabs, and the buttons' hints for that case |
 | `menu-no-books` | Each, 34 | A note under tabs, with its action: a label over a button, or a row to tap |
 | `menu-library-stats` | X4 and T5, 30 | Totals for the lifetime and the session, and daily reading on the T5, which has a clock |
 | `menu-settings` | Each, 34 | The settings beside the library, with the rows that each device has |

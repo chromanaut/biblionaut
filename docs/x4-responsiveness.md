@@ -41,7 +41,7 @@ python tools/x4-responsiveness.py check build/responses
 
 `check` rebuilds the report from the saved captures without a device.
 
-By default, the script runs each [scenario](#what-runs-on-the-device) cold and warm, with three different delays before the first press.
+By default, the script runs each [scenario](#trials-on-the-device) cold and warm, with three different delays before the first press.
 To change this plan, use `--case`, `--state`, `--delay-us`, and `--repeat`, such as `--case reverse burst --state cold --delay-us 50000 --repeat 5`.
 Before you use `--state warm` alone, open the books once so that their [bundles](bundle.md) exist.
 A warm bundle can still have chapters to import.
@@ -52,7 +52,7 @@ A failed trial stops the run and leaves its files for you to inspect.
 A trial fails if a press is missing, if the pages come in an unexpected order, or if the trace lost records.
 It also fails if the viewer released its [page memory](import-memory.md) for an import and did not restore it.
 
-## What runs on the device
+## Trials on the device
 
 After a USB reset, the firmware waits briefly for a request before the application starts.
 It prints `BN-RESP ready`, and the script answers with a line such as `BN-RESP cold reverse 50000`.

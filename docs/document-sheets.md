@@ -6,7 +6,7 @@ It parses the document's head, reads each sheet that the head names into the boo
 The documents of a book usually link the same few sheets, so `DocumentSheets` reads each sheet only once for the whole book.
 For a later document that links only sheets in the table, it opens no file except the document.
 
-## Which sheets apply
+## The list of sheets
 
 The list is in the order in which CSS applies the sheets, so a rule in a later sheet wins over a rule of equal importance and specificity in an earlier sheet:
 
@@ -57,7 +57,7 @@ From there, it may reach sheets that were too deep below a link the first time.
 - It does not follow an `@import` in a `<style>`.
 - It does not read `<?xml-stylesheet?>`.
 
-## What is left out
+## Omissions
 
 `DocumentSheets` counts everything that it leaves out, by kind (`SheetLeftOut`), and reports each item to a `SheetsListener` if the caller sets one.
 The reasons are a `media` for another type of device, a file that the book does not have, a circular import, an `@import` in a `<style>`, damage, and the limits on links, imports, sheets, and memory.

@@ -3,7 +3,7 @@
 `ImportAheadChooser` (`books/import_ahead_chooser.h`) chooses the chapter that the [book viewer](book-viewer.md) imports next while the reader reads a page.
 It only chooses: [`ImportAhead`](import-ahead.md) reads the chapters' records for it, steps the [shelf importer](shelf-importer.md), and handles presses.
 
-## Which chapter
+## Choosing a chapter
 
 The chooser checks the chapters in the order in which the reader probably needs them:
 

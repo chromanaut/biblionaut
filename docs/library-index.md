@@ -46,7 +46,7 @@ The book still opens at the right page, because the [place file](place-file.md) 
 ### The order of the books
 
 The library lists the open book first, then the books that have been read, with the most recent first, and then the other books by name.
-`ReadingOrder` (`books/reading_order.h`) gives each book a number for this order, and the [shelf](book-shelf.md#what-it-does) lists the books with higher numbers first.
+`ReadingOrder` (`books/reading_order.h`) gives each book a number for this order, and the [shelf](book-shelf.md#responsibilities) lists the books with higher numbers first.
 
 - The pass over the file adds each book that has been read to `ReadingOrder`, with the number in its record.
   A listing of the books folder then reads no records, because `ReadingOrder` finds each file by a hash of its name and size.
@@ -81,14 +81,14 @@ If the viewer does not know how much of the open book has been read, the index k
 
 ### A cover that other rules looked for
 
-A firmware update can enable the package reader to find a cover in a book where it found none before ([Which file is the cover](package.md#which-file-is-the-cover)).
+A firmware update can enable the package reader to find a cover in a book where it found none before ([Finding the cover](package.md#finding-the-cover)).
 Each record therefore holds the version of the rules that looked for its cover (`epub::kCoverRules`).
 If a record has no cover and a different version, `ReadStep()` marks the row as `changed`.
 The library then reads the EPUB again, and `Add()` overwrites the record but keeps the book's progress.
 
 After such an update, the library reads the EPUB of each book without a cover in its record once, when it first shows the book's row.
 That includes books that have been opened, because `Save()` stores no cover.
-If an earlier importer made such a book's bundle without finding the cover, [the row](library-cover.md#which-books-have-a-cover) takes the cover from the new record.
+If an earlier importer made such a book's bundle without finding the cover, [the row](library-cover.md#books-with-a-cover) takes the cover from the new record.
 The library does not read the open book's EPUB, because the viewer has already made its bundle again under the current rules.
 
 ## If the card fails
@@ -109,9 +109,9 @@ Each record is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power lo
 |---|---|---|
 | 0 | 4 | `BNLB` |
 | 4 | 2 | the version of the format, `kLibraryFormat` |
-| 6 | 1 | how much has been read, in percent, or 255 if that is not known |
+| 6 | 1 | the progress, in percent, or 255 if it is not known |
 | 7 | 1 | 1 if the percentage is exact, 0 if it is an estimate |
-| 8 | 4 | how recently the book was read: a later number is more recent, and 0 is a book never opened |
+| 8 | 4 | the book's number in the order of reading: a higher number is more recent, and 0 is a book that has never been opened |
 | 12 | 1 | the length of the EPUB's file name |
 | 13 | 1 | the length of the title |
 | 14 | 1 | the length of the author |
@@ -120,7 +120,7 @@ Each record is a slot (`core/slot_file.h`, [Storage](storage.md)), so a power lo
 | 264 | 120 | the title |
 | 384 | 64 | the author |
 | 448 | 4 | the size of the EPUB, in bytes |
-| 452 | 4 | when the EPUB was last written, as the card records it |
+| 452 | 4 | the time of the EPUB's last change, as the card records it |
 | 456 | 24 | the ZIP entry and the type of the cover's file, as [a bundle records them](bundle.md) |
 | 480 | 2 | the cover's number among the book's pictures |
 | 482 | 2 | the number of pictures in the book |

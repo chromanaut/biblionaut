@@ -55,7 +55,7 @@ bool HasWordFrom(std::string_view name, std::string_view word, bool whole) noexc
 }
 
 // Returns whether the id or the file name of a picture suggests that it is the
-// cover. docs/package.md (Which file is the cover) explains the rules.
+// cover. docs/package.md (Finding the cover) explains the rules.
 bool IsNamedAsCover(std::string_view id, std::string_view path) noexcept {
   const std::string_view folder = BookDirectory(path);
   const std::string_view file(path.data() + folder.size(), path.size() - folder.size());

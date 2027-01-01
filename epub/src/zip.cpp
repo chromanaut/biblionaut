@@ -66,7 +66,7 @@ ZipStatus FindEndRecord(core::BlockFile& file, std::span<std::uint8_t, kEndRecor
   // position that could hold the end record, as do other ZIP readers, which
   // search backward from the end of the file.
   const std::uint32_t reach = static_cast<std::uint32_t>(kEndRecordBytes) + kMaxCommentBytes;
-  std::uint32_t position = fileSize > reach ? fileSize - reach : 0;  // Where `chunk` begins in the file.
+  std::uint32_t position = fileSize > reach ? fileSize - reach : 0;  // The offset of `chunk` in the file.
   if (!file.Seek(position)) {
     return ZipStatus::kStorageFailed;
   }
@@ -150,7 +150,7 @@ const char* ZipStatusName(ZipStatus status) noexcept {
 // One record of the directory.
 struct ZipArchive::Record {
   ZipEntry entry;
-  std::uint32_t next = 0;   // Where the next record begins.
+  std::uint32_t next = 0;   // The offset of the next record.
   bool needsZip64 = false;  // Whether the record stores its sizes or its offset elsewhere, as ZIP64 does.
 };
 

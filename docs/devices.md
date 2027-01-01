@@ -7,7 +7,7 @@ It runs on an X3 only if the panel has a UC8253 controller.
 
 - [Install the reader on an X4 or X3](building.md#install-the-reader-on-an-x4-or-x3)
 - [Select another board and enable its panel](building.md#other-boards)
-- [Compare hardware support](#what-the-firmware-drives-on-each-device)
+- [Compare hardware support](#hardware-support)
 - [Simulate a device on the desktop](panel-and-buttons.md#desktop-simulation)
 - [Add a board](#a-firmware-for-another-device)
 
@@ -23,11 +23,11 @@ It runs on an X3 only if the panel has a UC8253 controller.
 | Eegoread A4 and A4 Lite | ESP32-S3, 8 MB of PSRAM | 3.98 in, 768 by 552, with a UC8279C controller | Touch, and three keys |
 | Metalio E-Ink 4 | ESP32-S3, 8 MB of PSRAM | 3.97 in, 800 by 480, with an SSD1677 controller | Touch and four side keys |
 
-The X4 and the X3 share one firmware, which detects at startup which of the two it is running on ([Which device](building.md#which-device)).
+The X4 and the X3 share one firmware, which detects at startup which of the two it is running on ([Selecting a device](building.md#selecting-a-device)).
 The A4 and the A4 Lite share another.
 Each of the other devices has its own firmware, and the `--board` option of `tools/idf` chooses which one to build ([Other boards](building.md#other-boards)).
 
-## What the firmware drives on each device
+## Hardware support
 
 Every firmware reads the card, the battery, and the fonts image in flash.
 The table compares the rest.
@@ -39,7 +39,7 @@ The table compares the rest.
 | Controls | Seven buttons | Seven buttons | Two buttons and touch | Touch | Four side keys and touch | Three keys and touch | Four side keys and touch |
 | Front light | None | None | [Yes](t5.md#the-light) | None | [Brightness and warmth](metalio4plus.md#the-front-light), if the device has a light | [Brightness and warmth](eegoreada4.md#the-front-light) on the A4, none on the Lite | None that the maker's firmware drives |
 | Battery readings | Voltage | Voltage and current | Voltage and current | Voltage | Voltage and current | Voltage and percentage | Voltage and current |
-| [Battery level](power.md#how-much-charge-is-left) | From the voltage | Counted, from an estimated model | Counted, from a measured model | From the voltage | Counted, from an estimated model | From the gauge | Counted, from an estimated model |
+| [Battery level](power.md#battery-level) | From the voltage | Counted, from an estimated model | Counted, from a measured model | From the voltage | Counted, from an estimated model | From the gauge | Counted, from an estimated model |
 | USB power | Yes | Not detected | Yes | Yes | Yes | While it charges, or from a computer | While it charges, or from a computer |
 | Switching off | Yes | No | On its battery | On its battery | Not tried | On its battery | Not tried |
 | [Switching off when the battery is low](power.md#switching-off-when-the-battery-is-low) | No: needs a measured limit | No | Yes | Not tried | Not tried | No: needs a measured limit | No: needs a measured limit |
@@ -69,7 +69,7 @@ The X3's controller stores no waveforms, so the firmware sends one before every 
 Reports say that later X3s have another controller, a UC8279D, which the firmware does not drive.
 
 A BQ27220 gauge measures the battery.
-It is on the same I2C bus as the [clock](wall-clock.md#the-x3s-clock), on the pins that the firmware [probes](building.md#which-device) to distinguish an X3 from an X4.
+It is on the same I2C bus as the [clock](wall-clock.md#the-x3s-clock), on the pins that the firmware [probes](building.md#selecting-a-device) to distinguish an X3 from an X4.
 
 The firmware cannot switch the X3 off or put it to sleep, and cannot detect USB power.
 This project has not found the pins for these functions.
@@ -109,7 +109,7 @@ The controller stores no waveforms, and this project knows only those of the mak
 The [Metalio E-Ink 4](metalio4.md) has the X4's panel controller, and one driver drives both.
 Its controller stores no waveforms, so the firmware sends one before every refresh ([The panel](metalio4.md#the-panel)).
 The device also has a motion sensor, a Bluetooth audio module, and, on some units, a 4G modem.
-The firmware uses none of these ([What the firmware does not drive](metalio4.md#what-the-firmware-does-not-drive)).
+The firmware uses none of these ([Unused hardware](metalio4.md#unused-hardware)).
 
 ## Similar devices
 

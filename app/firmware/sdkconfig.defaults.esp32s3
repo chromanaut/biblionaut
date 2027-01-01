@@ -44,7 +44,7 @@ CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384
 # ESP-IDF does not test the PSRAM at each start, which shortens the start
-# (docs/power.md, How a start is kept short).
+# (docs/power.md, Startup time).
 CONFIG_SPIRAM_MEMTEST=n
 
 # The watchdog also watches the second core's idle task. sdkconfig.defaults sets

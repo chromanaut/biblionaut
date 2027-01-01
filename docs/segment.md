@@ -12,7 +12,7 @@ The format meets three requirements:
 - **Neither class needs memory that grows with the chapter.**
 - **The segment reader detects damage in each part that it reads**, without reading the whole segment first.
 
-## What a chapter is
+## The structure of a chapter
 
 A chapter is a sequence of **blocks** in the document's order: paragraphs, headings, list items, pictures outside a line of text, rules, and table cells.
 No block contains another.
@@ -25,8 +25,8 @@ A block has a kind, a level if it is a heading, a **style record**, and then a s
 | Text | UTF-8 text in whole characters |
 | Style | The style of the text that follows, until the next style item or the end of the block |
 | Link start, link end | The text between them is a link. The link start holds the kind of link (`LinkKind`), and the chapter and the id to which the link leads. The segment does not record the address of a link out of the book |
-| Picture | The picture's number in the book, whether it is an inline picture, the width and height that the document declares, and its alternative text |
-| End | The block's length in characters, whether the next block continues it, and the block's checksum |
+| Picture | The picture's number in the book, a flag for an inline picture, the width and height that the document declares, and its alternative text |
+| End | The block's length in characters, a flag that is set if the next block continues it, and the block's checksum |
 
 - **The style record** (`BlockStyle`) holds only the fields that the block has, such as its alignment, margins, list marker, and position in a table.
   One mask records which fields are present, and a second mask records which of them the book's style sheets set.
@@ -102,12 +102,12 @@ The directory is the last part of the segment:
 |---|---|
 | 2, 2, 2, 2 | The numbers of index pages, anchor pages, pictures, and languages |
 | 4, 4 | The numbers of blocks and characters |
-| 4 | How far the importer read the source document, in bytes of the document as [the parser repaired it](xml.md#repairs) |
+| 4 | The number of bytes that the importer read of the source document, as [the parser repaired it](xml.md#repairs) |
 | 2 | The number of columns pages |
 | 2 | The number of rows in the page of characters. The writer sets the bit `kSegmentCharactersLeftOut` if the page lacks some characters. If the chapter has text but the writer did not keep its characters, the number of rows is 0 and the bit is set |
 | 12 for each index page | The page's offset, the number of characters before its first block, and its checksum |
 | 12 for each anchor page | The page's offset (4), its length (2), its number of ids (2), and its checksum (4) |
-| 8 for each picture, in the order of their numbers | The picture's number (2), its width and height in pixels (2, 2), whether the importer could read them (1), and an unused byte |
+| 8 for each picture, in the order of their numbers | The picture's number (2), its width and height in pixels (2, 2), a flag that is set if the importer could read them (1), and an unused byte |
 | 12 for each columns page | The table's first block, the page's offset, and its checksum |
 | 8 if there is a page of characters | The page's offset and its checksum |
 | The rest | The tags of the languages that the text uses, each with its length in a byte before it |

@@ -4,7 +4,7 @@ The [host build](building.md#host-build) makes desktop programs that run the fir
 They are in `build/host/tools/` and `build/host-release/tools/`.
 To process many files, use the optimized programs of the `host-release` build.
 
-| Program | Source | What it does | Described in |
+| Program | Source | Purpose | Described in |
 |---|---|---|---|
 | `bn-trace` | `tools/trace` | Decodes the diagnostic stream, from a device or from a capture | [Diagnostics](diagnostics.md), [Timing summaries](trace-summary.md), [Page memory](trace-memory.md), [Slow turns](slow-turns.md) |
 | `bn-zip` | `tools/zip` | Reads a ZIP file | [ZIP files](zip.md) |
@@ -32,11 +32,11 @@ The programs share these headers in `tools/support/`:
 
 These scripts are in `tools/`, and `tests/e2e/` has tests of most of them:
 
-| Script | What it does | Described in |
+| Script | Purpose | Described in |
 |---|---|---|
 | `tools/bn-symbolize` | Translates the addresses in a crash report from an X4 or an X3 into functions and source lines | [Diagnostics](diagnostics.md#crash-reports) |
 | `tools/check-books.py` | Runs the programs over a folder of books, and compares their output with Python's reading of the same books | [Real books](real-books.md) |
-| `tools/check-costs.py` | Counts the work of importing and paging the books in `corpus/`, and compares the counts with the baseline | [What the real books cost](costs.md) |
+| `tools/check-costs.py` | Counts the work of importing and paging the books in `corpus/`, and compares the counts with the baseline | [Import and layout costs](costs.md) |
 | `tools/check-drawn-pages.py` | Draws some pages of the books in `corpus/`, and the reader's screens, and compares them with the baseline | [Drawn pages and screens](drawn-pages.md) |
 | `tools/check-deps.py` | Compares most of the pinned dependencies with their projects' newest releases, and fails if one is behind | [Checks](checks.md#dependencies) |
 | `tools/stop-conflicting-runs.py` | Cancels the unfinished runs of each open pull request that conflicts with `main` | [Checks](checks.md#pull-requests-that-conflict-with-main) |
@@ -45,7 +45,7 @@ These scripts are in `tools/`, and `tests/e2e/` has tests of most of them:
 | `tools/queued` | Makes the heavy checks on a machine take turns | [Checks](checks.md#the-queue-for-heavy-checks) |
 | `tools/setup-ubuntu.sh` | Installs the packages that the builds and the checks need on Ubuntu 26.04, and the pinned LLVM | [Building](building.md#in-wsl) |
 | `tools/setup-idf.sh`, `tools/idf` | Installs the pinned ESP-IDF, and runs its `idf.py` | [Building](building.md#device-build) |
-| `tools/device-port` | Finds a device's serial port by the device's name | [Building](building.md#which-device) |
+| `tools/device-port` | Finds a device's serial port by the device's name | [Building](building.md#selecting-a-device) |
 | `tools/check-sdkconfig.py` | Stops a firmware build whose ESP-IDF settings differ from the defaults | [Building](building.md#settings) |
 | `tools/check-firmware-size.py` | Fails a firmware build that uses more flash or RAM than its limits | [Checks](checks.md#the-firmwares-size) |
 | `tools/firmware-notices.py` | Writes the license notices of a firmware, and fails a build that links code without a known license | [Building](building.md#the-notices) |

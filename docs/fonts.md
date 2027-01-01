@@ -116,7 +116,7 @@ tools/idf --board eegoreada4 -DBN_BOOK_VIEWER=ON \
   build bn_fonts_image
 ```
 
-Flash the firmware and the image together while the [device is idle](building.md#when-to-reset-or-flash), and select the device by its [configured name](building.md#which-device):
+Flash the firmware and the image together while the [device is idle](building.md#when-to-reset-or-flash), and select the device by its [configured name](building.md#selecting-a-device):
 
 ```sh
 tools/idf --board eegoreada4 --device a4 reader-flash
@@ -541,7 +541,7 @@ The firmware is updated over USB and needs no second application partition, so t
 Flashing a firmware leaves the fonts partition unchanged.
 
 For a first installation, follow the [firmware and fonts instructions](building.md#install-the-reader-on-an-x4-or-x3).
-The next commands replace only the fonts on an X4 that already runs Biblionaut, by its [configured name](building.md#which-device).
+The next commands replace only the fonts on an X4 that already runs Biblionaut, by its [configured name](building.md#selecting-a-device).
 For [other boards](building.md#other-boards), include the matching `--board` option.
 Flash only while the [device is idle](building.md#when-to-reset-or-flash).
 
@@ -609,7 +609,7 @@ Two options add to that firmware:
 
 ## Limits
 
-| What | Limit | Beyond the limit |
+| Item | Limit | Beyond the limit |
 |---|---|---|
 | A built-in font file, with its metrics and plan | `BuiltinFace::kMaxPages` pages | The build fails |
 | Text size | 18 to 47 px, except drop caps | The viewer uses the nearest size |

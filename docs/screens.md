@@ -83,7 +83,7 @@ It is a [menu](menus.md#a-menu-on-a-screen) with [tabs](#the-tabs) above it.
 
 If a book is open, it is the first row, under the heading "Continue".
 The [mark](menus.md#a-menu) starts on that row, so that one press returns to the book.
-The other books are under "All books": first the books that have been read, the most recent first, and then the rest in the [shelf's order](book-shelf.md#what-it-does) of names.
+The other books are under "All books": first the books that have been read, the most recent first, and then the rest in the [shelf's order](book-shelf.md#responsibilities) of names.
 Without an open book, the list has the same order but no headings.
 
 Each row shows these:
@@ -91,7 +91,7 @@ Each row shows these:
 - **The cover**, or an empty frame until the library has made the cover ([Covers in the library](library-cover.md)).
 - **The title**, or the name of the file without `.epub` if the title is not known.
 - **The author**, in italics.
-- **How much has been read**: "New" for a book that has never been opened, a percentage, or "Finished".
+- **The progress**: "New" for a book that has never been opened, a percentage, or "Finished".
   A `~` marks an estimate, which the library shows if some chapters have not been imported yet ([Book progress](book-progress.md)).
   If the percentage is not known, this place is empty.
 

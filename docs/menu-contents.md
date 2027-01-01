@@ -23,7 +23,7 @@ If the card fails while the viewer builds the index, the list has only the entri
 
 The viewer also reads the title of the page shown with `Label()`, for the open book's row in the [library](screens.md#the-library).
 
-## Where an entry leads
+## The target of an entry
 
 `Find()` returns a chapter and an id in it.
 The id is empty if the entry points to the start of the chapter.

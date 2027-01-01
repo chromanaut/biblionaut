@@ -618,7 +618,7 @@ def blocks_of(chapter: dict, width: int, height: int, in_order: frozenset = froz
     return blocks
 
 
-# ---- What bn-pages prints ----
+# ---- The output of bn-pages ----
 
 def unescaped(text: bytes) -> bytes:
     out = bytearray()

@@ -3,7 +3,7 @@
 `reader::PageChrome` (`reader/page_chrome.h`) finds and draws the *chrome* of a book's page: a line above the text and a line below it.
 The line above shows the book's title and the battery's charge.
 The line below shows the page's number, the title of the page's *part* of the book, and a percentage.
-A part is what one entry of the table of contents names, such as a chapter.
+A part is a piece of the book with its own entry in the table of contents, such as a chapter.
 The percentage is the share of the book up to the end of the page.
 [The book viewer](book-viewer.md#the-lines-above-and-below-a-page) shows examples.
 
@@ -20,12 +20,12 @@ The viewer calls it each time that it chooses the faces of the text.
 If the two lines would leave the text less than half of the panel's height, pages have no lines, and `TakeRoom()` returns 0.
 On the desktop, `BN_BOOK_CHROME=off` turns both lines off.
 
-## What the lines show
+## The contents of the lines
 
 | Text | Source |
 |---|---|
 | The book's title | The bundle |
-| The battery's charge | The application's estimate ([Power](power.md#how-much-charge-is-left)). Empty if there is no estimate, such as while an X4 charges |
+| The battery's charge | The application's estimate ([Power](power.md#battery-level)). Empty if there is no estimate, such as while an X4 charges |
 | The page's number | The viewer, which counts the [pages of a section](section-pages.md) |
 | The title of the page's part | The book's table of contents ([below](#the-title-of-a-pages-part)) |
 | The percentage of the book | [`BookProgress`](book-progress.md), which the [shelf importer](shelf-importer.md) also updates as it imports chapters |

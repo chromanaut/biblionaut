@@ -37,7 +37,7 @@ If the caller imports a chapter again, for example the whole chapter after its s
 
 ## Adding chapters to an existing bundle
 
-A chapter needs two things from the book's package: the book's language, and the table that maps each path to a chapter or a picture ([Where a path leads](chapter-import.md#where-a-path-leads)).
+A chapter needs two things from the book's package: the book's language, and the table that maps each path to a chapter or a picture ([Resolving a path](chapter-import.md#resolving-a-path)).
 The bundle records both, so an import into an existing bundle does not read the package, which would delay a chapter for which the reader is waiting.
 The importer compares the table with its checksum, because a wrong path would stay in every chapter imported with it.
 
@@ -59,7 +59,7 @@ If a commit fails or is abandoned, the caller must open the bundle again.
 ## When the card fails
 
 The chapter importer cannot distinguish a damaged file in the EPUB from a read that the card failed.
-In both cases, it records the chapter as [refused or cut short](chapter-import.md#what-goes-wrong), or imports it without a style sheet or a picture's size.
+In both cases, it records the chapter as [refused or cut short](chapter-import.md#failures), or imports it without a style sheet or a picture's size.
 After a failed read, that record would be wrong, and the bundle would keep it.
 
 So `BookImporter` counts the failed reads of the EPUB and of the bundle during a chapter (`core::BlockFile::FailedReads()`):

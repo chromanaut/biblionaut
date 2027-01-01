@@ -9,9 +9,8 @@
 
 namespace bn::reader {
 
-// Calculates how much of the battery's charge is left, as a percentage
-// (docs/power.md, How much charge is left). It uses the best source that the
-// device has:
+// Calculates the battery's level, as a percentage of a full charge
+// (docs/power.md, Battery level). It uses the best source that the device has:
 //
 // - A gauge that counts the charge (core::BatteryCurrent::countedOutMah). The
 //   level is 100% when the charge is done, or when the gauge clears its count,

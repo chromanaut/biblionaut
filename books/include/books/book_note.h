@@ -18,8 +18,9 @@ enum class BookNote : std::uint8_t {
   kBookNotOpened,    // The viewer cannot open the book, or show its page (NotOpened).
 };
 
-// Why the viewer cannot open a book or show its page. If the viewer could not
-// make the book's bundle, the reason is a ShelfImporter::NotImported instead.
+// The reason that the viewer cannot open a book or show its page. If the viewer
+// could not make the book's bundle, the reason is a ShelfImporter::NotImported
+// instead.
 enum class NotOpened : std::uint8_t {
   kNotABook,       // The file has the name of an EPUB, but is not a ZIP file.
   kNameTooLong,    // The file's path is longer than the card's file system accepts.
@@ -30,7 +31,7 @@ enum class NotOpened : std::uint8_t {
   kPageNotRead,    // The card failed to read the page that the viewer has to draw.
 };
 
-// Why the viewer shows a note. The comments state which notes use each member.
+// The reason for a note. The comments state which notes use each member.
 struct NoteReason {
   epub::ImportReason chapter = epub::ImportReason::kNone;  // kRefused and kCutShort, from the chapter's record.
   ShelfImporter::NotImported notImported = ShelfImporter::NotImported::kFailed;  // kNotImported and kBookNotImported.

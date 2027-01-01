@@ -33,7 +33,7 @@ The tool adds two things:
 
 Run `bn-pages` without arguments to print every command and option.
 
-| Command | What it prints |
+| Command | Output |
 |---|---|
 | `page` | The page that the viewer shows when it opens the chapter at a place |
 | `forward` | The page that begins with the line at a place |
@@ -70,7 +70,7 @@ With a table, it breaks only words in the table's language ([Choosing a table by
 `--default-language` is the language of a book that declares none, and is the table's language by default.
 
 The defaults of the options that need `--fonts` are the application's, except that `--justify` is `book` here and `ragged` in the book viewer.
-[A book's spacing on a small page](face-setting.md#a-books-spacing-on-a-small-page) explains `--spacing`, and [What hyphens cost](face-setting.md#what-hyphens-cost) explains `--hyphens`.
+[A book's spacing on a small page](face-setting.md#a-books-spacing-on-a-small-page) explains `--spacing`, and [The cost of a hyphen](face-setting.md#the-cost-of-a-hyphen) explains `--hyphens`.
 
 ## Reading the output
 
@@ -315,7 +315,7 @@ Different fonts images can share a store, because a glyph's key includes a check
 The firmware's own code draws the screen, and `tools/pages/screen_image.cpp` supplies sample contents.
 The mark is the outline of the item that Select acts on ([Menus](menus.md)).
 
-| Screen | What it shows |
+| Screen | Content |
 |---|---|
 | `menu`, `menu-contents` | The top list of the [book viewer's menu](book-menu.md), and a table of contents with nested entries |
 | `menu-text` | The Text page with its sample paragraph |

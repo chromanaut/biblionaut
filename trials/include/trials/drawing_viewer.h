@@ -390,7 +390,7 @@ class DrawingViewer final : public ui::Screen {
   std::unique_ptr<draw::SpoolWriter> spool_;
   std::unique_ptr<std::uint8_t[]> chunkBands_;
   bool spooling_ = false;               // Whether the viewer draws the bands from the spool.
-  const char* spoolFailure_ = nullptr;  // Why the viewer cannot use the spool, or null.
+  const char* spoolFailure_ = nullptr;  // The reason that the viewer cannot use the spool, or null.
   std::uint64_t replayingUs_ = 0;
   std::uint64_t tickStartedUs_ = 0;     // When the current Tick() began.
   std::uint64_t turnsUs_ = 0;           // The time in Tick() since the viewer began the file.
@@ -414,7 +414,7 @@ class DrawingViewer final : public ui::Screen {
   std::size_t sheetPasses_ = 0;  // The passes that the panel has begun.
   bool madeFirst_ = true;        // Whether the viewer draws the strips of the first pass.
   bool refreshBegun_ = false;
-  const char* sheetNote_ = nullptr;  // Why the viewer could not supply a later pass.
+  const char* sheetNote_ = nullptr;  // The reason that the viewer could not supply a later pass.
   bool cacheFailed_ = false;         // Whether the cache failed in the first pass.
   draw::PictureCacheStatus cacheFailure_ = draw::PictureCacheStatus::kOk;
 
@@ -423,7 +423,7 @@ class DrawingViewer final : public ui::Screen {
   std::uint64_t refreshUs_ = 0;
   std::uint64_t grayPlanesUs_ = 0;
   std::uint64_t grayPassUs_ = 0;
-  const char* grayNote_ = nullptr;  // Why the panel did not show the grays.
+  const char* grayNote_ = nullptr;  // The reason that the panel did not show the grays.
 
   // The time of each stage, for the current file.
   std::uint64_t readingUs_ = 0;
@@ -455,7 +455,7 @@ class DrawingViewer final : public ui::Screen {
   bool fromCache_ = false;           // Whether the viewer shows the copy.
   bool caching_ = false;             // Whether the viewer is writing the copy.
   bool cacheKept_ = false;           // Whether the copy is complete.
-  const char* cacheNote_ = nullptr;  // Why there is no copy, or what was wrong with the previous one.
+  const char* cacheNote_ = nullptr;  // The reason that there is no copy, or the fault in the previous one.
   std::uint64_t cacheUs_ = 0;        // The time that the cache took.
   std::uint64_t cacheBytes_ = 0;
 

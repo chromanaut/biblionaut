@@ -492,7 +492,7 @@ bool BookShelf::Opened() noexcept {
   return true;
 }
 
-// ---- Where a book was left ----
+// ---- Saved places ----
 
 std::string BookShelf::PlacePath() const {
   std::string path(kPlaces);

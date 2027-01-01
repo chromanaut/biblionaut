@@ -262,8 +262,8 @@ class PageFinder final {
   void CopyAhead() noexcept;
   // The chapter of the next page.
   std::size_t AheadChapter() const noexcept { return aheadPageChapter_; }
-  // Where the next page begins and ends. Call this only while AheadSet() is
-  // true.
+  // Returns the start and the end of the next page. Call this only while
+  // AheadSet() is true.
   const layout::ChapterPage& AheadPage() const noexcept {
     return ahead_ == Ahead::kCopied ? aheadPage_ : pager_->Page();
   }

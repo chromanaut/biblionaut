@@ -32,7 +32,7 @@ It writes nothing to the card.
 On the desktop, set `BN_PAGES_CHECK`, and set `BN_STORAGE` to a folder that stands in for the card.
 The build rejects the pages check together with the storage, book, layout, or import check.
 
-## What the check does
+## Procedure
 
 The check treats each file in the folder as a bundle, except a file whose name begins with a dot.
 It opens each bundle and each imported chapter, and lays out the chapter's pages four times:
@@ -144,4 +144,4 @@ ctest --preset host -R 'e2e.(PagesCheck|PagesTool)'
 
 `e2e.PagesCheck` compares the check in the desktop application with `bn-pages figures`.
 `e2e.PagesTool` compares `bn-pages` with a separate implementation in Python.
-`e2e.CorpusCosts` compares the check's counts for the books in `corpus/` with a baseline ([What the real books cost](costs.md)).
+`e2e.CorpusCosts` compares the check's counts for the books in `corpus/` with a baseline ([Import and layout costs](costs.md)).

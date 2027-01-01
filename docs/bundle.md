@@ -80,7 +80,7 @@ If a reader is waiting for a page of a long chapter, the importer can first comm
 The later commit replaces the chapter's record and leaves the first segment in the file, so code that has the start open can continue to read it.
 The bundle does not use the space of the first segment again.
 
-### How much a commit writes
+### The size of a commit
 
 A slot takes one page for a book of up to 46 documents, but about 180 KB for a book of 2,000.
 The first commit after `Bundle` opens the file copies the whole slot.
@@ -132,13 +132,13 @@ The trace therefore shows which step the card delayed.
 `BookBundler` makes a bundle from an EPUB once the [package reader](package.md) has read the book's package file, which lists the title, the files, and the reading order.
 It writes the tables through `BundleMaker` and imports no chapter, so a reader who opens a new book does not wait until the whole book is imported.
 
-| Table | What it holds |
+| Table | Contents |
 |---|---|
 | Strings | The title, the first author, the language, and the identifier. Each is a two-byte length and then the text |
-| Spine | A 24-byte record for each document, in reading order: where its file is in the EPUB (`ZipEntry`), what kind of file it is, whether the spine marks it as part of the main text (*linear*), and whether the EPUB contains the file |
+| Spine | A 24-byte record for each document, in reading order: the position of its file in the EPUB (`ZipEntry`), the file's type, a mark if the spine lists it as part of the main text (*linear*), and a mark if the EPUB contains the file |
 | Pictures | A 24-byte record for each picture in the EPUB's list of its files (the *manifest*), in the manifest's order: the same facts, with a mark for the book's cover instead of the mark for *linear*. The chapters refer to a picture by its index in this table |
 | Contents | The entries of the table of contents: depth (1 byte), length of the fragment (1), document (2), length of the label (2), the fragment (the id that the entry points to), and the label ([The index of the contents](contents-index.md)) |
-| Paths | A hash of the path of each document and each picture, by which the importer finds what a link or an `img` element names ([Where a path leads](chapter-import.md#where-a-path-leads)), and a bit for each document, set if it is not linear |
+| Paths | A hash of the path of each document and each picture, by which the importer finds what a link or an `img` element names ([Resolving a path](chapter-import.md#resolving-a-path)), and a bit for each document, set if it is not linear |
 
 **The order of the work.**
 The spine and the manifest each have their own order, and the EPUB's ZIP directory lists the files in a third order.
@@ -171,7 +171,7 @@ In all these cases, the viewer makes the bundle again.
 ```
 
 `make` imports no chapter, and `import` adds one or all of them ([Importing a chapter](chapter-import.md#the-tool)).
-`card-path` takes the path of an EPUB on a card, and prints where the firmware keeps the book's bundle and the reader's place in the book ([Where a book was left](place-file.md)).
+`card-path` takes the path of an EPUB on a card, and prints where the firmware keeps the book's bundle and the reader's place in the book ([Saved places](place-file.md)).
 `info` prints the header page, the tables, and the slot in force:
 
 ```

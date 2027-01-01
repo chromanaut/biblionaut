@@ -114,7 +114,7 @@ class BlockFile final : public ByteSource {
   // The buffer holds bufferLength_ bytes of the file, from offset bufferStart_.
   std::uint32_t bufferStart_ = 0;
   std::uint32_t bufferLength_ = 0;
-  // Where the last read or write of storage ended.
+  // The offset at which the last read or write of storage ended.
   std::uint32_t storageEnd_ = 0;
   StorageStatus lastStatus_ = StorageStatus::kOk;
   bool failed_ = false;

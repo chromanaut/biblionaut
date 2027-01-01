@@ -35,7 +35,7 @@ Once the reader has opened the book, `PagePictures` finds the same cover in the 
 
 `EpubCover::Shown()` returns false if the library cannot show a cover for the book:
 
-- The package reader finds [no cover](package.md#which-file-is-the-cover), or the EPUB lacks the cover's file.
+- The package reader finds [no cover](package.md#finding-the-cover), or the EPUB lacks the cover's file.
 - The cover is not a JPEG, a PNG, or a GIF.
 - The package file or the ZIP directory is damaged, but the title and the author are still readable.
 - Only the metadata identifies the cover, and it comes after the manifest, which the EPUB format does not allow.

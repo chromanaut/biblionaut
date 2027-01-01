@@ -16,11 +16,11 @@ This document follows M5Stack's schematic (`sch_papers3_V1.0`) for the board's p
 
 On I2C (GPIO 41 for data, 42 for the clock):
 
-| Address | Part | What the firmware does with it |
+| Address | Part | Used for |
 |---|---|---|
-| 0x51 | BM8563 clock | Uses it to detect the board, and keeps the date and the time ([The clock](wall-clock.md)) |
-| 0x68 | BMI270 motion sensor | Uses its chip ID, 0x24, to detect the board |
-| 0x14 or 0x5D | GT911 touch controller | Reads it for touch ([Touch](#touch)) |
+| 0x51 | BM8563 clock | Detecting the board, and keeping the date and the time ([The clock](wall-clock.md)) |
+| 0x68 | BMI270 motion sensor | Detecting the board by the chip's ID, 0x24 |
+| 0x14 or 0x5D | GT911 touch controller | Reading touch ([Touch](#touch)) |
 
 A PMS150G microcontroller controls the board's power and reads its one button ([Power](#power)).
 The processor cannot read the button.
@@ -126,7 +126,7 @@ The card's DAT1 and DAT2 are not connected, so the firmware cannot use four-line
 
 The power port (`hw/papers3/power.cpp`) measures two voltages with the chip's analog-to-digital converter, and reads the level of one pin:
 
-| GPIO | What it carries |
+| GPIO | Signal |
 |---|---|
 | 3 | The battery's voltage, halved by two resistors of 22 kΩ |
 | 5 | USB_DET, the USB voltage through a divider |
@@ -217,7 +217,7 @@ The firmware detects USB power within about a quarter of a second, and then keep
 
 Power management adds a few steps to each interrupt, which made refreshes about 1% longer on a PaperS3.
 
-## What the firmware does not drive
+## Unused hardware
 
 - The panel, in a build without `-DBN_PAPERS3_PANEL=ON` ([The panel](#the-panel)).
 - A lower processor clock while idle ([Light sleep while reading](#light-sleep-while-reading)).

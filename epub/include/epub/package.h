@@ -36,7 +36,7 @@ enum class PackageExtent : std::uint8_t {
 // change the rules so that Package finds a cover in a book where it found none,
 // raise this version and kImportVersion (epub/chapter_import.h). The library
 // then looks for a cover again in books that its index records without one
-// (docs/package.md, Which file is the cover).
+// (docs/package.md, Finding the cover).
 inline constexpr std::uint8_t kCoverRules = 1;
 
 // Returns the name of a status for diagnostics, such as "no container".

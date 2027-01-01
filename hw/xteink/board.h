@@ -7,7 +7,7 @@
 // Detects which of the Xteink devices this processor is in. One firmware runs
 // on the X4 and on the X3, which have the same chip and most of the same
 // wiring, but panels with different kinds of controller (docs/building.md,
-// Which device).
+// Selecting a device).
 
 namespace bn::hw {
 

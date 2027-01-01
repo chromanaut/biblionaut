@@ -4,7 +4,7 @@ The devices have different buttons, and some have a touch screen.
 This document describes how a screen handles all of them in the same way.
 The screen acts on *actions* in place of buttons, and its menus work with buttons and with a finger.
 
-| Class | What it does |
+| Class | Responsibility |
 |---|---|
 | `ui::Action` (`ui/actions.h`) | Names what the reader requests, independent of the button |
 | `ui::Menu` (`ui/menu.h`) | Keeps the open list and the marked item, and changes them for each action and tap |

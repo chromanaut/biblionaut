@@ -3,7 +3,7 @@
 
 Several devices can be attached to one computer, and their ports change.
 Firmware flashed to the wrong device would drive a panel that it was not
-written for, so select a device by name (docs/building.md, Which device):
+written for, so select a device by name (docs/building.md, Selecting a device):
 
     tools/device-port x4        prints the X4's port; if the X4 is not
                                 attached, lists the attached devices and

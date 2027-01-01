@@ -63,7 +63,7 @@ TEST(BookViewer, ProfilesPageWorkAndTheDeferredSaveOnlyAtLevelThree) {
   EXPECT_EQ(count(bn::reader::kSpanViewerSave), BN_TRACE_LEVEL >= 3 ? 1 : 0);
 }
 
-// ---- Where a book was left ----
+// ---- Saved places ----
 
 TEST(BookViewer, GivesInputATurnBetweenSavingProgressAndPreparingAnotherPage) {
   Fixture fixture;

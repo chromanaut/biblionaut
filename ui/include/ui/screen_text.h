@@ -133,8 +133,8 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   layout::LinePlacer placer_;
   // The right edge of the line's glyphs so far (OnGlyph()).
   std::int32_t reach_ = 0;
-  // Where OnGlyph() places the glyphs, or null if it only measures them. Then
-  // the baseline of the line, and the right edge that no glyph may cross.
+  // The panel on which OnGlyph() places the glyphs, or null if it only measures
+  // them. Then the line's baseline, and the right edge that no glyph may cross.
   GlyphPanel* panel_ = nullptr;
   std::int32_t baseline_ = 0;
   std::int32_t right_ = 0;

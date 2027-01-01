@@ -14,15 +14,15 @@ Three terms are easy to confuse:
 
 ## The battery, and switching off
 
-| Device | Battery readings | How the device sleeps | To wake it |
+| Device | Battery readings | Sleep mode | To wake it |
 |---|---|---|---|
-| X4 | Voltage, on an analog pin | Switches off | Hold Power |
-| X3 | BQ27220 gauge | Stays awake | |
-| T5 | BQ27220 gauge | Switches off | Hold Power |
-| PaperS3 | Voltage, on an analog pin | Switches off | Press Power |
+| X4 | Voltage, on an analog pin | Off | Hold Power |
+| X3 | BQ27220 gauge | None: it stays awake | |
+| T5 | BQ27220 gauge | Off | Hold Power |
+| PaperS3 | Voltage, on an analog pin | Off | Press Power |
 | Metalio E-Ink 4 Plus | BQ27220 gauge | [Light sleep, with its board parked](metalio4plus.md#power) | Hold Power |
-| Eegoread A4 and A4 Lite | CW2015 gauge, or an analog pin on older units | [Switches off](eegoreada4.md#power) | Hold Power |
-| Metalio E-Ink 4 | BQ27220 gauge | [Switches off](metalio4.md#power) | Hold Power |
+| Eegoread A4 and A4 Lite | CW2015 gauge, or an analog pin on older units | [Off](eegoreada4.md#power) | Hold Power |
+| Metalio E-Ink 4 | BQ27220 gauge | [Off](metalio4.md#power) | Hold Power |
 
 The firmware of the T5 and the PaperS3 cannot read the Power key, so their book menu offers [Sleep](book-menu.md#its-lists) (`Power::Controls()`).
 
@@ -33,7 +33,7 @@ If someone plugs in a cable at that moment, the chip keeps its power, and the ho
 With the pin still low, the device would lose its power when someone unplugs the cable.
 So the firmware releases the hold at every start (`X4ReleaseHoldPin()`, `hw/xteink/power.h`).
 
-**The X3** (`hw/x3/power.cpp`) uses the X4's battery and USB pins for I2C, so the firmware [detects the device](building.md#which-device) before it selects a power port.
+**The X3** (`hw/x3/power.cpp`) uses the X4's battery and USB pins for I2C, so the firmware [detects the device](building.md#selecting-a-device) before it selects a power port.
 The firmware cannot put an X3 to sleep or switch it off.
 This project knows no pin that shows USB power on an X3, so the port reports none.
 
@@ -73,7 +73,7 @@ If someone plugs in a charger then, the device may start briefly and switch off 
 After a restart, or a start from deep sleep, the key does not have to stay down.
 Nobody has tried a bump on these devices yet.
 
-## How much charge is left
+## Battery level
 
 The application calculates the battery's level in percent (`settings/battery_level.h`).
 Each port has a model of its battery (`core::Power::Model()`): the capacity, and the voltage at each tenth of the charge.
@@ -139,7 +139,7 @@ Nobody has watched a charge to its end on any of the devices in the table.
 
 ### Limits
 
-- A level from an estimated model can be [tens of percent off](battery-calibration.md#how-far-off-an-estimate-can-be).
+- A level from an estimated model can be [tens of percent off](battery-calibration.md#the-accuracy-of-an-estimate).
 - The level is only in memory, so a counted level starts from the voltage again after each start and each wake.
 - The application does not adjust the capacity as the battery ages.
 
@@ -205,7 +205,7 @@ A press does not stop the device once the application has begun to put it to sle
 
 On the desktop, `BN_BOOK_SLEEP_MS` sets the time in milliseconds for a run with `BN_ON_BATTERY`, and 0 disables it.
 
-### How a start is kept short
+### Startup time
 
 A device that sleeps by switching off starts from nothing at each wake, so the reader waits for the whole start.
 The firmware's settings omit two checks that ESP-IDF makes before the application's first code runs:
@@ -314,7 +314,7 @@ The line with `usb=` comes once per interval, a minute on a device:
 
 | Field | Meaning |
 |---|---|
-| `usb` | Whether USB power is present. Always 0 on the X3 |
+| `usb` | 1 while USB power is present, and otherwise 0. Always 0 on the X3 |
 | `mv`, `lo`, `hi` | The battery's mean, lowest, and highest voltage in millivolts |
 | `asleep_ms`, `awake_ms`, `sleeps` | Time asleep and awake, and the number of light sleeps |
 | `turns`, `turn_gap_us` | Turns of the loop, and the longest gap between two |
@@ -329,7 +329,7 @@ If a gauge measures the current, a second line follows, from one reading a secon
 | `ma`, `lo`, `hi`, `readings` | The mean, lowest, and highest current in milliamps, negative during a discharge |
 | `mah`, `full_mah`, `percent` | The gauge's figures for the charge left, a full battery, and the percentage |
 | `counted_mah` | The charge that the gauge has counted out of the battery |
-| `level` | The application's [level](#how-much-charge-is-left), or `-` if there is none |
+| `level` | The application's [level](#battery-level), or `-` if there is none |
 
 `gauge unread` means that the gauge did not answer.
 On other devices, the second line has only the level and any percentage from the gauge: `t=60 battery percent=41 level=41`.

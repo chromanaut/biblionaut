@@ -18,7 +18,7 @@ BN_STORAGE=card BN_DRAWINGS=1 ./build/window/app/desktop/biblionaut-desktop --wi
 On a device, build the firmware with `-DBN_DRAWING_VIEWER=ON`.
 The build fails if you combine that switch with the storage, book, layout, pages, or import check, because the check and the viewer would both use the card.
 
-| Button | What it does |
+| Button | Action |
 |---|---|
 | Down, Right | Shows the next file with a half refresh, and the first file after the last |
 | Up, Left | Shows the previous file with a half refresh |
@@ -145,7 +145,7 @@ The viewer shows one file at a time, so several buffers have two uses:
 The viewer gathers the chunks because the card writes a few kilobytes in one write faster than one chunk at a time.
 If the longer side of the panel is over 1,024 pixels, the scaler's sums do not fit after the picture's rows, and the viewer allocates them separately.
 
-## What the viewer logs
+## Log lines
 
 For a drawing, the viewer logs these lines.
 The first two appear when the refresh begins, and the others after the panel has finished.

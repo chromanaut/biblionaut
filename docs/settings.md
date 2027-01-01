@@ -48,8 +48,8 @@ A screen has a [menu with pages of controls](controls.md#a-menu-with-pages-of-co
 ## The contents of the settings
 
 - **The open book**, as the path of its EPUB on the card, such as `/books/Dune.epub`.
-- **Whether the device went to sleep in the library**, or in Settings or Stats beside it.
-  The next start then shows the library ([Waking in the library](screens.md#waking-in-the-library)).
+- **A flag for sleep in the library**, or in Settings or Stats beside it.
+  If it is set, the next start shows the library ([Waking in the library](screens.md#waking-in-the-library)).
 - **The title of the part of the book**, such as a chapter, that the reader was in when the device went to sleep in the library.
   The library shows it in the book's row.
   `SetPart()` cuts a title that is longer than `kMostPartBytes`.

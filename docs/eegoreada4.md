@@ -26,16 +26,16 @@ The desktop simulates neither the Home sensor nor the A4's front light.
 
 On I2C (GPIO 2 for data, 1 for the clock):
 
-| Address | Part | What the firmware does with it |
+| Address | Part | Used for |
 |---|---|---|
-| 0x51 | PCF8563 clock | Uses it to detect the board, and to keep the date and the time ([The clock](wall-clock.md)) |
-| 0x62 | CW2015 battery gauge | Uses it to detect the board, and to read the battery ([Power](#power)) |
-| 0x40 | GSLX680 touch controller | Uses it to detect the board if the gauge does not answer, and to read [touch](#touch) |
-| 0x36 | LM3630A, which drives the A4's front light | Checks it at startup, and sets [brightness and warmth](#the-front-light) |
+| 0x51 | PCF8563 clock | Detecting the board, and keeping the date and the time ([The clock](wall-clock.md)) |
+| 0x62 | CW2015 battery gauge | Detecting the board, and reading the battery ([Power](#power)) |
+| 0x40 | GSLX680 touch controller | Detecting the board if the gauge does not answer, and reading [touch](#touch) |
+| 0x36 | LM3630A, which drives the A4's front light | Setting [brightness and warmth](#the-front-light), after a check at startup |
 
 On other pins:
 
-| GPIO | What it is |
+| GPIO | Function |
 |---|---|
 | 4 | High keeps the board's power on ([Power](#power)) |
 | 5, 7 | Up and Down, low while the key is down |
@@ -106,7 +106,7 @@ The best value differs a little from one panel to another.
 
 ### The refreshes
 
-| Refresh | Frames | What it does |
+| Refresh | Frames | Action |
 |---|---:|---|
 | Fast | 18 | For 16 frames, drives changed pixels toward their new color, and pixels that stay black toward black. Does not drive pixels that stay white. The last two frames are a rest |
 | Half | 62 | Drives every pixel away from its new color, and then toward it |

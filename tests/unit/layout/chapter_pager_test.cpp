@@ -3264,7 +3264,7 @@ TEST(ChapterPager, FillsAPageUpWithTheFewestEntriesTheChooserWorksWith) {
   EXPECT_EQ(up.page.next, all[25].Place());
 }
 
-// ---- How the pager reads ----
+// ---- Reading the segment ----
 
 TEST(ChapterPager, RemembersWhatABlockPassesToTheNextBlock) {
   PagerFixture f;

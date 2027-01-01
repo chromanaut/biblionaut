@@ -84,7 +84,7 @@ constexpr std::string_view kPath = "/.p/book";
 constexpr std::uint32_t kLists = 128;
 constexpr std::uint64_t kOwner = 0x0123456789ABCDEF;
 constexpr std::size_t kSector = PictureCache::kSectorBytes;
-constexpr std::size_t kFirst = 2 * kSector;  // Where the first picture begins.
+constexpr std::size_t kFirst = 2 * kSector;  // The offset of the first picture.
 constexpr std::size_t kFileChecked = 24;
 constexpr std::size_t kHeaderChecked = 48;
 
@@ -174,7 +174,7 @@ std::optional<std::size_t> Find(const Bytes& file, const PictureKey& key, bool f
     return std::nullopt;
   }
   std::size_t at = Get32(file, EntryOf(key));
-  std::size_t end = size;  // Where the next newer picture in the list begins.
+  std::size_t end = size;  // The offset of the next newer picture in the list.
   for (std::size_t look = 0; look < PictureCache::kLooks && at != 0; ++look) {
     if (at % kSector != 0 || at < kFirst || at >= end || !Begins(file, at, "BNPC") || Get16(file, at + 4) != 1 ||
         Get32(file, at + kHeaderChecked) != Sum(file, at, kHeaderChecked)) {

@@ -30,7 +30,7 @@ The table therefore records the sheet of each rule, and the cascade skips the ru
 It also adds the rules of a document's own `<style>` elements, and removes them before the next document.
 For this, `Here()` returns the current end of the table, and `BackTo()` discards everything added after it.
 
-## Which declaration wins
+## The precedence of declarations
 
 The cascade follows the order that CSS defines.
 If two declarations set the same property, the first of these rules that distinguishes them decides:

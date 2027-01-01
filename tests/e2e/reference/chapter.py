@@ -519,7 +519,7 @@ class Chapter:
         block = None
         tag = 0
         before: list[str] = []   # White space as written since the last block or boundary.
-        word = "outside"         # Where the text is (word_after()), for `capitalize`.
+        word = "outside"         # word_after() for the last character, for `capitalize`.
         waiting: list[bytes] = []  # Ids between blocks, which belong to the start of the next.
         links: list[tuple] = []  # Starts and ends of `a` between blocks, which come first in the next.
         for number, event in enumerate(self.events):

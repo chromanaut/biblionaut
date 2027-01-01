@@ -683,7 +683,7 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
 - **License**: A published standard.
   Copyright © 2024 World Wide Web Consortium; "W3C® liability, trademark and permissive document license rules apply", the license being the W3C Software and Document License at https://www.w3.org/copyright/software-license/, as the page says.
 - **How it is obtained**: Nothing is downloaded or copied.
-  The values are in `epub/src/css.cpp`, which is otherwise this project's own code, and in the test.
+  The values are in `epub/src/css_declarations.cpp`, which is otherwise this project's own code, and in the test.
 - **Shipped in firmware**: Yes (as those values).
 
 ### CSS Counter Styles Level 3

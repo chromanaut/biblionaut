@@ -112,6 +112,18 @@ In CSS, the bracket would consume the rest of the sheet.
 So a declaration there can have any length, unless a comment is inside or beside it.
 The function joins the parts around the comment in a buffer of `kMaxDeclaration` bytes, and drops the declaration if it does not fit.
 
+## Source files
+
+These files in `epub/src/` implement `epub/css.h`:
+
+| File | Contents |
+|---|---|
+| `css.cpp` | `CssReader`, which splits a sheet into rules and at-rules, and `CssMediaApplies()`, which tests a media query |
+| `css_selectors.cpp` | the parser for selectors |
+| `css_declarations.cpp` | the parser for declarations, including those of a `style` attribute |
+| `css_families.cpp` | the parser for font family names, and their [classes](css-families.md) |
+| `css_names.cpp` | the names of properties, keywords, and units that `bn-css` prints |
+
 ## Reading a sheet with bn-css
 
 `bn-css` runs the same code on the desktop:

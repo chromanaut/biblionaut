@@ -444,7 +444,7 @@ jobs:
 
       # tools/setup-idf.sh installs ESP-IDF and its toolchains in .esp/. The
       # script pins their version, so the key of the cache includes its hash.
-      - name: Cache ESP-IDF
+      - name: Restore ESP-IDF and toolchains from cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .esp
@@ -462,7 +462,6 @@ jobs:
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
 
       - name: Install clang-tidy
-        id: setup
         run: |
           version="$(cat tools/llvm-version)"
           sudo wget -qO /etc/apt/trusted.gpg.d/apt.llvm.org.asc https://apt.llvm.org/llvm-snapshot.gpg.key
@@ -471,9 +470,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y "clang-tidy-$version"
 
+      - name: Restore the board's compiler cache
+        id: cache
+        uses: ./.github/actions/restore-ccache
+        with:
+          target: ${{ matrix.board }}
+
       - name: Build and check default firmware
         uses: ./.github/actions/firmware
         with:
+          cache-dir: ${{ steps.cache.outputs.dir }}
           board: ${{ matrix.board }}
           variant: default
           tidy: ${{ matrix.tidy }}
@@ -481,22 +487,31 @@ jobs:
       # Once setup succeeds, try every configuration even if an earlier one
       # failed. A failure in any of them fails the board's job.
       - name: Build and check book viewer
-        if: "!cancelled() && steps.setup.outcome == 'success'"
+        if: "!cancelled() && steps.cache.outcome == 'success'"
         uses: ./.github/actions/firmware
         with:
+          cache-dir: ${{ steps.cache.outputs.dir }}
           board: ${{ matrix.board }}
           variant: viewer
           options: ${{ matrix.panel }} -DBN_BOOK_VIEWER=ON
           tidy: --device-only
 
       - name: Build and check book viewer with jobs
-        if: "!cancelled() && steps.setup.outcome == 'success' && matrix.board != 'xteink'"
+        if: "!cancelled() && steps.cache.outcome == 'success' && matrix.board != 'xteink'"
         uses: ./.github/actions/firmware
         with:
+          cache-dir: ${{ steps.cache.outputs.dir }}
           board: ${{ matrix.board }}
           variant: jobs
           options: ${{ matrix.panel }} -DBN_BOOK_VIEWER=ON -DBN_PICTURE_JOBS=ON -DBN_IMPORT_JOBS=ON
           tidy: ${{ matrix.tidy }}
+
+      - name: Save the board's compiler cache
+        if: steps.cache.outputs.save-key
+        uses: ./.github/actions/save-ccache
+        with:
+          dir: ${{ steps.cache.outputs.dir }}
+          key: ${{ steps.cache.outputs.save-key }}
 
       - name: Cache downloads
         if: >-

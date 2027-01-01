@@ -4,8 +4,11 @@ inputs:
   board:
     description: Board name for tools/idf.
     required: true
+  cache-dir:
+    description: The compiler cache shared by this board's builds.
+    required: true
   variant:
-    description: Configuration name for the build directory and compiler cache.
+    description: Configuration name for the build directory and summary.
     required: true
   options:
     description: Build switches for tools/idf.
@@ -27,6 +30,7 @@ runs:
     - name: Build
       uses: ./.github/actions/build
       with:
+        cache-dir: ${{ inputs.cache-dir }}
         firmware: ${{ inputs.board == 'xteink' && 'x4' || inputs.board }}-${{ inputs.variant }}
         options: >-
           --board ${{ inputs.board }} -B ${{ steps.config.outputs.build }}

@@ -1,0 +1,29 @@
+name: Save compiler cache
+description: Save the compiler cache after all builds that use it have succeeded.
+inputs:
+  dir:
+    description: Cache directory from restore-ccache.
+    required: true
+  key:
+    description: Save key from restore-ccache.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start timing the save
+      id: timer
+      shell: bash
+      run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+    - name: Save compiler cache
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.dir }}
+        key: ${{ inputs.key }}
+
+    - name: Report compiler cache save
+      shell: bash
+      env:
+        START: ${{ steps.timer.outputs.start }}
+        KEY: ${{ inputs.key }}
+      run: echo "Save $KEY · $(($(date +%s) - START)) s." >> "$GITHUB_STEP_SUMMARY"

@@ -473,6 +473,12 @@ add_c_compile_options("${bn_idf_c_compile_options}")
 # ESP-IDF's flags already include -Werror (with a few exceptions), so the
 # parts do not add their own here.
 set(BN_WERROR OFF)
+# Give the files of a downloaded library the time at which CMake extracts them,
+# as the host build does. The archive's own times can be older than the last
+# build, and ninja would then not compile a new version of the library.
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 include(BnVersion)
 include(BnOptions)
 include(BnParts)

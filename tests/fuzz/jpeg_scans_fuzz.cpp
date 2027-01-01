@@ -853,7 +853,10 @@ std::optional<Bytes> BaselineTwin(Coefficients& picture) {
       const std::array<std::int32_t, 64>& block = picture.At(x, y);
       const std::int32_t difference = block[0] - last;
       last = block[0];
-      if (SizeOf(difference) > 11) {
+      // In a valid 8-bit picture, every block's average fits in 11 bits.
+      // JpegReader clamps much larger averages, but at different points for
+      // baseline and progressive pictures, so their rows would not match.
+      if (SizeOf(block[0]) > 11 || SizeOf(difference) > 11) {
         return std::nullopt;
       }
       bits.Value(0, difference, SizeOf(difference));

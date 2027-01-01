@@ -37,9 +37,9 @@ inline constexpr std::size_t kCrashMaxRegisters = 36;
 inline constexpr std::size_t kCrashMaxStackBytes = 1024;
 inline constexpr std::size_t kCrashMaxTraceRecords = 32;
 
-// What the firmware saves about one crash. It is plain data without pointers,
-// so that it can be in memory that survives a restart. Each text field ends
-// with a zero byte. SetCrashText() truncates a text that is too long.
+// The firmware's record of one crash. It is plain data without pointers, so that
+// it can be in memory that survives a restart. Each text field ends with a zero
+// byte. SetCrashText() truncates a text that is too long.
 struct CrashReport {
   std::uint64_t timeUs;        // Time of the crash, since the start of that run.
   std::uint32_t bootsSince;    // Starts since the crash: 1 on the first start after it.

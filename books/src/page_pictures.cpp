@@ -22,8 +22,8 @@ namespace {
 
 // PagePictures copies a BitmapRecord into and out of the memory for bitmaps.
 static_assert(std::is_trivially_copyable_v<PagePictures::BitmapRecord>);
-// Where two boxes are side by side, the glyph panel reads this many rows of one
-// before it goes on to the other.
+// If two boxes are side by side, the glyph panel reads this many rows of one box
+// before it reads the other.
 constexpr std::uint32_t kBandRows = draw::kPageBandRows;
 
 }  // namespace

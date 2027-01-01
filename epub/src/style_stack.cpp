@@ -659,7 +659,7 @@ constexpr std::uint16_t kRightToLeft = 1U << 8U;
 constexpr std::uint16_t kSpacesAsWritten = 1U << 9U;  // StyleWhiteSpace::kAsWritten.
 constexpr std::uint16_t kInList = 1U << 10U;          // The element is a list of any kind, or inside one.
 constexpr std::uint16_t kNoQuotes = 1U << 11U;        // `quotes: none`.
-// What the element generates after its content: a StyleQuote, in three bits.
+// The quotation mark after the element's content: a StyleQuote, in three bits.
 constexpr unsigned kAfterShift = 12;
 constexpr std::uint16_t kAfterMask = 7U << kAfterShift;
 static_assert(std::to_underlying(StyleQuote::kNoClose) <= 7);

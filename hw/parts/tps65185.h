@@ -75,7 +75,7 @@ class Tps65185 {
   };
 
   struct Report {
-    std::uint8_t revision = 0;  // REVID: 0x45, 0x55, 0x65 or 0x66 for a TPS65185.
+    std::uint8_t revision = 0;  // REVID: 0x45, 0x55, 0x65, or 0x66 for a TPS65185.
     bool answered = false;      // The chip returned a revision, even if it is not one of those.
     std::uint16_t vcomMv = 0;   // VCOM as read back, in millivolts below 0 (Checks::readVcomBack).
     int temperatureC = 0;       // Checks::readTemperature.

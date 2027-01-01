@@ -290,9 +290,9 @@ class Package final : private XmlHandler {
     kMark,  // The manifest marks it with properties="cover-image", as EPUB 3 requires.
   };
 
-  // What the next step does.
+  // The work of the next step.
   enum class Stage : std::uint8_t {
-    kIdle,  // Nothing: no read is in progress.
+    kIdle,  // None: no read is in progress.
     kFindContainer,
     kReadContainer,
     kFindPackage,

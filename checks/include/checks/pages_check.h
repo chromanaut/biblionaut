@@ -293,8 +293,8 @@ class PagesCheck final : public reader::DeviceCheck {
   std::array<std::uint8_t, epub::kSegmentMostLanguage> bookLanguageRoom_{};
   std::string_view bookLanguage_;
   bool bundleAgrees_ = true;  // Whether both passes down produced the same pages.
-  // What the check is opening, the card's counts when the opening began, and
-  // the time that it has taken so far.
+  // Whether the check is opening a bundle or a chapter, the card's counts when
+  // the opening began, and the time that it has taken so far.
   Opened opened_ = Opened::kNothing;
   reader::StorageMeter::Counts opening_;
   std::uint64_t openingUs_ = 0;

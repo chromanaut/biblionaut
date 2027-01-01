@@ -30,7 +30,7 @@ class ReadingStats final {
   // The credited time in a book after which a save is due (CheckpointDue()).
   static constexpr std::uint64_t kCheckpointUs = 180'000'000;
 
-  // What a reset clears.
+  // The statistics that a reset clears.
   enum class Scope : std::uint8_t { kBook, kAll };
   using Day = ReadingCalendar::Day;
   using Week = ReadingCalendar::Week;

@@ -536,7 +536,7 @@ class ChapterPager final : private TextLineSink {
   bool hasFromPlace_ = false;   // Whether `fromPlace_` is known.
   Kept fromPlace_;              // The location of `rowFrom_`.
   bool hasFromBefore_ = false;  // Whether `fromBefore_` is known.
-  Remembered fromBefore_;       // What the previous block passes to `rowFrom_`.
+  Remembered fromBefore_;       // The values that the previous block passes to `rowFrom_`.
   RowColumns rowColumns_;
   std::uint32_t rowRecord_ = 0;   // The record of its first line.
   std::uint32_t rowLines_ = 0;    // The number of its lines so far.

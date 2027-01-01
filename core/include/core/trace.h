@@ -32,7 +32,7 @@
 
 namespace bn::core {
 
-// The part of the program that a span id belongs to. Each part numbers its own
+// The part of the program that a span ID belongs to. Each part numbers its own
 // spans, so a new span changes only its own part.
 enum class TracePart : std::uint8_t {
   kCore = 0,
@@ -76,9 +76,9 @@ struct TraceRecord {
 };
 static_assert(sizeof(TraceRecord) == 16);
 
-// What the tracer needs from the system: a lock, so that only one task at a
-// time writes the ring, and a small number for the calling task. Each hardware
-// port implements it.
+// The tracer's interface to the system: a lock, so that only one task at a time
+// writes the ring, and a small number for the calling task. Each hardware port
+// implements it.
 class TraceSync {
  public:
   virtual void Lock() noexcept = 0;

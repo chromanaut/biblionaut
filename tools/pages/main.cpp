@@ -673,7 +673,7 @@ void PrintGlyphs(const Options& options, const bn::draw::FontImage& fonts, const
   }
 }
 
-// What the commands that print or draw a page share.
+// The arguments that most of the functions below need.
 struct Out {
   const Options& options;
   OpenBundle& opened;

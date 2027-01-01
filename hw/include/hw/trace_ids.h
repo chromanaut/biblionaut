@@ -2,12 +2,13 @@
 
 #include "core/trace.h"
 
-// The hardware layer's trace ids, in a list X(index, constant, name, argument):
+// The trace IDs of the hardware layer, each as X(index, constant, name,
+// argument):
 //
-//   index     the id's number. It is part of the trace format: add new ids at
-//             the end, and never reuse or renumber one.
-//   constant  what code passes to the trace macros.
-//   name      what the trace tool shows.
+//   index     the ID's number within this part. It is part of the trace
+//             format: add new IDs at the end, and never renumber or reuse one.
+//   constant  the name that code passes to the trace macros.
+//   name      the name that bn-trace shows.
 //   argument  the meaning of the record's number, or "" if it has none.
 //
 // Only the trace tool contains the names. docs/diagnostics.md explains the

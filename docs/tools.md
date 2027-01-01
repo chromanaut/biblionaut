@@ -38,7 +38,7 @@ These scripts are in `tools/`, and `tests/e2e/` has tests of most of them:
 | `tools/check-books.py` | Runs the programs over a folder of books, and compares their output with Python's reading of the same books | [Real books](real-books.md) |
 | `tools/check-costs.py` | Counts the work of importing and paging the books in `corpus/`, and compares the counts with the baseline | [What the real books cost](costs.md) |
 | `tools/check-drawn-pages.py` | Draws some pages of the books in `corpus/`, and the reader's screens, and compares them with the baseline | [Drawn pages and screens](drawn-pages.md) |
-| `tools/check-deps.py` | Compares each pinned dependency with its project's newest release, and fails if one is behind | [Checks](checks.md#dependencies) |
+| `tools/check-deps.py` | Compares most of the pinned dependencies with their projects' newest releases, and fails if one is behind | [Checks](checks.md#dependencies) |
 | `tools/stop-conflicting-runs.py` | Cancels the unfinished runs of each open pull request that conflicts with `main` | [Checks](checks.md#pull-requests-that-conflict-with-main) |
 | `tools/layout-text.py` | Writes the paragraphs of books to a file for the layout check | [Timing layout on a device](layout-check.md) |
 | `tools/fuzz.py` | Builds the fuzz targets with a fuzzing engine, and runs them | [Fuzzing](fuzzing.md) |

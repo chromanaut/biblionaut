@@ -270,9 +270,9 @@ void BookShelf::CloseBundle() noexcept {
 }
 
 core::StorageStatus BookShelf::OpenFileAgain(core::OpenMode mode) noexcept {
-  // The bundle refers to file_, which stays the same object. What the bundle
-  // has read from it stays valid, because only the shelf's objects write to an
-  // open bundle.
+  // The bundle refers to file_, which stays the same object. The data that the
+  // bundle has read from it stays valid, because only the shelf's objects write
+  // to an open bundle.
   const core::StorageStatus opened = file_.Open(storage_, BundlePath(), mode);
   if (opened != core::StorageStatus::kOk) {
     CloseBundle();

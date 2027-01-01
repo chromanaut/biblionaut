@@ -2,7 +2,7 @@
 
 The drawing viewer (`trials/drawing_viewer.h`) shows the files in the card's `/drawings` folder, one at a time.
 Use it to see on a panel what the [SVG renderer](svg.md) and the [picture decoders](pictures.md) produce, and to measure how long they take.
-It replaces the [test pattern](panel-and-buttons.md), and is not part of the firmware for reading books.
+It replaces the [test pattern](panel-and-buttons.md#the-test-pattern), and is not part of the firmware for reading books.
 
 A *drawing* is an SVG file, and a *picture* is a PNG, JPEG, or GIF file.
 The viewer shows each file as large as fits on the page, centered, in the orientation in which a person holds the device to read.
@@ -82,7 +82,7 @@ If the card cannot store the recording, or the recording needs more than `kSpool
   The viewer stops reading at an error in the file, or if the card fails, and shows what it has drawn.
   A file that is not an SVG leaves the page white.
 - **Thin strokes.**
-  The viewer makes the renderer draw every stroke at least a pixel wide ([A whole file](svg.md#a-whole-file)).
+  The viewer makes the renderer draw every stroke at least a pixel wide ([Thin strokes](svg.md#thin-strokes)).
   A thinner stroke would be light gray, and dithering would turn it into a broken line.
 - **Extreme proportions.**
   If a drawing is so long and thin that its short side is almost zero on the page, the viewer shows a white page.

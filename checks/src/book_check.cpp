@@ -352,15 +352,14 @@ BookCheck::BookCheck(core::Storage& storage, core::Clock& clock, core::TraceStre
       feeder_(*this),
       package_(packageMemory_) {
   if (!brief_) {
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): owned until the check is destroyed, like the check itself.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the destructor deletes it.
     styles_ = new (std::nothrow) Styles(archive_, entriesFile_, entryReader_, xml_);
   }
 }
 
 BookCheck::~BookCheck() {
   CloseBook();
-  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the constructor explains
-  // it.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the constructor allocates it.
   delete styles_;
 }
 

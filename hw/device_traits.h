@@ -6,8 +6,9 @@
 
 namespace bn::hw {
 
-// What drives a panel: a controller chip that keeps two planes (PlanePanel), or
-// the processor, which drives it to four levels (LevelPanel).
+// A panel's kind. A kPlanes panel has a controller chip that keeps two planes
+// (PlanePanel). The processor itself drives a kLevels panel, to four levels
+// (LevelPanel).
 enum class PanelKind : std::uint8_t { kPlanes, kLevels };
 
 // The fixed facts of a device, which the firmware and the desktop share. A port

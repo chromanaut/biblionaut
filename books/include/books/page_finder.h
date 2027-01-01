@@ -92,7 +92,7 @@ class PageFinder final {
     kCardFailed,   // Storage failed to read the bundle: call Again() to retry.
   };
 
-  // What a search does when it reaches a chapter.
+  // Whether a search stops at a chapter, and the reason.
   enum class Holds : std::uint8_t {
     kSomething,    // Stops: the chapter has a page or a note to show.
     kNotImported,  // Stops: the chapter is not imported, or only its start is and the page is not in it.
@@ -363,10 +363,11 @@ class PageFinder final {
     return ahead_ == Ahead::kCopied || ahead_ == Ahead::kInNext || ahead_ == Ahead::kWaiting || ahead_ == Ahead::kDone;
   }
 
-  // What the finder still has to find in the chapter to know the goal's place.
+  // The target that the finder must still find in the chapter to know the goal's
+  // place.
   enum class InChapter : std::uint8_t {
     kNothing,
-    kLeft,  // Where the reader left the book (left_).
+    kLeft,  // The place where the reader left the book (left_).
     kId,    // The id (id_).
   };
 

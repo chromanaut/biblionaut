@@ -69,7 +69,7 @@ void ConnectMetalio4PlusUsb(bool connect) noexcept;
 // USB power too.
 void PulseMetalio4PlusOff() noexcept;
 
-// What ParkMetalio4PlusForSleep() did to the touch controller.
+// The result of ParkMetalio4PlusForSleep() for the touch controller.
 enum class TouchPark : std::uint8_t {
   kNotTried,
   kNoAnswer,      // It returned no chip ID, even after a reset, or the reset failed.

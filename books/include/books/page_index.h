@@ -26,7 +26,7 @@ struct PageIndexEntry {
   PaginationKey key;
 };
 
-// What a section's number needs from a saved count.
+// A summary of a saved count, for a section's page number.
 struct PageSummary {
   std::size_t pages = 0;
   std::optional<std::size_t> before;  // The number of pages that begin before the place passed to Summarize().

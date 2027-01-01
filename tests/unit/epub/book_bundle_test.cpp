@@ -313,7 +313,7 @@ TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
   ASSERT_EQ(f.Open(), BundleStatus::kOk);
 
-  // What the header page records.
+  // The header page's record of the book.
   const BundleBook& book = f.bundle.Book();
   EXPECT_EQ(book, f.bundler.Book());
   EXPECT_EQ(book.textRules, 3u);

@@ -27,12 +27,12 @@ namespace bn::hw {
 // the script press the same button at the same time, the application receives
 // the events of both.
 //
-// Not for use from two tasks at once.
+// Used by one task at a time.
 class WindowInput final : public core::Input {
  public:
-  // The most window events that this class queues for Next(). It drops any
-  // more. The limit is far more than anyone can produce between two turns of
-  // the application.
+  // The most window events that this class can queue for Next(). It drops an event
+  // that arrives while the queue is full. Nobody can produce nearly as many events
+  // between two turns of the application.
   static constexpr std::size_t kQueued = 64;
 
   WindowInput(core::Clock& clock, core::Input& script) noexcept;

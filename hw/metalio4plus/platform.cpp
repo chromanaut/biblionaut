@@ -13,8 +13,8 @@
 #include "metalio4plus/power.h"
 #include "s3panel/absent_panel.h"
 
-// What the E-Ink 4 Plus provides to the rest of the firmware (hw/platform.h).
-// Its input and its vibration motor are in metalio4plus/input.cpp.
+// The E-Ink 4 Plus's implementation of hw/platform.h. Its input and its
+// vibration motor are in metalio4plus/input.cpp.
 //
 // Without -DBN_METALIO4PLUS_PANEL=ON, the panel is an absent controller
 // (s3panel/absent_panel.h), which fails to start, and the board keeps the

@@ -35,19 +35,19 @@ namespace bn::hw {
 // memories to the other (PlaneKeeping).
 enum class DisplayPlane : std::uint8_t {
   kNew = 0,  // The image that the next refresh shows.
-  kOld = 1,  // What the panel shows. A fast refresh compares the new image with it.
+  kOld = 1,  // The image that the panel shows. A fast refresh compares the new image with it.
 };
 
-// What refreshes and switch-offs leave in the two planes.
+// The effect of a refresh and of a switch-off on the two planes.
 enum class PlaneKeeping : std::uint8_t {
   kSwapping = 0,  // A fast refresh swaps their roles. A switch-off leaves them unknown.
   kCopying = 1,   // Every refresh copies the new image into the old. A switch-off changes neither.
 };
 
-// What the panel does at the end of a refresh.
+// The drive voltages after a refresh.
 enum class AfterRefresh : std::uint8_t {
-  kStayPowered = 0,  // Keeps the drive voltages on, so the next refresh starts sooner.
-  // Switches them off. The panel keeps its picture without power.
+  kStayPowered = 0,  // They stay on, so the next refresh starts sooner.
+  // The controller switches them off. The panel keeps its picture without power.
   kPowerOff = 1,
 };
 

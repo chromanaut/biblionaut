@@ -20,9 +20,9 @@ namespace bn::reader {
 
 // Shows a page with two sliders that set nothing, in place of the test pattern,
 // to try the controls (ui/controls.h) on a panel. ViewControls()
-// (app/viewers.h) sets it up. In docs/controls.md, Changing a control explains
-// what the buttons and a finger do. The controls viewer explains when the viewer
-// draws the page again, and what it logs.
+// (app/viewers.h) sets it up. docs/controls.md explains what the buttons and a
+// finger do (Changing a control), and when the viewer draws the page again and
+// what it logs (The controls viewer).
 //
 // Call UseButtonRow() if the device has a row of buttons, then Start() once, and
 // then Tick() often. Tick() works for about kSliceUs and does not wait for the

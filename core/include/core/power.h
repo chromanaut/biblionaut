@@ -65,9 +65,9 @@ struct BatteryCurrent {
   std::int16_t countedOutMah = 0;
 };
 
-// What a port knows about its battery. BatteryLevel calculates the remaining
-// charge from it (settings/battery_level.h). The values come from a measured
-// discharge, or are an estimate until somebody has measured one
+// A port's model of its battery. BatteryLevel calculates the remaining charge
+// from it (settings/battery_level.h). The values come from a measured discharge,
+// or are an estimate until somebody has measured one
 // (docs/battery-calibration.md).
 struct BatteryModel {
   // The charge that the battery supplies from full until its voltage falls to

@@ -17,7 +17,7 @@
 
 namespace bn::tools {
 
-// What DrawPage() needs to draw a page.
+// The page that DrawPage() draws, and the objects that it needs.
 struct PageSource {
   // The reader must have the chapter open.
   epub::SegmentReader& reader;

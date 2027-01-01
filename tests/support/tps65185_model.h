@@ -116,7 +116,7 @@ class Tps65185Model {
   bool railsFail = false;  // The rails never come up.
   bool railsStay = false;  // The rails never read as down.
 
-  // What the driver did.
+  // A record of the driver's actions.
   unsigned rises = 0;
   bool vcomSetBeforeTheRails = true;
   bool vcomDrivenWithoutRails = false;

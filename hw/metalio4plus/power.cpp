@@ -121,7 +121,7 @@ struct SleepRecord {
   std::uint32_t tries;                    // Light sleeps that the port tried.
   std::uint32_t failed;                   // Those that failed.
   std::int32_t lastError;                 // The result of the last.
-  std::uint32_t lastCauses;               // What woke the chip from the last.
+  std::uint32_t lastCauses;               // The causes of the last wake.
   std::array<std::uint16_t, 16> changes;  // Wakes at which each input had changed.
   std::uint32_t unchanged;                // Wakes at which none had.
   // Whether the port parked the board, and the fields of ParkedBoard. A

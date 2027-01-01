@@ -138,7 +138,7 @@ These are the main ones:
 | `settings` | The [settings](settings.md), and which book is open |
 | `pictures` | The [pictures](picture-cache.md) that the viewer has drawn or scaled for the panel |
 | `page-counts` | The [page counts](page-index.md) of chapters |
-| `library` | What the [library](library-index.md) shows of each book |
+| `library` | The [library's record](library-index.md) of each book |
 
 Keep the EPUB on the card after the viewer has made its bundle.
 The viewer reads [pictures](page-pictures.md) from the EPUB, and uses it to [rebuild a missing or unusable bundle](#books-without-a-usable-bundle).
@@ -230,7 +230,7 @@ It never waits for a refresh.
 It waits for a second task in two cases: the [font worker](fonts.md#built-in-font-partition) has to draw glyphs, or the viewer cancels a [job](architecture.md#the-job-executor), whose current step has to end first.
 Work that the reader is waiting for has a slice of `WorkPolicy::kForegroundUs`, about 20 ms.
 Work ahead has a shorter slice, `WorkPolicy::kBackgroundUs`, about 5 ms, because a press has to wait for its end.
-[`core::RunSlice()`](architecture.md#the-job-executor) also ends a foreground slice early when input arrives.
+[`core::RunSlice()`](architecture.md#time-budgets) also ends a foreground slice early when input arrives.
 
 The viewer is always in one `Phase`.
 A page that the reader requests moves through these phases:

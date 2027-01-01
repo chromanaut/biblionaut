@@ -58,7 +58,7 @@ execute_process(
   RESULT_VARIABLE wake_result
   OUTPUT_VARIABLE wake_output
   ERROR_VARIABLE wake_errors)
-if(NOT wake_result EQUAL 0 OR NOT wake_output MATCHES "Choose Sleep in the book menu. Hold Power to wake"
+if(NOT wake_result EQUAL 0 OR NOT wake_output MATCHES "Choose Sleep in the book menu or in Settings. Hold Power to wake"
    OR wake_output MATCHES "Asleep")
   message(FATAL_ERROR "the simulated T5 mishandled its wake-only key. It printed:\n${wake_output}${wake_errors}")
 endif()

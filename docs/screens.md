@@ -232,11 +232,14 @@ In **Last 30 days**, either returns to the main list.
 
 **Settings** shows the [settings of the device](settings.md#the-devices-settings-in-a-menu), which are the same for every book.
 It also has a row for [About](about.md).
+On the T5 and the PaperS3, [**Sleep**](settings.md#the-devices-settings-in-a-menu) follows About.
 On a device with a clock, [**Date and time**](wall-clock.md#setting-the-clock) is the last row, because the reader rarely needs it.
 The book viewer's menu also has the device's settings, except Date and time, so that the reader can change them without leaving the page.
 `reader::SettingsMenu` (`library/settings_menu.h`) holds the menu, which the desktop tool draws too ([Drawing a screen](pages.md#drawing-a-screen)).
 
 A setting applies immediately, and the screen stays open.
+After a choice of Sleep, the screen draws nothing before the line that says how to wake the device.
+If the application refuses to sleep because of USB power, the screen stays open.
 
 The screen writes a choice to the card while the panel refreshes, so that the reader does not wait for the write.
 On the light's page, where a slider passes through many values, it waits until the reader leaves the page.

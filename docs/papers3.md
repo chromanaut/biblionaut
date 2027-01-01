@@ -147,7 +147,7 @@ The charger starts again when the battery's voltage has fallen to 4.0 V.
 ### Switching off
 
 The PaperS3 sleeps by switching off ([The battery, and switching off](power.md#the-battery-and-switching-off)).
-Choose Sleep in the book menu, or leave the PaperS3 idle for ten minutes.
+Choose [Sleep](settings.md#the-devices-settings-in-a-menu) in the book menu or in Settings, or leave the PaperS3 idle for ten minutes.
 Press the power button once to wake the PaperS3.
 With USB power present, the PaperS3 stays on.
 

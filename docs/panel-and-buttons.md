@@ -167,7 +167,7 @@ On the Eegoread A4, a program in the touch controller makes this decision ([Touc
 
 The reader holds Power for 0.6 s (`core::kHoldUs`) to put the device to sleep.
 A shorter press does nothing, because the button is easy to bump in a bag.
-The firmware of the T5 and the PaperS3 cannot read the power key, so their [book menu](book-menu.md#its-lists) offers Sleep, which works only on battery.
+The firmware of the T5 and the PaperS3 cannot read the power key, so their menus offer [Sleep](settings.md#the-devices-settings-in-a-menu), which works only on battery.
 The application also [puts an unused device to sleep](power.md#sleep-when-nobody-uses-the-device).
 The X3 cannot sleep (`Power::CanSleep()`).
 In a firmware with any device check but the power check, a press of Power starts the check again instead ([Firmwares that check one thing](building.md#firmwares-that-check-one-thing)).

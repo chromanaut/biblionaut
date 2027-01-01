@@ -7,7 +7,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include "books/book_progress.h"
 #include "books/footnote.h"
@@ -138,12 +137,6 @@ class BookMenu final : private ui::ControlMenuSource {
   BookMenu(const BookMenu&) = delete;
   BookMenu& operator=(const BookMenu&) = delete;
   ~BookMenu() = default;
-
-  // Sets whether the top list has Sleep. Use it if the firmware cannot read the
-  // power key.
-  void OfferSleep(bool offer) noexcept { offerSleep_ = offer; }
-  // Returns whether the reader has chosen Sleep since the last call.
-  bool TakeSleepRequest() noexcept { return std::exchange(sleepRequested_, false); }
 
   // Opens the top list, or only the list of references if `notesOnly` is true.
   // `footnotes` holds the references on the page shown. Its elements must stay
@@ -292,26 +285,16 @@ class BookMenu final : private ui::ControlMenuSource {
   std::string_view PageLeave(std::uint16_t page) const override;
   void PageDid(std::uint16_t page, const ui::ControlSession::Done& done) override;
   // The items of the top list.
-  enum class TopItem : std::uint8_t {
-    kFootnotes,
-    kContents,
-    kText,
-    kSetting,
-    kStatistics,
-    kDaily,
-    kLibrary,
-    kSleepNow
-  };
+  enum class TopItem : std::uint8_t { kFootnotes, kContents, kText, kSetting, kStatistics, kDaily, kLibrary };
   struct TopRow {
     TopItem item = TopItem::kLibrary;
     std::size_t setting = 0;  // For kSetting, the row in DeviceMenu::kSettings.
   };
   TopRow TopRowAt(std::size_t index) const noexcept;
-  // The number of the device's settings in the top list: all but the last, Date
-  // and time, which only the library's Settings tab has.
-  std::size_t TopSettings() const noexcept {
-    return deviceMenu_.Count(DeviceMenu::kSettings) - (deviceMenu_.HasClock() ? 1 : 0);
-  }
+  // The number of the device's settings that follow Text in the top list: all
+  // but Sleep, which is the last item of the list, and Date and time, which only
+  // the library's Settings tab has.
+  std::size_t TopSettings() const noexcept { return deviceMenu_.Count(DeviceMenu::kSettings) - deviceMenu_.EndRows(); }
 
   static Took TookOf(ui::Menu::Result result) noexcept;
   static const char* TapName(ui::MenuTap::Kind kind) noexcept;
@@ -346,8 +329,6 @@ class BookMenu final : private ui::ControlMenuSource {
   bool hasDaily_ = false;
   enum class ResetResult : std::uint8_t { kNone, kFailed, kBook, kAll };
   ResetResult resetResult_ = ResetResult::kNone;
-  bool offerSleep_ = false;
-  bool sleepRequested_ = false;
 
   // Whether the reader has changed each control of the Text page since Apply().
   std::array<bool, kTextRows> textChosen_{};

@@ -153,7 +153,11 @@ void SettingsScreen::TakePresses() noexcept {
       }
     }
   }
-  if (changed) {
+  if (changed && settings_.Device().SleepRequested()) {
+    // Do not draw the page yet. The application takes the request after this
+    // turn. If it refuses to sleep, the next turn draws the page.
+    drawDue_ = true;
+  } else if (changed) {
     Draw();
   }
 }

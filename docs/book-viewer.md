@@ -446,7 +446,7 @@ It tries the chapter again when the reader reaches it, and shows a note if that 
 ## Going to sleep
 
 The application calls `Sleep()` when the reader holds [Power](panel-and-buttons.md#sleep), [after ten minutes without input](power.md#sleep-when-nobody-uses-the-device), and when the [battery is empty](power.md#switching-off-when-the-battery-is-low).
-On a T5 or PaperS3, the reader chooses Sleep in the menu instead of holding Power.
+On a T5 or PaperS3, the reader chooses [Sleep](settings.md#the-devices-settings-in-a-menu) in the menu or in Settings instead of holding Power.
 The viewer drops the waiting presses, saves the place and the settings, and shows the screen that the reader chose:
 
 - **The book's cover**, the default.

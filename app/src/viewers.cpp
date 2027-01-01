@@ -102,7 +102,7 @@ ScreenSwitcher* ViewBookSwitcher(App& app, bool tour, std::string_view justify, 
     viewer->UseImportJobs(*device.importJobs);
   }
 #endif
-  viewer->SetPowerControls(device.power.Controls());
+  switcher->SetPowerControls(device.power.Controls());
   viewer->UseButtonRow(device.buttonRow);
   switcher->NameDevice(device.deviceName, device.serialNumber);
   viewer->SleepAfter(sleepAfterUs.value_or(BookViewer::kSleepAfterUs));

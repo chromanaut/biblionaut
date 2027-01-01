@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "core/date_time.h"
 #include "core/haptics.h"
@@ -55,6 +56,14 @@ class DeviceSettings {
 
   SleepScreen SleepScreenChosen() const noexcept { return sleepScreen_; }
   void ChooseSleepScreen(SleepScreen screen) noexcept;
+  // Sets whether the menus offer Sleep, for a device whose firmware cannot read
+  // the power key. A menu calls RequestSleep() when the reader chooses Sleep.
+  // TakeSleepRequest() returns whether a menu has done so since the last call.
+  void OfferSleep(bool offer) noexcept { offersSleep_ = offer; }
+  bool OffersSleep() const noexcept { return offersSleep_; }
+  void RequestSleep() noexcept { sleepRequested_ = true; }
+  bool SleepRequested() const noexcept { return sleepRequested_; }
+  bool TakeSleepRequest() noexcept { return std::exchange(sleepRequested_, false); }
   bool HasVibration() const noexcept { return haptics_ != nullptr; }
   bool Vibration() const noexcept { return haptics_ != nullptr && haptics_->On(); }
   void ChooseVibration(bool on) noexcept;
@@ -92,6 +101,8 @@ class DeviceSettings {
   std::optional<std::uint8_t> warmth_;
   std::optional<bool> vibration_;
   bool chosen_ = false;
+  bool offersSleep_ = false;
+  bool sleepRequested_ = false;
 };
 
 }  // namespace bn::reader

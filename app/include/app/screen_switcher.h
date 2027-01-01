@@ -12,6 +12,7 @@
 #include "core/clock.h"
 #include "core/display.h"
 #include "core/input.h"
+#include "core/power.h"
 #include "core/storage.h"
 #include "core/trace_stream.h"
 #include "epub/memory_budget.h"
@@ -93,6 +94,13 @@ class ScreenSwitcher final : public ui::Screen {
   void StartWithHalfRefresh() noexcept { desk_.panel.StartWithHalfRefresh(); }
 
   DeviceSettings& Device() noexcept { return settings_.Device(); }
+  // Sets how the power key works, which determines whether the menus offer
+  // Sleep, and what the sleep screen says about waking the device. Call before
+  // Start().
+  void SetPowerControls(core::PowerControls controls) noexcept {
+    Device().OfferSleep(controls.key == core::PowerKey::kWakeOnly);
+    desk_.wake = controls.wake;
+  }
 
   // For automated tests: starts in a book even if the settings name none, or if
   // the device went to sleep in the library.
@@ -115,7 +123,7 @@ class ScreenSwitcher final : public ui::Screen {
   // The library uses the book viewer's timeout.
   std::uint64_t SleepAfterUs() const noexcept override { return book_.SleepAfterUs(); }
   bool ReadyForTouch() const noexcept override { return book_.ReadyForTouch() || library_.ReadyForTouch(); }
-  bool TakeSleepRequest() noexcept override { return view_ == View::kBook && book_.TakeSleepRequest(); }
+  bool TakeSleepRequest() noexcept override { return Device().TakeSleepRequest(); }
 
  private:
   // Opens the book or shows the library, as docs/screens.md (The screen

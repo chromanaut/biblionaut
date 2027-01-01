@@ -7,7 +7,7 @@ Three terms are easy to confuse:
 
 - **Light sleep** is a way to spend idle time.
   The chip enters and leaves light sleep many times a second, and keeps everything in memory ([Light sleep while reading](#light-sleep-while-reading)).
-- **Sleep** begins when the reader holds Power, chooses Sleep in the book menu, or [leaves the device idle](#sleep-when-nobody-uses-the-device).
+- **Sleep** begins when the reader holds Power, chooses Sleep in a menu, or [leaves the device idle](#sleep-when-nobody-uses-the-device).
   The device then uses as little power as it can, and the application [starts again](panel-and-buttons.md#sleep) when the reader wakes the device.
 - **Switching off** disconnects the battery.
   The application does this when [the battery is low](#switching-off-when-the-battery-is-low), and most devices also sleep this way.
@@ -24,7 +24,7 @@ Three terms are easy to confuse:
 | Eegoread A4 and A4 Lite | CW2015 gauge, or an analog pin on older units | [Off](eegoreada4.md#power) | Hold Power |
 | Metalio E-Ink 4 | BQ27220 gauge | [Off](metalio4.md#power) | Hold Power |
 
-The firmware of the T5 and the PaperS3 cannot read the Power key, so their book menu offers [Sleep](book-menu.md#its-lists) (`Power::Controls()`).
+The firmware of the T5 and the PaperS3 cannot read the Power key, so their menus offer [Sleep](settings.md#the-devices-settings-in-a-menu) (`Power::Controls()`).
 
 **The X4** (`hw/x4/power.cpp`) has one pin that shows USB power, and another that keeps the battery connected while the pin is high.
 To switch the device off, the port pulls the second pin low, makes the chip hold the pin at that level, and enters deep sleep.

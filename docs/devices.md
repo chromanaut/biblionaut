@@ -92,7 +92,7 @@ A build drives the panel as its display only with the switch in the table above.
   The device also has a camera, a microphone, and a speaker, and one model has 4G.
   The firmware uses none of these.
 
-On the T5 and the PaperS3, the book menu has Sleep, because holding Power cannot put the device to sleep.
+On the T5 and the PaperS3, the book menu and Settings have Sleep, because holding Power cannot put the device to sleep.
 
 ### The Eegoread A4 and A4 Lite
 

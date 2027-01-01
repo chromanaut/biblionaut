@@ -12,7 +12,8 @@ namespace {
 
 using bn::core::HeapFailure;
 
-// Volatile so the compiler cannot see the size and reject or fold the call.
+// Volatile, so that the compiler cannot reject or remove the allocation because
+// of its size.
 volatile std::size_t impossibleSize = std::numeric_limits<std::size_t>::max() / 2;
 
 HeapFailure lastFailure{};
@@ -81,8 +82,8 @@ TEST_F(HeapDeathTest, PlainNewReportsThenAborts) {
       {
         bn::core::SetHeapFailureHandler(
             [](const HeapFailure& failure) noexcept { std::fprintf(stderr, "fatal=%d\n", failure.fatal ? 1 : 0); });
-        // Called directly: unlike a new-expression, the optimizer may not
-        // remove a call to the allocation function.
+        // Call the function directly, because the compiler can remove a
+        // new-expression but not this call.
         void* bytes = ::operator new(impossibleSize);
         ::operator delete(bytes);
       },

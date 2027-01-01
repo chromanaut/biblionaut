@@ -5,28 +5,27 @@
 #include <cstdint>
 #include <span>
 
-// Counters and gauges: running totals and sampled values that describe what
-// the system has been doing (SD reads, cache hits, free heap), cheap enough
-// to leave on in every build.
+// Counters and gauges, such as the number of card reads and the free heap. They
+// cost little enough to be in every build.
 //
-// A metric is an object with a name. It adds itself to a registry when it is
-// constructed, so a part declares the metrics it needs next to the code that
-// updates them and nothing else has to know they exist:
+// A metric is an object with a name. The constructor of a metric adds it to a
+// registry, so a part can declare a metric next to the code that updates it:
 //
 //   core::Counter sdReads{"sd_reads"};
 //   ...
 //   sdReads.Add();
 //
-// The registry can then write every metric as one line of text.
+// The registry formats all of its metrics as text, which the application sends
+// on the diagnostic stream (docs/diagnostics.md).
 
 namespace bn::core {
 
 class Counter;
 class Gauge;
 
-// The set of metrics to report together. Metrics register in their
-// constructors. For the usual namespace-scope metric, that happens before
-// main() and on one thread. After that, the registry is only read.
+// A set of metrics that are reported together. Construct every metric on one
+// thread before another thread reads the registry. A metric at namespace scope
+// meets this rule, because its constructor runs before main().
 class MetricRegistry {
  public:
   constexpr MetricRegistry() noexcept = default;
@@ -38,26 +37,25 @@ class MetricRegistry {
   std::size_t CounterCount() const noexcept { return counterCount_; }
   std::size_t GaugeCount() const noexcept { return gaugeCount_; }
 
-  // Writes every metric into `out` as one line, without a newline:
+  // Writes the metrics into `out` as one line, without a line ending:
   //
   //   sd_reads=12 sd_bytes=48000 heap_free=91000[76000..130000]
   //
-  // Counters come first, then gauges as last[min..max]; each group is in
-  // registration order. A gauge that was never set prints as name=-. The
-  // text is always terminated. Metrics that do not fit are left out, whole.
-  // Returns the length written, not counting the terminator.
+  // The counters come first, and then the gauges as last[min..max], each group
+  // in the order of registration. A gauge that was never set is name=-. The
+  // text ends with a zero byte. The line stops before the first metric that
+  // does not fit. Returns the length without the zero byte.
   std::size_t FormatLine(std::span<char> out) const noexcept;
 
   struct Formatted {
-    std::size_t length = 0;  // Characters written, not counting the terminator.
+    std::size_t length = 0;  // Characters written, without the zero byte.
     std::size_t count = 0;   // Metrics written.
   };
 
-  // Like FormatLine(), but starts at metric number `first` (counting counters
-  // then gauges from 0), so a list too long for one buffer can be written as
-  // several lines: call again with `first` advanced by the count returned.
-  // A count of 0 while metrics remain means the next one cannot fit in `out`
-  // at all.
+  // Like FormatLine(), but starts at metric number `first`, counted from 0 over
+  // the counters and then the gauges. To write a long list as several lines,
+  // call it again with `first` raised by the returned count. A count of 0 while
+  // metrics remain means that the next metric does not fit in `out` at all.
   Formatted FormatItems(std::span<char> out, std::size_t first) const noexcept;
 
  private:
@@ -72,14 +70,13 @@ class MetricRegistry {
   std::size_t gaugeCount_ = 0;
 };
 
-// The registry that a metric joins unless its constructor is given another.
+// Returns the registry that a metric joins by default.
 MetricRegistry& DefaultMetrics() noexcept;
 
-// A total that only increases. Any task may add to it while another task
-// reads it.
+// A total that only increases. Any task may add to it or read it at any time.
 class Counter {
  public:
-  // `name` must outlive the counter; a string literal.
+  // `name` must outlive the counter, as a string literal does.
   explicit Counter(const char* name, MetricRegistry& registry = DefaultMetrics()) noexcept;
 
   Counter(const Counter&) = delete;
@@ -99,16 +96,13 @@ class Counter {
   std::atomic<std::uint32_t> value_{0};
 };
 
-// A value sampled from time to time, with the lowest and highest values that
-// Set() has stored. Any task may set it while another task reads it. A task
-// that reads Last() and then Min() and Max() finds the value between the
-// two, because Set() updates the lowest and highest values before it stores
-// the value.
-// Its tests set and read one gauge from several threads at once, under
-// ThreadSanitizer (docs/checks.md).
+// A value sampled from time to time, with the lowest and the highest value set
+// so far. Any task may set or read it at any time. Set() updates the lowest and
+// highest values before it stores the value. So a task that reads Last() first,
+// and then Min() and Max(), finds the value between them.
 class Gauge {
  public:
-  // `name` must outlive the gauge; a string literal.
+  // `name` must outlive the gauge, as a string literal does.
   explicit Gauge(const char* name, MetricRegistry& registry = DefaultMetrics()) noexcept;
 
   Gauge(const Gauge&) = delete;
@@ -117,7 +111,8 @@ class Gauge {
 
   void Set(std::uint32_t value) noexcept;
 
-  // Returns false until the first Set(); until then, the values below are 0.
+  // Returns whether Set() has been called. Until then, the functions below
+  // return 0.
   bool HasValue() const noexcept { return hasValue_.load(std::memory_order_acquire); }
   std::uint32_t Last() const noexcept { return last_.load(std::memory_order_acquire); }
   std::uint32_t Min() const noexcept { return HasValue() ? min_.load(std::memory_order_relaxed) : 0; }

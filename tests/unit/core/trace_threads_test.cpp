@@ -23,8 +23,8 @@ using bn::core::Tracer;
 using bn::core::TraceRecord;
 using bn::test::Progress;
 
-// A clock that any thread may read. Each reading is one microsecond after
-// the one before.
+// A clock that any thread may read. Each reading is one microsecond later than
+// the previous one.
 class SharedClock final : public bn::core::Clock {
  public:
   std::uint64_t NowUs() noexcept override { return now_.fetch_add(1, std::memory_order_relaxed); }
@@ -33,8 +33,8 @@ class SharedClock final : public bn::core::Clock {
   std::atomic<std::uint64_t> now_{0};
 };
 
-// The firmware's trace lock and task numbers (esp32/trace_sync.cpp), with a
-// mutex in place of the spinlock and thread ids in place of task handles.
+// The firmware's trace lock and task numbers (hw/esp32/trace_sync.cpp), with a
+// mutex in place of the spinlock, and thread IDs in place of task handles.
 class ThreadTraceSync final : public bn::core::TraceSync {
  public:
   void Lock() noexcept override { mutex_.lock(); }
@@ -48,9 +48,9 @@ class ThreadTraceSync final : public bn::core::TraceSync {
   bn::hw::TaskNumbers<std::thread::id, 12> tasks_;
 };
 
-// Each record a writer makes carries the writer in its id and in the top
-// byte of its argument, and its own sequence number in the rest of the
-// argument. Every third record is an instant, and the others are spans.
+// Each record contains its writer's number twice, in its ID and in the top byte
+// of its argument. The rest of the argument is the record's sequence number.
+// Every third record is an instant, and the others are spans.
 constexpr std::uint32_t kSequenceBits = 24;
 constexpr std::uint32_t kSequenceMask = (1U << kSequenceBits) - 1;
 
@@ -58,8 +58,8 @@ SpanId WriterSpan(std::uint32_t writer) {
   return bn::core::MakeSpanId(bn::core::TracePart::kCore, static_cast<std::uint8_t>(writer));
 }
 
-// Returns the writer of `record`, or nothing if its fields do not all
-// belong to one record that a writer made.
+// Returns the writer of `record`, or nothing if its fields do not belong to one
+// record.
 std::optional<std::uint32_t> WriterOf(const TraceRecord& record) {
   const std::uint32_t writer = unsigned{std::to_underlying(record.id)} & 0xFFU;
   const std::uint32_t sequence = record.arg & kSequenceMask;
@@ -70,21 +70,21 @@ std::optional<std::uint32_t> WriterOf(const TraceRecord& record) {
   return whole ? std::optional<std::uint32_t>{writer} : std::nullopt;
 }
 
-// Several tasks record into one tracer at once while another drains it,
-// as on the device the loop, the T5's refresh task on the other core and
-// the panel's interrupt handler record while the loop sends the records
-// out. The writers start before the tracer exists and wait for it to be
-// installed, so that installing it is what orders them after its
-// construction. They record through the same functions the trace macros
-// use. The drainer also reads the counts and copies the newest records, as
-// the application and a crash report do. Every record must be drained
-// whole, once, in the order its writer made it, or be counted as dropped,
-// and each writer's records must carry one task number of its own. Under
-// ThreadSanitizer (the threads preset), an access that the tracer's lock
-// or its installation does not order fails the test as well. Every 1,000
-// records, each writer waits until the drainer has made a whole pass, so
-// the drainer drains while the writers record however busy the computer
-// is.
+// Several threads record into one tracer while another drains it. On a device,
+// the loop, the T5's refresh task on the other core, and the panel's interrupt
+// handler record while the loop sends the records.
+//
+// The writers start before the tracer exists, and wait until the test installs
+// it. Only SetActiveTracer() therefore orders the tracer's construction before
+// their records. The drainer also reads the counts and copies the newest
+// records.
+//
+// The drainer must receive every record whole, once, and in the writer's order,
+// or the tracer must count the record as dropped. ThreadSanitizer also fails
+// the test on any access that neither the lock nor SetActiveTracer() orders.
+// Each writer waits for a whole pass of the drainer after every
+// kRecordsBetweenWaits records, so the two sides overlap on a busy computer
+// too.
 TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   constexpr std::uint32_t kWriters = 4;
   constexpr std::uint32_t kRecordsEach = 20000;
@@ -168,14 +168,12 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   const std::uint32_t written = tracer.WrittenCount();
   EXPECT_EQ(written, kWriters * kRecordsEach);
   EXPECT_EQ(drained.size() + tracer.DroppedCount(), written);
-  // The writers' waits ensure that the drainer drains some records while the
-  // writers record.
   EXPECT_GT(drainedWhileRecording, 0u) << "no record was drained while the writers recorded";
   EXPECT_EQ(tornCopies, 0u);
   EXPECT_EQ(writtenWentBack, 0u);
 
-  // Each drained record must be whole, and each writer's records must be in the
-  // order the writer made them, so none was drained twice.
+  // Each drained record must be whole. An increasing sequence for each writer
+  // shows that none was drained twice.
   std::size_t torn = 0;
   std::size_t outOfOrder = 0;
   std::size_t wrongTask = 0;
@@ -200,7 +198,6 @@ TEST(Tracer, DrainsEveryRecordWholeWhileSeveralTasksRecordAtOnce) {
   EXPECT_EQ(torn, 0u);
   EXPECT_EQ(outOfOrder, 0u);
   EXPECT_EQ(wrongTask, 0u);
-  // Each writer had its own task number.
   for (std::uint32_t a = 0; a < kWriters; ++a) {
     for (std::uint32_t b = a + 1; b < kWriters; ++b) {
       if (task[a] && task[b]) {

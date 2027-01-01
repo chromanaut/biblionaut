@@ -13,12 +13,6 @@ docs/checks.md
 docs/limits.md
 
 # The core:
-docs/storage.md
-core/include/core/block_file.h
-core/include/core/file_replacement.h
-core/include/core/inflate.h
-core/include/core/region_heap.h
-core/include/core/slot_file.h
 
 # Reading an EPUB:
 epub/include/epub/character_set.h

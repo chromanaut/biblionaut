@@ -1,24 +1,21 @@
 # Summarizing trace timings
 
-Run `bn-trace run.bin --summary` to print one tab-separated table for each boot with spans.
-Use `bn-trace --seconds 30 --save run.bin --summary` for a short live capture.
-Add `--out run.json` to inspect the same events on a timeline.
+`bn-trace run.bin --summary` prints one tab-separated table of span durations for each boot that has spans.
+For a short live capture, use `bn-trace --seconds 30 --save run.bin --summary`.
+Add `--out run.json` to see the same events on a timeline.
 
-Each row covers one span ID across all tasks in that boot.
-`count` includes spans lasting zero microseconds.
-The median, 95th, and 99th percentiles use the nearest rank.
-For example, with 100 observations, `p95_us` is the 95th shortest time.
-`max_us` gives the longest time.
-The final columns count durations strictly over 5 ms and 20 ms.
-Both counts include durations over 20 ms.
+Each row covers one span ID across all tasks in that boot:
 
-At [trace level 3](turn-timing.md), compare `reader/app_turn` with `reader/screen_tick`, derived from its screen time.
-Check the [viewer spans](viewer-work-timing.md) for long operations.
-A turn can include several spans, and the longest screen time and longest turn can occur on different turns.
-Use [`--slow-turns`](slow-turns.md) or the timeline to match them up.
+- `count` includes spans of zero microseconds.
+- The median, 95th, and 99th percentiles use the nearest rank: of 100 durations, `p95_us` is the 95th shortest.
+- `max_us` is the longest duration.
+- The last two columns count the durations strictly over 5 ms and strictly over 20 ms, so the first count includes the second.
 
-The summary replaces the event listing, even with `--quiet`.
-It ignores instants, text, and metrics and retains a count for each distinct duration until the boot ends.
-Boot 0 covers spans received before the first hello.
-Check the decoder's warnings and the capture's loss counters before drawing conclusions.
-A gap can hide the longest turn.
+At [trace level 3](turn-timing.md), compare `reader/app_turn` with `reader/screen_tick`, which the tool derives from the turn's screen time.
+The longest turn and the longest screen time may belong to different turns.
+Use [`--slow-turns`](slow-turns.md) or the timeline to match them, and the [viewer spans](viewer-work-timing.md) to find long operations.
+
+The summary replaces the list of events, even with `--quiet`.
+It ignores instants, text, and metrics.
+Boot 0 covers the spans that arrived before the first hello.
+Before you draw a conclusion, check the decoder's warnings and the capture's loss counters, because a gap can hide the longest turn.

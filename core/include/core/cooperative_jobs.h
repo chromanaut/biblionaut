@@ -4,7 +4,7 @@
 
 namespace bn::core {
 
-// One step per visit, on the caller's task.
+// Runs a job on the caller's task, one step for each call to Advance().
 class CooperativeJobs final : public JobExecutor {
  public:
   bool Submit(Job& job) noexcept override {

@@ -51,7 +51,7 @@ std::expected<SlotFile::Newer, SlotStatus> SlotFile::ReadSlots(Slot first) noexc
   Newer newer;
   bool any = false;
   for (std::size_t at = 0; at < 2; ++at) {
-    // A slot the file is too short to hold whole was never written whole.
+    // A file that is too short for a slot has no whole slot there.
     if (file_.Size() < (at + 1) * kSlotBytes) {
       break;
     }
@@ -60,8 +60,8 @@ std::expected<SlotFile::Newer, SlotStatus> SlotFile::ReadSlots(Slot first) noexc
       return std::unexpected(Failed(file_.LastStatus()));
     }
     std::uint32_t number = 0;
-    // Keep the slot with the later number. Numbers wrap around from the
-    // largest value to 0, so that they never run out.
+    // The signed difference orders the numbers correctly after they wrap around
+    // from the largest value to 0.
     if (SlotIsWhole(kind_, into, number) && (!any || static_cast<std::int32_t>(number - newer.sequence) > 0)) {
       any = true;
       newer = {.slot = at, .sequence = number};
@@ -102,14 +102,12 @@ SlotStatus SlotFile::Write(std::string_view path, Slot slot) noexcept {
   if (opened != StorageStatus::kOk) {
     return Failed(opened);
   }
-  // Write over the slot that is not the newer whole one, or over the first
-  // slot where neither is whole.
   const std::expected<Newer, SlotStatus> newer = ReadSlots(read_);
   if (!newer && newer.error() == SlotStatus::kStoreFailed) {
     return newer.error();
   }
-  // SlotFile writes the second slot only after the first is whole, so the
-  // file is long enough for the second slot to begin at its offset.
+  // Write() writes the second slot only if the first is whole, so the second
+  // slot never begins past the end of the file.
   const std::size_t at = newer ? 1 - newer->slot : 0;
   SealSlot(kind_, newer ? newer->sequence + 1 : 1, slot);
   if (!file_.Seek(static_cast<std::uint32_t>(at * kSlotBytes)) || !file_.Write(slot) || !file_.Sync()) {

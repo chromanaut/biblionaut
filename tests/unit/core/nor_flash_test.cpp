@@ -41,8 +41,8 @@ TEST(MemoryNorFlash, RefusesAWriteThatNeedsABitSetAgain) {
   std::vector<std::uint8_t> memory(kSector, 0xFF);
   MemoryNorFlash flash(memory);
   ASSERT_TRUE(flash.Write(0, std::array<std::uint8_t, 2>{0xFF, 0xF0}));
-  // The second byte needs a bit that the flash has cleared, so the flash
-  // writes neither byte.
+  // Writing the second byte would have to set a bit, so the flash writes
+  // neither byte.
   EXPECT_FALSE(flash.Write(0, std::array<std::uint8_t, 2>{0x00, 0xF1}));
   EXPECT_EQ(flash.Bytes()[0], 0xFF);
   EXPECT_EQ(flash.Bytes()[1], 0xF0);
@@ -77,7 +77,8 @@ TEST(MemoryNorFlash, ErasesOneSector) {
 TEST(MemoryNorFlash, LosesPowerPartwayThroughAWrite) {
   std::vector<std::uint8_t> memory(kSector, 0xFF);
   MemoryNorFlash flash(memory);
-  // Three whole bytes, and of the fourth only the bits outside 0x0F.
+  // The flash writes three whole bytes, and in the fourth only the bits outside
+  // 0x0F.
   flash.CutPowerAfter(3, 0x0F);
   ASSERT_TRUE(flash.Write(0, std::array<std::uint8_t, 2>{0x11, 0x22}));
   EXPECT_FALSE(flash.Write(2, std::array<std::uint8_t, 4>{0x33, 0x00, 0x55, 0x66}));
@@ -85,7 +86,7 @@ TEST(MemoryNorFlash, LosesPowerPartwayThroughAWrite) {
   EXPECT_EQ(flash.Bytes()[2], 0x33);
   EXPECT_EQ(flash.Bytes()[3], 0x0F);
   EXPECT_EQ(flash.Bytes()[4], 0xFF);
-  // Nothing changes until the power is back.
+  // Every write and erase fails until the power is back.
   EXPECT_FALSE(flash.Write(8, std::array<std::uint8_t, 1>{0}));
   EXPECT_FALSE(flash.Erase(0));
   EXPECT_EQ(flash.Bytes()[8], 0xFF);

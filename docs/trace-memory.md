@@ -1,34 +1,41 @@
 # Summarizing page memory
 
-Use `bn-trace cycle.bin --memory-summary` on a [level 3 device capture](memory-transitions.md).
-For a live run, use `bn-trace --memory-summary --save cycle.bin`.
-Add `--summary` for timing tables or `--out cycle.json` for the timeline.
-The report replaces the event listing.
+The book viewer lends its page memory to the importer, then restores it.
+`bn-trace --memory-summary` compares the free memory before and after each loan, from a [level 3 device capture](memory-transitions.md):
+
+```sh
+bn-trace cycle.bin --memory-summary            # a saved capture
+bn-trace --memory-summary --save cycle.bin     # a live run
+```
+
+The report replaces the list of events.
+Add `--summary` for timing tables, or `--out cycle.json` for the timeline.
 
 ## Reading the report
 
-Each successful restoration with a matching release produces one line per heap.
-`restored_us` gives the time since boot in microseconds.
-`free` and `largest` give the bytes free and the largest free block after the viewer restores its page buffers.
-`free_delta` and `largest_delta` subtract the values just before the release.
-A negative delta means less space remains.
-If the viewer releases the panel after releasing the pages, both steps share the first baseline.
+The tool reports the internal RAM (`heap`) and the PSRAM (`psram`) separately.
+It prints one line per heap for each successful restoration that has a matching release:
 
-For each boot and heap the last line reports the following values.
+- `restored_us` is the time of the restoration, in microseconds since the boot.
+- `free` and `largest` are the free bytes and the largest free block after the restoration.
+- `free_delta` and `largest_delta` subtract the values just before the release, so a negative number means that less memory is free.
 
-- `samples` counts valid readings.
-- `min_free` and `min_largest` are the smallest values the viewer sampled.
-  `low` is the lowest free space the system recorded since boot.
-- `restored` counts successful restorations, including those without a baseline.
-- `allocation_failures` counts failed attempts, so an initial failure and a failed retry count twice.
-  `restore_failures` counts failures to reclaim the page buffers.
-- `unpaired` counts releases without a known outcome and successful restorations without a baseline.
+If the viewer releases the page memory and then the panel's memory, both steps share the first baseline.
 
-The tool keeps internal RAM and PSRAM separate.
-The same failure can appear for both heaps.
-A new boot, a trace loss marker, or a malformed reading can break a pair.
-Check the loss counters before trusting the differences because the stream can lose whole messages.
-The desktop reports that it has no samples when the capture has no readings.
+The last line for each boot and heap gives the totals:
 
-Compare repeated visits to the same book and page after warm-up.
-Pictures allocate storage on demand, so a single negative difference cannot establish a leak.
+- `samples` counts the valid readings.
+- `min_free` and `min_largest` are the smallest values in those readings.
+  `low` is the lowest free space that the system recorded since the boot.
+- `restored` counts the successful restorations, including those without a baseline.
+- `allocation_failures` counts each failed attempt, so a failure and its failed retry count twice.
+  The same failure can appear under both heaps.
+- `restore_failures` counts the failures to restore the page memory.
+- `unpaired` counts the releases without a known outcome, and the restorations without a baseline.
+
+A new boot, a loss of trace records, or a malformed reading can break a pair.
+The stream can also lose a whole message without a mark, so check the loss counters before you trust a difference.
+The desktop has no heap to measure, so for a desktop capture the tool reports that it found no samples.
+
+One negative difference does not prove a leak, because pictures allocate memory on demand.
+Compare repeated visits to the same book and page, after the first few.

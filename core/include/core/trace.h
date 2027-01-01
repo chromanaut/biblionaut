@@ -7,23 +7,24 @@
 
 #include "core/clock.h"
 
-// Timing trace: what ran, when, for how long.
+// The timing trace: what ran, when, and for how long.
 //
-// Code marks a stretch of work with BN_TRACE_SCOPE(id). When the scope ends,
-// one fixed-size record (id, start, duration, argument, task) goes into a ring
-// buffer. No strings and no allocation are involved, so a span costs two clock
-// reads and one short critical section. A reader drains the ring and ships
-// the records off the device, where ids are turned back into names.
+// BN_TRACE_SCOPE(id) measures a span: the work from the macro to the end of the
+// enclosing scope. When the scope ends, the macro writes one record of fixed
+// size (id, start, duration, argument, and task) into a ring buffer. A span
+// costs two clock reads and one short critical section, and uses no strings and
+// no allocation. TraceStream sends the records in the diagnostic stream, and
+// bn-trace turns the ids back into names (docs/diagnostics.md).
 //
-// The ring keeps the newest records: if nothing drains it, old records are
-// overwritten and counted as dropped. That also makes it a flight recorder,
-// since the last moments before a crash are always in it.
+// The ring keeps the newest records. If nothing drains it, new records
+// overwrite the oldest ones, and the tracer counts those as dropped. A crash
+// report can therefore include the last records before the crash.
 //
-// How much is traced is a compile-time choice, BN_TRACE_LEVEL:
+// BN_TRACE_LEVEL sets at compile time how much to trace:
 //   0  nothing: every macro below compiles to nothing
 //   1  top-level spans and instants only
-//   2  detailed spans (the default)
-//   3  also record high frequency reader profiling events
+//   2  detailed spans too (the default)
+//   3  frequent events within a turn of the loop too (docs/turn-timing.md)
 
 #ifndef BN_TRACE_LEVEL
 #define BN_TRACE_LEVEL 2
@@ -31,8 +32,8 @@
 
 namespace bn::core {
 
-// The part of the program a span id belongs to. Each part numbers its own
-// spans, so adding a span never touches another part.
+// The part of the program that a span id belongs to. Each part numbers its own
+// spans, so a new span changes only its own part.
 enum class TracePart : std::uint8_t {
   kCore = 0,
   kHw = 1,
@@ -42,8 +43,8 @@ enum class TracePart : std::uint8_t {
   kReader = 5,
 };
 
-// Identifies what a record measures. Built with MakeSpanId(); the values are
-// part of the trace format, so an id is never renumbered once it is in use.
+// Identifies what a record measures. Use MakeSpanId(). The values are part of
+// the trace format: never renumber an id that is in use.
 enum class SpanId : std::uint16_t {};
 
 constexpr SpanId MakeSpanId(TracePart part, std::uint8_t index) noexcept {
@@ -52,32 +53,32 @@ constexpr SpanId MakeSpanId(TracePart part, std::uint8_t index) noexcept {
 
 constexpr TracePart PartOf(SpanId id) noexcept { return static_cast<TracePart>(std::to_underlying(id) >> 8U); }
 
-// Task numbers with a fixed meaning. Ordinary tasks are numbered from 0 in
-// the order they first record something.
-inline constexpr std::uint8_t kTraceTaskOther = 254;      // More tasks than the port can number.
+// Task numbers with a fixed meaning. The port numbers ordinary tasks from 0, in
+// the order in which they first record something.
+inline constexpr std::uint8_t kTraceTaskOther = 254;      // Any task beyond those that the port can number.
 inline constexpr std::uint8_t kTraceTaskInterrupt = 255;  // Recorded from an interrupt handler.
 
 enum class TraceKind : std::uint8_t {
   kSpan = 0,     // Work with a duration.
-  kInstant = 1,  // A moment: something happened at startUs.
+  kInstant = 1,  // An event at startUs.
 };
 
-// One trace record. Times are the low 32 bits of the clock's microseconds;
-// they wrap about every 71 minutes, and the decoder (bn-trace) undoes the
-// wrap using record order.
+// One trace record. The times are the low 32 bits of the clock, in
+// microseconds. They wrap about every 71 minutes, and bn-trace restores the
+// full time from the order of the records.
 struct TraceRecord {
   std::uint32_t startUs;
   std::uint32_t durationUs;  // 0 for instants.
-  std::uint32_t arg;         // Meaning depends on the id: a byte count, a page number.
+  std::uint32_t arg;         // Depends on the id, such as a byte count or a page number.
   SpanId id;
-  std::uint8_t task;  // Which task recorded it, as numbered by TraceSync.
+  std::uint8_t task;  // The task that recorded it, as TraceSync numbers it.
   TraceKind kind;
 };
 static_assert(sizeof(TraceRecord) == 16);
 
-// What the tracer needs from the system it runs on: a way to keep two tasks
-// from writing the ring at once, and a small number for the calling task.
-// Implemented by each hardware port.
+// What the tracer needs from the system: a lock, so that only one task at a
+// time writes the ring, and a small number for the calling task. Each hardware
+// port implements it.
 class TraceSync {
  public:
   virtual void Lock() noexcept = 0;
@@ -88,11 +89,10 @@ class TraceSync {
   ~TraceSync() = default;  // Never destroyed through the interface.
 };
 
-// The ring buffer and its two sides: tasks record into it, and one consumer
-// removes records (Drain()). The caller owns the storage, so the caller chooses
-// its size. Every access to the ring holds the TraceSync's lock. The tests
-// record from several threads at once while another thread drains the ring,
-// under ThreadSanitizer (docs/checks.md).
+// The ring buffer of trace records. Any task may record, and one task removes
+// the records (Drain()). Every access to the ring holds the lock of the
+// TraceSync. The caller provides the storage, which must outlast the tracer.
+// Its size sets how many records the ring holds.
 class Tracer {
  public:
   Tracer(std::span<TraceRecord> storage, Clock& clock, TraceSync& sync) noexcept;
@@ -101,32 +101,32 @@ class Tracer {
   Tracer& operator=(const Tracer&) = delete;
   ~Tracer() = default;
 
-  // Current time as records store it.
+  // Returns the current time as records store it.
   std::uint32_t Now() noexcept { return static_cast<std::uint32_t>(clock_.NowUs()); }
 
-  // Records a span that started at `startUs` (from Now()) and ends now.
+  // Records a span from `startUs` (Now() at its start) to now.
   void RecordSpan(SpanId id, std::uint32_t startUs, std::uint32_t arg) noexcept;
 
-  // Records something that happened now.
+  // Records an event at the current time.
   void RecordInstant(SpanId id, std::uint32_t arg) noexcept;
 
-  // Moves the oldest unread records into `out`, oldest first, and returns how
-  // many. Each record is handed out once. The copy runs inside the lock, so
-  // keep `out` small on a device.
+  // Moves the oldest unread records into `out`, the oldest first, and returns
+  // their number. It copies while it holds the lock, so keep `out` small on a
+  // device.
   [[nodiscard]] std::size_t Drain(std::span<TraceRecord> out) noexcept;
 
-  // Copies the newest records into `out`, oldest of them first, without
-  // marking them read.
+  // Copies the newest records into `out`, the oldest of them first, and returns
+  // their number. It does not mark them as read.
   [[nodiscard]] std::size_t CopyLatest(std::span<TraceRecord> out) noexcept;
 
-  // The same without taking the lock, for a crash handler: everything else
-  // has stopped, and the lock may be held by the code that crashed.
+  // Like CopyLatest(), but without the lock, for a crash handler. Everything
+  // else has stopped then, and the code that crashed may hold the lock.
   [[nodiscard]] std::size_t CopyLatestUnlocked(std::span<TraceRecord> out) const noexcept;
 
   std::size_t Capacity() const noexcept { return storage_.size(); }
-  // Records ever written.
+  // Returns the number of records written so far.
   std::uint32_t WrittenCount() noexcept;
-  // Records overwritten before the consumer drained them.
+  // Returns the number of records overwritten before Drain() removed them.
   std::uint32_t DroppedCount() noexcept;
 
  private:
@@ -135,20 +135,19 @@ class Tracer {
   std::span<TraceRecord> storage_;
   Clock& clock_;
   TraceSync& sync_;
-  std::size_t head_ = 0;    // Slot the next record goes into.
-  std::size_t held_ = 0;    // Records in the ring, at most its capacity.
-  std::size_t unread_ = 0;  // Of those, the newest ones no reader has taken.
+  std::size_t head_ = 0;    // The slot for the next record.
+  std::size_t held_ = 0;    // The number of records in the ring.
+  std::size_t unread_ = 0;  // The number of records not drained yet, which are the newest.
   std::uint32_t written_ = 0;
   std::uint32_t dropped_ = 0;
 };
 
-// The tracer the macros record into. Null until one is installed, and while
-// it is null the macros do nothing. Install it once at startup, before other
-// tasks run.
+// The tracer that the macros record into. While it is null, the macros do
+// nothing. Set it once at the start, before other tasks run.
 void SetActiveTracer(Tracer* tracer) noexcept;
 Tracer* ActiveTracer() noexcept;
 
-// Records a span covering this object's lifetime. Use through the macros.
+// Records a span for the lifetime of this object. The macros below use it.
 class ScopedSpan {
  public:
   explicit ScopedSpan(SpanId id, std::uint32_t arg = 0) noexcept
@@ -170,16 +169,16 @@ class ScopedSpan {
   SpanId id_;
 };
 
-// Records an instant on the active tracer, if there is one.
+// Records an instant if there is an active tracer.
 inline void TraceInstant(SpanId id, std::uint32_t arg = 0) noexcept {
   if (Tracer* tracer = ActiveTracer()) {
     tracer->RecordInstant(id, arg);
   }
 }
 
-// For a span that starts in one place and ends in another, such as work
-// begun by a task and finished in an interrupt handler: note TraceNow() at
-// the start, and pass it to TraceSpanSince() at the end.
+// Returns the start time for a span that ends in different code, such as work
+// that a task begins and an interrupt handler completes. Pass it to
+// TraceSpanSince() at the end of the work.
 inline std::uint32_t TraceNow() noexcept {
   Tracer* tracer = ActiveTracer();
   return tracer != nullptr ? tracer->Now() : 0;
@@ -196,10 +195,9 @@ inline void TraceSpanSince(SpanId id, std::uint32_t startUs, std::uint32_t arg =
 #define BN_TRACE_CONCAT_INNER(a, b) a##b
 #define BN_TRACE_CONCAT(a, b) BN_TRACE_CONCAT_INNER(a, b)
 #define BN_TRACE_SCOPE_IMPL(id, arg) const ::bn::core::ScopedSpan BN_TRACE_CONCAT(bnTraceSpan, __LINE__)((id), (arg))
-// What a compiled-out macro becomes: a lambda that mentions the arguments and
-// is never called. The arguments are not evaluated, but they still count as
-// used, so a value computed only for the trace does not turn into an
-// unused-variable error when tracing is off.
+// A macro that is compiled out becomes a lambda that is never called. Its
+// arguments still count as used, so a variable that exists only for the trace
+// causes no warning.
 #define BN_TRACE_IGNORE(id) static_cast<void>([&] { static_cast<void>(id); })
 #define BN_TRACE_IGNORE_ARG(id, arg) \
   static_cast<void>([&] {            \
@@ -207,16 +205,18 @@ inline void TraceSpanSince(SpanId id, std::uint32_t startUs, std::uint32_t arg =
     static_cast<void>(arg);          \
   })
 
-// A span for the rest of the enclosing scope. The _ARG forms attach a number
-// known at the start (a size, an index). When a macro is compiled out its
-// arguments are not evaluated.
+// Macros for spans and instants:
 //
-// TOP_SCOPE is for the few spans that make up the outline of an interaction
-// (lay out a page, refresh the panel); SCOPE is for the detail inside them.
-// INSTANT marks a moment. TOP_SPAN_SINCE ends a top-level span that began at
-// a time taken earlier with BN_TRACE_NOW(), possibly somewhere else.
-// SPAN_SINCE does the same for a detail span. Work done a piece at a time
-// has no single scope that a span could cover, so it needs these forms.
+// - SCOPE records a span to the end of the enclosing scope.
+// - TOP_SCOPE does the same for one of the few spans that outline an
+//   interaction, such as laying out a page or refreshing the panel.
+// - INSTANT records a moment.
+// - SPAN_SINCE and TOP_SPAN_SINCE end a span that began at a time from
+//   BN_TRACE_NOW(), possibly elsewhere. Use them for work done in steps, which
+//   has no single scope.
+//
+// The _ARG forms add a number that is known at the start, such as a size or an
+// index. A macro that is compiled out does not evaluate its arguments.
 #if BN_TRACE_LEVEL >= 1
 #define BN_TRACE_TOP_SCOPE(id) BN_TRACE_SCOPE_IMPL(id, 0)
 #define BN_TRACE_TOP_SCOPE_ARG(id, arg) BN_TRACE_SCOPE_IMPL(id, arg)
@@ -251,7 +251,7 @@ inline void TraceSpanSince(SpanId id, std::uint32_t startUs, std::uint32_t arg =
   })
 #endif
 
-// Frequent work inside a single application turn.
+// Spans for frequent work within one turn of the loop.
 #if BN_TRACE_LEVEL >= 3
 #define BN_TRACE_PROFILE_SCOPE(id) BN_TRACE_SCOPE_IMPL(id, 0)
 #else

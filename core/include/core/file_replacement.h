@@ -11,62 +11,58 @@
 
 namespace bn::core {
 
-// Writes a file so that no reader ever finds it half written.
+// Replaces the contents of a file safely. If the power fails or someone removes
+// the card during the replacement, RecoverReplacement() restores either all of
+// the previous contents or all of the new ones.
 //
-// Whatever happens along the way (the battery dies, the card is pulled out),
-// the next reader of the file finds either the previous contents, whole, or
-// the new contents, whole. Settings, indexes and any other file that
-// replaces an earlier version are written through this class.
+// An SD card cannot replace one file with another in a single operation, so
+// FileReplacement uses two more names:
 //
-// An SD card cannot replace one file with another in a single step, so
-// FileReplacement takes several steps and uses two names besides the file's
-// own:
+//  1. It writes the new contents to "<path>.tmp", and syncs them.
+//  2. It renames that file to "<path>.new", which marks it as complete.
+//  3. It removes the old file, if there is one.
+//  4. It renames "<path>.new" to the path.
 //
-//   1. it writes the new contents to "<path>.tmp" and syncs them;
-//   2. it renames that file "<path>.new", a name that means "complete";
-//   3. it removes the old file, if there is one;
-//   4. it renames "<path>.new" to the path.
+// Call RecoverReplacement() before you read a file that this class writes.
+// It deletes a ".tmp" file, and moves a ".new" file to the path.
 //
-// If the process is cut short, the files left behind show how far it got,
-// and RecoverReplacement() finishes or undoes it: it deletes a ".tmp" file,
-// and moves a ".new" file into the file's place. So, to read a file written
-// this way, call RecoverReplacement() and then open it.
+//  FileReplacement replacement(storage, buffer);
+//  if (replacement.Begin("/folder/file") == StorageStatus::kOk &&
+//      replacement.File().Write(bytes) &&
+//      replacement.Commit() == StorageStatus::kOk) { ... }
 //
-//   FileReplacement replacement(storage, buffer);
-//   if (replacement.Begin("/biblionaut/state/settings") == StorageStatus::kOk &&
-//       replacement.File().Write(bytes) &&
-//       replacement.Commit() == StorageStatus::kOk) { ... }
-//
-// Used by one task at a time, and only one replacement of a given file at
-// a time.
+// Used by one task at a time. Never let two objects replace the same file at
+// the same time.
 class FileReplacement {
  public:
-  // The longest path that can be replaced: the intermediate names are four
-  // bytes longer.
+  // The longest path of a file to replace. The temporary names are four bytes
+  // longer.
   static constexpr std::size_t kMaxPath = Storage::kMaxPath - 4;
 
-  // `buffer` is for the file being written: see BlockFile.
+  // `storage` and `buffer` must outlast this object. The file that it writes
+  // uses `buffer` (BlockFile).
   FileReplacement(Storage& storage, std::span<std::uint8_t> buffer) noexcept : storage_(storage), file_(buffer) {}
 
   FileReplacement(const FileReplacement&) = delete;
   FileReplacement& operator=(const FileReplacement&) = delete;
   ~FileReplacement() { Abandon(); }
 
-  // Starts writing new contents for `path`, abandoning any contents it had
-  // already started. The file's directory must exist.
+  // Starts writing new contents for `path`. It first abandons any new contents
+  // that it has not committed. The file's directory must exist.
   [[nodiscard]] StorageStatus Begin(std::string_view path) noexcept;
 
-  // Where the new contents are written, between Begin() and Commit().
+  // Returns the file to write the new contents to, between Begin() and
+  // Commit().
   BlockFile& File() noexcept { return file_; }
 
-  // Moves the new contents into the file's place. On kOk they are in place
-  // and safe. On any other status the file is either unchanged or, if the
-  // failure came late, waiting for RecoverReplacement() to finish the job;
-  // either way it is not half written.
+  // Moves the new contents to the path. After kOk, they are safely in place.
+  // After any other status, the file is either unchanged or missing, and never
+  // half written. If a step after the rename to ".new" failed,
+  // RecoverReplacement() completes the replacement.
   [[nodiscard]] StorageStatus Commit() noexcept;
 
-  // Discards the new contents, leaving the file as it was. Does nothing if
-  // no new contents were begun or they have been committed.
+  // Discards the new contents, and leaves the file unchanged. Does nothing if
+  // there are no new contents, or if Commit() has made them permanent.
   void Abandon() noexcept;
 
  private:
@@ -77,10 +73,9 @@ class FileReplacement {
   bool begun_ = false;
 };
 
-// Finishes or undoes a replacement of `path` that was cut short, if there
-// is one. Call it before reading a file that FileReplacement writes. kOk
-// means the file is now as whole as recovery can make it, which includes
-// the file not existing at all.
+// Completes or undoes an interrupted replacement of `path`, if there is one.
+// Call this before you read a file that FileReplacement writes. kOk means that
+// the file is whole, or does not exist.
 [[nodiscard]] StorageStatus RecoverReplacement(Storage& storage, std::string_view path) noexcept;
 
 }  // namespace bn::core

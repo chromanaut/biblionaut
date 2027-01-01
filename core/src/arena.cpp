@@ -11,8 +11,8 @@ Arena::Arena(void* storage, std::size_t capacity) noexcept
 void* Arena::Allocate(std::size_t size, std::size_t alignment) noexcept {
   assert(std::has_single_bit(alignment));
 
-  // Align the real address, not the offset: the storage itself may sit at any
-  // alignment.
+  // Align the address and not the offset, because the block itself may start at
+  // any address.
   const auto address = reinterpret_cast<std::uintptr_t>(base_) + used_;
   const std::size_t padding = static_cast<std::size_t>((alignment - (address & (alignment - 1))) & (alignment - 1));
 

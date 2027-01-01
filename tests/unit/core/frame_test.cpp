@@ -17,7 +17,7 @@ using bn::core::FrameType;
 using bn::core::FrameWriter;
 using bn::core::MaxEncodedFrameSize;
 
-// Encodes `payload` and returns the whole frame, delimiters included.
+// Encodes `payload` and returns the whole frame, with its delimiters.
 std::vector<std::uint8_t> Encode(FrameType type, std::span<const std::uint8_t> payload) {
   std::vector<std::uint8_t> buffer(MaxEncodedFrameSize(payload.size()));
   FrameWriter writer(type, buffer);
@@ -26,7 +26,7 @@ std::vector<std::uint8_t> Encode(FrameType type, std::span<const std::uint8_t> p
   return {frame.begin(), frame.end()};
 }
 
-// The part of a frame between its delimiters.
+// Returns the part of a frame between its delimiters.
 std::span<const std::uint8_t> Inner(const std::vector<std::uint8_t>& frame) {
   return std::span(frame).subspan(1, frame.size() - 2);
 }

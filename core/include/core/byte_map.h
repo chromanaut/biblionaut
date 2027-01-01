@@ -7,47 +7,46 @@
 
 namespace bn::core {
 
-// Bytes that are read in place, one stretch at a time. On a device the
-// bytes are a partition of its flash, and the device reads a stretch by
-// mapping it into the processor's address space, which has room for only a
-// limited amount at once. So a caller requests the stretch it needs, reads
-// it through the returned span, and releases it when it has finished.
+// Bytes that the caller reads in place, one range at a time. On a device, they
+// are a partition of the flash. The device maps a range into the processor's
+// address space, which has room for only a limited amount at a time. So map the
+// range that you need, read it, and unmap it when you have finished.
 class ByteMap {
  public:
-  // How many bytes there are.
+  // Returns the total number of bytes.
   virtual std::size_t Size() const noexcept = 0;
 
-  // Returns the `length` bytes starting at `at`, which the caller can read
-  // until it passes the span to Unmap(). Returns an empty span if `length`
-  // is 0, if the bytes are not all there, or if there is no room for them.
-  // Room is used in whole pages, so two stretches that share a page each
-  // use that page.
+  // Returns the `length` bytes at offset `at`, which the caller can read until
+  // it passes the span to Unmap(). Returns an empty span if `length` is 0, if
+  // the range is not entirely inside the bytes, or if the address space has no
+  // room for it. Each range uses room in whole pages, and two ranges in the
+  // same page each use room for that page.
   [[nodiscard]] virtual std::span<const std::uint8_t> Map(std::size_t at, std::size_t length) noexcept = 0;
 
-  // Releases a stretch that Map() returned. Ignores any other span.
+  // Releases a range that Map() returned. Ignores any other span.
   virtual void Unmap(std::span<const std::uint8_t> stretch) noexcept = 0;
 
-  // The room, in bytes, that the stretches mapped now use.
+  // Returns how much room the mapped ranges use, in bytes.
   virtual std::size_t MappedBytes() const noexcept = 0;
 
  protected:
   ~ByteMap() = default;  // Never destroyed through the interface.
 };
 
-// A ByteMap over memory that the caller keeps alive and in place. It can
-// count room in pages, as a device does, and have a limited number of them,
-// so that the desktop rejects the same requests that a device would.
+// A ByteMap over memory that the caller keeps alive. It can count room in pages
+// and limit their number, so that the desktop rejects the same requests as a
+// device.
 class MemoryByteMap final : public ByteMap {
  public:
-  // The maximum number of stretches mapped at once.
+  // The most ranges that can be mapped at the same time.
   static constexpr std::size_t kMostStretches = 32;
 
   MemoryByteMap() noexcept = default;
-  // All of `bytes` can be mapped at once, and each stretch uses room equal
-  // to its own length.
+  // Limits only the number of ranges. Each range uses as much room as its
+  // length.
   explicit MemoryByteMap(std::span<const std::uint8_t> bytes) noexcept : bytes_(bytes) {}
-  // Counts room in pages of `pageBytes` bytes, which is not 0, and allows
-  // `pages` of them.
+  // Counts room in pages of `pageBytes` bytes, and allows `pages` of them.
+  // `pageBytes` must not be 0.
   MemoryByteMap(std::span<const std::uint8_t> bytes, std::size_t pageBytes, std::size_t pages) noexcept
       : bytes_(bytes), pageBytes_(pageBytes == 0 ? 1 : pageBytes), pages_(pages) {}
 
@@ -56,8 +55,8 @@ class MemoryByteMap final : public ByteMap {
   void Unmap(std::span<const std::uint8_t> stretch) noexcept override;
   std::size_t MappedBytes() const noexcept override { return mappedPages_ * pageBytes_; }
 
-  // The number of stretches mapped now, the number mapped in total, and the
-  // most room ever used at once, in bytes.
+  // The number of ranges that are mapped, the number of calls to Map() that
+  // succeeded, and the most room that was ever in use, in bytes.
   std::size_t Stretches() const noexcept { return stretches_; }
   std::size_t Maps() const noexcept { return maps_; }
   std::size_t MostMappedBytes() const noexcept { return mostMappedPages_ * pageBytes_; }

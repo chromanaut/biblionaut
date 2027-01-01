@@ -9,8 +9,9 @@
 
 namespace bn::trace_tool {
 
-// Keep counts for distinct durations in the current boot. Flush on the
-// next boot so a long capture need not retain its earlier runs.
+// Counts the spans of each duration in the current boot, and writes a table of
+// percentiles when the next boot begins (docs/trace-summary.md). It therefore
+// need not keep the earlier runs of a long capture.
 class TimingSummary {
  public:
   void Add(const Event& event, std::ostream& out);

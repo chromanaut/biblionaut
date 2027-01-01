@@ -50,8 +50,8 @@ bool Skip(std::string_view& text, std::string_view prefix) {
   return true;
 }
 
-// Returns the gauge that a metrics line of one gauge called "level" shows,
-// or nothing if the gauge has no value or the line is not in that form.
+// Returns the gauge in a metrics line that holds only the gauge "level", or
+// nothing if the gauge has no value or the line has another form.
 std::optional<ShownGauge> ShownLevel(std::string_view line) {
   ShownGauge shown;
   if (!Skip(line, "level=")) {
@@ -72,10 +72,9 @@ std::optional<ShownGauge> ShownLevel(std::string_view line) {
   return shown;
 }
 
-// Several tasks add to one counter at once while another reads it. The
-// total must count every addition, and a reading must never go back. Every
-// 1,000 additions, each adder waits until the reader has made a whole pass,
-// so the reader reads while the adders add however busy the computer is.
+// The total must count every addition, and a later reading must never be lower.
+// Every 1,000 additions, each adder waits until the reading thread has made a
+// whole pass, so the two sides overlap on a busy computer too.
 TEST(Counter, CountsEveryAdditionWhileSeveralTasksAddAtOnce) {
   constexpr std::uint32_t kAdders = 4;
   constexpr std::uint32_t kAdds = 50000;
@@ -112,7 +111,8 @@ TEST(Counter, CountsEveryAdditionWhileSeveralTasksAddAtOnce) {
     thread.join();
   }
 
-  // Half of each adder's additions add 1, and the other half its number.
+  // Half of each adder's additions add 1, and the other half add the adder's
+  // number plus 1.
   std::uint32_t expected = 0;
   for (std::uint32_t adder = 0; adder < kAdders; ++adder) {
     expected += (kAdds / 2) * (1 + adder + 1);
@@ -121,18 +121,18 @@ TEST(Counter, CountsEveryAdditionWhileSeveralTasksAddAtOnce) {
   EXPECT_EQ(wentBack, 0u);
 }
 
-// Several tasks set one gauge at once while another formats the metrics
-// line, as a task that records a measurement and the loop that sends the
-// line out do. Each setter's values alternate between new lowest and new
-// highest values, so nearly every Set() moves one of the two. Every line
-// that shows the gauge must show its value between its lowest and highest
-// values, and those must never move inward. At the end, the lowest and
-// highest values must be the lowest and highest set. ThreadSanitizer (the
-// threads preset) reports any access that nothing orders; the gauge's are
-// all atomic, so the test checks their orderings by the line's values
-// alone. Every 1,000 sets, each setter waits until the reader has formatted
-// a whole line, so lines are formatted while the setters work however busy
-// the computer is.
+// Several threads set one gauge while another formats the metrics line, as the
+// application's loop does. Each setter alternates between new lowest and new
+// highest values, so nearly every Set() moves one of the two.
+//
+// Every line that shows a value must show it between the lowest and the highest,
+// and those two must never move inward. At the end, they must be the lowest and
+// the highest value set.
+//
+// ThreadSanitizer cannot find a wrong memory ordering here, because every
+// access is atomic. Only the values in the lines show one. Every 1,000 sets,
+// each setter waits until the other thread has formatted a whole line, so the
+// two sides overlap on a busy computer too.
 TEST(Gauge, ShowsItsValueBetweenTheLowestAndHighestWhileSeveralTasksSetIt) {
   constexpr std::uint32_t kSetters = 3;
   constexpr std::uint32_t kSets = 40000;
@@ -143,8 +143,8 @@ TEST(Gauge, ShowsItsValueBetweenTheLowestAndHighestWhileSeveralTasksSetIt) {
   std::atomic<bool> go{false};
   std::atomic<std::uint32_t> finished{0};
   Progress lines;
-  // Each setter's lowest, highest and last values, which only that setter
-  // writes.
+  // Each setter's lowest, highest, and last values. Only that setter writes
+  // them.
   std::array<std::uint32_t, kSetters> lowestSet{};
   std::array<std::uint32_t, kSetters> highestSet{};
   std::array<std::uint32_t, kSetters> lastSet{};
@@ -192,7 +192,7 @@ TEST(Gauge, ShowsItsValueBetweenTheLowestAndHighestWhileSeveralTasksSetIt) {
     ++linesFormatted;
     const std::optional<ShownGauge> shown = ShownLevel(text);
     if (!shown) {
-      lostValue += previous ? 1 : 0;  // A gauge that had a value lost it.
+      lostValue += previous ? 1 : 0;  // A gauge must not lose its value.
       unreadable += text == "level=-" ? 0 : 1;
       continue;
     }
@@ -211,8 +211,8 @@ TEST(Gauge, ShowsItsValueBetweenTheLowestAndHighestWhileSeveralTasksSetIt) {
   EXPECT_EQ(movedInward, 0u);
   EXPECT_EQ(lostValue, 0u);
   EXPECT_EQ(unreadable, 0u);
-  // The setters' waits ensure that more lines show a value than the one line
-  // that may have been formatted after the last Set().
+  // One line may be formatted after the last Set(). The setters' waits ensure
+  // that others show a value too.
   EXPECT_GT(shownWithValue, 1u) << "of " << linesFormatted << " lines; no line was formatted while the setters ran";
   EXPECT_EQ(gauge.Min(), *std::ranges::min_element(lowestSet));
   EXPECT_EQ(gauge.Max(), *std::ranges::max_element(highestSet));

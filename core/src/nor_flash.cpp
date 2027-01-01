@@ -9,7 +9,7 @@ bool MemoryNorFlash::Write(std::size_t at, std::span<const std::uint8_t> bytes) 
     return false;
   }
   const std::span<std::uint8_t> into = bytes_.subspan(at, bytes.size());
-  // A device cannot store a byte that has a 1 where the flash has a 0.
+  // A device cannot change a bit from 0 to 1.
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     if ((into[i] & bytes[i]) != bytes[i]) {
       ++refused_;
@@ -23,7 +23,7 @@ bool MemoryNorFlash::Write(std::size_t at, std::span<const std::uint8_t> bytes) 
     untilCut_ -= cut_ ? bytes.size() : 0;
     return true;
   }
-  // The power fails inside this write.
+  // The power fails during this write.
   std::ranges::copy(bytes.first(untilCut_), into.begin());
   const std::uint8_t torn = bytes[untilCut_] | unwritten_;
   into[untilCut_] = static_cast<std::uint8_t>(into[untilCut_] & torn);

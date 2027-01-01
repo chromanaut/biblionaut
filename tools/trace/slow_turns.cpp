@@ -18,10 +18,10 @@
 namespace bn::trace_tool {
 namespace {
 
-// These measure elapsed time from an earlier request, sometimes across
-// several turns. They cannot identify which operation occupied the loop.
-// Generic slice timings also overlap the operation that ran the slice.
-// Keep the operation's name in the breakdown.
+// Returns whether to omit a span from the breakdown. Some spans measure the
+// time since an earlier request, sometimes across several turns, and do not
+// show what occupied the loop. The generic slice spans overlap the named span
+// of the operation that ran the slice.
 bool Excluded(core::SpanId id) {
   if (id == hw::kSpanJobQueue || id == core::kSpanJobWait || id == core::kSpanSliceStop ||
       id == core::kSpanSliceDeadline || id == core::kSpanSliceLimit || id == core::kSpanSliceInput) {
@@ -61,7 +61,8 @@ void SlowTurns::Add(const Event& event, std::ostream& out) {
     incomplete_ = false;
     return;
   }
-  // A live capture at lower trace levels may never send an app_turn.
+  // A live capture below trace level 3 has no app_turn spans, so limit the
+  // list.
   constexpr std::size_t kMaxSpans = 4096;
   if (event.durationUs != 0 && !Excluded(event.id)) {
     if (spans_.size() == kMaxSpans) {
@@ -84,8 +85,9 @@ void SlowTurns::Report(const Event& turn, std::ostream& out) const {
   }
   std::ranges::sort(edges, {}, &Edge::time);
 
-  // Charge each interval once to the shortest active span. Nested work
-  // then belongs to the inner call. Equal lengths use completion order.
+  // Count each interval once, for the shortest active span, so that nested work
+  // counts for the inner operation. If two spans are equally long, count the
+  // interval for the span that completed first.
   std::set<std::pair<std::uint64_t, std::size_t>> active;
   std::map<core::SpanId, std::uint64_t> times;
   std::uint64_t last = turn.timeUs;

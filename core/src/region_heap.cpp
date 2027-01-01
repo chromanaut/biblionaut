@@ -13,13 +13,13 @@ namespace bn::core {
 namespace {
 
 constexpr std::uint32_t kHeaderBytes = 8;
-// The smallest piece: a header and one unit of room.
+// The smallest piece: a header and kAlignment bytes.
 constexpr std::uint32_t kSmallestPiece = kHeaderBytes + RegionHeap::kAlignment;
 constexpr std::uint32_t kInUse = 1;
 constexpr std::uint32_t kNowhere = std::numeric_limits<std::uint32_t>::max();
 
-// Poisons bytes so that AddressSanitizer reports any access to them, or
-// unpoisons them. Only a build with AddressSanitizer does anything here.
+// Guard() poisons bytes, so that AddressSanitizer reports any access to them,
+// and Unguard() reverses this. They do nothing in other builds.
 void Guard([[maybe_unused]] const std::uint8_t* from, [[maybe_unused]] std::size_t count) noexcept {
 #if defined(BN_REGION_HEAP_GUARDS)
   ASAN_POISON_MEMORY_REGION(from, count);
@@ -32,10 +32,10 @@ void Unguard([[maybe_unused]] const std::uint8_t* from, [[maybe_unused]] std::si
 #endif
 }
 
-// Whether the bytes at `at` could be a piece's header. In a guarded build
-// they cannot be if any of them is poisoned, because a header never is. A
-// walk along the pieces calls this before it reads each header, in case
-// something has overwritten a header and the walk has gone astray.
+// Returns whether a header can be at `at`. In a build with AddressSanitizer, a
+// poisoned byte rules this out, because the heap never poisons a header. An
+// overwritten size can lead a walk to a wrong offset, so every walk calls this
+// function before it reads a header.
 bool MayBeHeader([[maybe_unused]] const std::uint8_t* at) noexcept {
 #if defined(BN_REGION_HEAP_GUARDS)
   return __asan_region_is_poisoned(const_cast<std::uint8_t*>(at), kHeaderBytes) == nullptr;  // NOLINT(*-const-cast)
@@ -47,11 +47,10 @@ bool MayBeHeader([[maybe_unused]] const std::uint8_t* at) noexcept {
 constexpr std::uint32_t SizeOf(std::uint32_t field) noexcept { return field & ~kInUse; }
 constexpr bool IsInUse(std::uint32_t field) noexcept { return (field & kInUse) != 0; }
 
-// Whether the heap may take `size` as the size of a piece with `left` bytes of
-// the region from its start. An overwritten record can fail this. A size of
-// zero would keep a walk along the pieces at the piece forever, a size that is
-// not a whole number of units would lead it to a header that ends past the
-// region, and a larger one would lead it out of the region.
+// Returns whether `size` is possible for a piece that starts `left` bytes
+// before the end of the region. An overwritten size may not be. With a size of
+// 0, a walk would never advance. With a size that is too large or not a
+// multiple of the alignment, a walk could read outside the region.
 constexpr bool IsPieceSize(std::uint32_t size, std::uint32_t left) noexcept {
   return size >= kSmallestPiece && size % RegionHeap::kAlignment == 0 && size <= left;
 }
@@ -59,7 +58,7 @@ constexpr bool IsPieceSize(std::uint32_t size, std::uint32_t left) noexcept {
 }  // namespace
 
 RegionHeap::RegionHeap(std::span<std::uint8_t> memory) noexcept {
-  // Start at a multiple of the alignment, and end at one.
+  // The region starts and ends at multiples of the alignment.
   const auto address = reinterpret_cast<std::uintptr_t>(memory.data());  // NOLINT(*-reinterpret-cast): to align it.
   const std::size_t skipped = static_cast<std::size_t>((kAlignment - (address % kAlignment)) % kAlignment);
   if (memory.data() == nullptr || memory.size() < skipped + kSmallestPiece) {
@@ -100,8 +99,8 @@ void RegionHeap::Write(std::uint32_t offset, Header header) noexcept {
   std::memcpy(base_ + offset, &header, sizeof(header));
 }
 
-// Inline, as FreeBytesAt() is, so that the checks add a few instructions to a
-// request and no calls.
+// IsConfirmed() and FreeBytesAt() are inline, so that these checks add only a
+// few instructions to a request, and no function calls.
 inline bool RegionHeap::IsConfirmed(std::uint32_t offset, std::uint32_t size) const noexcept {
   const std::uint32_t after = offset + size;
   return after == capacity_ || (MayBeHeader(base_ + after) && Read(after).previous == size);
@@ -111,8 +110,8 @@ inline std::uint32_t RegionHeap::FreeBytesAt(std::uint32_t offset) const noexcep
   if (offset == capacity_ || !MayBeHeader(base_ + offset)) {
     return 0;
   }
-  // The mark of a piece in use is the lowest bit of the field, so a field with
-  // the mark is not a whole number of units.
+  // IsPieceSize() also rejects a piece in use, because the lowest bit of its
+  // field is set.
   const std::uint32_t size = Read(offset).size;
   return IsPieceSize(size, capacity_ - offset) && IsConfirmed(offset, size) ? size : 0;
 }
@@ -136,7 +135,6 @@ void RegionHeap::Take(std::uint32_t offset, std::uint32_t needed) noexcept {
   Header header = Read(offset);
   const std::uint32_t size = SizeOf(header.size);
   if (size - needed >= kSmallestPiece) {
-    // The remainder becomes a separate free piece.
     const std::uint32_t rest = offset + needed;
     Unguard(base_ + rest, kHeaderBytes);
     Write(rest, Header{.size = size - needed, .previous = needed});
@@ -149,8 +147,8 @@ void RegionHeap::Take(std::uint32_t offset, std::uint32_t needed) noexcept {
 }
 
 void* RegionHeap::Allocate(std::size_t size) noexcept {
-  // The piece: a header, the bytes requested rounded up, and in a guarded
-  // build the poisoned bytes after them.
+  // A piece consists of a header, the requested bytes, rounded up, and, in a
+  // build with AddressSanitizer, the poisoned bytes.
   if (size > capacity_) {
     ++failureCount_;
     return nullptr;
@@ -161,12 +159,12 @@ void* RegionHeap::Allocate(std::size_t size) noexcept {
   std::uint32_t found = 0;  // The size of the first free piece that is big enough.
   while (offset < capacity_) {
     if (!MayBeHeader(base_ + offset)) {
-      break;  // The region is no longer a valid heap; IsConsistent() reports this.
+      break;  // Something overwrote a header. IsConsistent() reports this.
     }
     const Header header = Read(offset);
     const std::uint32_t pieceSize = SizeOf(header.size);
     if (!IsPieceSize(pieceSize, capacity_ - offset)) {
-      break;  // An overwritten record.
+      break;  // Something overwrote the size.
     }
     if (!IsInUse(header.size) && pieceSize >= needed) {
       found = pieceSize;
@@ -174,7 +172,8 @@ void* RegionHeap::Allocate(std::size_t size) noexcept {
     }
     offset += pieceSize;
   }
-  // Where the piece's record is overwritten, the piece may be in use.
+  // If the two sizes differ, something overwrote the record, and the piece may
+  // be in use.
   if (found == 0 || !IsConfirmed(offset, found)) {
     ++failureCount_;
     return nullptr;
@@ -190,11 +189,10 @@ std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
   if (base_ == nullptr) {
     return kNowhere;
   }
-  // How far into the region the piece's header would be. The pointer may
-  // point anywhere at all, so the code compares addresses as integers. For
-  // a pointer before the first piece, the unsigned subtraction wraps around
-  // and produces a distance longer than the region, so a single comparison
-  // rejects pointers both before and after the region.
+  // The distance from the first piece to `piece`. The pointer may have any
+  // value, so compare addresses as integers. For a pointer before the first
+  // piece, the unsigned subtraction wraps around to a distance longer than the
+  // region.
   const auto address = reinterpret_cast<std::uintptr_t>(piece);               // NOLINT(*-reinterpret-cast)
   const auto first = reinterpret_cast<std::uintptr_t>(base_) + kHeaderBytes;  // NOLINT(*-reinterpret-cast)
   const std::uintptr_t distance = address - first;
@@ -205,17 +203,15 @@ std::uint32_t RegionHeap::OffsetOf(const void* piece) const noexcept {
   if (offset % kAlignment != 0) {
     return kNowhere;
   }
-  // The bytes at that place cannot show whether a piece starts there. A
-  // piece that merged into the free space before it has left its header
-  // inside that space, still marked "in use". Every piece from before a
-  // reset has done the same. And the holder of a piece may write something
-  // that looks like a header into it. Only the chain of headers from the
-  // start of the region can be trusted, so the loop follows that chain
-  // until it reaches the place or passes it.
+  // The bytes before `piece` cannot show whether a piece starts there. After a
+  // piece merges into free space, or after Reset(), its old header is still in
+  // memory, marked as in use. The owner of a piece can also write bytes that
+  // look like a header. So follow the chain of headers from the start of the
+  // region.
   std::uint32_t at = 0;
   while (at < offset) {
     if (!MayBeHeader(base_ + at)) {
-      return kNowhere;  // The region is no longer a valid heap; IsConsistent() reports this.
+      return kNowhere;  // Something overwrote a header. IsConsistent() reports this.
     }
     const std::uint32_t size = SizeOf(Read(at).size);
     if (!IsPieceSize(size, capacity_ - at)) {
@@ -247,12 +243,13 @@ void RegionHeap::Free(void* piece) noexcept {
   std::uint32_t size = SizeOf(header.size);
   used_ -= size;
   --livePieces_;
-  // Join the free space after it, and then the free space before it. The first
-  // piece records 0 for the piece before it, which is not a piece's size.
+  // Merge with the next piece and then the previous one, if they are free. In
+  // the first piece, `previous` is 0, which IsPieceSize() rejects.
   size += FreeBytesAt(offset + size);
   if (IsPieceSize(header.previous, offset) && MayBeHeader(base_ + (offset - header.previous))) {
     const Header before = Read(offset - header.previous);
-    // Both records must hold the same size, without the mark of a piece in use.
+    // The sizes are equal only if the previous piece is free, because the size
+    // of a piece in use includes kInUse.
     if (before.size == header.previous) {
       offset -= before.size;
       size += before.size;
@@ -284,11 +281,10 @@ void* RegionHeap::Resize(void* piece, std::size_t size) noexcept {
   const std::uint32_t current = SizeOf(header.size);
   auto* bytes = static_cast<std::uint8_t*>(piece);
 
-  // Room to grow where it is, if the space after it is free.
+  // The piece can grow in place if the next piece is free.
   const std::uint32_t available = current + FreeBytesAt(offset + current);
   if (needed <= available) {
-    // The piece stays in place. Absorb the free space after it, if there is
-    // any, and free whatever is then left over.
+    // Absorb the next piece if it is free. Take() then frees what is left over.
     header.size = available;
     Write(offset, header);
     TellNext(offset);
@@ -303,7 +299,6 @@ void* RegionHeap::Resize(void* piece, std::size_t size) noexcept {
     return piece;
   }
 
-  // It has to move.
   void* fresh = Allocate(size);
   if (fresh == nullptr) {
     return nullptr;
@@ -319,12 +314,12 @@ std::size_t RegionHeap::LargestFree() const noexcept {
   std::uint32_t largest = 0;
   for (std::uint32_t offset = 0; offset < capacity_;) {
     if (!MayBeHeader(base_ + offset)) {
-      break;  // The region is no longer a valid heap; IsConsistent() reports this.
+      break;  // Something overwrote a header. IsConsistent() reports this.
     }
     const Header header = Read(offset);
     const std::uint32_t size = SizeOf(header.size);
     if (!IsPieceSize(size, capacity_ - offset)) {
-      break;  // An overwritten record.
+      break;  // Something overwrote the size.
     }
     if (!IsInUse(header.size) && IsConfirmed(offset, size)) {
       largest = std::max(largest, size);
@@ -356,7 +351,7 @@ bool RegionHeap::IsConsistent() const noexcept {
       used += size;
       ++live;
     } else if (previousFree) {
-      return false;  // Two free pieces side by side should have been one.
+      return false;  // Free() merges adjacent free pieces.
     }
     previousFree = !IsInUse(header.size);
     previous = size;

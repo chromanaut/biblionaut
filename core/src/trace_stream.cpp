@@ -8,15 +8,16 @@ namespace bn::core {
 
 namespace {
 
-// Frames sent by one Pump() call, so a long backlog cannot hold the caller.
+// The most frames that one Pump() call sends, so that a long backlog does not
+// delay the caller.
 constexpr int kMaxFramesPerPump = 4;
 
 using TextFrameBuffer = std::array<std::uint8_t, MaxEncodedFrameSize(4 + kMaxTextLength)>;
 
-// A frame of text or metrics in `buffer`: the time, then `text`, cut to
-// kMaxTextLength.
+// Writes a frame of text or metrics into `buffer`: the time, and then `text`,
+// truncated to kMaxTextLength.
 FrameWriter TextFrame(FrameType type, std::uint32_t timeUs, std::string_view text, TextFrameBuffer& buffer) noexcept {
-  // Not substr(): it can throw, which drags the C++ library's exception
+  // substr() can throw, so a call to it would link the C++ library's exception
   // support into the firmware.
   if (text.size() > kMaxTextLength) {
     text.remove_suffix(text.size() - kMaxTextLength);
@@ -76,7 +77,8 @@ bool TraceStream::SendMetrics(const MetricRegistry& registry) noexcept {
     std::array<char, kMaxTextLength + 1> line{};
     const MetricRegistry::Formatted formatted = registry.FormatItems(line, first);
     allSent = SendTextFrame(FrameType::kMetrics, now, std::string_view(line.data(), formatted.length)) && allSent;
-    // A metric too long for any frame is skipped, so the rest still go out.
+    // Skip a metric that is too long for any frame, so that the rest are still
+    // sent.
     first += formatted.count > 0 ? formatted.count : 1;
   } while (first < total);
   return allSent;
@@ -99,7 +101,8 @@ std::size_t TraceStream::SendCrashPiece(const CrashReport& report, std::size_t o
 
 void TraceStream::EncodePendingTraceFrame(std::size_t count) noexcept {
   FrameWriter writer(FrameType::kTrace, pending_);
-  // Lets the decoder see that records went missing before this frame.
+  // From this count, the decoder learns how many records were lost before this
+  // frame.
   writer.PutU32(tracer_.DroppedCount());
   for (const TraceRecord& record : std::span(batch_).first(count)) {
     writer.PutU32(record.startUs);

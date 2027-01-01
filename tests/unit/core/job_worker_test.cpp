@@ -120,7 +120,8 @@ struct Count final : bn::core::Job {
   unsigned count = 0;
 };
 
-// Deliver wakeups by hand so both sides can use the same fake clock.
+// The test delivers the wakeups itself, so that both sides can use the same
+// fake clock.
 class ManualWorker final : public bn::core::JobWorker {
  public:
   void Run() noexcept { Work(bn::hw::kSpanJobQueue, bn::hw::kSpanJobRun); }
@@ -261,8 +262,8 @@ TEST(JobWorker, CompletionWakesATimedPauseOnceWithoutCollectingTheSlot) {
 }
 
 TEST(JobWorker, PublishesEachTimestampWithItsJobAndFinishesTracingBeforeCollection) {
-  // Only the worker writes the ring. The producer changes the fake clock
-  // and drains the ring between jobs, after the handoff returns ownership.
+  // Only the worker writes to the trace ring. Between jobs, the producer owns
+  // the data again, so it can change the fake clock and empty the ring.
   bn::test::TraceFixture<8> trace;
   bn::hw::DesktopJobWorker worker;
   for (unsigned round = 0; round < 100; ++round) {
@@ -289,7 +290,7 @@ TEST(JobRun, ReleasesEverySubmissionExactlyOnceAcrossInterruptionsAndDestruction
   const auto submitted = CounterNow("jobs_submitted");
   const auto completed = CounterNow("jobs_completed");
   const auto canceled = CounterNow("jobs_canceled");
-  std::mt19937 random(781);  // NOLINT(bugprone-random-generator-seed): repeatable producer decisions.
+  std::mt19937 random(781);  // NOLINT(bugprone-random-generator-seed): a fixed seed makes a failure reproducible.
   constexpr unsigned kRounds = 2000;
   unsigned collected = 0;
   for (unsigned round = 0; round < kRounds; ++round) {
@@ -298,8 +299,8 @@ TEST(JobRun, ReleasesEverySubmissionExactlyOnceAcrossInterruptionsAndDestruction
       bn::core::JobRun run(worker, job);
       run.Start();
       ASSERT_TRUE(run.Submitted());
-      // Vary the point where the caller needs the result and whether
-      // collection, cancellation or destruction releases the slot.
+      // Vary when the caller needs the result, and whether collection,
+      // cancellation, or destruction releases the slot.
       const auto polls = random() % 8;
       for (unsigned i = 0; i < polls && run.Active(); ++i) {
         if (run.Advance(random() % 2 == 0)) {
@@ -314,8 +315,8 @@ TEST(JobRun, ReleasesEverySubmissionExactlyOnceAcrossInterruptionsAndDestruction
         run.Cancel();
       }
     }
-    // Reuse the same storage immediately, including after a cancellation
-    // that raced the worker's last step. ThreadSanitizer checks the handoff.
+    // Reuse the same memory immediately, even if the cancellation came during
+    // the worker's last step. ThreadSanitizer checks the handoff.
     ASSERT_LE(job.count, 5U);
     job.count = 0;
   }

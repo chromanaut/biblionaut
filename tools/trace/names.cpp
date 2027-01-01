@@ -19,8 +19,8 @@ struct KnownSpan {
   std::string_view argument;
 };
 
-// One row per id, generated from each part's list. A part that gains trace
-// ids adds its list here.
+// One row for each id, from each part's list. If a part gains trace ids, add
+// its list here.
 constexpr KnownSpan kKnownSpans[] = {
 #define BN_TOOL_CORE_ROW(index, constant, name, argument) \
   {core::MakeSpanId(core::TracePart::kCore, (index)), (name), (argument)},
@@ -40,8 +40,8 @@ constexpr KnownSpan kKnownSpans[] = {
 #undef BN_TOOL_READER_ROW
 };
 
-// Whether each id is in the lists once. The ids of the reader's part are in two
-// lists (books/trace_ids.h, ui/trace_ids.h).
+// Returns whether each id is in the lists only once. The reader part has its
+// ids in two lists (books/trace_ids.h and ui/trace_ids.h).
 constexpr bool EachIdOnce() noexcept {
   for (std::size_t at = 0; at < std::size(kKnownSpans); ++at) {
     for (std::size_t after = at + 1; after < std::size(kKnownSpans); ++after) {

@@ -1,4 +1,4 @@
-// These tests need every macro live, whatever trace level the build chose.
+// These tests need the scope macros active, whatever trace level the build has.
 #undef BN_TRACE_LEVEL
 #define BN_TRACE_LEVEL 2
 #include "core/trace.h"
@@ -194,14 +194,13 @@ TEST(Tracer, CopyLatestUnlockedReturnsTheSameWithoutTheLock) {
   }
   const int locksBefore = fixture.sync.lockCount;
 
-  // A crash handler may run while the lock is held; it must not wait for it.
+  // A crash handler may run while the lock is held, and must not wait for it.
   std::array<TraceRecord, 3> latest{};
   ASSERT_EQ(fixture.tracer.CopyLatestUnlocked(latest), 3u);
   EXPECT_EQ(latest[0].arg, 3u);
   EXPECT_EQ(latest[2].arg, 5u);
   EXPECT_EQ(fixture.sync.lockCount, locksBefore);
 
-  // A request for more records than the ring holds returns the records it has.
   std::array<TraceRecord, 8> all{};
   ASSERT_EQ(fixture.tracer.CopyLatestUnlocked(all), 4u);
   EXPECT_EQ(all[0].arg, 2u);
@@ -260,7 +259,7 @@ TEST(Tracer, ASpanCanEndSomewhereOtherThanWhereItBegan) {
   const std::uint32_t began = BN_TRACE_NOW();
   EXPECT_EQ(began, 1'000u);
 
-  // Later, and from another context: an interrupt handler, say.
+  // The span ends in another context, here an interrupt handler.
   fixture.clock.now = 1'450;
   fixture.sync.task = bn::core::kTraceTaskInterrupt;
   BN_TRACE_TOP_SPAN_SINCE(kSpanOuter, began, 7);

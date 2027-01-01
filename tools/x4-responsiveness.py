@@ -19,8 +19,9 @@ import scheduling  # noqa: E402
 CASES = ("idle", "forward", "reverse", "burst", "switch", "reflow", "sleep")
 NAVIGATION = ("advance", "retreat", "rock", "paced", "boundary", "cover", "follow")
 ROM = b"ESP-ROM:"
-# The hardware banner names the shared A4 firmware. The test prompt
-# distinguishes its two menu layouts before any cache command is sent.
+# The banner names the board. The A4 and the A4 Lite share one firmware, so the
+# device profile tells them apart, before the runner sends any command that
+# clears a cache.
 BOARDS = {"x4": "x4", "x3": "x3", "t5": "t5", "papers3": "papers3", "metalio4": "metalio4",
           "metalio4plus": "metalio4plus", "a4": "eegoreada4", "a4lite": "eegoreada4"}
 C3 = ("x4", "x3")
@@ -35,7 +36,7 @@ def require(condition, message):
 
 
 def identify(data, device):
-    """Check the actual board and test profile before changing test files."""
+    """Return the test profile, or raise ValueError if the banner does not match `device`."""
     require(PROMPT in data, "missing response firmware prompt")
     header = data.split(PROMPT, 1)[0]
     boards = re.findall(rb"Biblionaut [^\r\n]+ \(([^)]+)\)", header)
@@ -54,8 +55,9 @@ def identify(data, device):
     policy = {(False, False): "baseline", (True, False): "turns", (False, True): "books", (True, True): "both"}
     profile = dict(device=device, policy=policy[int(wait) > 0, fast == b"1"], turn_wait_us=int(wait),
                    fast_book_selection=fast == b"1")
-    # Firmware from before fast chapters does not say, and shows them with a
-    # half refresh. No trial has them: only the X4's default does.
+    # Older firmware omits fast_chapters, and shows a new chapter with a half
+    # refresh. No trial enables fast chapters: only the X4's default policy
+    # does.
     if chapters:
         profile["fast_chapters"] = chapters == b"1"
     if chapters == b"1":
@@ -67,8 +69,9 @@ def identify(data, device):
 
 
 def trial_boot(data, case, device):
-    # These readers restart after sleep while USB keeps them powered.
-    # Keep the complete raw capture, but decode just the measured boot.
+    # The T5 and the PaperS3 restart after a sleep request while USB powers
+    # them. raw.bin keeps both boots. Decode only the first, which the trial
+    # measures.
     if device in USB_RESTART and case == "sleep":
         name = USB_RESTART[device]
         marker = f"{name}: still powered after sleep request, restarting".encode()
@@ -81,7 +84,7 @@ def trial_boot(data, case, device):
 
 
 def capture(port, folder, case, state, delay, pressure=False, device="x4", expected_jobs=None):
-    """Pulse reset and wait for this boot's prompt before transmitting."""
+    """Reset the device, send one request after this boot's prompt, and save the capture."""
     with (folder / "raw.bin").open("xb") as raw:
         port.dtr = False
         port.rts = True
@@ -120,8 +123,9 @@ def capture(port, folder, case, state, delay, pressure=False, device="x4", expec
             recent = data[max(start, len(data) - len(chunk) - 200):]
             require(b"BN-RESP rejected" not in recent, "test card or request rejected")
             require(b"response: failed" not in recent, "scenario failed on device")
-            # Wait for silence after the power path flushes the trace,
-            # then verify the final sleep span before resetting.
+            # A sleep trial has no completion marker. Read until the device
+            # stops sending, so that the capture includes the final sleep span,
+            # which check_sleep() requires.
             if case == "sleep" and (done or b"response: start sleep " in recent):
                 done = True
                 deadline = min(limit, time.monotonic() + 3)
@@ -150,7 +154,8 @@ BUTTONS = {
     "reflow": [1, 5, 1, 5, 2, 0, 0],
 }
 COVER, TEXT = "1:0+0", "2:0+0"
-# Page starts after the first text page, with Noto at 30 px and 8 px margins.
+# The start of each text page in chapter 2 after the first, with Noto at 30 px
+# and 8 px margins.
 PAGES = {
     "x4": ["2:1+204", "2:5+0", "2:9+49", "2:11+0", "2:14+0", "2:23+0"],
     "x3": ["2:1+261", "2:5+40", "2:10+0", "2:11+0", "2:14+0", "2:25+0"],
@@ -172,7 +177,8 @@ def buttons(case, device, events=()):
         if menu:
             require(len(menu) == 1 and re.fullmatch(r"response: books up=[1-3]", menu[0]), "bad Books position")
             return [1] + [4] * int(menu[0][-1]) + [1, 5, 1]
-        # Replay recordings from before the statistics and About rows.
+        # Older recordings do not log the position of Books. Their menus have no
+        # statistics or About rows.
         return [1] + [5] * {"a4": 5, "t5": 5, "metalio4": 4}.get(device, 3) + [1, 5, 1]
     if case == "advance" or case == "boundary":
         return [5] * (count + int(case == "boundary"))
@@ -182,8 +188,9 @@ def buttons(case, device, events=()):
 
 
 def navigation(events, start, presses):
-    # The firmware samples waiting after each turn. A power-off can finish
-    # after its end marker, so compare the start of the hardware span.
+    # The firmware samples the wait once in each turn of the loop. A power-off
+    # that starts during a wait can therefore end after the wait's end marker,
+    # so compare the start of the hardware span.
     waits = []
     opened = None
     for e in events:
@@ -203,8 +210,8 @@ def navigation(events, start, presses):
     offs = [e["ts"] for e in spans if e["name"] == "panel_power_off"]
     refreshes = [e["name"][8:] for e in sorted(spans, key=lambda e: e["ts"])
                  if e["name"] in ("refresh_fast", "refresh_half", "refresh_full")]
-    # A foreground import can display an untimed preparation notice before
-    # the requested page. Include its panel cost without inventing a press.
+    # A foreground import can show a notice before the requested page. Count the
+    # notice's refresh, which has no press of its own.
     notices = sum("the viewer shows the note" in e["name"] for e in events
                   if start <= e.get("ts", 0) < finish)
     require(len(refreshes) == sum("shown_us" in p for p in presses) + notices, "unmatched navigation refresh")
@@ -252,8 +259,8 @@ def completion(events, case):
 
 
 def actions(spans):
-    # The producer's timestamp and button identify a press even when spans
-    # finish out of order, or the viewer combines several pending turns.
+    # The input timestamp and the button identify a press, even if spans finish
+    # out of order or the viewer combines several pending page turns.
     by_press = {}
     for e in spans:
         if e["name"] in ("press_to_dispatch", "press_to_refresh", "press_to_shown"):
@@ -275,7 +282,7 @@ def actions(spans):
 
 
 def reversal(spans, first, last, device="x4"):
-    """Partition the final Up through its shown marker, counting each microsecond once."""
+    """Split the time from the final Up to its shown marker into stages, counting each microsecond once."""
     end = last["ts"] + last["refresh_us"]
     cursor = last["ts"] + last["dispatch_us"]
     shown = first["ts"] + first["shown_us"]
@@ -286,8 +293,9 @@ def reversal(spans, first, last, device="x4"):
     cursor = max(cursor, shown)
     fields = {"viewer_page": "layout_us", "viewer_draw": "draw_us"}
     if device in LEVEL_PANELS:
-        # Power-down runs on the refresh task alongside layout and drawing.
-        # Only the remainder after the next request delays that refresh.
+        # The refresh task lowers the panel voltages while the loop lays out and
+        # draws. Only the part of the power-down after the next request delays
+        # that refresh.
         wait = sum(e["ts"] + e["dur"] - end for e in spans
                    if e["name"] == "panel_power_off" and e["ts"] <= end < e["ts"] + e["dur"])
         require(wait <= times["panel_us"], "power-down outlasted the return refresh")
@@ -306,8 +314,9 @@ def reversal(spans, first, last, device="x4"):
 
 
 def partition(spans, cursor, end, times, classify):
-    # Use whole passes, not the SPI writes nested inside them. Spans arrive
-    # in completion order. Clip concurrent work to time still unaccounted for.
+    # Count whole picture passes, not the SPI writes inside them. Sort by start
+    # time, because spans arrive in the order in which they end. If spans
+    # overlap, count the shared time once, for the earlier span.
     for e in sorted(spans, key=lambda e: e["ts"]):
         if e["ts"] >= end:
             break
@@ -322,13 +331,14 @@ def partition(spans, cursor, end, times, classify):
 
 
 def book_switch(events, last):
-    """Follow the final selection through the new book's first refresh."""
+    """Split the time from the final selection to the new book's first page into stages."""
     start = last["ts"] + last["dispatch_us"]
     end = last["ts"] + last["refresh_us"]
     window = [e for e in events if start <= e.get("ts", -1) < end]
     spans = [e for e in window if e["ph"] == "X"]
-    # Both foreground imports use viewer_import. The viewer seeks chapter
-    # one only after making the bundle and opening the book.
+    # viewer_import measures both the making of the bundle and the import of
+    # chapter 1. The viewer logs that it must import chapter 1 only after it has
+    # made the bundle and opened the book.
     chapter = min((e["ts"] for e in window if e["name"].startswith("book: chapter 1 has not been imported")),
                   default=end)
     fields = {"viewer_open": "open_us", "viewer_seek": "layout_us", "viewer_page": "layout_us",
@@ -344,14 +354,14 @@ def book_switch(events, last):
     times = dict(dispatch_us=last["dispatch_us"], bundle_us=0, open_us=0, chapter_us=0, layout_us=0,
                  draw_us=0, pictures_us=0, write_us=0, other_us=0, panel_us=last["panel_us"])
     partition(spans, start, end, times, classify)
-    # The picture header is checked during preparation. Its rows are read
-    # from the card later, while the panel consumes the picture.
+    # The viewer checks the cached picture's header while it prepares the page.
+    # It reads the rows from the card later, while it writes them to the panel.
     reads = sum(min(end, e["ts"] + e["dur"], p["ts"] + p["dur"]) - e["ts"]
                 for p in spans if classify(p) == "write_us"
                 for e in spans if e["name"] == "sd_read" and p["ts"] <= e["ts"] < p["ts"] + p["dur"])
     refresh = next((e["name"].removeprefix("refresh_") for e in spans
                     if e["name"].startswith("refresh_") and e["ts"] + e["dur"] >= end), "unknown")
-    # The viewer reports an omitted picture after the completed refresh.
+    # The viewer logs an omitted picture after the refresh ends.
     omitted = any(e.get("ts", 0) >= end and e["name"] == "book: of that page, 1 picture not placed"
                   for e in events)
     result = dict(times_us=times, refresh=refresh, write_sd_read_us=reads,
@@ -388,8 +398,9 @@ def interruption(events, ts, device="x4"):
                       abandoned_piece_us=sum(e["dur"] for e in pieces))
     restored = next((e["ts"] for e in later if e["name"].startswith("book: memory restored ")
                      and (cancel is None or e["ts"] >= cancel)), None)
-    # With PSRAM the importer works beside the pages. Only a release
-    # creates a restoration obligation. memory_summary checks each pair.
+    # On a device with PSRAM, the importer can run while the page memory stays
+    # allocated, so there may be nothing to restore. memory_summary() checks
+    # that the viewer restored any memory that it released.
     if device in C3 and (hit or paused or cancel is not None):
         require(restored is not None, "no memory restoration after interruption")
     if restored is not None and (hit or paused or cancel is not None):
@@ -417,7 +428,7 @@ def check_sleep(events, start, state, device="x4"):
 
 
 def check_wake(events, memory, device="x4"):
-    # A warm restart can complete before the first periodic counter sample.
+    # A warm restart can finish before the first metrics report.
     validate_trace(events, short=True)
     require(locations(events) == [TEXT] and sum(e["name"] == "response: wake" for e in events) == 1,
             "did not reopen the saved page")
@@ -429,8 +440,8 @@ def check_wake(events, memory, device="x4"):
 
 def validate_turns(case, device, presses, after):
     pages = PAGES[device]
-    # Faster panels can show a different subset of a burst. Check every
-    # shown marker against the position reached by that prefix of inputs.
+    # The panel's speed determines which pages of a burst it shows. Compare each
+    # page shown with the position that the presses up to that point reach.
     paths = {"advance": pages, "boundary": pages + ["3:0+0"], "retreat": pages[-2::-1] + [TEXT],
              "rock": [pages[0], TEXT] * 2, "paced": [pages[0], TEXT] * 2, "cover": [pages[0], TEXT, COVER],
              "follow": [pages[0], TEXT, pages[0]]}
@@ -629,8 +640,8 @@ def plan(cases, delays, state, repeat):
 
 
 def pressure_result(text, memory, case):
-    # The allocator prints directly to the serial console. These lines
-    # are absent from the JSON timeline, even after a successful retry.
+    # The allocator prints each failure to the console, even if a retry
+    # succeeds. The JSON timeline omits these lines, so search the decoded text.
     failed = re.findall(r"heap allocation failed: (\d+) bytes", text)
     require(not failed, f"rejected heap requests in bytes: {failed}")
     require(memory["allocation_failures"] == 0, "importer allocation failed")
@@ -800,8 +811,8 @@ def main():
         manifest.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
     else:
         saved = json.loads(manifest.read_text(encoding="utf-8"))
-        # A list, or an object containing only pressure and jobs, predates
-        # device profiles and was always recorded on an X4.
+        # An older runner, which supported only the X4, wrote plans without a
+        # device.
         device, pressure, jobs = read_plan(saved)
         require(jobs and len({j[0] for j in jobs}) == len(jobs), "empty or duplicate capture plan")
     trials = []

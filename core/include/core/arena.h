@@ -9,17 +9,13 @@
 
 namespace bn::core {
 
-// Bump allocator over storage the caller owns. Allocation is a pointer
-// increment; nothing is freed individually and no destructors run, so only
-// trivially destructible objects may live in an arena. Reset() discards
-// everything at once.
+// Allocates memory from a block that the caller owns, by advancing a pointer.
+// It frees everything together, in Reset(), and runs no destructors, so an
+// arena can contain only trivially destructible objects.
 //
-// Each stage of work (import, layout, image decode) runs inside one arena of
-// a fixed size, so peak memory is a design-time number. The counters exist so
-// that number can be checked: HighWater() reports how close a stage came to
-// its budget, and FailureCount() reports whether it ever went over.
+// HighWater() and FailureCount() show whether the block is large enough.
 //
-// Not thread safe: an arena belongs to exactly one task.
+// Used by one task.
 class Arena {
  public:
   Arena(void* storage, std::size_t capacity) noexcept;
@@ -28,9 +24,8 @@ class Arena {
   Arena& operator=(const Arena&) = delete;
   ~Arena() = default;
 
-  // Returns `size` bytes aligned to `alignment` (a power of two), or nullptr
-  // if they do not fit. A failed call leaves the arena unchanged apart from
-  // FailureCount().
+  // Returns `size` bytes that are aligned to `alignment`, a power of two.
+  // Returns nullptr and changes only FailureCount() if they do not fit.
   [[nodiscard]] void* Allocate(std::size_t size, std::size_t alignment = alignof(std::max_align_t)) noexcept;
 
   // Constructs a T in the arena. Returns nullptr if it does not fit.
@@ -41,8 +36,8 @@ class Arena {
     return p ? ::new (p) T(std::forward<Args>(args)...) : nullptr;
   }
 
-  // Allocates `count` default-initialized T (so trivial types are left
-  // uninitialized). Returns an empty span if they do not fit.
+  // Allocates an array of `count` default-initialized T, so the values of
+  // trivial types are undefined. Returns an empty span if it does not fit.
   template <typename T>
   [[nodiscard]] std::span<T> AllocateArray(std::size_t count) noexcept {
     static_assert(std::is_trivially_destructible_v<T>, "arenas never run destructors");
@@ -61,16 +56,17 @@ class Arena {
     return {first, count};
   }
 
-  // Discards every allocation. Pointers into the arena become invalid.
+  // Frees every allocation. Pointers into the arena become invalid.
   void Reset() noexcept;
 
   std::size_t Capacity() const noexcept { return capacity_; }
   std::size_t Used() const noexcept { return used_; }
   std::size_t Remaining() const noexcept { return capacity_ - used_; }
-  // Largest Used() ever reached, across resets.
+  // The largest Used() since the arena was constructed. Reset() does not change
+  // it.
   std::size_t HighWater() const noexcept { return highWater_; }
   std::uint32_t ResetCount() const noexcept { return resetCount_; }
-  // Allocations rejected for lack of space.
+  // The number of allocations that did not fit.
   std::uint32_t FailureCount() const noexcept { return failureCount_; }
 
  private:
@@ -84,7 +80,7 @@ class Arena {
   std::uint32_t failureCount_ = 0;
 };
 
-// An arena that carries its own storage, for static or member placement.
+// An arena that contains its own memory.
 template <std::size_t Bytes>
 class StaticArena final : public Arena {
  public:

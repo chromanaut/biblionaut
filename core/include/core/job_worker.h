@@ -11,11 +11,14 @@
 
 namespace bn::core {
 
-// A persistent worker with one slot. Only Work runs on the worker. The
-// port supplies wakeups in both directions, each retained until consumed.
-// The slot stays reserved until the producer collects it, even if the
-// worker finishes before Submit returns. Handoff transfers the job's data.
-// The cancellation flag is only a request to stop, never a data transfer.
+// Runs jobs on another task, one at a time. Each port derives its executor from
+// this class, calls Work() on the worker's task, and implements the wakeups. A
+// wakeup must persist until the other side consumes it.
+//
+// A job stays outstanding until the submitting task collects it with Advance(),
+// even if the worker finishes earlier. A Handoff passes the job's data between
+// the tasks. The cancellation flag passes no data, and only tells the worker to
+// stop.
 class JobWorker : public JobExecutor {
  public:
   bool Submit(Job& job) noexcept final {
@@ -24,8 +27,8 @@ class JobWorker : public JobExecutor {
     }
     cancel_.store(false, std::memory_order_relaxed);
 #if BN_TRACE_LEVEL >= 3
-    // The handoff publishes this timestamp with the job. The producer
-    // cannot replace it until it has collected the previous result.
+    // Give() publishes this time with the job. Submit() writes it again only
+    // after Advance() has collected the job.
     queuedAt_ = TraceNow();
 #endif
     pending_ = slot_.Give(&job);
@@ -53,8 +56,9 @@ class JobWorker : public JobExecutor {
   }
 
  protected:
-  // Call once per wakeup. Signal the producer after this returns.
-  // The port supplies its trace ids for time in the queue and on the worker.
+  // For the worker's task: runs the job, if there is one. Call this once for
+  // each wakeup, and wake the submitting task after it returns. `queue` and
+  // `run` are the port's trace IDs for the time in the queue and on the worker.
   void Work([[maybe_unused]] SpanId queue, [[maybe_unused]] SpanId run) noexcept {
     if (const auto job = slot_.Take()) {
 #if BN_TRACE_LEVEL >= 3
@@ -81,7 +85,8 @@ class JobWorker : public JobExecutor {
 
  private:
   virtual void Wake() noexcept = 0;
-  // A notification for a previous job may still be pending.
+  // Waits for a wakeup from the worker. The wakeup may be left over from an
+  // earlier job.
   virtual void Wait() noexcept = 0;
 
 #if BN_TRACE_LEVEL >= 3

@@ -6,194 +6,187 @@
 #include <span>
 #include <string_view>
 
-// Files, as the rest of the firmware sees them: the SD card on a device, a
-// folder on the desktop.
+// The interface to files: on a device, the files on the SD card, and on the
+// desktop, the files in a folder. Each hardware port implements it, with one
+// call for each operation on the card. docs/storage.md describes the ports.
 //
-// This is the bare interface a hardware port implements, with one call for each
-// operation on the card. Code that reads or writes a file uses BlockFile
-// (core/block_file.h), which adds a buffer, a position and the counters. Code
-// that must not leave a file half written uses FileReplacement
-// (core/file_replacement.h).
+// To read or write a file, use BlockFile (core/block_file.h), which adds a
+// buffer, a position, and counters. To replace a file so that a power loss
+// cannot leave it half written, use FileReplacement (core/file_replacement.h),
+// or SlotFile (core/slot_file.h) for a small record.
 
 namespace bn::core {
 
-// How a storage operation ended.
+// The result of a storage operation.
 enum class StorageStatus : std::uint8_t {
   kOk = 0,
   kAbsent,       // There is no storage: no card, or Start() has not succeeded.
-  kNotFound,     // No file or directory of that name, or one of the wrong kind.
-  kExists,       // Something of that name is already there.
-  kBadPath,      // Not a path storage accepts: see IsStoragePath().
-  kTooManyOpen,  // No room for another open file.
-  kTooBig,       // The file is, or would become, 4 GB or more.
+  kNotFound,     // There is no file or directory of that name, or it is of the wrong kind.
+  kExists,       // A file or a directory already has that name.
+  kBadPath,      // Storage does not accept the path (IsStoragePath()).
+  kTooManyOpen,  // The limit on open files and listings is reached.
+  kTooBig,       // The file is, or would become, 4 GB or larger.
   kNoSpace,      // The storage is full.
   kFailed,       // The card or the file system reported an error, or the request was invalid.
 };
 
-// The name of a status, for diagnostics: "ok", "absent", "not found", ...
+// Returns the name of a status for diagnostics, such as "not found".
 const char* StorageStatusName(StorageStatus status) noexcept;
 
 enum class OpenMode : std::uint8_t {
   kRead,    // An existing file, for reading only.
-  kCreate,  // A new, empty file, for writing and reading back. An existing file of that name is truncated.
-  kUpdate,  // An existing file, for reading, overwriting, and writing past its end. Its contents are kept.
+  kCreate,  // A new, empty file, for writing and reading back. Open() empties an existing file of that name.
+  kUpdate,  // An existing file, for reading, overwriting, and appending. It keeps its contents.
 };
 
-// An open file. Only meaningful to the Storage that gave it out.
+// An open file. Pass it only to the Storage that returned it.
 using FileHandle = std::int32_t;
 inline constexpr FileHandle kNoFile = -1;
 
-// A directory that is being listed. Only meaningful to the Storage that
-// gave it out.
+// A directory listing. Pass it only to the Storage that returned it.
 using DirectoryHandle = std::int32_t;
 inline constexpr DirectoryHandle kNoDirectory = -1;
 
 struct FileInfo {
   std::uint32_t size = 0;  // Bytes; 0 for a directory.
   bool isDirectory = false;
-  // When the file was last written, as a number that changes on each write:
-  // FAT's date and time on a card (the date in the top half), seconds since
-  // 1970 on the desktop. 0 where storage does not report it.
+  // When the file was last written. A card reports FAT's date in the upper half
+  // and FAT's time in the lower half. The desktop reports seconds since 1970. 0
+  // if storage does not know it.
   std::uint32_t modified = 0;
 };
 
-// Whether storage accepts `path`. The rule is the same on every port and
-// matches what an SD card's file system can hold, so that a name that works
-// on the desktop also works on a device:
+// Returns whether storage accepts `path`. Every port applies the same rule,
+// which allows only the paths that an SD card's file system can hold:
 //
-//   - it starts with '/', and parts are separated by single '/' ("/" alone
-//     is the top directory);
-//   - it is at most Storage::kMaxPath bytes;
-//   - no part is empty, ends in '.' or ' ' (which rules out "." and ".."),
-//     or contains a control character or any of \ : * ? " < > |
+// - The path starts with '/', and a single '/' separates its parts. "/" alone
+//   is the top directory.
+// - It is at most Storage::kMaxPath bytes long.
+// - No part is empty, ends in '.' or ' ' (which excludes "." and ".."), or
+//   contains a control character or any of \ : * ? " < > |
 //
-// Upper and lower case are different names here, but an SD card treats
-// them as the same: do not rely on either.
+// An SD card treats upper and lower case as the same, but the desktop may treat
+// them as different. Do not depend on either.
 bool IsStoragePath(std::string_view path) noexcept;
 
-// Whether `name` could be one part of such a path: the name of a file or a
-// directory, without the path to it.
+// Returns whether `name` can be one part of such a path: the name of a file or
+// a directory, without its path.
 bool IsStorageName(std::string_view name) noexcept;
 
-// One place files are kept. Implemented by each hardware port.
+// The storage that holds the files.
 //
-// Calls may come from more than one task at once, with two exceptions: any
-// one open file is used by one task at a time, and no other call may be in
+// More than one task may use a Storage at the same time, with two exceptions.
+// Only one task at a time may use an open file, and no other call may be in
 // progress during Start().
 //
-// Once a write or a sync of an open file has failed, that open file is
-// finished: storage may refuse every later call on it (kFailed), although the
-// card works again. What was written to the file since its last successful
-// Sync() may be lost, so to try again, close the file, open it again and write
-// that data again.
+// After a failed write or sync, storage may reject every later call on that
+// open file (kFailed), even if the card works again. Data that was written
+// since the last successful Sync() may be lost. To retry, close the file, open
+// it again, and write that data again.
 //
-// A write that the card rejects also finishes every other open file with
-// anything written since its last successful Sync(), and one that was created
-// and never synced, because what was written to those may be lost too. It
-// finishes every listing. Any other open file goes on as if nothing had
-// happened, so code that only reads a file need not know of failed writes.
-//
-// A read that fails finishes nothing: the next call tries again.
+// If the card rejects a write, storage may also reject every later call on any
+// other file with unsynced data, on any file that was created and never synced,
+// and on every listing. Every other open file continues to work, so code that
+// only reads a file can ignore failed writes. After a failed read, the caller
+// can read again immediately.
 class Storage {
  public:
-  // The longest path accepted, in bytes.
+  // The longest path that storage accepts, in bytes.
   static constexpr std::size_t kMaxPath = 255;
 
-  // Prepares the storage: on a device, finds the card and its file system.
-  // Call before anything else. May take several hundred milliseconds.
+  // Prepares the storage: on a device, finds the card and mounts its file
+  // system. Call this before any other function. It can take several hundred
+  // milliseconds.
   //
-  // Call it again to look for the card again: after it has failed, or when
-  // calls fail that should not, as they all do once someone takes the card
-  // out. If the storage is started and its card still answers, Start()
-  // changes nothing and returns kOk. Otherwise it looks for a card afresh.
-  // A file or a listing that was open before then belongs to a card that
-  // has gone, or has changed since: every call on it fails (kFailed), and
-  // its owner still closes it, which frees its place among the kMaxOpen.
+  // To look for the card again, call Start() again, for example after calls
+  // begin to fail because someone removed the card. If the card still answers,
+  // Start() changes nothing and returns kOk, unless the card rejected a write.
+  // Start() then mounts the card again, and the files without unsynced data
+  // continue to work. If the card does not answer, Start() looks for a card
+  // again, and every later call on a file or a listing that was open fails
+  // (kFailed). The caller must still close each of them, because it counts
+  // toward kMaxOpen until then.
   [[nodiscard]] virtual StorageStatus Start() noexcept = 0;
 
-  // A failed reliability check stopped access until restart. Unlike a
-  // missing card, this cannot be cleared by calling Start() again.
+  // Returns whether a failed reliability check has blocked the card until the
+  // device restarts. Calling Start() again does not help.
   virtual bool Blocked() const noexcept { return false; }
 
-  // How many files can be open at once, counting each directory that is
-  // being listed as one.
+  // How many files and directory listings can be open at the same time.
   static constexpr std::size_t kMaxOpen = 8;
-  // How many of those can be directories.
+  // How many of these can be directory listings.
   static constexpr std::size_t kMaxListed = 2;
 
-  // Opens a file and returns its handle, to pass to Close().
-  // Only kMaxOpen files can be open at once (kTooManyOpen).
+  // Opens a file and returns its handle, which the caller passes to Close().
+  // Returns kTooManyOpen if kMaxOpen files and listings are open.
   //
-  // A file has one writer or any number of readers, never both. A file that
-  // is open cannot be opened for writing (kCreate, kUpdate), and a file that
-  // is open for writing cannot be opened at all (kFailed). Code that reads a
-  // file while writing it does both through the same handle.
+  // A file can have one writer or any number of readers, but not both. Open()
+  // returns kFailed for a file that is already open if either handle would be
+  // for writing (kCreate, kUpdate). To read a file while you write it, use the
+  // same handle for both.
   [[nodiscard]] virtual std::expected<FileHandle, StorageStatus> Open(std::string_view path,
                                                                       OpenMode mode) noexcept = 0;
 
-  // Closes a file. Data written to it is not safely on the card until Sync()
-  // has reported success. Closing does not replace Sync().
+  // Closes a file. This does not replace Sync(): written data is safe only
+  // after Sync() has returned kOk.
   virtual void Close(FileHandle file) noexcept = 0;
 
-  // How many bytes an open file holds.
+  // Returns the size of an open file, in bytes.
   [[nodiscard]] virtual std::expected<std::uint32_t, StorageStatus> Size(FileHandle file) noexcept = 0;
 
-  // Reads up to dst.size() bytes starting `offset` bytes into the file.
-  // Returns how many it read: fewer than requested only where the file ends,
-  // and 0 at or past its end.
+  // Reads up to dst.size() bytes, starting at `offset`. Returns the number of
+  // bytes read, which is smaller than requested only if the file ends first,
+  // and 0 at or past the end of the file.
   [[nodiscard]] virtual std::expected<std::size_t, StorageStatus> ReadAt(FileHandle file, std::uint32_t offset,
                                                                          std::span<std::uint8_t> dst) noexcept = 0;
 
-  // Writes all of `src` starting `offset` bytes into a file opened with
-  // kCreate or kUpdate, overwriting existing bytes and extending past the
-  // end. `offset` may be at most the file's size: files have no gaps.
+  // Writes all of `src` at `offset` into a file that was opened with kCreate or
+  // kUpdate. It overwrites existing bytes and can extend the file, but `offset`
+  // must not be past the end, because files have no gaps.
   //
-  // If power is lost before Sync() returns, any part of the data written
-  // since the last Sync() may be on the card and the rest not. Where the
-  // data overwrote other bytes, the old bytes may be there in its place. So
-  // overwrite only data that the caller can afford to lose at that moment.
+  // If the power fails before Sync() returns, the card may have stored any part
+  // of the data that was written since the last Sync(). Where that data
+  // overwrote other bytes, either version may remain. So overwrite only data
+  // that the caller can afford to lose.
   [[nodiscard]] virtual StorageStatus WriteAt(FileHandle file, std::uint32_t offset,
                                               std::span<const std::uint8_t> src) noexcept = 0;
 
-  // Returns once everything written to the file is safely on the card.
+  // Returns kOk once all data that the caller wrote to the file is safely on
+  // the card.
   [[nodiscard]] virtual StorageStatus Sync(FileHandle file) noexcept = 0;
 
-  // Returns what is at `path`, or kNotFound if nothing is.
+  // Returns the details of the file or directory at `path`, or kNotFound.
   [[nodiscard]] virtual std::expected<FileInfo, StorageStatus> Stat(std::string_view path) noexcept = 0;
 
-  // Removes a file or an empty directory. Fails for a file that is open
-  // (kFailed).
+  // Removes a file or an empty directory. Returns kFailed if the file is open.
   [[nodiscard]] virtual StorageStatus Remove(std::string_view path) noexcept = 0;
 
-  // Renames a file or directory, possibly moving it to another directory.
-  // Nothing may already have the new name (kExists): an SD card cannot
-  // replace one file with another in a single step, and FileReplacement
-  // exists to do that safely in several. Fails for a file that is open
-  // (kFailed).
+  // Renames a file or directory, and can move it to another directory. Returns
+  // kExists if the new name is in use, because an SD card cannot replace one
+  // file with another in a single operation (FileReplacement does so in
+  // several). Returns kFailed if the file is open.
   [[nodiscard]] virtual StorageStatus Rename(std::string_view from, std::string_view to) noexcept = 0;
 
-  // Creates a directory. Its parent directory must exist (kNotFound).
+  // Creates a directory. Returns kNotFound if its parent does not exist.
   [[nodiscard]] virtual StorageStatus MakeDirectory(std::string_view path) noexcept = 0;
 
-  // Starts listing the directory at `path` and returns the listing's handle,
-  // to pass to CloseDirectory(). Returns kNotFound if there is no such
-  // directory. Returns kTooManyOpen if kMaxListed directories are already
-  // being listed, or if one more listing, counted with the open files, would
-  // exceed kMaxOpen.
+  // Starts listing the directory at `path`, and returns a handle, which the
+  // caller passes to CloseDirectory(). Returns kNotFound if there is no such
+  // directory, and kTooManyOpen if kMaxListed listings, or kMaxOpen files and
+  // listings together, are already open.
   [[nodiscard]] virtual std::expected<DirectoryHandle, StorageStatus> OpenDirectory(std::string_view path) noexcept = 0;
 
-  // Gets the next entry in the directory: its name, without the path to it,
-  // in the first `length` bytes of `name`, and its details in `info`.
-  // `length` is 0 once every entry has been listed. Entries come in no
-  // order that can be relied on.
+  // Returns the next entry of the directory: its name, without the path, in the
+  // first `length` bytes of `name`, and its details in `info`. `length` is 0
+  // after the last entry. The order of the entries is not defined.
   //
-  // Skipped: any entry whose name could not be part of a path here
-  // (IsStorageName()) or is longer than `name`, and any entry that is
-  // neither a file that could be opened nor a directory. Give `name`
-  // kMaxPath bytes so that no entry is skipped for lack of room.
+  // It skips an entry whose name is not valid here (IsStorageName()) or is
+  // longer than `name`, and an entry that is neither a directory nor a file
+  // that Open() accepts. Give `name` kMaxPath bytes, so that every valid name
+  // fits.
   //
-  // Entries created or removed in a directory while it is being listed may
-  // or may not appear.
+  // If an entry is created or removed during the listing, the listing may or
+  // may not include it.
   [[nodiscard]] virtual StorageStatus NextInDirectory(DirectoryHandle directory, std::span<char> name,
                                                       std::size_t& length, FileInfo& info) noexcept = 0;
 
@@ -204,11 +197,10 @@ class Storage {
   ~Storage() = default;  // Never destroyed through the interface.
 };
 
-// Creates the directory `path` and each of its parents that does not exist.
-// Returns what Storage::MakeDirectory() returns for `path`: kOk if this call
-// created it, kExists if it was already there, or why it failed. Where the
-// parent exists, which is almost always, it makes one call; otherwise one
-// for each level of `path`.
+// Creates the directory `path` and every missing directory above it. Returns
+// what Storage::MakeDirectory() returns for `path`, such as kExists if the
+// directory already exists, or the error of the level that failed. If the
+// parent exists, this function makes only one call to storage.
 StorageStatus MakeDirectories(Storage& storage, std::string_view path) noexcept;
 
 }  // namespace bn::core

@@ -15,7 +15,7 @@ namespace bn::core {
 namespace {
 
 constexpr std::int64_t kCommitTime = BN_COMMIT_TIME;
-// The start of 2000, in the same seconds.
+// The start of 2000, also in seconds since 1970.
 constexpr std::int64_t kStartOf2000 = 946684800;
 constexpr std::int64_t kFurthestBehindUtc = 43200;
 constexpr DateTime kWithoutCommit = {.year = 2026, .month = 1, .day = 1, .hour = 0, .minute = 0, .second = 0};

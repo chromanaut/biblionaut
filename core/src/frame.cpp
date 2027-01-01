@@ -37,7 +37,7 @@ void FrameWriter::EncodeByte(std::uint8_t byte) noexcept {
     ++code_;
   }
   if (byte == 0 || code_ == kFullBlock) {
-    // Close the block: its length byte holds the distance to the next zero.
+    // End the block. Its length byte holds the distance to the next zero.
     if (codeIndex_ < out_.size()) {
       out_[codeIndex_] = code_;
     }
@@ -92,8 +92,8 @@ std::optional<Frame> DecodeFrame(std::span<const std::uint8_t> encoded, std::spa
     return std::nullopt;
   }
 
-  // Undo COBS: each block starts with a length byte; a zero follows the block
-  // unless the block was full or it is the last one.
+  // Undo COBS. Each block starts with a length byte. A zero follows the block
+  // unless the block is full or is the last one.
   std::size_t decoded = 0;
   std::size_t position = 0;
   while (position < encoded.size()) {

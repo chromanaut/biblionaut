@@ -27,7 +27,7 @@ TEST(DateTime, AgreesWithTheStandardLibraryAboutEveryDayOfTheCentury) {
   std::uint32_t days = 0;
   for (sys_days day = first; day <= last; day += std::chrono::days{1}, ++days) {
     const std::chrono::year_month_day date = day;
-    // A different second of each day, the first and the last among them.
+    // Each day tests another second, including the first and the last of a day.
     const std::uint32_t inDay = days % 86400;
     const DateTime time = {.year = static_cast<std::uint16_t>(int{date.year()}),
                            .month = static_cast<std::uint8_t>(unsigned{date.month()}),

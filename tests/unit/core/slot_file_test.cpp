@@ -12,10 +12,9 @@
 #include "core/storage.h"
 #include "storage_fakes.h"
 
-// The slot file's mechanism, as every kind of record shares it. The place
-// file's tests (epub/place_file_test.cpp) also cover it through the place
-// file: each save, damaged slots, sequence numbers that wrap, a power loss at
-// every change.
+// The tests of the place file (epub/place_file_test.cpp) cover the rest of
+// SlotFile: damaged slots, sequence numbers that wrap around, and a power loss
+// at every change of the card.
 
 namespace {
 
@@ -37,8 +36,8 @@ std::uint32_t Crc(const Bytes& bytes, std::size_t from, std::size_t to) {
   return static_cast<std::uint32_t>(crc32(0, bytes.data() + from, static_cast<uInt>(to - from)));
 }
 
-// A record whose bytes are all `fill`, outside the parts the slot file fills
-// in.
+// Returns a record whose bytes are all `fill`. SlotFile overwrites some of them
+// with its own fields.
 SlotBytes Record(std::uint8_t fill) {
   SlotBytes slot{};
   slot.fill(fill);
@@ -61,13 +60,13 @@ TEST(SlotFile, SealsASlotWithItsKindVersionSequenceAndChecksumAroundTheRecord) {
   ASSERT_EQ(bytes.size(), 512U);
   EXPECT_EQ(std::string(bytes.begin(), bytes.begin() + 4), "TEST");
   EXPECT_EQ(U16(bytes, 4), 3U);
-  EXPECT_EQ(U16(bytes, 6), 0x5A5AU);  // The record's.
+  EXPECT_EQ(U16(bytes, 6), 0x5A5AU);  // Part of the record.
   EXPECT_EQ(U32(bytes, 8), 1U);
   for (std::size_t i = 12; i < 508; ++i) {
     ASSERT_EQ(bytes[i], 0x5A) << "byte " << i;
   }
   EXPECT_EQ(U32(bytes, 508), Crc(bytes, 0, 508));
-  // Write() sealed the caller's slot as it wrote it.
+  // Write() also seals the caller's slot.
   EXPECT_EQ(Bytes(record.begin(), record.end()), bytes);
 }
 
@@ -83,7 +82,7 @@ TEST(SlotFile, ReadsTheNewerSlotWhicheverItIsAndEachSlotOnce) {
   EXPECT_EQ(read, second);
   EXPECT_EQ(fixture.storage.reads.size(), 2U);
 
-  // The third goes over the first slot, which is then the newer.
+  // The third record overwrites the first slot, which is then the newer one.
   SlotBytes third = Record(3);
   ASSERT_EQ(fixture.file.Write(kPath, third), SlotStatus::kOk);
   fixture.storage.reads.clear();
@@ -103,8 +102,8 @@ TEST(SlotFile, ReadsNoSlotOfAnotherKindOrVersion) {
   SlotFile newer(fixture.storage, {.magic = kKind.magic, .version = 4});
   EXPECT_EQ(newer.Read(kPath, read), SlotStatus::kNone);
 
-  // A slot of another kind is no newer slot: the next save of this kind
-  // goes in the first slot, with the first sequence number.
+  // SlotFile ignores a slot of another kind. So it saves the record in the
+  // first slot, with the first sequence number.
   SlotBytes theirs = Record(8);
   ASSERT_EQ(other.Write(kPath, theirs), SlotStatus::kOk);
   std::uint32_t sequence = 0;

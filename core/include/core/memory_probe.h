@@ -7,25 +7,26 @@ namespace bn::core {
 
 // The state of a heap.
 struct HeapStats {
-  std::uint32_t freeBytes;         // Free right now, in total.
-  std::uint32_t largestFreeBlock;  // The biggest single allocation that would succeed right now.
-  std::uint32_t lowestFreeBytes;   // The least that has ever been free since boot.
+  std::uint32_t freeBytes;         // The free memory in total.
+  std::uint32_t largestFreeBlock;  // The largest allocation that would succeed now.
+  std::uint32_t lowestFreeBytes;   // The least free memory at any time since the start.
 };
 
-// How much memory the system has left. Each hardware port implements it. A
-// port that cannot measure a value (the desktop) returns std::nullopt.
+// Measures how much memory is left. Each hardware port implements it. A
+// function returns std::nullopt if the port cannot measure its value, as on the
+// desktop.
 class MemoryProbe {
  public:
-  // The heap in the chip's internal RAM. Stacks, buffers that a peripheral
-  // reads by DMA, and small allocations come from it.
+  // Returns the state of the heap in the chip's internal RAM, which holds the
+  // stacks, the buffers that a peripheral reads by DMA, and small allocations.
   virtual std::optional<HeapStats> Heap() noexcept = 0;
 
-  // The heap in RAM outside the chip (PSRAM), on a device that has it;
-  // std::nullopt on a device that does not.
+  // Returns the state of the heap in PSRAM, or std::nullopt on a device without
+  // PSRAM.
   virtual std::optional<HeapStats> Psram() noexcept = 0;
 
-  // Bytes of the calling task's stack that have never been used: how close
-  // the task has come to overflowing it.
+  // Returns the number of bytes of the calling task's stack that the task has
+  // never used.
   virtual std::optional<std::uint32_t> StackHeadroom() noexcept = 0;
 
  protected:

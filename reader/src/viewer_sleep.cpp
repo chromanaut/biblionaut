@@ -16,7 +16,8 @@ void ViewerSleep::Begin(SleepScreen screen, const SleepDrawer::Page& page, Page 
   switch (screen) {
     case SleepScreen::kBand:
       if (Redrawing()) {
-        // An unsuccessful search returned to idle without drawing a page.
+        // The viewer calls Begin() a second time if it could not draw the page
+        // again.
         Redrawn(page, false);
         return;
       }
@@ -25,8 +26,9 @@ void ViewerSleep::Begin(SleepScreen screen, const SleepDrawer::Page& page, Page 
             "book: asleep: no page of the book is shown to put the band over, so the screen shows a plain page");
         break;
       }
-      // Making room for the band's face can release faces the old list
-      // depends on. Draw the book page again first in that case.
+      // To make room for the band's typeface, the page finder may have to
+      // release typefaces that the glyphs in the list use. Draw the page again
+      // in that case.
       if (contents == Page::kCurrent && desk_.fonts.Held() <= PageFinder::kKeptFaces) {
         Band(page);
       } else {
@@ -34,8 +36,8 @@ void ViewerSleep::Begin(SleepScreen screen, const SleepDrawer::Page& page, Page 
       }
       return;
     case SleepScreen::kCover:
-      // The cover may have to be decoded from the EPUB and saved in the
-      // picture cache, which is no work to begin with the battery empty.
+      // The drawer may have to decode the cover from the EPUB and write it to
+      // the card. Do not begin that with an empty battery.
       if (page.batteryEmpty) {
         stream_.SendText("book: asleep: the battery is empty, so the screen shows a plain page in place of the cover");
         break;
@@ -94,7 +96,8 @@ ViewerSleep::Turn ViewerSleep::Step(const SleepDrawer::Page& page, std::uint64_t
       }
       break;
     case Stage::kShowing:
-      // Keep the grays. Nothing will replace this page until wake.
+      // Do not hurry the panel: it would skip the grays, and the screen stays
+      // on the panel until the device wakes.
       switch (desk_.panel.Tick(until, false)) {
         case ui::GlyphPanel::Turn::kShown:
           stage_ = Stage::kSleeping;

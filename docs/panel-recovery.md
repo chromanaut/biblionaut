@@ -1,28 +1,40 @@
 # Panel recovery in the book viewer
 
-When the panel fails, the [book viewer](book-viewer.md) applies pending menu choices and closes the menu.
-It drops queued input and discards work ahead that depended on the panel.
-An import already under way can continue.
+When the panel fails, the reader cannot see what a press does.
+So the [book viewer](book-viewer.md) waits for a press, restarts the panel, and then shows a page again.
+`reader::PanelRecovery` (`reader/panel_recovery.h`) remembers which page to show, and whether a press has requested the restart.
 
-## The next press
+The viewer restarts the panel only after a press, because each attempt can leave the panel's drive voltages on until the driver stops waiting for the controller.
 
-`reader::PanelRecovery` decides whether a press was waiting before the menu closed.
-A queued press or a reader's request waiting for the current page counts.
-A request from the tour does not.
-A waiting press asks for a restart without starting a new timing measurement.
-A fresh press supplies its own time.
+## When the panel fails
 
-Closing the menu can change the destination.
-Recovery keeps a book selection, a contents entry, or a request to lay out the page again.
-Otherwise it asks to return to the page.
-A second failure, such as a page failing after an import notice failed, keeps an earlier selection.
+`BookViewer::PanelFailed()` applies the choices that the reader has made in the menu, and closes the menu.
+It drops the queued input, and discards the page that the viewer has drawn ahead.
+An import of a chapter continues.
 
-## Trying again
+If the reader pressed a button before the failure and the viewer has not handled the press, that press also requests the restart.
+`PressWaiting()` checks for such a press before the menu closes, because closing the menu can also set a request.
+A request from the [tour](book-tour.md) does not count as a press.
 
-Each attempt uses up one press.
-If the controller fails to start, the viewer waits for another press.
-A successful restart returns the destination and the press to the viewer and clears the recovery state.
-Sleep takes precedence over restarting the failed panel.
+After the restart, the viewer shows the page that the panel failed to show, or the page that the menu covered.
+If the reader has just chosen a book or an entry of the table of contents, or has changed the layout, the viewer shows the result of that choice instead.
+The panel can fail twice before a restart: while it shows the note about an import, and again when the viewer shows the page after the import.
+`PanelRecovery` then keeps the choice from the first failure, unless the reader has made a new one.
 
-The `PanelRecovery` tests check overlapping failures and the effect of a queued press.
-The `BookViewer` tests exercise the controller, a refresh that never begins, one that never ends, imports, the menu, and sleep.
+## Restarting
+
+The next press of any button, or the next touch, calls `Request()`, and the viewer tries to restart the panel once.
+If the attempt fails, the viewer waits for another press.
+If the attempt succeeds, `Tried()` returns the page to show and the press.
+The viewer measures the time from the press until the panel shows the page, but not for a press that came before the failure.
+
+If the device goes to sleep while the panel is down, the viewer saves the reading position and does not restart the panel.
+
+## Tests
+
+```
+./build/host/tests/reader_tests --gtest_filter='PanelRecovery.*:BookViewer.*Panel*'
+```
+
+The tests of the book viewer simulate a controller that does not start, and a refresh that does not begin or does not end.
+Some of them do so during an import, in the menu, or before sleep.

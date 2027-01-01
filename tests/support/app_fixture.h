@@ -31,17 +31,18 @@
 
 namespace bn::test {
 
-// The application over fakes of everything it needs from a device, with
-// what a test reads of the stream it sends. The panel is the hardware
-// layer's panel of two planes over a fake controller, so a test that
-// includes this header links the hardware layer.
+// The application, over a fake of everything that it needs from a device. Also
+// reads the stream that the application sends. `panel` is hw::PlanePanel over a
+// fake controller, so a test that includes this header must link the hardware
+// layer.
 struct AppFixture {
   AppFixture() = default;
   explicit AppFixture(core::JobExecutor& executor) : jobs(&executor) {}
   explicit AppFixture(core::Light& lamp) : light(&lamp) {}
   explicit AppFixture(core::Haptics& motor) : haptics(&motor) {}
-  // A device whose heap allocates that much PSRAM for an ordinary request, and
-  // which has a row of buttons below the page, or not.
+  // Simulates a device whose heap allocates `psram` bytes of PSRAM for an
+  // ordinary request. `buttons` is whether it has a row of buttons below the
+  // page.
   explicit AppFixture(std::size_t psram, bool buttons = false) : heapPsramBytes(psram), buttonRow(buttons) {}
 
   static constexpr const char* kDeviceName = "Test device";
@@ -56,12 +57,12 @@ struct AppFixture {
   test::FakeSink sink;
   test::FakeMemoryProbe memory;
   test::FakeCrashStore crash;
-  test::FakeDisplay display;  // Absent unless a test says otherwise.
+  test::FakeDisplay display;  // Absent unless a test sets `present`.
   hw::PlanePanel panel{display, clock};
   test::FakeInput input;
   test::FakeStorage storage;  // A card with nothing on it.
   core::MemoryByteMap fonts;  // No fonts image unless a test provides one.
-  test::FakePower power;      // Cannot sleep unless a test says otherwise.
+  test::FakePower power;      // Cannot sleep unless a test sets `canSleep`.
   reader::App app{reader::Services{.clock = clock,
                                    .traceSync = sync,
                                    .serial = sink,
@@ -81,8 +82,8 @@ struct AppFixture {
                                    .startCause = core::StartCause::kWatchdog,
                                    .heapPsramBytes = heapPsramBytes}};
 
-  // The bytes of every crash frame sent so far, joined, after checking that
-  // each piece continues the one before.
+  // Returns the bytes of every crash frame sent so far, joined. Checks that
+  // each piece begins where the previous piece ends.
   std::vector<std::uint8_t> CrashBytes() const {
     std::vector<std::uint8_t> joined;
     for (const StreamItem& item : ItemsOfType(core::FrameType::kCrash)) {
@@ -97,7 +98,7 @@ struct AppFixture {
     return joined;
   }
 
-  // Everything sent in metrics frames so far, joined into one line.
+  // Returns the text of every metrics frame sent so far, joined with spaces.
   std::string Metrics() const {
     std::string all;
     for (const StreamItem& item : ItemsOfType(core::FrameType::kMetrics)) {
@@ -108,7 +109,7 @@ struct AppFixture {
 
   std::vector<StreamItem> Items() const { return test::ParseStream(sink.received); }
 
-  // Every line of text sent so far that begins with `prefix`.
+  // Returns every line of text sent so far that begins with `prefix`.
   std::vector<std::string> Texts(std::string_view prefix) const {
     std::vector<std::string> found;
     for (const StreamItem& item : ItemsOfType(core::FrameType::kText)) {
@@ -129,7 +130,7 @@ struct AppFixture {
     return matching;
   }
 
-  // The (id, arg) of every trace record sent so far.
+  // Returns the ID and the argument of every trace record sent so far.
   std::vector<std::pair<std::uint16_t, std::uint32_t>> TraceRecords() const {
     std::vector<std::pair<std::uint16_t, std::uint32_t>> records;
     for (const StreamItem& item : ItemsOfType(core::FrameType::kTrace)) {
@@ -142,7 +143,7 @@ struct AppFixture {
     return records;
   }
 
-  // Advances the clock in small steps, ticking each time, like a main loop.
+  // Advances the clock in steps of `step`, and calls Tick() after each step.
   void RunFor(std::uint64_t microseconds, std::uint64_t step = 50'000) {
     for (std::uint64_t elapsed = 0; elapsed < microseconds; elapsed += step) {
       clock.now += step;

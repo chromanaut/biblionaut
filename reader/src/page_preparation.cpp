@@ -34,7 +34,7 @@ bool PagePreparation::DrawReady(const ui::GlyphPanel& panel, const core::Display
     case DrawnAhead::kDrawn:
       return !display.Busy();
     case DrawnAhead::kWriting:
-      // Its last turn, once the panel has finished, marks it done.
+      // Once the panel has finished, one more step sets kDone.
       return panel.WorkWaiting() || !display.Busy();
     case DrawnAhead::kNone:
     case DrawnAhead::kDrawing:
@@ -52,8 +52,8 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
       const bool more = pictures.MakeUntil(until);
       ahead_.madeUs += clock_.NowUs() - began;
       if (!more) {
-        // The viewer logs the pictures once it uses the page: until then, it
-        // may discard the page.
+        // The viewer logs the pictures when it shows the page, because it may
+        // still discard the page.
         drawnAhead_ = DrawnAhead::kDrawn;
       }
       return true;
@@ -62,8 +62,8 @@ bool PagePreparation::FinishDrawing(std::uint64_t began, std::uint64_t until, Pa
       if (display.Busy()) {
         return true;
       }
-      // The panel declines the page where it could not show it correctly by a
-      // fast refresh (core::Display::Prepare()).
+      // The panel declines the page if a fast refresh could not show it
+      // correctly (core::Display::Prepare()).
       ahead_.written = panel.Prepare();
       drawnAhead_ = ahead_.written ? DrawnAhead::kWriting : DrawnAhead::kDone;
       return true;
@@ -120,7 +120,8 @@ void PagePreparation::CancelLoad(bool turning) noexcept {
   } else {
     section_.Interrupt();
   }
-  // The layout is the same, so the section keeps what it knows of its documents.
+  // Do not call section_.Forget(). The layout is the same, so the counts that
+  // it has for the documents stay valid.
   if (indexState_ == IndexState::kLoading) {
     ClearDocument();
   }
@@ -166,8 +167,8 @@ void PagePreparation::LoadStep(const BookShelf& shelf, std::size_t chapter, cons
   trySection_ = true;
   restoreUntil_ = 0;
   Remember(chapter, page);
-  // A lookup deferred behind the previous chapter's save may finish
-  // after we already drew the next page without its number.
+  // The load may have waited for a save, and the viewer may have drawn the next
+  // page without its number in the meantime.
   if (AheadHasNumber(chapter, page.next)) {
     Discard();
   }
@@ -181,8 +182,8 @@ bool PagePreparation::RestoreSectionStep(BookShelf& shelf, std::size_t chapter, 
   if (!trySection_ || !count_.Done() || count_.Chapter() != chapter) {
     return false;
   }
-  // All remaining files share one deadline, even across viewer turns.
-  // A miss or a gap in a sparse count always waits for idle time.
+  // One deadline applies to all the documents. SectionPages counts a document
+  // without a saved count only in CountStep().
   if (restoreUntil_ == 0) {
     restoreUntil_ = clock_.NowUs() + budget;
     static_cast<void>(SectionNumber(shelf, chapter, titles, page));
@@ -219,8 +220,9 @@ void PagePreparation::SaveStep() noexcept {
 
 void PagePreparation::Recount(std::size_t chapter) noexcept {
   section_.Forget();
-  // Keep the key for the replacement. Never reload the same bad record
-  // while working on this chapter.
+  // location_ keeps the key, so that the new count replaces the wrong one on
+  // the card. Begin() sets the chapter, so NeedsLoad() stays false and the
+  // viewer does not load the wrong count again.
   indexState_ = IndexState::kNone;
   count_.Begin(chapter);
   countUs_ = 0;
@@ -259,7 +261,8 @@ std::optional<PageFinder::Goal> PagePreparation::CountedGoal(const PageFinder::G
       first = count_.StartBefore(goal.place);
       break;
     case Entry::kAbout:
-      // An entry of the contents has a direction. Its page begins with its heading.
+      // Only an entry of the table of contents has a direction, and its page
+      // begins with its heading.
       if (goal.direction == 0) {
         first = count_.StartAt(goal.place);
       }
@@ -291,8 +294,7 @@ PagePreparation::Aligning PagePreparation::AlignStep(const BookShelf& shelf, con
   }
   const bool waits = again && clock_.NowUs() < alignBy_;
   if (retired_ || count_.Chapter() != goal.chapter) {
-    // The count of another chapter or layout may still be on its way to the
-    // card, from the memory that this chapter's needs.
+    // A save of another count uses the array that this chapter's count needs.
     if (Saving()) {
       if (!waits) {
         return Aligning::kDone;
@@ -305,8 +307,8 @@ PagePreparation::Aligning PagePreparation::AlignStep(const BookShelf& shelf, con
     }
     return Aligning::kMore;
   }
-  // Once the count knows the page, it goes on for the total, so that the page
-  // can show its number.
+  // After the count has found the page, it continues to the end of the chapter,
+  // because the page can show its number only with the total.
   const bool found = count_.StartAt(goal.place).has_value();
   const auto next = waits && !(found && count_.Done()) ? count_.Next(goal.place) : std::nullopt;
   if (next && WorthWaiting(next->first, found ? finder_.End() : goal.place)) {
@@ -326,7 +328,8 @@ PagePreparation::Aligning PagePreparation::AlignStep(const BookShelf& shelf, con
   }
   aligned_ = true;
   if (countedFirst_) {
-    // The first footer can have its number, as after a load.
+    // As after LoadStep(), the section's other counts can give the page its
+    // number.
     trySection_ = count_.Done();
     restoreUntil_ = 0;
   }
@@ -380,11 +383,10 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
   }
   const bool counting = !count_.Done();
   const bool afterHadNumber = AheadHasNumber(chapter, page.next);
-  // The count releases no face, so it holds every face that the chapter uses,
-  // where a page that Down shows begins with at most kKeptFaces held. Where the
-  // image cannot hold one more, the setting lays a run out in another face, and
-  // the lines may break where they do not on the page shown. The viewer
-  // cannot use that layout to count or to fill a gap.
+  // A count releases no faces, so it holds every face that the chapter uses. If
+  // the fonts image cannot hold another face, the setting lays out the text in
+  // a different face. The lines may then break at other places than on a page
+  // that the viewer shows, so the count cannot use this layout.
   const std::uint32_t notHeld = setting_.RunsNotHeld();
   const PageFinder::Counted counted = finder_.CountStep(next->first, until);
   const std::uint64_t elapsed = clock_.NowUs() - began;
@@ -417,7 +419,8 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
       return;
     }
     if (afterHadNumber) {
-      // The replay contradicted the count. Drop the drawing with its old number.
+      // The new layout contradicts the count, and the drawing shows a number
+      // from it.
       Discard();
     }
     if (!count_.Next(target)) {
@@ -447,8 +450,7 @@ void PagePreparation::CountStep(std::size_t chapter, const layout::ChapterPage& 
     stream_.SendText(line.View());
     countUs_ = 0;
   }
-  // The current page stays on the panel. Only the drawing prepared for
-  // the next press needs replacing when its number becomes available.
+  // Draw the next page again with its number. Do not change the page shown.
   if (!afterHadNumber && AheadHasNumber(chapter, page.next)) {
     Discard();
   }

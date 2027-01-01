@@ -10,14 +10,12 @@
 #include "ui/menu_drawer.h"
 #include "ui/screen_input.h"
 
-// The page at the end of a book: a list of the menu that the book viewer opens
-// where a press forward finds nothing after the page shown.
+// The list at the end of a book (docs/book-menu.md, The end of a book).
 
 namespace bn::reader {
 
 namespace {
 
-// Its rows.
 enum EndRow : std::uint8_t { kBooksRow, kReturnRow };
 
 }  // namespace
@@ -37,7 +35,9 @@ std::string BookMenu::EndTitle() const {
   if (endBook_.empty()) {
     return "End of the book";
   }
-  // As many bytes of the book's title as the line above a page shows at most.
+  // The viewer keeps at most kMostLineBytes + 1 bytes of the title. The extra
+  // byte shows that the title is too long, and may not be the title's last
+  // byte.
   std::string title("End of ");
   title.append(endBook_, 0, core::WholeCharacterBytes(endBook_, ui::MenuDrawer::kMostLineBytes));
   if (endBook_.size() > ui::MenuDrawer::kMostLineBytes) {
@@ -65,8 +65,8 @@ BookMenu::Took BookMenu::TakeAtEnd(const ui::ScreenPress& press) noexcept {
   ui::ScreenPress taken = press;
   if (press.touch) {
     const ui::MenuTap tap = menu_.Lists().TapOf(press);
-    // Off the rows, a tap where a page of the book turns back returns to the page
-    // shown before, as a swipe back does anywhere.
+    // A swipe back returns to the page shown before. So does a tap beside the
+    // rows, if the same tap on a page of the book would turn back.
     const bool back = press.swipe == ui::Swipe::kRight ||
                       (press.swipe == ui::Swipe::kNone && tap.kind == ui::MenuTap::Kind::kNothing &&
                        ui::PageTouchAction(press.across) == ui::Action::kPrevious);

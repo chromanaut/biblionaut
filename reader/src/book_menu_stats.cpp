@@ -36,7 +36,8 @@ std::string TimeLeft(std::uint64_t characters, std::uint64_t usPerCharacter) {
   if (usPerCharacter == 0) {
     return "Learning";
   }
-  // Round an estimate to the nearest minute, keeping short passages distinct.
+  // DurationText() rounds down, so add half a minute to round to the nearest
+  // minute.
   if (characters > (UINT64_MAX - kMinuteUs / 2) / usPerCharacter) {
     return "Unavailable";
   }

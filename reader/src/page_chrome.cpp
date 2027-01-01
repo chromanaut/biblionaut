@@ -20,11 +20,12 @@ namespace bn::reader {
 
 namespace {
 
-// The drawer ends a title that the room cut short with an ellipsis.
+// If ChapterTitles read less of a title, the drawer could not recognize a title
+// that ChapterTitles has cut, and would not end it with an ellipsis.
 static_assert(ChapterTitles::kMostTitleBytes == ui::MenuDrawer::kLinePartRoom,
               "ChapterTitles must read as much of a title as the drawer of the line below the page asks for");
 
-// A tilde, up to three digits, a percent sign and the terminator.
+// A tilde, up to three digits, a percent sign, and the terminator.
 using PercentText = std::array<char, 6>;
 
 std::string_view FormatPercent(PercentText& text, std::uint8_t value, bool exact) noexcept {
@@ -44,7 +45,6 @@ std::uint16_t PageChrome::TakeRoom(std::int32_t height, std::int32_t panelHeight
 void PageChrome::BookOpened() noexcept {
   titles_.Forget();
   progress_.Forget();
-  // A title that cannot be read is shown as no title.
   title_ = shelf_.Bundle().ReadString(epub::BundleString::kTitle, titleRoom_).value_or(std::string_view{});
 }
 

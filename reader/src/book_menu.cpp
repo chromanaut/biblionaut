@@ -32,17 +32,13 @@ namespace bn::reader {
 
 namespace {
 
-// The ways to justify lines, in the order that the Text page's Alignment goes
-// through them, and the name of each.
+// The values of the Text page's Alignment, in order, and their names.
 constexpr std::array<layout::Justification, 3> kJustifications = {
     layout::Justification::kRagged, layout::Justification::kAsTheBook, layout::Justification::kJustified};
 constexpr std::array<const char*, 3> kJustificationLabels = {"Left", "As in the book", "Justified"};
 
-// The names of the sizes of a fonts image, smallest first: the first row
-// for an image with one size, the second for one with two, and so on. The
-// menu numbers the sizes of an image with more sizes than the last row.
-// The names say how a size compares with the others, which a size in pixels
-// does not: the same number of pixels is smaller on a denser panel.
+// The names of the sizes of a raster fonts image, smallest first. Row N - 1 is
+// for an image with N sizes. If an image has more sizes, the menu numbers them.
 constexpr std::array<std::array<const char*, 7>, 7> kSizeNames = {{
     {"Medium"},
     {"Small", "Large"},
@@ -58,7 +54,7 @@ std::size_t SizeCount(const BookMenu::Chosen& chosen) noexcept {
   return range.Valid() ? std::size_t{range.last} - range.first + 1 : chosen.sizes.size();
 }
 
-// The caller checks the index against SizeCount first.
+// `index` must be less than SizeCount().
 std::uint16_t SizeAt(const BookMenu::Chosen& chosen, std::size_t index) noexcept {
   return chosen.bodySizes.Valid() ? static_cast<std::uint16_t>(chosen.bodySizes.first + index) : chosen.sizes[index];
 }
@@ -75,7 +71,7 @@ std::string SizeLabel(const BookMenu::Chosen& chosen, std::size_t index) {
                                     : std::to_string(index + 1) + " of " + std::to_string(count);
 }
 
-// The position of `justification` among kJustifications.
+// Returns the index of `justification` in kJustifications.
 std::size_t JustificationIndex(layout::Justification justification) noexcept {
   const auto at = static_cast<std::size_t>(std::ranges::find(kJustifications, justification) - kJustifications.begin());
   return at < kJustifications.size() ? at : 0;
@@ -88,7 +84,8 @@ std::string Lower(std::string text) {
   return text;
 }
 
-// Position of the effective body size in the slider.
+// Returns the slider's position for the current size, or for the nearest size
+// if the family does not have the current size.
 std::size_t SizeIndex(const BookMenu::Chosen& chosen) noexcept {
   const auto range = chosen.bodySizes;
   if (range.Valid()) {
@@ -105,13 +102,13 @@ std::size_t SizeIndex(const BookMenu::Chosen& chosen) noexcept {
   return nearest;
 }
 
-// A paragraph covered by the runtime trial's small character set.
+// The sample for a family that comes in a range of sizes. It uses only
+// characters in the small character set of the glyph trial.
 constexpr std::string_view kRuntimeSample =
     "The office was still dark when the first flight came in. A soft wind ruffled the flags on the roof.";
 
-// The sample that the Text page shows below its controls, in what they choose:
-// the start of Herman Melville's Moby-Dick (1851), which is in the public
-// domain. Its dashes are em dashes, U+2014.
+// The sample for the other families: the start of Herman Melville's Moby-Dick
+// (1851), which is in the public domain. Its dashes are em dashes, U+2014.
 constexpr std::string_view kTextSample =
     "Call me Ishmael. Some years ago\xE2\x80\x94"
     "never mind how long precisely\xE2\x80\x94"
@@ -136,11 +133,10 @@ void BookMenu::Open(std::span<const Footnote> footnotes, bool notesOnly) noexcep
 }
 
 BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
-  // What the reader chose before this press, with an event that came while the
-  // panel refreshed.
+  // TakeEvent() may have changed a control while the panel refreshed.
   Apply();
   if (press.bezelTap) {
-    return Took::kNothing;  // A queued bezel tap has already reached the menu.
+    return Took::kNothing;  // The menu is already open.
   }
   if (AtEnd()) {
     return TakeAtEnd(press);
@@ -157,7 +153,8 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
     return TookOf(result);
   }
   if (swiped && press.action == ui::Action::kMenu) {
-    // A swipe that opened the menu cannot also turn it.
+    // The reader swiped down on the book's page after another press had opened
+    // the menu. The swipe must not turn a page of a list.
     ui::LogTouch(stream_, "book", press, "in the menu", TapName(ui::MenuTap::Kind::kNothing));
     return Took::kNothing;
   }
@@ -169,8 +166,8 @@ BookMenu::Took BookMenu::Take(const ui::ScreenPress& press) noexcept {
   const bool hadDaily = hasDaily_;
   const auto result = menu_.Take(press);
   if (hasDaily_ && !hadDaily) {
-    // Setting the clock added Daily reading above Date and time, the last row,
-    // which keeps the mark.
+    // Setting the clock added Daily reading above Date and time, the last row.
+    // Keep the mark on Date and time.
     menu_.Lists().TheMenu().MarkAt(MenuCount(kTop) - 1);
   }
   if (result == ui::Menu::Result::kEntered) {
@@ -269,7 +266,7 @@ const char* BookMenu::TapName(ui::MenuTap::Kind kind) noexcept {
   return "?";
 }
 
-// ---- What the lists hold ----
+// ---- The lists (MenuSource) ----
 
 std::string BookMenu::MenuTitle(std::uint16_t list) const {
   if (DeviceMenu::Has(list)) {
@@ -310,7 +307,7 @@ std::size_t BookMenu::MenuCount(std::uint16_t list) const {
   }
   switch (list) {
     case kTop:
-      // Text, Reading statistics, About and Books, plus the optional items.
+      // Text, Reading statistics, About, and Books, plus the optional items.
       return std::size_t{4} + (footnotes_.empty() ? 0 : 1) + (hasContents_ ? 1 : 0) + (hasDaily_ ? 1 : 0) +
              deviceMenu_.Count(DeviceMenu::kSettings) + (offerSleep_ ? 1 : 0);
     case kFootnotes:
@@ -340,7 +337,6 @@ ui::MenuText BookMenu::MenuTextAt(std::uint16_t list, std::size_t index) const {
       switch (row.item) {
         case TopItem::kText: {
           const Chosen chosen = owner_.MenuChosen();
-          // The typeface, the size and the alignment in force.
           const bool numbered = !chosen.bodySizes.Valid() && chosen.sizes.size() > kSizeNames.size();
           const std::string size = Lower(SizeLabel(chosen, SizeIndex(chosen)));
           const std::string kind = FamilyLabel(chosen.family);
@@ -401,7 +397,7 @@ std::string_view BookMenu::MenuVerb(std::uint16_t list) const {
     case kAbout:
       return LicensePage::AboutVerb(aboutDevice_, TheMenu().Mark());
     default:
-      // Nothing in a license text is chosen.
+      // Select does nothing in a license text.
       return license_.Has(list) ? std::string_view{} : "Choose";
   }
 }
@@ -456,7 +452,7 @@ ui::MenuItem BookMenu::MenuItemAt(std::uint16_t list, std::size_t index) const {
     default:
       break;
   }
-  // A line of a license text, or nothing.
+  // A line of a license text, or an unknown list.
   return {.kind = ui::MenuItem::Kind::kText};
 }
 
@@ -527,7 +523,8 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
     return {.item = TopItem::kText};
   }
   --index;
-  // Date and time, the last of the settings, is the last row of all.
+  // Date and time is the last of the settings (DeviceMenu::HasClock()), and the
+  // top list moves it to the end.
   const bool hasClock = deviceMenu_.HasClock();
   const std::size_t settings = deviceMenu_.Count(DeviceMenu::kSettings) - (hasClock ? 1 : 0);
   if (index < settings) {
@@ -555,7 +552,7 @@ BookMenu::TopRow BookMenu::TopRowAt(std::size_t index) const noexcept {
   return {.item = TopItem::kBooks};
 }
 
-// ---- The pages of controls ----
+// ---- The pages of controls (ControlMenuSource) ----
 
 std::string BookMenu::PageTitle(std::uint16_t page) const {
   return page == kTextPage ? "Text" : std::string(DeviceMenu::kLightTitle);
@@ -614,7 +611,7 @@ std::array<ui::Control, BookMenu::kTextRows> BookMenu::TextControls() const noex
 }
 
 void BookMenu::SyncLight() noexcept {
-  // Only the top list and the light's page say where the light is.
+  // Only the top list and the light's page show the light's level.
   const bool says = menu_.PageOpen() ? LightOpen() : IsOpen() && TheMenu().List() == kTop;
   if (says && deviceMenu_.SyncLight()) {
     menu_.NoteChange();
@@ -649,7 +646,8 @@ void BookMenu::Apply() noexcept {
   }
   const std::array<bool, kTextRows> changed = textChosen_;
   textChosen_ = {};
-  // The size before the typeface, which may come in other sizes.
+  // Apply the size first. The slider's position refers to the sizes of the
+  // previous family, and the new family may have others.
   const auto chosen = owner_.MenuChosen();
   const std::size_t size = menu_.Page().ValueAt(kSizeRow);
   if (changed[kSizeRow] && size < SizeCount(chosen)) {
@@ -665,7 +663,7 @@ void BookMenu::Apply() noexcept {
     owner_.MenuChooseMargin(menu_.Page().ValueAt(kMarginRow));
   }
   if (TextOpen() && !menu_.Page().Held()) {
-    // What the owner made of it.
+    // Show what the owner applied, which may differ from the reader's choice.
     std::ranges::copy(TextControls(), menu_.Page().Controls().begin());
   }
 }

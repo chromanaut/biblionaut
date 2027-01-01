@@ -42,8 +42,7 @@ SleepDrawer::Drawn SleepDrawer::Step(const Page& page, std::uint64_t until) noex
 
 bool SleepDrawer::BeginMaking(const Page& page, std::uint16_t number) noexcept {
   bottom_ = drawer_.DrawCaption(AsleepLine(page.wake, page.batteryEmpty), panel_, page.margin);
-  // A gap of a thirty-second of the room above the line keeps the cover off
-  // the line under it.
+  // Leave a small gap between the cover and the line.
   bottom_ -= std::max<std::int32_t>(bottom_ / 32, 1);
   page.pictures.Clear();
   const std::int32_t width = panel_.PageWidth() - (2 * page.margin);
@@ -66,7 +65,7 @@ bool SleepDrawer::PlaceCover(const Page& page) noexcept {
     DrawPlain(page);
     return false;
   }
-  // Centered in the room above the line.
+  // Center the cover in the room above the line.
   const std::int32_t width = page.pictures.Width(index_);
   const std::int32_t height = page.pictures.Height(index_);
   const std::int32_t room = bottom_ - page.margin;

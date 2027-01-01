@@ -46,7 +46,8 @@ bool TextChoices::Apply() noexcept {
   if (!desk_.setting.Choose(choices_)) {
     return false;
   }
-  // The lines above and below the text are in the faces just chosen.
+  // The lines above and below the text can use the typefaces that Choose()
+  // sets, so call TakeRoom() after it.
   const std::int32_t room = chrome_.TakeRoom(height, panelHeight);
   choices_.pageHeight = static_cast<std::uint16_t>(std::max<std::int32_t>(height - (2 * room), 1));
   return desk_.setting.Choose(choices_);
@@ -89,7 +90,7 @@ TextChoices::Change TextChoices::ChooseJustification(layout::Justification justi
   if (justification == choices_.justification) {
     return Change::kNone;
   }
-  // The faces stay the same, so the image keeps those it holds.
+  // The typefaces stay the same, so do not release them.
   choices_.justification = justification;
   static_cast<void>(Apply());
   core::LogLine line;
@@ -99,9 +100,9 @@ TextChoices::Change TextChoices::ChooseJustification(layout::Justification justi
 }
 
 TextChoices::Change TextChoices::ChooseFaces() noexcept {
-  // Every face held is of the previous size or typeface. A page set in a
-  // runtime face can still have glyph handles into the previous size's tables,
-  // so the panel drops its list before the source reuses their slots.
+  // If the typefaces come from font files, the panel's list can have glyphs
+  // that refer to the tables of the previous size. Clear the list before the
+  // font source reuses these tables.
   if (desk_.setting.BodySizes().Valid()) {
     desk_.panel.Clear();
   }
@@ -126,8 +127,8 @@ void TextChoices::OpenBook(layout::BodyClass body) noexcept {
 }
 
 void TextChoices::TryBody(layout::BodyClass body) noexcept {
-  // Only the typeface of each run changes. The size, the margins, and the room
-  // for the lines above and below the text stay the same.
+  // Do not call Apply(). The body class changes only the typeface of each run,
+  // not the width or height of the page's text.
   layout::ReadingChoices trial = choices_;
   trial.body = body;
   static_cast<void>(desk_.setting.Choose(trial));

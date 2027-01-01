@@ -14,88 +14,69 @@
 
 namespace bn::reader {
 
-// Draws each of the screens that the device may show while it sleeps
-// (reader::SleepScreen, settings/reader_settings.h) into the book viewer's panel
-// list (ui/glyph_panel.h). Each screen says how to wake the device, or, before
-// an empty battery switches it off, that the battery is empty and what to do.
-// The screens are:
+// Draws the screen that the device shows while it sleeps. It draws into the
+// glyph panel's list. docs/sleep-drawer.md describes the screens.
 //
-//   - the book's cover, as large as fits above a line at the page's foot, with
-//     its own proportions, centered across the page and in the height above
-//     the line. It takes many turns: BeginCover(), then Step() until it
-//     returns something other than kWorking, and once that is kMade,
-//     PlaceCover();
-//   - a band across the foot of the page that the list holds (DrawBand());
-//   - the plain page: the book's title, and which chapter is open
-//     (DrawPlain()).
+// DrawPlain() and DrawBand() finish in one call. The cover needs many turns:
+// call BeginCover(), then Step() until it returns something other than
+// kWorking, and then, after kMade, PlaceCover().
 //
-// For a book with no cover, or a cover that it cannot show, it draws the plain
-// page instead, and logs why.
-//
-// The book viewer (reader/book_viewer.h) decides which screen to show, has the
-// panel show what is drawn, and puts the panel to sleep. It is used by one
-// task at a time.
+// The caller shows the list on the panel (reader/viewer_sleep.h). Used by one
+// task.
 class SleepDrawer final {
  public:
-  // How many of the bundle's picture records a step reads as it looks for the
+  // The number of picture records that a step reads while it looks for the
   // cover.
   static constexpr std::size_t kCoverRecordsPerStep = CoverSearch::kRecordsPerStep;
 
-  // What it draws from and with, all of which the caller keeps: the book's
-  // bundle, open or not; the chapter that is open, if one is; the page's
-  // pictures, which know the book (PagePictures::Book()); the page's margin;
-  // and what to tell the reader (settings/asleep_line.h).
+  // The book, and the choices for the screen.
   struct Page {
-    epub::Bundle& bundle;
+    epub::Bundle& bundle;  // Open, or closed if no book is open.
     std::optional<std::size_t> chapter;
-    PagePictures& pictures;
+    PagePictures& pictures;  // Set to the same book (PagePictures::Book()).
     std::uint16_t margin = 0;
+    // These select the message (settings/asleep_line.h).
     core::WakeGesture wake = core::WakeGesture::kHold;
     bool batteryEmpty = false;
   };
 
-  // What a step came to.
   enum class Drawn : std::uint8_t {
-    kWorking,  // There is more to do.
-    kMade,     // The cover is made, or cannot be: PlaceCover() places it.
-    kPlain,    // It drew the plain page instead.
+    kWorking,
+    kMade,   // The work on the cover has ended. Call PlaceCover(), which checks the result.
+    kPlain,  // The drawer has drawn the plain page instead.
   };
 
-  // All three must outlast it.
+  // The arguments must outlast the drawer.
   SleepDrawer(core::TraceStream& stream, ui::MenuDrawer& drawer, ui::GlyphPanel& panel) noexcept
       : stream_(stream), drawer_(drawer), panel_(panel) {}
 
-  // Begins looking for the cover. False, with the reason logged and nothing
-  // drawn, where no book with pictures is open.
+  // Begins to look for the cover. If no book with pictures is open, logs this,
+  // draws nothing, and returns false.
   [[nodiscard]] bool BeginCover(const epub::Bundle& bundle) noexcept;
-  // Reads the records of at most kCoverRecordsPerStep pictures, or makes the
-  // cover until `until`, and for at least one step of the pictures.
+  // Reads at most kCoverRecordsPerStep records, or makes the cover until the
+  // clock reads `until`. It does at least one step of making the cover.
   Drawn Step(const Page& page, std::uint64_t until) noexcept;
-  // Places the cover above the line, once Step() returned kMade. False where
-  // the cover cannot be shown: it then drew the plain page.
+  // Places the cover above the line. If PagePictures could not make the cover,
+  // draws the plain page instead, and returns false.
   [[nodiscard]] bool PlaceCover(const Page& page) noexcept;
 
-  // Draws the plain page.
   void DrawPlain(const Page& page) noexcept;
-  // Draws the band over the page that the list holds.
+  // Adds the band to the page that is in the glyph panel's list.
   void DrawBand(const Page& page) noexcept;
 
  private:
-  // Draws the line, and begins making the cover, picture `number` of the
-  // book, at the size that fits above it. False where the page has no room
-  // for it.
+  // Draws the line, and begins to make the book's picture `number` in the size
+  // that fits above the line. Returns false if the page has no room for it.
   bool BeginMaking(const Page& page, std::uint16_t number) noexcept;
 
   core::TraceStream& stream_;
   ui::MenuDrawer& drawer_;
   ui::GlyphPanel& panel_;
 
-  // Whether the cover is being made; before that, the search for it.
-  bool making_ = false;
+  bool making_ = false;  // The search is complete, and PagePictures makes the cover.
   CoverSearch search_;
-  // The cover among the page's pictures, and where the room for it ends.
-  std::uint32_t index_ = PagePictures::kNone;
-  std::int32_t bottom_ = 0;
+  std::uint32_t index_ = PagePictures::kNone;  // The cover's index in PagePictures.
+  std::int32_t bottom_ = 0;                    // The bottom of the room for the cover.
 };
 
 }  // namespace bn::reader

@@ -15,8 +15,8 @@
 #include "ui/desk.h"
 #include "viewer_fixture.h"
 
-// The choices without the viewer: what each one changes, and what it reports.
-// The BookViewer tests in book_viewer_settings_test.cpp and
+// TextChoices without the viewer: what each choice changes, and what it
+// reports. The BookViewer tests in book_viewer_settings_test.cpp and
 // book_viewer_body_class_test.cpp check which pages the viewer then discards.
 
 namespace {
@@ -108,7 +108,8 @@ TEST(TextChoices, KeepsTheTypefaceWhereTheImageLacksTheOneChosen) {
 TEST(TextChoices, ReleasesTheFacesInUseWhereTheSizeTheTypefaceOrTheBookChanges) {
   Fixture fixture;
   bn::draw::FontImage& fonts = fixture.desk.fonts;
-  // No text on the page is in the monospace face, so no choice holds it again.
+  // No choice holds the monospace face again, because no text on the page uses
+  // it.
   const auto mono = [&fonts] { return fonts.Find(FaceRole::kMono, 0, 30); };
   const auto hold = [&fonts, &mono] {
     bn::draw::Face face = mono();
@@ -123,13 +124,13 @@ TEST(TextChoices, ReleasesTheFacesInUseWhereTheSizeTheTypefaceOrTheBookChanges) 
   ASSERT_TRUE(hold());
   fixture.text.OpenBook(BodyClass::kUndetermined);
   EXPECT_FALSE(mono().Held());
-  // The alignment moves lines, and keeps their faces.
+  // A change of alignment moves lines but keeps their faces.
   ASSERT_TRUE(hold());
   ASSERT_EQ(fixture.text.ChooseJustification(Justification::kJustified), Change::kLayout);
   EXPECT_TRUE(mono().Held());
 }
 
-// A runtime face for every size from 20 to 30, which draws no paragraph.
+// A runtime face with every size from 20 to 30. It provides no glyphs.
 struct RuntimeFace final : bn::layout::ParagraphFace {
   bn::layout::BodyRange BodySizes(bn::draw::FamilyId) const noexcept override { return {20, 30}; }
   bn::draw::Face For(std::string_view, std::uint16_t) const noexcept override { return {}; }

@@ -15,7 +15,7 @@
 namespace bn::reader {
 namespace {
 
-// Allow padding even when the first byte of a block is unaligned.
+// The bytes for `count` objects, and the most padding that aligns them.
 template <class T>
 constexpr std::size_t Room(std::size_t count = 1) noexcept {
   return sizeof(T) * count + alignof(T) - 1;
@@ -43,27 +43,26 @@ std::size_t DecoderBytes(std::uint16_t width) noexcept {
 }
 
 constexpr auto kBudget = epub::kBudgetWithoutPsram;
-// The fixed pieces are aligned to eight bytes and their sizes round up
-// to a multiple of eight. The XML and package budgets use the same words.
+// The importer allocates its buffers as arrays of 8-byte words.
 constexpr std::size_t Piece(std::size_t bytes) noexcept { return Room<std::uint64_t>((bytes + 7) / 8); }
 constexpr std::size_t kImportFirst =
     Room<BookImporter>() + Piece(kBudget.xmlBytes) + Piece(epub::ChapterImporter::kWorkBytes);
 constexpr std::size_t kImportSecond =
     Piece(core::Inflater::kWindowBytes) + Piece(std::max(kBudget.packageBytes, kBudget.rulesBytes));
-// Leave room for the page's bitmaps beside the second block. Both
-// uses of this smaller allocation fit in a separate part of the heap.
+// A separate block, because it fits in a gap of the heap that is too small for
+// the page's bitmaps.
 constexpr std::size_t kAuxiliary =
     std::max(Piece(epub::kCharacterSetBytes), BookEpub::kBlockBytes + alignof(std::uint32_t) - 1);
-// Holds the table of a book's paths, whatever book fits the package reader's
-// memory (BookPaths::MostBytesFor() names the books that it leaves out).
-// Small tables share this space with the picture-size reader. For larger
-// tables the reader uses the XML parser's memory after each document.
+// Holds the table of paths of almost any book that fits in the package reader's
+// memory (BookPaths::MostBytesFor() names the exceptions). If the table leaves
+// enough space, the importer also puts the reader of picture sizes here.
+// Otherwise that reader uses the XML parser's memory after each document.
 constexpr std::size_t kPathSpace =
     Piece(epub::BookPaths::MostBytesFor(kBudget.packageBytes + epub::ChapterImporter::kWorkBytes));
 static_assert(kPathSpace >= Piece(1024) + Room<draw::PictureSizes>());
 
-// The check of an EPUB as its book opens, or the library's index while no book
-// opens.
+// The shelf checks an EPUB here when the viewer opens a book. The library uses
+// the space for its index, because the viewer opens no book then.
 std::size_t CheckBytes() noexcept { return std::max(BookShelf::CheckBytes(), LibraryIndex::MemoryBytes()); }
 
 }  // namespace

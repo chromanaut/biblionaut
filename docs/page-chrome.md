@@ -1,108 +1,107 @@
 # The lines above and below a page
 
-`reader::PageChrome` (`reader/page_chrome.h`) works out and draws what a book's page has around its text: a line above it and a line below it.
+`reader::PageChrome` (`reader/page_chrome.h`) finds and draws the *chrome* of a book's page: a line above the text and a line below it.
 The line above shows the book's title and the battery's charge.
-The line below shows the page's number, the title of the part of the book that the page is in, and how much of the book ends with the page.
-[The book viewer](book-viewer.md#the-lines-above-and-below-a-page) decides when to do this work, and its document shows how the lines look and when a page has its number.
+The line below shows the page's number, the title of the page's *part* of the book, and a percentage.
+A part is what one entry of the table of contents names, such as a chapter.
+The percentage is the share of the book up to the end of the page.
+[The book viewer](book-viewer.md#the-lines-above-and-below-a-page) shows examples.
+
+`PageChrome` finds these texts before the viewer draws the page, so the panel shows the lines and the page's text in one refresh.
+The lines change only when the viewer draws a page.
 
 ## The room for the lines
 
-Each line takes its own height and a third of it from the page's text, between the margins.
-In Noto Serif at the ladder's smallest size, 22 pixels, a line is 30 pixels high and takes 40, so on an X4 with a margin of 8 the page's text is 464 by 704 pixels instead of 464 by 784.
-Where the two lines would leave the text less than half the panel's height, the page has neither.
-On the desktop, setting `BN_BOOK_CHROME` to `off` leaves both lines out, and the desktop rejects a value other than `on` or `off`.
+Each line reduces the height of the page's text by the height of the line and a third more, which is the gap between the line and the text.
+A line uses the smallest [interface size](screen-text.md), or the smallest size of the reader's typeface if the fonts have no interface face.
 
-`TakeRoom()` works this out and returns the room for one line, or 0 where a page has neither.
-The viewer calls it each time it chooses the faces.
-Both measurement and drawing use the smallest [interface size](screen-text.md) if present, otherwise the smallest size of the typeface that the reader chose.
+`TakeRoom()` returns the height that the text loses to each line.
+The viewer calls it each time that it chooses the faces of the text.
+If the two lines would leave the text less than half of the panel's height, pages have no lines, and `TakeRoom()` returns 0.
+On the desktop, `BN_BOOK_CHROME=off` turns both lines off.
 
 ## What the lines show
 
-- **The book's title** is the one that the bundle records.
-  `BookOpened()` reads it, and the line above has no title if the card fails that read.
-- **The battery's charge** is the level that the application works out ([Power](power.md#how-much-charge-is-left)).
-  The top right corner stays empty when the application has no battery level, as while the battery charges.
-- **The page's number** comes from the viewer, because [the pages of a section](section-pages.md) are part of preparing a page.
-- **The title of the page's part** comes from the book's table of contents ([below](#the-title-of-a-pages-part)).
-- **The share of the book** comes from `BookProgress` ([Book progress](book-progress.md)).
-  The [shelf importer](shelf-importer.md) updates it as it imports a chapter, so the viewer passes `Progress()` to the importer.
+| Text | Source |
+|---|---|
+| The book's title | The bundle |
+| The battery's charge | The application's estimate ([Power](power.md#how-much-charge-is-left)). Empty if there is no estimate, such as while an X4 charges |
+| The page's number | The viewer, which counts the [pages of a section](section-pages.md) |
+| The title of the page's part | The book's table of contents ([below](#the-title-of-a-pages-part)) |
+| The percentage of the book | [`BookProgress`](book-progress.md), which the [shelf importer](shelf-importer.md) also updates as it imports chapters |
 
-`Draw()` leaves out whatever is not known.
-It draws both lines into the page with its text, so they need no refresh of their own, and they change only when a page is drawn.
+`Draw()` leaves out a text that it does not have, for example after the card has failed a read.
+It shortens a title of more than 160 bytes (`MenuDrawer::kMostLineBytes`), and ends it with an ellipsis.
 
-`Draw()` also records which entry of the contents titles the page, and how much of the chapter and of the book comes after it (`DrawnEntry()`, `DrawnProgress()`).
-The page can be one that the viewer draws ahead, so the viewer copies these into the [displayed page](displayed-page.md) only when the panel shows the page.
-`Draw()` records them for a page without lines too: the entry if the titles are known, and the rest of the chapter, but not the share of the book.
-While only the start of a chapter is imported, the viewer does not know how much of the chapter comes after the page, and passes nothing for it.
+`Draw()` also records the entry of the table of contents that titles the page, and how much of the chapter and the book comes after the page (`DrawnEntry()`, `DrawnProgress()`).
+The menu and the reading statistics need these values.
+The viewer may draw a page long before it shows the page, so it copies the values to the [displayed page](displayed-page.md) only when the panel shows it.
 
 ## The title of a page's part
 
-`ChapterTitles` (`books/chapter_titles.h`) finds the title in the table of contents that the bundle records.
-A page's title is the label of the entry of the chapter's document that is placed latest at or before the page's first line.
-Among entries placed at the same line, it is the last in the contents' order, because a nested entry that begins where its parent does names the part more closely.
-A page before all of the document's entries, or in a document that has none, inherits the last heading in the nearest earlier document with entries.
-If that document has several entries and any has an id, `ChapterTitles` makes another pass when it can open the segment to find which heading comes last in the text.
-A page before the first entry in the book has no title, and neither has any page of a book without a table of contents.
-The viewer numbers the untitled pages of each document separately.
+The title is the label of an entry in the book's table of contents.
+`ChapterTitles` (`books/chapter_titles.h`) finds the entry in these steps:
 
-`ChapterTitles` reads the contents and looks up [saved locations](contents-places.md) for entries with ids.
-It finds the locations that are not saved with a segment reader that it allocates for that and frees afterward.
-For these it gathers the ids of up to 48 entries from the contents, and then reads the document's anchor pages ([Segments](segment.md)) from the first, comparing each id there with those it gathered, until it has placed every entry or has read every page.
-So the reads depend on how many pages hold the ids, and hardly on how many entries the document has or in which order they are.
-An entry that it cannot place goes at the chapter's start: one whose id the chapter does not have, or, where the memory for the searches is not free, every entry with an id.
-There, an entry that it did place, such as one with no id, titles the page before those it could not place, and among those, the first in the contents' order titles it.
-Where only [the start](page-finder.md#the-start-of-a-chapter) of the chapter is imported, an entry whose id the start does not have titles no page, and `OfStart()` returns true.
+1. Among the entries that point into the chapter's document, it chooses the last entry that begins at or before the page's first line.
+   If several entries begin at the same line, it chooses the last of them in the order of the contents, because a nested entry is more specific than its parent.
+2. If the document has no such entry, it chooses the entry that begins last in the nearest earlier document that has entries.
+3. If no earlier document has entries, the page has no title.
 
-A document can have any number of entries, so `ChapterTitles` keeps a window of them: of the entries placed at or before the page, the 8 placed latest, and of those placed after it, the 24 placed earliest.
-The window serves every page whose title it decides.
-`ChapterTitles` finds the titles again only for a page outside it: at or past the first entry after the page that it left out, or before the first entry that it kept at or before the page, where it left out earlier ones.
+So the title names the part at the page's first line, even if another part begins further down the page.
 
-## Working a step at a time
+### Finding where an entry begins
 
-The viewer calls `Begin()` as it begins to draw a page, and then `Step()` until it returns false, before it draws the page's text.
+An entry that points to an id in the document begins where the chapter has that id.
+`ChapterTitles` first looks for the [saved place](contents-places.md) of the entry.
+For the other entries, it searches the chapter's anchor pages, which list the ids of the chapter ([Segments](segment.md)).
+It collects the ids of up to `kMostGathered` entries and searches for all of them in one pass over the anchor pages.
+The number of reads therefore depends on the number of anchor pages, and hardly on the number or the order of the entries.
+
+`ChapterTitles` cannot find where some entries begin: the chapter does not have the id, or the device does not have enough free memory for the search.
+It treats these entries as if they began at the chapter's start, and prefers any other entry that begins there.
+Among several of these entries, it prefers the first in the order of the contents.
+If only [the start of the chapter](page-finder.md#the-start-of-a-chapter) is imported, the rest of the chapter may have the id.
+`ChapterTitles` then does not use such an entry for any page.
+`OfStart()` returns true, so that the viewer searches again once it has the whole chapter.
+
+### The window of entries
+
+A document can have any number of entries, so `ChapterTitles` keeps only the nearest ones: `kEntriesBefore` at or before the page, and `kEntriesAfter` after it.
+It searches again only for a page whose title this window cannot decide, or if it could not complete the last search.
+Each search finds where every entry of the document begins, and delays the next page.
+In a document with more entries than the window holds, the viewer searches again about once for every `kEntriesAfter` entries that the reader passes.
+
+One search takes about 25 ms on an X4 for the longest document of *Ulysses*, which has 64 entries (calculated from the number of reads).
+
+## Working in steps
+
+The viewer calls `Begin()` when it begins to draw a page, and then `Step()` until it returns false.
 `Begin()` starts only the work that the page needs.
-Within a chapter, that is nothing unless the page is outside the window of titles, because the characters before the chapter serve every page of it.
-A step does one step of finding the titles or, once they are found, one step of the progress.
-Where a page has no lines, `Begin()` starts nothing.
+Most pages need no work, because the texts that `PageChrome` found for one page of a chapter usually apply to the next page too.
+The bundle must stay open during the work, and no other code may use it.
 
-`ForgetTitles()` drops the titles and closes the file of saved locations.
-The viewer calls it when an import has changed the bundle, before it opens the bundle again, and when the card fails a read of the page's text.
-It also calls it after an import ahead where the titles are those of a chapter's start, because the whole chapter may have more of the ids.
-The progress needs no such call, because it checks each time that the bundle is the one it read.
-`BookOpened()` drops everything about the book before.
+`ForgetTitles()` drops the titles, and closes the file of saved places.
+The viewer calls it in these cases:
 
-## Its limits
+- An import has changed the bundle.
+- The card has failed to read the page's text, because a failed read may also have affected the titles.
+- An import ahead has finished, and the titles came from only the start of a chapter.
+- The viewer opens a book, and needs to open the book's file of statistics next.
 
-- **The bundle** must stay open, with no other work in progress in it, from `Begin()` until `Step()` returns false.
-- **The battery's charge** comes from an estimated model on every device but the T5 and the Eegoread, so it can be far off until someone measures the battery ([Calibrating the battery gauges](battery-calibration.md)).
-  The desktop's simulated power has a made-up battery, and shows its charge when `BN_ON_BATTERY` is set.
-- **A page shows the title of the part that its first line is in**, even where another part begins further down the page.
-- **Each time `ChapterTitles` finds the titles around a page, it places every entry of the chapter's document**, and the page waits for that work.
-  In a document with more entries than its window holds, it finds them again about once for each 24 entries read forward, and for a page before the window.
-  For entries with no saved location, it reads each anchor page about once for each 48 entries, up to the last page that holds an id it looks for.
-  In *Ulysses*' longest document, of 64 entries, it reads the card 6 times where every location is saved, and 7 times where none is: about 25 ms on an X4, calculated from that count on the desktop and the 3.5 ms that a read takes on the device ([Storage](storage.md)).
-- **A line shows at most the first 160 bytes of a title**, and ends a longer title with an ellipsis.
-- **Memory**: about 1.5 KB on the device, of which the window of titles is 1 KB.
-  While `ChapterTitles` finds locations that are not saved, it uses about 7.2 KB more for a segment reader, its page, and the ids that it looks for, and frees them afterward.
-- **Flash**: about 0.8 KB for `PageChrome` itself, as compiled for the device.
+`BookProgress` needs no such call, because it recognizes a bundle that has changed.
 
-## Checks
+## Limits
 
-The `PageChrome` tests in `tests/unit/reader/page_chrome_test.cpp` open books on a shelf, read the characters of the glyphs placed on the page, and check that:
+- **The battery's charge is an estimate** on most devices, and can be far off until someone measures the battery ([Calibrating the battery gauges](battery-calibration.md)).
+- **Memory**: about 1.5 KB, most of it for the window of entries.
+  A search of the anchor pages uses about 7 KB more, and frees it afterward.
 
-- the lines take room until the text would have less than half the panel, and none when they are turned off;
-- they show the titles, the battery's charge, the page's number, and the share of the book, which has a tilde while a chapter is left to import;
-- they leave out what is not known, such as the charge while the battery charges, or the book's title after a failed read, and keep nothing of the page before;
-- without room they read and draw nothing, but still record what is known of the page;
-- a second page of a chapter reads nothing from the card, and after `ForgetTitles()` only the titles are read again;
-- a saved location is used where the chapter's own id cannot be read;
-- nothing of one book remains when another opens.
+## Tests
 
-`chapter_titles_test.cpp`, whose suite is `ChapterTitles`, tests finding the titles of a chapter's pages:
+```
+./build/host/tests/reader_tests --gtest_filter='PageChrome.*:ChapterTitles.*:BookViewer.*'
+```
 
-- in generated chapters, it compares every title with one that the test finds by searching for each entry's id by itself, for ids that repeat, are missing, are in any order, or lie in several anchor pages;
-- it checks that the search reads the card as often for 36 entries as for one, that it reads no anchor page past the last that it needs and each page once, and that no step reads more than two blocks;
-- it checks that the titles serve no page after a failed read or where an anchor page is damaged, and that the damage costs only the entries whose ids are in that page or after it;
-- it checks the locations that the search saves for the importer, and that a page's search looks only for those that are not saved ([Saved contents locations](contents-places.md)).
-
-The `BookViewer` tests in `book_viewer_page_chrome_test.cpp` and `book_viewer_page_numbers_test.cpp` check the lines on the pages that the viewer shows ([The book viewer](book-viewer.md#tests)).
+- `tests/unit/reader/page_chrome_test.cpp` checks the texts of both lines, and what remains when a read fails.
+- `tests/unit/reader/chapter_titles_test.cpp` compares the titles of generated chapters with a simple search for each id, and counts the reads.
+- `tests/unit/reader/book_viewer_page_chrome_test.cpp` and `tests/unit/reader/book_viewer_page_numbers_test.cpp` check the lines on the pages that the viewer shows.

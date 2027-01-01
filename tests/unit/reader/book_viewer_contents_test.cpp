@@ -15,8 +15,8 @@
 #include "test_books.h"
 #include "viewer_fixture.h"
 
-// The book's table of contents in the book viewer's menu, and the pages that
-// its entries lead to.
+// The book's table of contents in the viewer's menu, and the pages to which its
+// entries lead.
 
 namespace {
 
@@ -32,10 +32,11 @@ using bn::test::viewer::ImageWithDigits;
 using bn::test::viewer::LongChapter;
 using bn::test::viewer::Short;
 
-// The contents of a book of four chapters: two with an entry at their start,
-// the first of them with one nested at the id "part" in its thirteenth
-// paragraph; an entry that leads to no page, with nothing under it; and a
-// heading that leads to no page itself, over the third chapter's entry.
+// Returns the contents of a book of four chapters. The first two chapters have
+// an entry at their start, and the first also has a nested entry at the id
+// "part" in its thirteenth paragraph. Then comes an entry that leads to no page
+// and has none under it. Last is a heading without a page, with the third
+// chapter's entry under it.
 std::vector<BookContentsEntry> SomeContents() {
   return {{.depth = 0, .document = 0, .id = "", .label = "one"},
           {.depth = 1, .document = 0, .id = "part", .label = "one and a part"},
@@ -45,7 +46,8 @@ std::vector<BookContentsEntry> SomeContents() {
           {.depth = 1, .document = 2, .id = "", .label = "three"}};
 }
 
-// A chapter as Short() has, with the id "part" in its thirteenth paragraph.
+// Returns a chapter as in Short(), with the id "part" in its thirteenth
+// paragraph.
 BookChapter ShortWithAPart(std::size_t count) {
   BookChapter chapter = Short(count);
   std::vector<BookPiece>& pieces = chapter.blocks[12].pieces;
@@ -53,8 +55,8 @@ BookChapter ShortWithAPart(std::size_t count) {
   return chapter;
 }
 
-// Gives an id to the paragraph of an EPUB's document that has `before`
-// paragraphs with no id before it.
+// Gives `id` to a paragraph of an EPUB's document. Of the paragraphs before it,
+// `before` have no id.
 void AddId(BookFile& document, int before, const std::string& id) {
   std::size_t at = document.contents.find("<p>");
   for (int paragraph = 0; paragraph < before; ++paragraph) {
@@ -64,7 +66,7 @@ void AddId(BookFile& document, int before, const std::string& id) {
   document.contents.replace(at, 3, "<p id=\"" + id + "\">");
 }
 
-// The book those contents are of. Its pages hold nine paragraphs.
+// Writes the book of SomeContents(). Its pages hold nine paragraphs.
 void BookWithContents(Fixture& fixture) {
   fixture.Book("book", {ShortWithAPart(40), Short(20), Short(20), Short(20)}, 700, {}, {},
                {.title = "", .contents = SomeContents()});
@@ -75,22 +77,19 @@ TEST(BookViewer, ShowsThePageWhereAnEntryOfTheContentsBegins) {
   BookWithContents(fixture);
   fixture.Start();
   fixture.Settle();
-  // A chapter's start.
   ASSERT_TRUE(fixture.Choose({"Contents", "two"})) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
   EXPECT_TRUE(fixture.Said("book: menu: Contents, 6 items, the mark on 1")) << fixture.AllLines();
   EXPECT_TRUE(fixture.Said("book: entry 3 of the contents: chapter 2")) << fixture.AllLines();
-  // An id in a chapter: the page begins with its line.
+  // An entry at an id: the page begins with the line of the id.
   ASSERT_TRUE(fixture.Choose({"Contents", "one and"})) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
-  // The pages around it turn as usual.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 21+0");
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0");
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.Where(), "chapter 1 at 3+0");
-  // The viewer saves that place as any other.
   fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 3+0");
 }
@@ -135,8 +134,9 @@ TEST(BookViewer, OpensTheContentsAtTheEntryOfThePageShown) {
       return at;
     };
     EXPECT_EQ(mark(), 0U) << chrome;
-    // A page after the part begins, and the page before it again. The viewer
-    // has drawn the page after each ahead, which another entry may title.
+    // The mark follows the page shown after the part begins, and then on the
+    // page before it. The viewer has drawn another page ahead each time, which
+    // can have another title.
     fixture.Go(Button::kDown);
     fixture.Go(Button::kDown);
     ASSERT_GT(fixture.viewer->First().block, 12U);
@@ -144,7 +144,8 @@ TEST(BookViewer, OpensTheContentsAtTheEntryOfThePageShown) {
     fixture.Go(Button::kUp);
     ASSERT_LT(fixture.viewer->First().block, 12U);
     EXPECT_EQ(mark(), 0U) << chrome;
-    // The fourth chapter has no entry of its own: the last one before it.
+    // The fourth chapter has no entry of its own, so the mark is on the last
+    // entry before it.
     for (int chapter = 0; chapter < 3; ++chapter) {
       fixture.Go(Button::kRight);
     }
@@ -174,15 +175,15 @@ TEST(BookViewer, TellsTheLibraryWhichPartOfTheBookThePageShownIsIn) {
       return shown;
     };
     EXPECT_EQ(part(), chrome ? "one" : "");
-    // The viewer has drawn the page after this one ahead, which another entry
-    // titles.
+    // The viewer has drawn the next page ahead, which has another title.
     fixture.Go(Button::kDown);
     ASSERT_LT(fixture.viewer->First().block, 12U);
     EXPECT_EQ(part(), chrome ? "one" : "");
     fixture.Go(Button::kDown);
     ASSERT_GT(fixture.viewer->First().block, 12U);
     EXPECT_EQ(part(), chrome ? "one and a part" : "");
-    // The fourth chapter has no entry of its own: the last one before it.
+    // The fourth chapter has no entry of its own, so the last entry before it
+    // titles the page.
     for (int chapter = 0; chapter < 3; ++chapter) {
       fixture.Go(Button::kRight);
     }
@@ -203,7 +204,7 @@ TEST(BookViewer, TellsTheLibraryThePartShownFromTheEndOfTheBookToo) {
     fixture.Go(Button::kRight);
   }
   ASSERT_EQ(fixture.Where(), "chapter 4 at 0+0");
-  // The menu has not been open, so the viewer has yet to read the contents.
+  // The menu has not been open yet, so the viewer has not read the contents.
   fixture.Go(Button::kRight);
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   fixture.Go(Button::kConfirm);
@@ -258,14 +259,16 @@ TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
   ASSERT_TRUE(spots.parts.Has(bn::ui::PartSpots::Part::kLater));
   const auto next = spots.after;
 
-  // No Previous on the first page, even when the swipe begins on a row.
+  // On the first page of the list, a swipe down does nothing, even if it begins
+  // on a row.
   fixture.Touch(500, 300);
   fixture.Touch(500, 600, kTouchLift);
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(spots.first, 0U);
 
-  // A move turns the page before lift. Further movement cannot turn it again.
+  // A move turns the page before the finger lifts. Further movement does not
+  // turn it again.
   fixture.Touch(500, 600);
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
@@ -279,11 +282,11 @@ TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
   EXPECT_EQ(spots.first, next);
   EXPECT_TRUE(fixture.Said("book: a swipe up from 500/600 in the menu: next items"));
 
-  // A swipe can also reach the threshold on lift. A tap still uses the
-  // landing, and Next takes it to the same page as the upward swipe.
+  // A swipe can also become long enough only when the finger lifts.
   fixture.Touch(500, 200);
   fixture.Touch(500, 500, kTouchLift);
-  // A second contact before the earlier entries appear cannot choose one.
+  // A second touch cannot choose an entry before the panel shows the earlier
+  // entries.
   fixture.Touch(500, 300);
   fixture.Touch(500, 300, kTouchLift);
   fixture.Settle();
@@ -306,9 +309,9 @@ TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
 }
 
 TEST(BookViewer, ReadsTheContentsWhileThePanelShowsTheMenuAndTakesNoPressBefore) {
-  // More entries than the viewer reads before the panel has finished showing
-  // the menu, with a clock by which each turn does one step. The presses that
-  // open Contents and choose its first entry wait.
+  // The list has more entries than the viewer can read during the refresh that
+  // shows the menu, because each turn does only one step. The presses that open
+  // Contents and choose its first entry wait.
   Fixture fixture;
   std::vector<BookContentsEntry> contents;
   contents.reserve(5000);
@@ -329,8 +332,8 @@ TEST(BookViewer, ReadsTheContentsWhileThePanelShowsTheMenuAndTakesNoPressBefore)
 }
 
 TEST(BookViewer, HasReadTheContentsByTheEndOfTheRefreshThatShowsTheMenu) {
-  // The clock lets each turn read 16 of the 500 entries, and the panel is busy
-  // for more turns than that takes.
+  // Each turn reads 16 of the 500 entries. The panel is busy for more turns
+  // than all the entries need.
   Fixture fixture;
   const std::vector<BookContentsEntry> contents(500, {.depth = 0, .document = 1, .id = "", .label = "entry"});
   fixture.Book("book", {Short(20), Short(20)}, 700, {}, {}, {.title = "", .contents = contents});
@@ -347,7 +350,6 @@ TEST(BookViewer, HasReadTheContentsByTheEndOfTheRefreshThatShowsTheMenu) {
 }
 
 TEST(BookViewer, GoesToAnEntryOfTheContentsInTheSizeChosenInTheSameMenu) {
-  // The page about the part, at the size that the reader chose first.
   Fixture fixture;
   BookWithContents(fixture);
   fixture.Start();
@@ -371,8 +373,9 @@ TEST(BookViewer, GoesToAnEntryOfTheContentsInTheSizeChosenInTheSameMenu) {
 }
 
 TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
-  // A book of three chapters whose second has an id on its thirty-first
-  // paragraph, to which its one entry points. Only the first is imported.
+  // The book has three chapters. Its only entry points to an id on the
+  // thirty-first paragraph of the second chapter. Only the first chapter is
+  // imported.
   std::vector<BookFile> files = bn::test::BookOfChapters(3, 60);
   bn::test::AddContents(files, {{.label = "a part", .target = "text/c1.xhtml#part"}});
   const auto chapter = std::ranges::find(files, "OPS/text/c1.xhtml", &BookFile::name);
@@ -404,15 +407,16 @@ TEST(BookViewer, ImportsTheChapterOfAChosenEntryAndFindsItsIdThere) {
 }
 
 TEST(BookViewer, ShowsTheEntryChosenInALongChapterBeforeItHasImportedAllOfIt) {
-  // The id is near the chapter's beginning, or past its middle, where the
-  // viewer imports the whole chapter at once.
+  // The id is near the chapter's beginning, or past its middle. For the later
+  // one, the viewer imports the whole chapter at once.
   for (const int before : {30, 2500}) {
     std::vector<BookFile> files = bn::test::BookOfChapters(2, 4000, "xx xx xx xx");
     bn::test::AddContents(files, {{.label = "a part", .target = "text/c1.xhtml#part"},
                                   {.label = "a later part", .target = "text/c1.xhtml#later"}});
     const auto chapter = std::ranges::find(files, "OPS/text/c1.xhtml", &BookFile::name);
     ASSERT_NE(chapter, files.end());
-    // The later id first: AddId() counts the paragraphs that have none.
+    // Add the later id first, because AddId() counts only paragraphs without an
+    // id.
     AddId(*chapter, 3800, "later");
     AddId(*chapter, before, "part");
     Fixture fixture;
@@ -423,7 +427,7 @@ TEST(BookViewer, ShowsTheEntryChosenInALongChapterBeforeItHasImportedAllOfIt) {
     ASSERT_TRUE(fixture.Choose({"Contents", "a part"})) << fixture.AllLines();
     EXPECT_EQ(fixture.Where(), "chapter 2 at " + std::to_string(before) + "+0") << fixture.AllLines();
     EXPECT_EQ(fixture.StateOf("book", 1), before == 30 ? ChapterState::kStarted : ChapterState::kWhole);
-    // An entry further on needs all of the chapter.
+    // An entry near the end needs the whole chapter.
     ASSERT_TRUE(fixture.Choose({"Contents", "a later part"})) << fixture.AllLines();
     EXPECT_EQ(fixture.Where(), "chapter 2 at 3800+0") << fixture.AllLines();
     EXPECT_EQ(fixture.StateOf("book", 1), ChapterState::kWhole);
@@ -432,8 +436,9 @@ TEST(BookViewer, ShowsTheEntryChosenInALongChapterBeforeItHasImportedAllOfIt) {
 }
 
 TEST(BookViewer, TitlesThePagesAfterAChaptersStartOnceItHasImportedTheRest) {
-  // Neither id is in the start, so no page of the start has a title. Each title
-  // has its own length, so the number of glyphs below a page tells which it is.
+  // Neither id is in the start of the chapter, so the pages of the start have
+  // no title. The titles differ in length, so the number of glyphs below a page
+  // shows which title it has.
   constexpr int kFootTop = 400 - bn::test::viewer::kMargin - 24 + 17 - 10;
   std::vector<BookFile> files = bn::test::BookOfChapters(1, 4000, "xx xx xx xx");
   bn::test::AddContents(
@@ -460,8 +465,8 @@ TEST(BookViewer, TitlesThePagesAfterAChaptersStartOnceItHasImportedTheRest) {
 }
 
 TEST(BookViewer, GoesToThePlaceSavedForTheEntryChosenAndNotForTheOneBesideIt) {
-  // Two entries point to ids in the second chapter. The import of the chapter
-  // saves where both begin, in the same sector.
+  // Two entries point to ids in the second chapter. The import of that chapter
+  // saves both places in the same sector.
   std::vector<BookFile> files = bn::test::BookOfChapters(2, 60);
   bn::test::AddContents(files, {{.label = "a part", .target = "text/c1.xhtml#part"},
                                 {.label = "the end", .target = "text/c1.xhtml#end"}});
@@ -485,11 +490,11 @@ TEST(BookViewer, GoesToThePlaceSavedForTheEntryChosenAndNotForTheOneBesideIt) {
 }
 
 TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
-  // The last chapter has nothing in it, and no chapter follows it. The panel
-  // shows the menu by then, so the viewer shows the page before it again: at
-  // the size chosen, where the menu changed that first. The page begins 30
-  // characters into the third paragraph. At the larger size, whose lines hold
-  // 20, the second line holds that place, and stays with the first.
+  // The last chapter is empty. The panel already shows the menu, so the viewer
+  // shows the previous page again, in the new size if the menu changed the size
+  // first. The page begins 30 characters into the third paragraph. In the new
+  // size, a line holds 20 characters, so that place is on the paragraph's
+  // second line, and the page begins with that line.
   constexpr int kPagesDown = 7;
   for (const bool resized : {false, true}) {
     Fixture fixture;
@@ -508,7 +513,7 @@ TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
       while (fixture.viewer->ShownMenuTitle() != "Menu") {
         fixture.Go(Button::kBack);
       }
-      // The mark is on Text, and Contents is before it.
+      // The mark is on Text, and Contents is above it.
       fixture.Go(Button::kUp);
       fixture.Go(Button::kConfirm);
       fixture.Go(Button::kConfirm);
@@ -520,7 +525,7 @@ TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
     EXPECT_EQ(fixture.viewer->Shown(), shown + 1);
     EXPECT_FALSE(fixture.viewer->Glyphs().empty());
     if (resized) {
-      // The page about where the page shown began, as after any other change.
+      // The viewer shows the same page as after any other change of size.
       Fixture reference;
       reference.Book("book", {LongChapter(), BookChapter{}});
       reference.Start();
@@ -538,8 +543,8 @@ TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
 }
 
 TEST(BookViewer, ShowsThePageAgainAfterAPressAndAnotherTheOtherWayWhereAChosenEntryHasNothingToShow) {
-  // While the viewer lays the page out again, as above, Up skips it, and Down
-  // then abandons the page before. The panel still shows the menu, so the
+  // While the viewer lays out the page again, as above, Up skips it, and Down
+  // then abandons the previous page. The panel still shows the menu, so the
   // viewer shows the page again.
   Fixture fixture;
   fixture.Book("book", {LongChapter(), BookChapter{}}, 700, {}, {},
@@ -562,10 +567,10 @@ TEST(BookViewer, ShowsThePageAgainAfterAPressAndAnotherTheOtherWayWhereAChosenEn
 }
 
 TEST(BookViewer, ShowsThePageAgainAfterACanceledImportWhereAChosenEntryHasNothingToShow) {
-  // The fourth chapter has nothing in it, and the second has not been imported.
-  // While the viewer lays the third chapter's page out again, as above, Left
-  // skips it and begins the second's import, and Right cancels that. The panel
-  // still shows the menu, so the viewer shows the page again.
+  // The fourth chapter is empty, and the second is not imported. While the
+  // viewer lays out the third chapter's page again, as above, Left skips that
+  // page and begins to import the second chapter, and Right cancels the import.
+  // The panel still shows the menu, so the viewer shows the page again.
   std::vector<BookFile> files = bn::test::BookOfChapters(4, 5);
   bn::test::AddContents(
       files, {{.label = "third", .target = "text/c2.xhtml"}, {.label = "fourth", .target = "text/c3.xhtml"}});
@@ -581,7 +586,8 @@ TEST(BookViewer, ShowsThePageAgainAfterACanceledImportWhereAChosenEntryHasNothin
   const std::size_t shown = fixture.viewer->Shown();
   ASSERT_TRUE(fixture.Choose({"Contents"}, true));
   fixture.Go(Button::kDown);
-  // Too slow a clock for the note that the chapter is being imported.
+  // With this step, too little time passes for the viewer to show its note
+  // about the import before Right cancels it.
   fixture.clock.step = 10'000;
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kLeft);
@@ -610,7 +616,7 @@ TEST(BookViewer, ShowsANoteWhereTheCardFailsOnTheWayToAChosenEntry) {
   const std::string where = fixture.Where();
   fixture.Wait(BookViewer::kSaveAfterUs + 20'000);
   ASSERT_TRUE(fixture.Choose({"Contents"}, true));
-  // The card fails from the turn after the one that reads the entry.
+  // The card fails every read from the turn after the one that reads the entry.
   fixture.Press(Button::kConfirm);
   for (int turn = 0; turn < 1000 && fixture.viewer->MenuOpen(); ++turn) {
     fixture.display.busy = false;
@@ -620,7 +626,7 @@ TEST(BookViewer, ShowsANoteWhereTheCardFailsOnTheWayToAChosenEntry) {
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->PageNote(), BookViewer::Note::kBookNotOpened) << fixture.AllLines();
   EXPECT_EQ(fixture.viewer->WhyNotOpened(), BookViewer::NotOpened::kPageNotRead);
-  // The book opens again where it was left.
+  // The viewer opens the book again where the reader left it.
   fixture.storage.failReads = false;
   fixture.Go(Button::kConfirm);
   fixture.Go(Button::kBack);
@@ -633,8 +639,8 @@ TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardFailedARead) {
   BookWithContents(fixture);
   fixture.Start();
   fixture.Settle();
-  // The card fails the reads for the next chapter, and the viewer keeps the
-  // page shown.
+  // The card fails the reads for the next chapter, so the viewer keeps the page
+  // shown.
   fixture.storage.failReads = true;
   fixture.Go(Button::kRight);
   ASSERT_TRUE(fixture.Said("it keeps the page shown")) << fixture.AllLines();
@@ -644,7 +650,7 @@ TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardFailedARead) {
 }
 
 TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardRejectedAWrite) {
-  // The rejected write is to another file, and the bundle's file goes on.
+  // The card rejects a write to another file, so the bundle's file stays open.
   Fixture fixture;
   BookWithContents(fixture);
   fixture.Start();
@@ -659,8 +665,9 @@ TEST(BookViewer, ShowsTheContentsAndGoesToAnEntryAfterTheCardRejectedAWrite) {
 }
 
 TEST(BookViewer, GoesToAnEntryOfTheContentsAfterTheCardFailedARead) {
-  // The contents are longer than the file's own buffer, so the viewer reads the
-  // card as the reader moves through them. The card fails one of those reads.
+  // The contents are longer than the file's buffer, so the viewer reads the
+  // card as the reader moves through the list. The card fails one of those
+  // reads.
   Fixture fixture;
   std::vector<BookContentsEntry> contents;
   contents.reserve(1000);
@@ -685,7 +692,6 @@ TEST(BookViewer, GoesToAnEntryOfTheContentsAfterTheCardFailedARead) {
 }
 
 TEST(BookViewer, ShowsAChosenEntrysPageOnceThePanelStartsAgain) {
-  // The panel fails to show the page of the entry that the reader chose.
   Fixture fixture;
   BookWithContents(fixture);
   fixture.Start();
@@ -709,8 +715,8 @@ TEST(BookViewer, CountsThePressesMadeWhileAChosenEntrysPageIsPending) {
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Contents"}, true));
-  // The entry of the part, then two pages down and one up, all before the
-  // viewer takes the first of them.
+  // The reader chooses the part's entry, and then presses Down twice and Up
+  // once, all before the viewer handles the first press.
   fixture.Press(Button::kDown);
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kDown);

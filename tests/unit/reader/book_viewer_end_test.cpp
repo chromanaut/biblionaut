@@ -13,8 +13,8 @@
 #include "ui/actions.h"
 #include "viewer_fixture.h"
 
-// The page that the book viewer shows where a press forward finds nothing after
-// the last page of a book.
+// The list that the viewer shows when a press requests a page after the last
+// page of a book.
 
 namespace {
 
@@ -31,12 +31,11 @@ constexpr const char* kTitle = "End of Moby-Dick";
 constexpr const char* kToLastPage = "Back to the last page";
 constexpr const char* kToPlace = "Back to where you were";
 
-// The rows of the page at the end of a book.
+// The rows of that list.
 constexpr std::size_t kBooksRow = 0;
 constexpr std::size_t kBackRow = 1;
 
-// A book of twelve lines, whose second page is its last, with the last page on the
-// panel.
+// Opens a book of twelve lines at its second page, which is its last.
 void OpenAtTheLastPage(Fixture& fixture) {
   fixture.Book("book", {Short(12)}, 700, {}, {}, {.title = "Moby-Dick", .contents = {}});
   fixture.Start();
@@ -45,9 +44,10 @@ void OpenAtTheLastPage(Fixture& fixture) {
   ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
 }
 
-// The same page of a book with many chapters after it that have nothing in them,
-// and a press forward that the viewer has begun to act on: its search takes
-// several turns, and the clock is slow until the test sets its step.
+// Opens a book with that last page and many empty chapters after it, and
+// presses Down. The viewer has only begun to search for the next page, because
+// the search takes several turns. The clock is slow until the test sets its
+// step.
 void BeginToSearchPastTheLastPage(Fixture& fixture) {
   std::vector<bn::test::BookChapter> chapters(40, {.imported = true, .blocks = {}});
   chapters.front() = Short(12);
@@ -79,7 +79,7 @@ TEST(BookViewer, SaysThatTheBookHasEndedAtAPressForwardOnItsLastPage) {
   EXPECT_EQ(fixture.viewer->ShownMenuMark(), kBooksRow);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), refreshes + 1);
   EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show"));
-  // More presses forward move the mark, and never leave the page.
+  // More presses forward move the mark, and do not leave the list.
   fixture.Go(Button::kDown);
   EXPECT_EQ(fixture.viewer->ShownMenuMark(), kBackRow);
   fixture.Go(Button::kRight);
@@ -105,7 +105,6 @@ TEST(BookViewer, ReturnsFromTheEndOfTheBookToItsLastPageAtEveryPressThatGoesBack
     EXPECT_FALSE(fixture.viewer->MenuOpen()) << static_cast<int>(presses.front());
     EXPECT_EQ(fixture.Where(), "chapter 1 at 9+0");
     EXPECT_TRUE(fixture.display.shownLevels == levels) << static_cast<int>(presses.front());
-    // The page before the last one is one more press away.
     fixture.Go(Button::kUp);
     EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
   }
@@ -135,7 +134,7 @@ TEST(BookViewer, SaysThatTheBookHasEndedWhereNoChapterFollowsTheOneShown) {
   ASSERT_EQ(fixture.Where(), "chapter 2 at 9+0");
   fixture.Go(Button::kRight);
   ASSERT_TRUE(ShowsTheEnd(fixture)) << fixture.AllLines();
-  // The page that the press was made on is not the book's last.
+  // The reader pressed Right on a page that is not the book's last.
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(kBackRow), kToPlace);
   fixture.Go(Button::kLeft);
   EXPECT_FALSE(fixture.viewer->MenuOpen());
@@ -181,8 +180,8 @@ TEST(BookViewer, ReadsNothingFromTheCardBeforeThePanelRefreshesToSayThatTheBookH
   ASSERT_EQ(fixture.Where(), "chapter 1 at 9+0");
   const std::size_t reads = fixture.storage.reads.size();
   const std::size_t refreshes = fixture.display.Count(Op::kRefresh);
-  // The reads made before the turn that starts the refresh. That turn begins to
-  // read the contents once the panel is busy.
+  // The number of reads before the turn that starts the refresh. In that turn,
+  // once the panel is busy, the viewer begins to read the contents.
   std::size_t before = reads;
   fixture.Press(Button::kDown);
   for (int turn = 0; turn < 200000 && fixture.display.Count(Op::kRefresh) == refreshes; ++turn) {
@@ -193,7 +192,7 @@ TEST(BookViewer, ReadsNothingFromTheCardBeforeThePanelRefreshesToSayThatTheBookH
   EXPECT_EQ(before, reads);
   fixture.Settle();
   EXPECT_TRUE(ShowsTheEnd(fixture)) << fixture.AllLines();
-  // The viewer then reads the contents, as it does behind the menu.
+  // The viewer then reads the contents, as it does after it opens the menu.
   EXPECT_GT(fixture.storage.reads.size(), reads);
 }
 
@@ -209,13 +208,13 @@ TEST(BookViewer, SleepsWithoutTheEndOfTheBookWhereSleepWasAskedForMeanwhile) {
   EXPECT_EQ(fixture.LeftAt("book"), "chapter 1 at 9+0");
 }
 
-// A finger's tap at `across` and `down`, in thousandths of the page.
+// Taps the page at `across` and `down`, in thousandths of the page.
 void Tap(Fixture& fixture, std::uint16_t across, std::uint16_t down) {
   fixture.Touch(across, down);
   fixture.Touch(across, down, InputEventKind::kTouchLift);
 }
 
-// Below both rows of the page at the end of a book.
+// A height below both rows of the list.
 constexpr std::uint16_t kBelowRows = 700;
 
 TEST(BookViewer, TakesTapsAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
@@ -224,7 +223,7 @@ TEST(BookViewer, TakesTapsAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
   Tap(fixture, 900, kBelowRows);
   fixture.Settle();
   ASSERT_TRUE(ShowsTheEnd(fixture)) << fixture.AllLines();
-  // Where a tap asks for the next page, there is none.
+  // On a page, these taps request the next page. Here they do nothing.
   Tap(fixture, 900, kBelowRows);
   Tap(fixture, 500, kBelowRows);
   fixture.Settle();
@@ -280,7 +279,8 @@ TEST(BookViewer, ChoosesNothingAtTheEndOfTheBookForATapMadeBeforeThePanelShowsIt
   const auto onBooks = static_cast<std::uint16_t>((((row.top + row.bottom) / 2) * 1000) / fixture.viewer->PageHeight());
   fixture.Go(Button::kBack);
   ASSERT_FALSE(fixture.viewer->MenuOpen());
-  // Two taps for the next page, the second where the page's first row will be.
+  // Tap for the next page three times, where the list's first row will be:
+  // twice before the refresh that shows the list, and once during it.
   Tap(fixture, 900, onBooks);
   fixture.clock.now += 1000;
   Tap(fixture, 900, onBooks);
@@ -306,7 +306,8 @@ TEST(BookViewer, OpensItsMenuFromTheEndOfTheBookAndReturnsToTheLastPageInTheSize
     fixture.Settle();
     ASSERT_TRUE(fixture.viewer->MenuOpen());
     ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();
-    // Text is the first item of a book without contents, and Size its second row.
+    // Text is the first item for a book without contents, and Size is the
+    // second row of its page.
     fixture.Go(Button::kConfirm);
     ASSERT_TRUE(fixture.viewer->TextOpen());
     fixture.Go(Button::kDown);
@@ -328,7 +329,7 @@ TEST(BookViewer, TakesATapInTheTopLeftCornerAtTheEndOfTheBookOnce) {
   Tap(fixture, 900, kBelowRows);
   fixture.Settle();
   ASSERT_TRUE(ShowsTheEnd(fixture)) << fixture.AllLines();
-  // Both a swipe from the left edge and one from the top edge could begin there.
+  // A swipe from the left edge or from the top edge could begin here.
   Tap(fixture, bn::ui::kSwipeEdge / 2, bn::ui::kSwipeEdge / 2);
   fixture.Settle();
   EXPECT_FALSE(fixture.viewer->MenuOpen());
@@ -396,7 +397,7 @@ TEST(BookViewer, ShowsNoEndOfTheBookOnATour) {
   }
   EXPECT_TRUE(fixture.viewer->TourDone());
   EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show"));
-  // The buttons then work as usual.
+  // After the tour, the buttons work as usual.
   fixture.Settle();
   fixture.Go(Button::kDown);
   EXPECT_TRUE(fixture.viewer->MenuOpen());
@@ -409,7 +410,8 @@ TEST(BookViewer, OpensTheMenuAskedForWhileItLooksForWhatFollowsTheLastPage) {
   fixture.clock.step = 10;
   fixture.Settle();
   EXPECT_TRUE(fixture.Said("book: nothing after chapter 1 to show"));
-  // The press was made on the page, and opens the menu over it.
+  // The press came while the page was on the panel, so it opens the menu over
+  // the page.
   EXPECT_EQ(fixture.switcher->Library(), nullptr);
   ASSERT_TRUE(fixture.viewer->MenuOpen());
   EXPECT_EQ(fixture.viewer->ShownMenuTitle(), "Menu") << fixture.AllLines();

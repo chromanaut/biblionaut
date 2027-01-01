@@ -1,121 +1,122 @@
 # Page preparation
 
-The [book viewer](book-viewer.md) chooses when a page can be prepared.
-The [page finder](page-finder.md) keeps the layouts of the pages before and after the one shown.
-`reader::PagePreparation` (`reader/page_preparation.h`) tracks the drawing of the next page and the chapter's page count.
-It uses the same finder, pictures, and panel as a requested page.
+While the reader reads a page, the [book viewer](book-viewer.md) prepares the next one, so that the next press only has to show it.
+`reader::PagePreparation` (`reader/page_preparation.h`) tracks two parts of this work:
+
+- **The drawing of the next page**, including its pictures and the panel's memory.
+- **The count of the chapter's pages**, from which the line below a page gets the page's number.
+  The viewer also uses the count to choose where a page begins.
+
+The [page finder](page-finder.md) lays out the pages, and keeps the layouts of the pages before and after the page shown.
+The viewer decides in each turn of its loop which work comes next.
 
 ## Drawing the next page
 
-The next page can be the first page of the next chapter.
-The viewer then loads that chapter's saved count before the first drawing step, so the page shows its number.
-The first drawing step copies the lines from the finder and starts the viewer's usual renderer.
-From then until the drawing is taken or discarded, the finder [keeps the faces](page-finder.md#the-faces-of-a-page-drawn-ahead) that the drawing is in.
-Later turns finish the text and pictures, then offer the drawing to the panel.
-The viewer passes the same deadline to drawing and to [making pictures](page-pictures.md#steps).
-A panel that declines a write ahead still leaves a complete drawing for the viewer to use.
-Only a completed write can supply the spare page while an import borrows the page memory.
+The next page passes through the stages of `DrawnAhead`:
 
-If the drawer cannot read the page's chapter again, preparation discards the drawing, and the finder forgets the page and closes the chapter.
-The viewer then prepares nothing more until the next press, which finds and draws the page from the beginning.
-So neither the list nor the panel's spare plane ever holds part of a page as if it were the whole.
+1. The viewer draws its text, with the same code as for a page that the reader has requested.
+2. [`PagePictures`](page-pictures.md#steps) makes its pictures.
+3. The panel writes the page into its controller's memory, if it accepts a [page ahead](glyph-panel.md#writing-a-page-ahead).
+   If it does not, the drawing stays ready in the viewer's memory.
 
-A press takes the drawing at whatever stage it reached.
-If the reader requests that page the viewer finishes it in the foreground, including any pictures or panel write in progress.
-Otherwise the drawing is discarded.
-In either case the glyph list can no longer be assumed to match the page on the panel.
-The viewer checks this before drawing the sleep band.
+The drawing uses the only glyph list, pictures, and bitmaps that the viewer has.
+So while the viewer prepares the next page, this memory does not match the page on the panel.
+The viewer checks this (`ListMatchesPage()`) before it draws the sleep band over the page shown, and draws the page again if necessary.
 
-## Saved counts
+When it receives a press, the viewer takes the drawing at its current stage (`Take()`).
+If the press requests that page, the viewer completes the drawing and shows it.
+Otherwise it discards the drawing.
 
-Before drawing the first footer for a chapter, the viewer asks the finder for its [pagination key](pagination-key.md).
-Preparation uses that key to load the [page index](page-index.md) one step per turn.
-A press that abandons the drawing cancels the lookup.
-The viewer checks a reliable page against the restored boundaries before using its number, including when it draws the next page ahead.
-A disagreement starts a new count with the same key so a successful recount can replace the bad record.
-A miss or a read error falls back to counting.
-Without a key the viewer counts in memory only.
-
-The viewer neither loads nor makes a count for a chapter of which only [the start](page-finder.md#the-start-of-a-chapter) is imported.
-Reaching the end of an initial count schedules one save.
-A restored count and the temporary starts found while filling gaps need no save.
-The viewer gives input, due reading-position saves, and preparation of the next page priority over index writes.
-A save gets one step per idle turn and can continue while the menu or the [library](screens.md#the-library) waits for input.
-Before sleep the viewer saves reading progress first and finishes any pending index save before putting the panel to sleep.
-If the write fails, the viewer logs the failure once and keeps the count available for the current chapter and layout.
-
-The index and the live count share one 4 KB array of page starts.
-Preparation keeps the EPUB path and index entry from the lookup so the save still targets the original file if the shelf opens another book.
-When the reader changes books or layouts, preparation hides the old numbers immediately, even if the chapter number stays the same.
-It cancels an unfinished lookup or count, but lets a completed count finish saving.
-
-If the reader reaches another chapter or book during a save, the viewer shows the page without waiting for the write.
-After a change of size, face, or margin the page waits for it, within the same second as for [the count](#the-page-that-holds-a-line).
-The first footer can lack a page number.
-Once the save succeeds or fails, the viewer can reuse the array to look up the new count in idle turns.
-Before checking for a replacement card, the viewer cancels outstanding index work and closes the file.
-The old card can then lack the new count.
-
-## The page that holds a line
-
-The count says where each page begins as Down shows the chapter from its first line.
-The viewer could begin a page elsewhere: up from a place or from a chapter's end, about a line in another layout, or at the place where a book was left.
-The pages after it could then stay out of step with the counted ones to the end of the chapter.
-So for each of these requests the viewer shows the counted page that holds the line, or for Up the line above (`CountedGoal()`).
-
-`BeginPage()` and the page laid out ahead for Up use the count of the open chapter directly.
-Where the finder has to open the chapter or the layout has changed, `AlignStep()` does the work in turns before the pager lays out the page:
-
-- It loads the chapter's saved count, unless another count still has to be saved from the array that both use.
-- After a change of size, face, or margin it finishes that save first, and where the chapter has no saved count, it counts up to the line.
-  It then goes on to the end of the chapter, so that the page can show its number.
-  It stops after one second (`kCountFirstUs`), or after 0.2 s (`kJudgeCountUs`) if at the rate so far it would not get there in that second.
-  So in a long chapter the page appears sooner, without its number.
-  Only this change makes the reader wait for a count.
-  A page turn, a change of chapter, and the opening of a book use a count if there is one, and otherwise show the page as they would without it.
-- If the count then knows the page, the finder searches again for that page.
-  Otherwise the page begins with the line that the viewer asked for, and the count goes on in idle turns.
-
-After such a change the viewer keeps the line for which it looked, as long as the page shown holds it (`LineToKeep()`).
-The next change looks for the same line, so trying several sizes does not move the reader back a page each time.
-Pages in the history keep the lines they had, and an entry of the contents still begins its page with its heading.
+If the viewer cannot read the chapter while it draws the page, `PagePreparation` discards the drawing, and the finder closes the chapter.
+The viewer then prepares nothing until the next press, and the panel never shows an incomplete page.
 
 ## Counting
 
-Once the finder has freed its pager, preparation counts from the chapter's start or fills gaps in the saved page starts.
-It fills them up to the end of the page laid out ahead, because that page's number depends on where the page ends.
-When Down fills pages one after another, the page laid out ahead supplies that start itself.
-It pauses after the budget for one displayed page and resumes when another page is shown.
-If a new number belongs on the next page, preparation discards its drawing and keeps the layout.
-The page on the panel stays as it was.
+To count the pages of a chapter, the page finder lays out every page from the chapter's first line.
+`PagePreparation` starts this after the next page is ready, in turns in which the viewer has nothing more urgent to do.
+It counts for a limited time while one page is on the panel (`kCountPerPageUs`), and continues after the viewer shows another page.
+Pages have no numbers until the count has reached the end of the chapter.
 
-On a miss the first pass must reach the end of the chapter before the viewer can show any numbers.
-Once the count is complete, a failed read or an unavailable face while filling a gap pauses only that lookup.
-The viewer keeps the total and every known start, including the part of the gap it already filled.
-It leaves an unknown number blank and waits until it shows another page before looking for missing starts again.
-The new page determines which starts it needs, so a jump does not force it to finish the previous lookup.
+In a long chapter, `PageCount` keeps the start of only every second to sixteenth page ([The page index](page-index.md)).
+`PagePreparation` then lays out the pages near the page shown again, to find the missing starts.
+If that fails, it pauses, keeps the count, and leaves the unknown numbers blank until the viewer shows another page.
 
-If the pager successfully lays out a page but contradicts a known boundary, the viewer stops using the count.
-It also discards a prepared drawing that carries a number from that count.
-If the count came from the card, preparation starts again from the chapter's first line.
+In two cases, `PagePreparation` discards the drawing of the next page, and the viewer draws that page again:
+
+- The count has found the number of the page, but the drawing does not show this number.
+- A page that the finder has laid out contradicts the count, and the drawing shows a number from that count.
+
+## Saved counts
+
+The card keeps the count of each chapter in the [page index](page-index.md).
+A count is valid only for one layout, which the finder's [pagination key](pagination-key.md) identifies.
+Without a key, `PagePreparation` keeps the count only in memory.
+
+- **Loading.**
+  Before the viewer draws the first page of a chapter, it loads the count, in steps.
+  It then compares the counted pages with the page that the finder has laid out.
+  If they differ, `PagePreparation` counts the chapter again, and replaces the saved count.
+  If the card has no count, or fails, `PagePreparation` counts the chapter.
+- **Saving.**
+  The viewer saves each new count once.
+  It saves the reading position and prepares the next page first, and then calls `SaveStep()` in each idle turn, also while the menu or the [library](screens.md#the-library) is open.
+  Before sleep, it completes the save.
+  If the card fails, `PagePreparation` logs the failure and does not try again.
+
+`PagePreparation` has only one array for page starts, so it cannot load or count another chapter during a save.
+If the reader moves to another chapter or changes the layout during a save, `PagePreparation` immediately hides the old numbers, and completes the save.
+The first page that the viewer shows after this may have no number.
+`PagePreparation` keeps the path of the EPUB from the time of the lookup, so that the save goes to the right book even if the viewer has opened another one.
+
+If the importer has imported only [the start](page-finder.md#the-start-of-a-chapter) of a chapter, the chapter has no count.
+
+## The page that holds a line
+
+The counted pages are the pages that appear when a reader presses Down repeatedly from the start of the chapter.
+Other requests could begin a page in the middle of a counted page: Up from the end of a chapter, a new text size, or the place where the reader left the book.
+All later pages would then differ from the counted ones, and so would their numbers.
+
+So for these requests, `CountedGoal()` replaces the requested page with the counted page that holds the same line.
+For Up, that is the line above the page shown.
+If the finder has to open the chapter first, or the layout has changed, `AlignStep()` does this work before the finder lays out the page:
+
+1. It loads the chapter's saved count.
+2. If there is none, and the reader has changed the size, the typeface, or the margins, it counts up to the line, and then to the end of the chapter.
+   This is the only request that waits for a count.
+   It waits for at most `kCountFirstUs`, and stops after `kJudgeCountUs` if the count is too slow to arrive in time.
+   This wait also includes the save of the previous count, if one is not complete.
+3. If the count knows the page, the finder searches again, for the counted page.
+   Otherwise the page begins at the requested line, and the count continues in idle turns.
+
+After such a change, the viewer remembers the line for which it looked (`LineToKeep()`).
+The next change looks for the same line, as long as the page shown holds it.
+Without this, a reader who tries several sizes would move back by up to a page each time.
+
+Two kinds of page keep their own start:
+
+- A page to which the reader returns with Up shows the same lines as before ([Page history](page-history.md)).
+- The page for an entry of the table of contents begins with the entry's heading.
 
 ## Sections that span documents
 
-`SectionPages` [combines the page starts](section-pages.md) after preparation has a count for the open document.
-On a hit, or after a count that [the page waited for](#the-page-that-holds-a-line), `RestoreSectionStep` tries saved counts for the rest of the section before drawing the first footer.
-The viewer allows 30 ms across all the neighboring documents so that reading a second document's directory and saved page starts can take more than one 20 ms turn.
-It checks the deadline before each step, so a read already in progress can finish after the deadline.
-If time runs out or a page needs layout, the viewer draws the page with the number blank.
-Idle turns use the remaining count budget for the displayed page to finish this work.
-When the total becomes available, preparation can discard a drawing made ahead without a number.
+A section runs from one entry of the table of contents to the next, and can cover several documents.
+Its number of pages then depends on the counts of all these documents.
+[`SectionPages`](section-pages.md) adds these counts.
+Before the viewer draws the first page of a chapter with a complete count, `RestoreSectionStep()` loads the saved counts of the other documents.
+This work delays the page, so it stops after a short time (`kSectionRestoreUs`).
+If a count is still missing then, the number stays blank, and the viewer completes the work in idle turns, within the limit for counting.
 
-A page turn can interrupt a count of another document and keep its completed pages.
-An import or sleep releases the temporary reader and any index operation it holds.
-A change of book or layout or a recount also discards the remembered contributions to section totals.
+A page turn interrupts this work, but `SectionPages` keeps the pages that it has counted.
+An import or sleep frees the memory that `SectionPages` uses.
 
 ## Tests
 
-The `PagePreparation` tests in `tests/unit/reader/page_finder_test.cpp` check the count budget, reuse of a layout, and that the finder keeps the faces of a page drawn ahead.
-The tests in `tests/unit/reader/page_count_test.cpp` check partial stretches, changes of target, inconsistent page boundaries, and where the page that holds a line begins.
-The viewer's drawing, numbering, sleep, and import tests cover interruptions and the pages that reach the panel.
-Run `build/host/tests/reader_tests --gtest_filter='BookViewer.*PageIndex*:BookViewer.*SavedSectionCounts*'` to check saved numbers, recovery, and [timing spans](viewer-work-timing.md).
+```
+./build/host/tests/reader_tests --gtest_filter='PagePreparation.*:PageCount.*:BookViewer.*PageIndex*:BookViewer.*SavedSectionCounts*'
+```
+
+- The `PagePreparation` tests in `tests/unit/reader/page_finder_test.cpp` test the limit for counting, and which requests get a counted page.
+- `tests/unit/reader/page_count_test.cpp` tests the count itself.
+- The tests of the book viewer check numbers, saved counts, and pages prepared ahead on a simulated panel.
+
+[Timing the viewer's work](viewer-work-timing.md) describes how to measure each kind of work.

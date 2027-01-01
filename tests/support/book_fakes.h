@@ -16,32 +16,32 @@
 
 namespace bn::test {
 
-// A book that holds its files in memory and counts the requests made of
-// it: how many files the caller opened and which ones, and how many bytes
-// the caller read. A path names a file in any case of its ASCII letters, as
-// in a ZIP file, so the book holds one file for all the cases of a path.
+// A book that keeps its files in memory, and records which files the caller
+// opens and how many bytes it reads. Paths ignore the case of ASCII letters, as
+// in a ZIP file.
 class FakeBook final : public epub::BookFiles {
  public:
   static constexpr std::size_t kNever = SIZE_MAX;
 
   void Put(std::string_view path, std::string_view contents) { files_[std::string(path)] = std::string(contents); }
   bool Has(std::string_view path) const { return files_.find(path) != files_.end(); }
-  // What the file at `path` holds; nothing if there is none.
+  // Returns the contents of the file at `path`, or an empty view if there is
+  // none.
   std::string_view Contents(std::string_view path) const {
     const auto found = files_.find(path);
     return found == files_.end() ? std::string_view{} : std::string_view(found->second);
   }
-  // Makes the file at `path` fail once the caller has read `bytes` of its
-  // bytes, as a damaged entry of a ZIP file does. Pass kNever for a sound file.
+  // Makes the file at `path` fail after the caller has read `bytes` bytes, as a
+  // damaged entry of a ZIP file does. Pass kNever for a file that does not
+  // fail.
   void FailAfter(std::string_view path, std::size_t bytes) { failAfter_[std::string(path)] = bytes; }
   std::size_t FailsAfter(std::string_view path) const {
     const auto found = failAfter_.find(path);
     return found == failAfter_.end() ? kNever : found->second;
   }
 
-  // The fake keeps the path as the caller passed it, not a copy, so a caller
-  // that lets the path go before the opening ends reads freed memory, which
-  // the sanitizer reports.
+  // Keeps a view of the caller's path, not a copy. If the caller frees the path
+  // before the opening ends, the sanitizer reports the read of freed memory.
   void BeginOpen(std::string_view path) noexcept override {
     opening_ = path;
     stepsLeft_ = std::max<std::size_t>(stepsToOpen, 1);
@@ -67,22 +67,25 @@ class FakeBook final : public epub::BookFiles {
     return false;
   }
 
-  // How many steps an opening takes, as finding a file in a book of many
-  // files does.
+  // The number of steps to open a file. In a real book, the search for a file
+  // can take many steps.
   std::size_t stepsToOpen = 1;
-  // The openings that ended, with the path of each, and the steps of opening.
+  // The number of openings that ended, the path of each, and the number of
+  // steps in all openings.
   std::size_t opens = 0;
   std::vector<std::string> opened;
   std::size_t openSteps = 0;
   std::uint64_t bytesRead = 0;
-  // The most bytes that one read returns. A test sets it below what the caller
-  // requests, to try the caller on pieces whose sizes differ from its own.
+  // The most bytes that one read returns. A test sets it below the size that
+  // the caller requests, to make the caller handle short reads.
   std::size_t pieceBytes = kNever;
 
  private:
-  // Orders paths by their bytes, with each ASCII capital as its small letter.
+  // Orders paths by their bytes, with ASCII capitals as small letters.
   struct InAnyCase {
-    // std::map looks for this name, to find a std::string by a string_view.
+    // std::map needs a type of this name to find a std::string by a
+    // string_view.
+    //
     // NOLINTNEXTLINE(readability-identifier-naming)
     using is_transparent = void;
     bool operator()(std::string_view a, std::string_view b) const {
@@ -120,8 +123,8 @@ class FakeBook final : public epub::BookFiles {
   };
 
   std::map<std::string, std::string, InAnyCase> files_;
-  std::string_view opening_;   // The path of the opening in progress,
-  std::size_t stepsLeft_ = 0;  // and the steps it still takes: 0 for no opening.
+  std::string_view opening_;   // The path of the opening in progress.
+  std::size_t stepsLeft_ = 0;  // The steps left in that opening, or 0 if there is none.
   std::map<std::string, std::size_t, InAnyCase> failAfter_;
   Source source_;
 };

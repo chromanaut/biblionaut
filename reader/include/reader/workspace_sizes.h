@@ -6,11 +6,11 @@
 
 namespace bn::reader {
 
-// The sizes of the reader's workspace on a panel whose page is `pageWidth`
-// pixels wide: what every piece that borrows from it needs, for pages and for
-// an import, with room for each to be aligned (docs/import-memory.md). It
-// includes all of those pieces, so none of them may include this header.
-// Returns sizes that do not fit (WorkspaceSizes::Fit()) if `pageWidth` is 0.
+// Returns the sizes of the reader's workspace for a page that is `pageWidth`
+// pixels wide. They include what each borrower needs, and the padding that
+// aligns it (docs/import-memory.md). The source file includes the headers of
+// all the borrowers, so a borrower must not include this header. If `pageWidth`
+// is 0, returns sizes that ReaderWorkspace::Reserve() rejects.
 WorkspaceSizes WorkspaceSizesFor(std::uint16_t pageWidth) noexcept;
 
 }  // namespace bn::reader

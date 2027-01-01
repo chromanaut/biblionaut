@@ -15,17 +15,16 @@
 #include "font_image.h"
 #include "ui/glyph_panel.h"
 
-// Reads back what a screen says from the glyphs that it drew, for tests that
-// check a screen's words.
+// Reads the text of a screen back from the glyphs that the screen drew.
 
 namespace bn::test {
 
-// The printable characters of ASCII.
+// The first and the last printable character of ASCII except the space.
 inline constexpr char kFirstPrintable = '!';
 inline constexpr char kLastPrintable = '~';
 
-// The fonts image of TestFaces(), in whose serif and sans every printable
-// character of ASCII has a picture of its own.
+// Returns a fonts image of TestFaces() in which every printable character of
+// ASCII has its own bitmap in the serif and the sans.
 inline std::vector<std::uint8_t> ReadableImage() {
   std::vector<ImageFace> faces = TestFaces();
   for (ImageFace& face : faces) {
@@ -42,7 +41,7 @@ inline std::vector<std::uint8_t> ReadableImage() {
   return FontImageBytes(faces);
 }
 
-// `text` without its spaces, which draw nothing.
+// Returns `text` without its spaces, which draw nothing.
 inline std::string WithoutSpaces(std::string_view text) {
   std::string letters;
   for (const char letter : text) {
@@ -53,8 +52,9 @@ inline std::string WithoutSpaces(std::string_view text) {
   return letters;
 }
 
-// The characters whose glyphs `placed` holds, in the order in which the screen
-// placed them, with a "?" for each glyph of another character.
+// Returns the characters of the glyphs in `placed`, in the order in which the
+// screen placed them, with a "?" for each glyph that `image` does not have for
+// a printable ASCII character.
 inline std::string TextOf(std::span<const ui::GlyphPanel::Placed> placed, std::span<const std::uint8_t> image) {
   draw::FontImage fonts;
   EXPECT_EQ(fonts.Open(image), draw::FontStatus::kOk);

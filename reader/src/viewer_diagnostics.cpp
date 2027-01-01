@@ -77,7 +77,7 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
           line.Text(" ms, dithering ").Number(times.dithering / 1000);
           line.Text(" ms, caching ").Number(pictures.KeepingUs(i) / 1000).Text(" ms");
           stream_.SendText(line.View());
-          // Keep each feature name whole, even when the list takes several lines.
+          // If the list needs several lines, break it between two names.
           line.Clear();
           line.Text("book: SVG ").Number(pictures.Number(i) + 1U).Text(", ");
           line.Count(drawn.shapes, " shape", " shapes").Text(", ").Count(drawn.strokes, " stroke", " strokes");
@@ -120,7 +120,8 @@ void ViewerDiagnostics::Pictures(const PagePictures& pictures, std::uint32_t tot
               .Number(pictures.KeepingUs(i) / 1000)
               .Text(" ms");
           if (pictures.Copied(i)) {
-            // Keep the scan counts within the trace stream's line limit.
+            // The scan counts need another line, because a log line has a
+            // limited length.
             stream_.SendText(line.View());
             line.Clear();
             line.Text("book: JPEG ")
@@ -251,8 +252,8 @@ void ViewerDiagnostics::Shown(const Page& shown, const PageTimes& elapsed, const
     if (elapsed.ahead) {
       line.Text(" (drawn ahead in ").Number(elapsed.ahead->drawnUs / 1000).Text(" ms)");
     }
-    // The panel's figures go on a separate line: with them, a page's line
-    // would be longer than a line of log text can be.
+    // The panel's times need another line, because a log line has a limited
+    // length.
     stream_.SendText(line.View());
     line.Clear();
     line.Text("book: the panel: planes ");
@@ -278,9 +279,8 @@ void ViewerDiagnostics::Shown(const Page& shown, const PageTimes& elapsed, const
     line.Text("; no grays: ").Text(panel.GrayNote());
   }
   stream_.SendText(line.View());
-  // What did not fit goes on a separate line, which the figures above leave no
-  // room for. The page drawer did not draw a note, so its counts belong to
-  // another page.
+  // If the viewer showed a note, the page drawer's counts belong to another
+  // page.
   const PageDrawer::LeftOut left = page.Note() == BookNote::kNone ? drawer.Left() : PageDrawer::LeftOut{};
   if (panel.LeftOut() > 0 || left.letters > 0 || left.markers > 0 || left.pictures > 0) {
     core::LogLine notes;

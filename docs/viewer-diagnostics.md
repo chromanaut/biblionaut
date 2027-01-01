@@ -1,26 +1,23 @@
 # Book viewer diagnostics
 
-The [book viewer](book-viewer.md) measures each step of a page turn.
-`reader::ViewerDiagnostics` formats those measurements for the trace stream.
-It borrows the page and the drawing state only while writing the lines.
+`reader::ViewerDiagnostics` (`reader/viewer_diagnostics.h`) writes the log lines of the [book viewer](book-viewer.md) about each page: how long each step took, and what the page lacks.
+The viewer measures the times, and passes them with the page.
+The book viewer's document shows these lines and explains them ([What a page costs](book-viewer.md#what-a-page-costs)).
 
-## When the viewer reports
+## When the viewer logs
 
-- The viewer reports the pictures when it has made or abandoned them.
-  For a page drawn ahead, it waits until the reader requests the page.
-  This includes a page whose bitmaps and their records stay in memory during an import, even after the viewer closes the EPUB.
-  It also reports the cover before the sleep drawer places it.
-  Only the first report that finds the EPUB gives its path, until the next book opens.
-- Once a refresh finishes, the viewer reports the page, note, or empty screen, then the panel times and anything left out.
-  A note uses no counts from the previous page's drawer.
-  Time spent before a press stays separate from the time after it.
-- The viewer reports the font faces only when their number changes.
-- At trace level 3 it also records [heap samples](memory-transitions.md) when the viewer lends memory and takes it back.
+- **Pictures** (`Pictures()`): when the viewer has finished making the pictures of a page that the reader has requested.
+  For a page that it has prepared ahead, the viewer waits until the reader requests the page, because the viewer may still discard that page.
+  The viewer also logs the cover before it shows the [screen for sleep](viewer-sleep.md).
+  The path of the EPUB appears once for each book.
+- **The page** (`Shown()`): when the panel has shown a page, a note, or an empty page.
+  The lines give the times of the page and of the panel, and count the parts that the page lacks.
+  Times in parentheses are work that the viewer did before the press.
+- **Typefaces** (`Faces()`): after a page, if the number of typefaces that the fonts image holds has changed.
+- **Memory** (`SampleMemory()`): when the viewer allocates, frees, or restores its memory, opens a book, or goes to sleep, in a build with trace level 3 ([Memory transitions](memory-transitions.md)).
 
-The viewer still records the page reached and keeps the reading position.
-The trace stream can drop a line without changing those decisions.
+The [trace stream](diagnostics.md) can drop lines, so no other code depends on them.
 
-## Checks
+## Tests
 
-The `BookViewer` tests check the text and order of reports for page turns, notes, work ahead, and pictures.
-They also check that reversing a turn leaves the last page shown as the last page reported.
+The `BookViewer` tests in `reader_tests` check the text and the order of the lines.

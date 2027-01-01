@@ -1,7 +1,7 @@
-# Pieces of the input that the target for importing a chapter receives:
-# pieces of a book's files, of a document and of its style sheet.
-# tools/fuzz.py gives them to the fuzzing engine, which would take a long
-# time to reach them by mutating bytes. One piece per line, in quotes.
+# Pieces of the input for the target that imports a chapter: pieces of a book's
+# files, of a document, and of its style sheet. tools/fuzz.py gives them to the
+# fuzzing engine, which would take a long time to find them by changing bytes.
+# Each line has one piece, in quotes.
 
 # The separator between files, and pieces of a file's path
 "\x00"

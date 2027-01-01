@@ -1,36 +1,35 @@
-// The fuzz target for the CSS reader (epub/css.h).
+// The fuzz target for the CSS reader and the other parsers in epub/css.h.
 //
 // The input:
 //
 //   byte 0   bits 0 to 2: how many bytes the source returns from a call
-//   the rest a style sheet, or bytes that look like one
+//   the rest a style sheet, or arbitrary bytes
 //
-// The target reads the sheet twice, once from a source that returns all
-// that CssReader requests and once in the pieces that byte 0 chooses. It
-// then reads the same bytes as a `style` attribute, as a media query and as
-// a list of font families. What has to hold, whatever the bytes are:
+// The target reads the sheet twice: from a source that returns all that
+// CssReader requests, and in the pieces that byte 0 chooses. It then parses the
+// same bytes as a `style` attribute, as a media query, and as a list of font
+// families. It checks that:
 //
-//   - the reading ends, and each step calls its source once and requests no
-//     more than kChunkBytes;
-//   - CssReader reports each rule whole and in order: its beginning, one or
-//     more selectors, its declarations and its end, with no part of another
-//     rule in between;
-//   - a selector has from one to kMaxCompounds parts, no more than
-//     kMaxClasses classes and no more than kMaxAttributes attribute tests.
-//     Element names and attribute names are in lowercase, every name and
-//     value can be read in full, and the selector's parts account for its
-//     specificity;
-//   - a declaration names a property and a keyword that exist. A number is
-//     within kCssMaxNumber, and is not negative where the property cannot
-//     be. A list item marker is one of the keywords for a marker, and no
-//     other property accepts those keywords. A border's style is one of the
-//     keywords for a line style, which no other property accepts, and its
-//     width is a length that is not a percentage;
-//   - a list of families resolves to a family class: that of the first of
-//     its names that has one, and `other` if none does;
-//   - CssReader's counts are the counts of what it reported;
-//   - the two readings report the same;
-//   - a `style` attribute produces declarations and nothing else.
+//   - the reading ends, and each step calls its source once and reads at
+//     most kChunkBytes;
+//   - CssReader reports each rule whole: its beginning, its selectors, its
+//     declarations, and its end;
+//   - a selector has from one to kMaxCompounds compounds, and at most
+//     kMaxClasses classes and kMaxAttributes attribute tests. The names of its
+//     elements and attributes are in lowercase, and its specificity matches its
+//     parts;
+//   - a declaration has a property and a keyword that exist. If a group of
+//     keywords belongs to one property, such as those of `list-style-type`, no
+//     other property has them. Only `hidden` belongs to two: `visibility` and
+//     the border styles;
+//   - a number is within kCssMaxNumber, and is negative only if its property
+//     allows that. A border's width and the letter spacing are never a
+//     percentage or a plain number, and an opacity is 0 or 1;
+//   - a list of families has the class of the first name that has one, or
+//     kOther if none has;
+//   - CssReader's counts match its reports;
+//   - both passes report the same things;
+//   - a `style` attribute produces declarations, and no rule or import.
 
 #include <algorithm>
 #include <array>
@@ -57,9 +56,9 @@ using bn::epub::CssValue;
 
 constexpr std::array<std::size_t, 8> kSourcePieces = {1024, 1, 2, 7, 64, 255, 1000, 1023};
 
-// Returns the family class of a list of families, computed one name at a
-// time as the header describes: the class of the first name that has one,
-// with each name classified by itself, or `other` if none has one.
+// Returns the class of a list of font families, as epub/css.h defines it: the
+// class of the first name that has one, or kOther if none has. The function
+// classifies each name separately.
 bn::epub::CssFamilyClass ClassNameByName(std::string_view families) noexcept {
   std::array<char, bn::epub::kCssMostFamilyName> name{};
   std::string_view rest = families;
@@ -79,11 +78,11 @@ bn::epub::CssFamilyClass ClassNameByName(std::string_view families) noexcept {
   return bn::epub::CssFamilyClass::kOther;
 }
 
-// Checks every call it receives, and adds each to a digest, to compare one
-// reading with another.
+// Checks every call, and adds it to a digest, so that the target can compare
+// two passes.
 class Listener final : public bn::epub::CssHandler {
  public:
-  // `hasRules` is false for a `style` attribute, which has none.
+  // `hasRules` is false for a `style` attribute, which has no rules.
   explicit Listener(bool hasRules) noexcept : rules_(hasRules) {}
 
   void OnRuleBegin() noexcept override {
@@ -139,10 +138,10 @@ class Listener final : public bn::epub::CssHandler {
     }
     BN_FUZZ_CHECK(classes <= CssReader::kMaxClasses, "a selector has more classes than there is room for");
     BN_FUZZ_CHECK(attributes <= CssReader::kMaxAttributes, "a selector asks more of attributes than there is room for");
-    // The specificity counts each ID, each class, each attribute test, each part
-    // with `:first-child` and each element name, and may count more: a repeated
-    // `:link` or `:first-child` among the classes, the pseudo-element among the
-    // elements.
+    // The specificity counts each ID, class, attribute test, `:first-child`,
+    // and element name, and the pseudo-element as an element name. Its count of
+    // classes can be higher than the target's, because CssReader also counts a
+    // repeated `:link` or `:first-child`, which adds nothing to the part.
     const bool pseudo = selector.pseudoElement != bn::epub::CssPseudoElement::kNone;
     BN_FUZZ_CHECK((selector.specificity >> 16U) == ids &&
                       ((selector.specificity >> 8U) & 0xFFU) >= classes + attributes + firstChildren &&
@@ -188,7 +187,7 @@ class Listener final : public bn::epub::CssHandler {
           BN_FUZZ_CHECK(line || value.keyword == CssKeyword::kNone || everywhere,
                         "a border's line that is not a word for one");
         } else {
-          // `hidden` is also a word for whether an element is shown.
+          // `visibility` also has the keyword `hidden`.
           BN_FUZZ_CHECK(
               !line || (declaration.property == CssProperty::kVisibility && value.keyword == CssKeyword::kHidden),
               "a word for a border's line, for another property");
@@ -286,8 +285,7 @@ class Listener final : public bn::epub::CssHandler {
       }
       case CssValue::Kind::kFamilies: {
         BN_FUZZ_CHECK(declaration.property == CssProperty::kFontFamily, "a list of families for another property");
-        // CssNextFamily() returns the names one at a time until none are
-        // left, before the list's bytes run out.
+        // A list has at most as many names as bytes.
         std::array<char, 24> name{};
         std::string_view rest = value.families;
         std::size_t names = 0;
@@ -329,7 +327,7 @@ class Listener final : public bn::epub::CssHandler {
   std::uint32_t rules = 0;
   std::uint32_t declarations = 0;
   std::array<std::uint32_t, bn::epub::kCssDroppedKinds> dropped{};
-  std::uint32_t digest = 0;  // Every call received, in order.
+  std::uint32_t digest = 0;  // A digest of every call, in order.
 
  private:
   void Add(std::uint32_t value) noexcept { digest = (digest * 31U) + value; }
@@ -340,8 +338,8 @@ class Listener final : public bn::epub::CssHandler {
   std::uint32_t selectorsOfRule_ = 0;
 };
 
-// Reads `sheet`, `pieceBytes` at a call, and returns the listener that
-// received CssReader's calls.
+// Reads `sheet` in pieces of `pieceBytes`, checks each step, and returns the
+// listener that received the calls.
 Listener Read(std::span<const std::uint8_t> sheet, std::size_t pieceBytes) {
   bn::fuzz::PiecewiseSource source(sheet, pieceBytes);
   Listener listener(true);
@@ -384,9 +382,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       whole.digest == pieces.digest && whole.rules == pieces.rules && whole.declarations == pieces.declarations,
       "a sheet was read one way in large pieces and another way in small ones");
 
-  // Reads the same bytes as a `style` attribute, as a media query and as a
-  // list of families.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes, as the characters they are.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): to read bytes as characters.
   const std::string_view text(reinterpret_cast<const char*>(sheet.data()), sheet.size());
   Listener attribute(false);
   bn::epub::ReadCssDeclarations(text, attribute);

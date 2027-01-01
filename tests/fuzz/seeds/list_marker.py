@@ -1,6 +1,7 @@
 """The seeds of the fuzz target list_marker (tests/fuzz/list_marker_fuzz.cpp).
 
-Its input: the marker, the item's number, a shape, its box, and how much room it is given.
+Its input: the marker, the item's number, a shape, its box, and the extra room
+for the bitmap.
 """
 
 from __future__ import annotations

@@ -1,22 +1,28 @@
-// The fuzz target for the saved chapter counts (books/page_index.h).
+// The fuzz target for the files that store a chapter's page count and where its
+// pages start (books/page_index.h).
 //
-// Bit 0 of byte zero selects whether to repair sector checksums. Its other bits
-// choose the place that the target asks for a summary up to. The rest is a
-// file for one book and layout. What must hold, whatever the bytes are:
+// Bit 0 of byte 0 selects whether the target repairs the checksum of each
+// sector. The other bits select the place for which the target requests a
+// summary. The rest is the file for one book and one layout, of at most 8,192
+// bytes.
 //
-//   - a step makes at most one read, one write or one sync, and transfers at
+// The target decodes the file with its own code (ReadPlainly()), from the
+// format in docs/page-index.md. It checks that:
+//
+//   - a step makes at most one read, one write, or one sync, and transfers at
 //     most two sectors (tests/support/page_index_step.h);
-//   - a load writes nothing, and ends in a count where a plain reading of the
-//     file by its format (docs/page-index.md) finds one, with the same pages
-//     and starts, and in a miss where it finds none;
-//   - a summary writes nothing, and ends as the load does. It has the count's
-//     pages, and how many of them begin before the place asked about, or the
-//     bounds on that number where the file does not keep the starts around the
-//     place. It is empty after a miss. A second summary, from the file that the
-//     first left open, is the same, and does not read the directory again;
+//   - a load writes nothing. If ReadPlainly() finds a count, the load returns
+//     the same pages and starts, and otherwise it ends with kMiss;
+//   - a summary writes nothing, and ends with the same status as the load. It
+//     states how many pages the chapter has, and how many of them begin before
+//     the place. The file may keep the starts of only some pages. If these do not
+//     determine the second number, the summary has bounds on it instead. After a
+//     miss, the summary is empty;
+//   - a second summary, from the file that the first one left open, is the
+//     same, and does not read the directory again;
 //   - saving the count that was loaded writes nothing;
-//   - even after a bad file, a fresh count can be saved, and loads after the
-//     power is lost.
+//   - even after a bad file, a new count can be saved, and loads after a loss
+//     of power.
 #include <zlib.h>
 
 #include <algorithm>
@@ -62,16 +68,16 @@ PageIndexStatus Complete(PageIndex& index, PageIndexStatus status, FakeStorage& 
   return status;
 }
 
-// The count that a file holds for the entry: how many pages, how many of them
-// lie from one kept start to the next, and the kept starts.
+// The count that a file holds for the entry: how many pages it has, how many
+// pages apart the kept starts are, and those starts.
 struct PlainCount {
   std::size_t pages = 0;
   std::size_t apart = 1;
   std::vector<ChapterPlace> starts;
 };
 
-// Whether the sector at `at` is of the kind, has the format's version and
-// passes its checksum.
+// Returns whether the sector at `at` is of the kind `kind`, has the format's
+// version, and passes its checksum.
 bool SectorIsWhole(std::span<const std::uint8_t> file, std::size_t at, std::string_view kind) {
   const std::span<const std::uint8_t> sector = file.subspan(at, 512);
   return std::equal(kind.begin(), kind.end(), sector.begin()) && LoadLe16(sector, 4) == bn::reader::kPageIndexFormat &&
@@ -79,17 +85,18 @@ bool SectorIsWhole(std::span<const std::uint8_t> file, std::size_t at, std::stri
 }
 
 // Reads the count for the entry, the only chapter of its book, from the whole
-// file at once. Returns none where the file has none that is sound.
+// file. Returns nothing if the file has no valid count.
 std::optional<PlainCount> ReadPlainly(FakeStorage::Bytes file) {
-  // A file that ends within the directory is read as if zeros followed.
+  // PageIndex reads a file that ends within the directory as if zeros followed.
   file.resize(std::max<std::size_t>(file.size(), 1024));
   std::optional<std::size_t> directory;
   for (const std::size_t at : {std::size_t{0}, std::size_t{512}}) {
     if (!SectorIsWhole(file, at, "BNPD") || LoadLe16(file, at + 6) != 0) {
       continue;
     }
-    // The first copy counts unless the second is ahead of it, by less than half
-    // the range of numbers, which wraps around.
+    // If both copies are whole, the second is current only if its number is
+    // ahead of the first copy's by less than half the range, because the
+    // numbers wrap around.
     if (!directory || LoadLe32(file, at + 8) - LoadLe32(file, *directory + 8) - 1U < 0x7FFFFFFFU) {
       directory = at;
     }
@@ -124,8 +131,8 @@ std::optional<PlainCount> ReadPlainly(FakeStorage::Bytes file) {
       count.starts.push_back({.block = start >> 14U, .into = start & 0x3FFFU});
     }
   }
-  // Each start leaves room, at a character a page, for the pages up to the
-  // next one, or up to the chapter's end.
+  // The text from each kept start to the next, or to the chapter's end, must
+  // have at least one character for each page.
   for (std::size_t i = 0; i < kept; ++i) {
     const auto character = [](ChapterPlace place) { return (std::uint64_t{place.block} * 8192) + place.into; };
     const std::uint64_t next = i + 1 < kept ? character(count.starts[i + 1]) : character({.block = kEntry.blocks});
@@ -137,10 +144,10 @@ std::optional<PlainCount> ReadPlainly(FakeStorage::Bytes file) {
   return count;
 }
 
-// Asks for a summary of the count up to a place, and compares it with the plain
-// reading of the same file. The place is one of the count's starts, from the
-// first one at a choice of 0 to the last one at 126, or, where the choice is
-// odd, one character past it.
+// Requests a summary of the count up to a place, and compares the summary with
+// `plain`, which ReadPlainly() read from the same file. `choice` selects the
+// place among the kept starts: 0 is the first, and 126 is the last. An odd
+// `choice` selects the place one character after a start.
 void CheckSummary(PageIndex& index, FakeStorage& card, const std::optional<PlainCount>& plain, unsigned choice) {
   ChapterPlace cut{.block = choice};
   if (plain) {
@@ -157,7 +164,7 @@ void CheckSummary(PageIndex& index, FakeStorage& card, const std::optional<Plain
                     again.pages == summary.pages && again.before == summary.before && again.least == summary.least &&
                     again.most == summary.most,
                 "a summary from the open file differs");
-  // The first read is the directory, unless the file is empty.
+  // The first summary also reads the directory, unless the file is empty.
   BN_FUZZ_CHECK(card.reads.size() + 1 == std::max<std::size_t>(reads, 1), "a second summary read the directory");
   BN_FUZZ_CHECK(card.written.empty(), "a summary wrote");
   if (!plain) {
@@ -173,8 +180,8 @@ void CheckSummary(PageIndex& index, FakeStorage& card, const std::optional<Plain
     BN_FUZZ_CHECK(summary.before == below * plain->apart, "a summary counts other pages before a start");
     return;
   }
-  // Between two kept starts, the pages after the first of them may begin before
-  // the place or after it.
+  // The place is between two kept starts, so the pages after the first of those
+  // starts may begin before or after the place.
   const std::size_t least = ((below - 1) * plain->apart) + 1;
   const std::size_t most = std::min(below * plain->apart, plain->pages);
   if (least == most) {
@@ -222,7 +229,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (result == PageIndexStatus::kOk) {
     BN_FUZZ_CHECK(count.Done() && count.Chapter() == 0 && count.Pages() > 0 && count.Pages() <= PageCount::kMostPages,
                   "invalid count");
-    // The last block can begin before the first page that the file holds.
+    // The last block can begin before the first page that the file records.
+    // NumberOf() then returns nothing.
     const auto last = count.NumberOf(0, {.first = {.block = kEntry.blocks - 1}, .next = {.block = kEntry.blocks}});
     if (last) {
       BN_FUZZ_CHECK(last->page == count.Pages(), "the chapter's last page has another number");

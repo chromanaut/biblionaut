@@ -1,40 +1,34 @@
-// The fuzz target for the ZIP reader (epub/zip.h).
+// The fuzz target for the ZIP reader (epub/zip.h) and for a book's files
+// (ZipBookFiles in epub/book_files.h).
 //
 // The input:
 //
 //   byte 0   bits 0 to 2: how many bytes of an entry each call requests
-//   the rest a ZIP file, or bytes that look like one
+//   the rest a ZIP file, or arbitrary bytes
 //
-// The target opens the file, walks its directory from end to end, and looks
-// up each of the first few entries by name and reads it to the end, or until
-// it has read as much of this file's entries as it reads of any
-// (kMostOutput). It then opens those entries again the way the code opens a
-// book's files (epub/book_files.h): by their places and by their names. What
-// has to hold, whatever the bytes are:
+// The target opens the file and walks its directory. It then takes the first
+// kEntriesRead entries, finds each by name, and reads each until the entry ends
+// or the target has read kMostOutput bytes in all. It also opens each as a
+// book's file, by its position and by its name. The target checks that:
 //
-//   - every call ends, with a status that call can return;
-//   - opening the file costs at most twenty reads of storage, an entry
-//     of the directory two, and opening an entry two;
-//   - a call that reads from an entry reads no more from storage than a
-//     call of its size may (MostStorageFor() in fuzz_book.h);
-//   - the directory has no more entries than the file records, and exactly
-//     that many if the target could walk all of it;
-//   - a name that the target saw in the directory is never "not found",
-//     in any case of its ASCII letters, and what a search finds is an entry
-//     that the directory gives that name, in some case of its ASCII letters;
-//   - a search done in steps (FindStep()) ends as the whole search does,
-//     in no more steps than the directory has entries, plus one, and no
-//     step costs more than three reads of storage. A step of opening a
-//     book's file by its name costs at most five;
-//   - an entry returns no more bytes than the directory records for it. An
-//     entry that the target reads to its end and that ZipEntryReader
-//     reports as sound returned exactly that many, with the checksum that
-//     the directory records for them (as zlib computes it). An entry that
-//     failed stays failed;
-//   - a file opened from its place has the path that its own header
-//     records, truncated to the room available, and opens if and only if
-//     that path could be read in full and the entry can be opened. Whether
-//     a book's file opened matches what its status reports.
+//   - every call returns a status that it may return;
+//   - each call stays within its bound on reads of storage: 20 to open the ZIP
+//     file, 2 for a directory entry, 2 to open an entry, 3 for a step of a
+//     search, 5 for a step of opening a file by its name, and
+//     MostStorageFor() (fuzz_book.h) to read from an entry;
+//   - the directory has at most as many entries as the file states, and exactly
+//     that many if the walk reaches its end;
+//   - a search finds an entry only by the name that the directory gives the
+//     entry, in any case of its ASCII letters. It never reports a name in the
+//     directory as missing;
+//   - a search in steps (FindStep()) takes at most one step more than the
+//     directory has entries;
+//   - an entry returns no more bytes than the directory states. An entry that
+//     ZipEntryReader accepts returned exactly that many, with the checksum in
+//     the directory, which zlib computes again. A failed entry stays failed;
+//   - a file opened by its position has the path in the entry's own header,
+//     truncated to the room for it. The file opens if and only if the whole
+//     path fits and the entry can be opened.
 
 #include <zlib.h>
 
@@ -60,18 +54,17 @@ using bn::epub::ZipArchive;
 using bn::epub::ZipEntry;
 using bn::epub::ZipStatus;
 
-// How many of a file's entries the target looks up and reads. The target
-// only meets the rest in its walk of the directory.
+// How many of a file's entries the target finds and reads. It only walks past
+// the others in the directory.
 constexpr std::size_t kEntriesRead = 8;
-// The longest name that the target keeps to look an entry up by.
+// The longest name that the target keeps.
 constexpr std::size_t kLongestName = 256;
 
-// A deflated entry of a few KB can stand for megabytes. The target reads no
-// more than this much of one file's entries, and stops partway through the
-// entry in which it reaches that.
+// The target stops reading a file's entries after this much output in all,
+// because a compressed entry of a few KB can produce megabytes.
 constexpr std::size_t kMostOutput = 524288;
-// How many calls the target makes with the size that the input chooses, for
-// all the entries together, before it makes the rest with a large one.
+// How many calls, for all entries together, the target makes with the size that
+// the input chooses, before it continues with kLargePiece.
 constexpr std::size_t kCallsInSmallPieces = 4096;
 constexpr std::size_t kLargePiece = 4096;
 
@@ -87,8 +80,8 @@ bool SameEntry(const ZipEntry& a, const ZipEntry& b) {
          a.crc32 == b.crc32 && a.method == b.method && a.flags == b.flags && a.nameLength == b.nameLength;
 }
 
-// Whether the directory, as the target's walk saw it, gives `entry` the name
-// `name`, in some case of its ASCII letters.
+// Returns whether the directory gives `entry` the name `name`, in any case of
+// its ASCII letters. `listed` is what the target's walk of the directory found.
 bool HasEntryNamed(const std::vector<Kept>& listed, const ZipEntry& entry, std::string_view name) {
   return std::ranges::any_of(listed, [&entry, name](const Kept& one) {
     return one.entry.headerOffset == entry.headerOffset && one.entry.compressedSize == entry.compressedSize &&
@@ -98,8 +91,8 @@ bool HasEntryNamed(const std::vector<Kept>& listed, const ZipEntry& entry, std::
   });
 }
 
-// Searches for `name` a step at a time, and checks each step against its
-// bound. Returns how the search ended.
+// Searches for `name` in steps, and checks each step against its bound. Returns
+// the status with which the search ended.
 ZipStatus FindInSteps(const bn::fuzz::Book& book, ZipArchive& archive, std::string_view name, ZipEntry& entry) {
   ZipArchive::Search search;
   for (std::uint32_t steps = 0;; ++steps) {
@@ -114,14 +107,13 @@ ZipStatus FindInSteps(const bn::fuzz::Book& book, ZipArchive& archive, std::stri
   }
 }
 
-// What the target has read of a file's entries so far.
+// How much the target has read of a file's entries.
 struct Work {
   std::size_t output = 0;
   std::size_t calls = 0;
 };
 
-// Reads one entry to its end, or to where it fails, or until the target has
-// read as much as it may.
+// Reads one entry until it ends or fails, or the target reaches kMostOutput.
 void ReadEntry(bn::fuzz::Book& book, const ZipEntry& entry, std::size_t chosenPiece, Work& work) {
   std::size_t mark = book.Mark();
   const ZipStatus opened = book.reader.Open(book.entries, entry);
@@ -138,8 +130,8 @@ void ReadEntry(bn::fuzz::Book& book, const ZipEntry& entry, std::size_t chosenPi
   std::uint32_t total = 0;
   uLong checksum = crc32(0L, Z_NULL, 0);
   while (work.output < kMostOutput) {
-    // A call gets the end of the room, where the sanitizer sees what it writes
-    // past its size.
+    // Each call writes into the end of the room, so that AddressSanitizer
+    // reports a write past the end of the piece.
     const std::size_t pieceBytes = work.calls < kCallsInSmallPieces ? chosenPiece : kLargePiece;
     const std::span<std::uint8_t> piece = std::span(room).last(pieceBytes);
     ++work.calls;
@@ -171,7 +163,7 @@ void ReadEntry(bn::fuzz::Book& book, const ZipEntry& entry, std::size_t chosenPi
                         book.reader.Status() != ZipStatus::kNotOpen && book.reader.Status() != ZipStatus::kNoWindow,
                     "an entry that failed does not say how, or says something that cannot be");
     }
-    // The entry stays in the state it ended in.
+    // The entry must stay in this state.
     const ZipStatus ended = book.reader.Status();
     BN_FUZZ_CHECK(book.reader.Read(piece) == read && book.reader.Status() == ended, "an entry that had ended went on");
     return;
@@ -202,8 +194,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   }
 
-  // Walks the directory, keeping every entry that can be read and whose
-  // name fits, and the first few of them to look up and read.
+  // Walks the directory. `listed` receives every entry that the archive can
+  // read and whose name fits, and `kept` the first kEntriesRead of them.
   std::vector<Kept> listed;
   std::vector<Kept> kept;
   std::uint32_t seen = 0;
@@ -239,9 +231,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   for (const Kept& one : kept) {
     const std::string_view wanted(one.name.data(), one.entry.nameLength);
     const std::expected<ZipEntry, ZipStatus> found = archive.Find(wanted);
-    // The entry exists, since the walk saw it. The search can fail to reach
-    // it only at a record that cannot be read, or at an earlier entry of the
-    // same name that cannot be read.
+    // The entry exists, because the walk found it. The search can fail only at
+    // a record that the archive cannot read, which may be an earlier entry of
+    // the same name.
     BN_FUZZ_CHECK(found || found.error() == ZipStatus::kDamaged || found.error() == ZipStatus::kUnsupported,
                   "a name the directory has was looked for and not found");
     if (found) {
@@ -249,7 +241,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(HasEntryNamed(listed, *found, wanted),
                     "an entry was found by a name the directory does not give it");
     }
-    // The same search in steps starts after the entry just found, so it may
+    // The search in steps starts after the entry that Find() found, so it may
     // find another entry of that name, or fail at another record.
     ZipEntry stepped;
     const ZipStatus inSteps = FindInSteps(book, archive, wanted, stepped);
@@ -259,8 +251,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "an entry was found in steps by a name of another length");
     BN_FUZZ_CHECK(inSteps != ZipStatus::kOk || HasEntryNamed(listed, stepped, wanted),
                   "an entry was found in steps by a name the directory does not give it");
-    // The name with the case of each ASCII letter swapped finds an entry of
-    // that name in some case: this one or another.
+    // A search for the name with the case of each ASCII letter swapped must
+    // also find an entry of that name, which may be another entry.
     std::string swapped(wanted);
     bn::fuzz::SwapAsciiCase(swapped);
     ZipEntry inAnyCase;
@@ -281,8 +273,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
 
     ReadEntry(book, one.entry, pieceBytes, work);
 
-    // Opens the same entry as a book's file, from its place, with room for
-    // a path of 40 bytes, so that some paths are too long for it.
+    // Opens the same entry as a book's file, by its position. The room for the
+    // path is short, so that some paths do not fit.
     const ZipStatus alone = book.reader.Open(book.entries, one.entry);
     bn::epub::ZipBookFiles files(archive, book.entries, book.reader);
     std::array<char, 40> path{};
@@ -303,8 +295,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                   "whether a file was opened from its place is not what the status says");
     BN_FUZZ_CHECK(file == nullptr || (file == &book.reader && book.reader.Remaining() == one.entry.size),
                   "a file opened from its place is not the entry at its start");
-    // Opens it by its name too, which finds an entry of that name: this one
-    // or another.
+    // Opens a book's file by the same name too, which may find another entry of
+    // that name.
     files.BeginOpen(wanted);
     bn::core::ByteSource* byName = nullptr;
     for (std::uint32_t steps = 0;; ++steps) {
@@ -324,8 +316,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(byName != nullptr || files.Status() != ZipStatus::kNotFound || !found,
                   "a file whose name was found a moment ago is said not to be there");
   }
-  // A search in steps for a name of a length that few entries have, which
-  // examines every record unless one cannot be read.
+  // Searches in steps for a name that hardly any file has. Such a search
+  // examines every record, unless the archive cannot read one.
   const ZipStatus missing = FindInSteps(book, archive, std::string_view("\x01 no such entry \x02"), entry);
   BN_FUZZ_CHECK(missing == ZipStatus::kNotFound || missing == ZipStatus::kOk || missing == ZipStatus::kDamaged ||
                     missing == ZipStatus::kUnsupported,

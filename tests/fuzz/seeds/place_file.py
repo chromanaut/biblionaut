@@ -1,7 +1,8 @@
 """The seeds of the fuzz target place_file (tests/fuzz/place_file_fuzz.cpp).
 
-Its input: byte 0 (which slots the target repairs, and what the search for the place's source
-finds), the chapter's blocks, the block found and where it began, then the file.
+Its input: byte 0 (which slots the target repairs, and what the search for the
+place's source finds), the number of the chapter's blocks, the block found,
+where that block began, then the file.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ PLACE_FORMAT = declared("epub/include/epub/place_file.h", "kPlaceFormat")
 
 
 def place_slot(sequence: int, chapter: int, block: int, into: int, source: int, rules: int = 3) -> bytes:
-    """A slot of the file of a book's place, whole."""
+    """Returns a whole slot of a place file."""
     head = b"BNPL" + struct.pack("<HHIIIIIIII", PLACE_FORMAT, rules, sequence, 81234, 0x5A2B1C3D, 0xCAFEF00D, chapter,
                                  block, into, source)
     body = head + bytes(508 - len(head))
@@ -26,9 +27,9 @@ def place_slot(sequence: int, chapter: int, block: int, into: int, source: int, 
 
 def make() -> None:
 
-    # Byte 0: 1 repairs the first slot and 2 the second; 4 makes the block
-    # found begin where the place's block did, and 8 makes the search find
-    # nothing.
+    # Byte 0: 1 repairs the first slot, and 2 the second. 4 makes the block that
+    # the search finds begin where the place records, and 8 makes the search
+    # find nothing.
     def seed(name: str, choices: int, file: bytes, blocks: int = 40, found: int = 9, source: int = 1000) -> None:
         write("place_file", name, bytes([choices]) + struct.pack("<HHH", blocks, found, source) + file)
 

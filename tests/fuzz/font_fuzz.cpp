@@ -2,75 +2,81 @@
 //
 // The input:
 //
-//   byte 0        bit 0: the target writes the image's actual length into its
-//                 length field, so that the tables near its end lie inside
-//                 the length it states
-//                 bit 1: the map through which the target opens the image a
-//                 second time has room for only part of it at once: as many
-//                 eighths as bits 2 to 4 specify, plus one
+//   byte 0        bit 0: the target writes the image's actual length into the
+//                 image's length field, so that the tables near the end are
+//                 inside the stated length
+//                 bit 1: the map through which the target opens the image again
+//                 has room for only part of the image: one eighth, plus as many
+//                 eighths as bits 2 to 4 specify
 //   bytes 1 to 8  four code points to look up in each face, two bytes each
 //   the rest      a fonts image, or bytes that look like one
 //
-// What must hold, whatever the bytes are:
+// The target decodes the image's bytes with its own code, and compares the
+// result with what FontImage returns. It checks that:
 //
 //   - opening the same bytes twice produces the same result, and an image that
 //     Open() rejects has no faces;
 //   - a raster face has one of the five roles and one of the four styles, and
-//     Find() finds it by its own family, style and size;
-//   - an image has records of lines for none of its faces or for all of
-//     them; a face's lines are what its record's bytes encode, as this target
-//     decodes them independently, or all zero if the image has no records;
-//   - the nearest face to each style, of a face's role and size, has the
-//     first style that the image has among the style itself, the style's
-//     bold bit alone, its italic bit alone, and regular; this target finds
-//     that style by walking the faces;
+//     Find() finds it by its own family, style, and size;
+//   - an image has records of lines (underlines and strikeouts) for all of its
+//     faces or for none. A face's lines are what its record holds, or all zero
+//     if the image has no such records;
+//   - the nearest face to each style, in a face's family and size, has the
+//     first style that the image has among the style itself, the style's bold
+//     bit alone, its italic bit alone, and regular;
 //   - finding a glyph takes no more steps than a binary search of the face's
-//     ranges does, and never more than Face::kMostSteps;
-//   - a glyph that a face returns has a picture of the size that its width
-//     and height specify, wholly inside the image, and every pixel of the
-//     picture can be read; and it is the glyph that its number identifies;
-//   - in a face whose ranges are in order and do not overlap, as the layout
+//     ranges, and never more than Face::kMostSteps;
+//   - a glyph that a face returns has a bitmap of the size that its width and
+//     height require, wholly inside the image, and the glyph's number
+//     identifies the same glyph;
+//   - if a face's ranges are in order and do not overlap, as the layout
 //     requires, a code point has a glyph exactly when a linear search of the
-//     ranges finds it in one, and the glyph is the one that the image's
-//     bytes encode, as this target decodes them;
+//     ranges finds one, and that glyph is what the image's bytes encode;
 //   - a glyph has the kerning classes that its record holds, and its face's
-//     number; every two glyphs found in a face are kerned by what the
-//     image's bytes encode, as this target decodes them, which is 0 if either
-//     glyph is of class 0 or of a class that the face's table does not have;
-//     and a glyph whose face number names another face is not kerned at all;
-//   - of every two and three glyphs found in a face, the face forms the
-//     ligature that the image's bytes encode, as this target decodes them: the
-//     first entry in its list that matches those glyphs, and none if that
-//     entry's glyph cannot be read; the ligature's glyph lies inside the
-//     image as any other glyph does; and the face forms no ligature with a
-//     glyph whose face number names another face;
-//   - opened through a map (core/byte_map.h), an image that opens as a span
-//     also opens, unless the map has no room for its tables of faces and of
-//     their lines; once open, it has only those tables mapped. A face has
-//     the same numbers and lines, and no glyph until it is held. FontImage
-//     holds a face exactly when the map has room for the face's stretch of the
-//     image, from the start of its first table to the end of its last, its
-//     kerning and its ligatures included, and it maps only that stretch for
-//     the face. For a code point or a glyph number, a held face returns the
-//     glyph that the image opened as a span returns, with the same picture,
-//     and it kerns two glyphs and joins two or three as that image does.
-//     Once released, it has no glyphs again; and nothing is left mapped once
-//     the image is destroyed;
-//   - a face of outlines has one of the four roles and one of the four
-//     styles, has a nonzero number of units to the em, reports what its
-//     record holds, and FindOutlines() finds it by its family and style. A
-//     glyph that it returns has a number that the face has, the advance that
-//     its record holds, and an outline of the length that its record states,
-//     which lies among the face's own outlines. Whatever the outline's bytes
-//     are, OutlineReader measures them and passes them to a sink without
-//     harm (draw/outline.h, whose own target checks more of it). Through a
-//     map, the face has the same numbers, no glyph until it is held, and
-//     then the glyphs that the whole image holds.
+//     number. The face kerns every two of the glyphs found in it by the amount
+//     that the image's bytes encode. The amount is 0 if either glyph has class
+//     0 or a class that the face's table does not have. A face never kerns a
+//     glyph that has another face's number;
+//   - for every two and three glyphs found in a face, the face forms the
+//     ligature of the first entry in its list that matches them, and none if
+//     that entry's glyph cannot be read. The bitmap of the ligature's glyph is
+//     inside the image, like any other glyph's. A face forms no ligature with
+//     a glyph that has another face's number.
 //
-// The image is in memory of exactly its size, so the sanitizer detects a
-// read of a byte outside it. Each stretch that a map returns is a copy of
-// exactly its size, which the map frees when the face is released, so the
-// sanitizer detects a read outside a face's stretch, or after its release.
+// It opens the image again through a map (core/byte_map.h), and checks that:
+//
+//   - an image that opens as a span also opens through the map, unless the map
+//     has no room for the image's head: its header, its records of faces and
+//     lines, its checksum, and its family table. An open image keeps only its
+//     head mapped;
+//   - a face has the same metrics and lines as in the span, and no glyph until
+//     FontImage holds it;
+//   - FontImage holds a face exactly when the map has room for the face's
+//     stretch of the image, which runs from the start of the face's first table
+//     to the end of its last, including its kerning and ligatures. FontImage
+//     maps only that stretch for the face;
+//   - a held face returns the same glyphs, bitmaps, kerning, and ligatures as
+//     in the span;
+//   - a released face has no glyphs, and nothing is still mapped after the
+//     image is destroyed.
+//
+// For an outline face, it checks that:
+//
+//   - the face has one of the four reading roles and one of the four styles,
+//     has a nonzero number of units to the em, and reports what its record
+//     holds, and FindOutlines() finds it by its family and style;
+//   - a glyph that the face returns has a number that the face has, the advance
+//     that its record holds, and an outline of the length that its record
+//     states. The outline is inside the face's own part of the image;
+//   - OutlineReader can read the outline's bytes, whatever they are. The target
+//     `outline` checks that reader further;
+//   - through a map, the face has the same metrics, no glyph until FontImage
+//     holds it, and then the same glyphs as in the span.
+//
+// The image is in memory of exactly its size, so the sanitizer detects a read
+// outside it. Each stretch that the map returns is a copy of exactly the
+// stretch's size, which the map frees when FontImage releases the face. So the
+// sanitizer also detects a read outside a face's stretch, or after its release.
 
 #include <algorithm>
 #include <array>
@@ -103,13 +109,14 @@ constexpr std::size_t kOutlineFaceBytes = 36;
 constexpr std::size_t kOutlineGlyphBytes = 8;
 constexpr std::size_t kLinesBytes = 8;
 constexpr std::size_t kRangeBytes = 12;
-// The size of a glyph's record in the face whose record is at `record`: 14
-// bytes where the face stores its glyphs' moves, and 12 where it does not.
+// Returns the size of a glyph's record in the face whose record is at `record`:
+// 14 bytes if the face records how far `bn-font` moved each glyph's sides, and
+// otherwise 12.
 std::size_t GlyphBytes(const std::vector<std::uint8_t>& image, std::size_t record) {
   return image[record + 43] != 0 ? 14 : 12;
 }
-// How many faces the target checks: an image may have a thousand, all made
-// of the same few bytes.
+// How many faces of each kind the target checks. An image may have up to
+// FontImage::kMostFaces, all made of the same few bytes.
 constexpr std::size_t kFacesTried = 12;
 
 std::uint32_t Get16(const Bytes& from, std::size_t at) {
@@ -124,7 +131,7 @@ struct Range {
   std::uint32_t glyph = 0;
 };
 
-// A face's ranges, as this target decodes them. Open() has checked that
+// Returns a face's ranges, as this target decodes them. Open() has checked that
 // they lie inside the image.
 std::vector<Range> RangesOf(const Bytes& image, std::size_t record) {
   const std::size_t count = Get32(image, record + 12);
@@ -137,10 +144,10 @@ std::vector<Range> RangesOf(const Bytes& image, std::size_t record) {
   return ranges;
 }
 
-// Whether the ranges are as the layout requires: in order, not overlapping,
-// and none empty or running past the largest 32-bit number.
+// Returns whether the ranges are as the layout requires: in order, without
+// overlaps, not empty, and within 32 bits.
 bool InOrder(const std::vector<Range>& ranges) {
-  std::uint64_t free = 0;  // The first code point not yet taken.
+  std::uint64_t free = 0;  // The first code point after the previous range.
   for (const Range& range : ranges) {
     if (range.count == 0 || range.first < free) {
       return false;
@@ -178,8 +185,8 @@ void CheckGlyph(const Bytes& image, const Face& face, const Glyph& glyph) {
                 "a glyph that was found is not the one its number gives");
 }
 
-// Whether the image's bytes, as this target decodes them, encode a readable
-// glyph `index` in the face at `record`; and if they do and `glyph` is not
+// Returns whether the image's bytes, as this target decodes them, encode a
+// readable glyph `index` in the face at `record`. If they do and `glyph` is not
 // null, checks that `glyph` is that glyph.
 bool PlainGlyph(const Bytes& image, std::size_t record, std::uint64_t index, const Glyph* glyph) {
   if (index >= Get32(image, record + 20)) {
@@ -203,7 +210,8 @@ bool PlainGlyph(const Bytes& image, std::size_t record, std::uint64_t index, con
       BN_FUZZ_CHECK(glyph->picture.data() == image.data() + Get32(image, record + 28) + picture,
                     "a picture is not where the image's bytes say");
     }
-    // Its ink, a pixel at a time: two bits each, the first pixel highest.
+    // The bitmap has two bits per pixel, with the first pixel in the highest
+    // bits.
     const std::size_t pictureAt = Get32(image, record + 28) + static_cast<std::size_t>(picture);
     for (std::uint32_t pixel = 0; pixel < std::uint32_t{glyph->width} * glyph->height; ++pixel) {
       const std::uint32_t ink = (std::uint32_t{image[pictureAt + (pixel / 4)]} >> (6U - ((pixel % 4) * 2))) & 3U;
@@ -214,9 +222,9 @@ bool PlainGlyph(const Bytes& image, std::size_t record, std::uint64_t index, con
   return true;
 }
 
-// The kerning that the image's bytes, as this target decodes them, encode for
-// glyph `second` of the face at `record` after its glyph `first`. The face
-// has both glyphs.
+// Returns the kerning that the image's bytes, as this target decodes them,
+// encode for glyph `second` of the face at `record` after its glyph `first`.
+// The face must have both glyphs.
 int PlainKerning(const Bytes& image, std::size_t record, std::uint32_t first, std::uint32_t second) {
   const std::size_t glyphs = Get32(image, record + 24);
   const unsigned firsts = image[record + 40];
@@ -229,15 +237,14 @@ int PlainKerning(const Bytes& image, std::size_t record, std::uint32_t first, st
   return static_cast<std::int8_t>(image[Get32(image, record + 36) + (std::size_t{row - 1} * seconds) + (column - 1)]);
 }
 
-// The most glyphs of a face that this target kerns with one another and
-// joins into ligatures.
+// The most glyphs of a face that this target kerns with one another and joins
+// into ligatures.
 constexpr std::size_t kGlyphsKerned = 12;
 
 constexpr std::size_t kLigatureBytes = 8;
 
-// Checks that the face kerns every two of `glyphs`, which are its own, as
-// the image's bytes encode, and kerns no glyph whose face number names
-// another face.
+// Checks that the face kerns every two of its own `glyphs` as the image's bytes
+// encode, and kerns no glyph that has another face's number.
 void CheckKerning(const Bytes& image, const Face& face, std::size_t number, const std::vector<Glyph>& glyphs) {
   const std::size_t record = kHeaderBytes + (number * kFaceBytes);
   BN_FUZZ_CHECK(face.KernFirsts() == image[record + 40] && face.KernSeconds() == image[record + 41] &&
@@ -260,10 +267,10 @@ void CheckKerning(const Bytes& image, const Face& face, std::size_t number, cons
   }
 }
 
-// The ligature that the image's bytes, as this target decodes them, encode
-// for the glyphs `first`, `second` and, if `withThird`, `third` of the face
-// at `record`: returns how many glyphs it replaces, and stores the glyph
-// drawn in their place in `stands`. Returns 0 for none.
+// Finds the ligature that the image's bytes, as this target decodes them,
+// encode for the glyphs `first`, `second`, and, if `withThird`, `third` of the
+// face at `record`. Returns how many glyphs the ligature replaces, and stores
+// the number of its glyph in `stands`. Returns 0 if there is no ligature.
 std::size_t PlainLigature(const Bytes& image, std::size_t record, std::uint32_t first, std::uint32_t second,
                           bool withThird, std::uint32_t third, std::uint32_t& stands) {
   const std::size_t count = image[record + 42];
@@ -275,8 +282,8 @@ std::size_t PlainLigature(const Bytes& image, std::size_t record, std::uint32_t 
         (wantsThird != 0 && (!withThird || wantsThird != third))) {
       continue;
     }
-    // The first entry that matches decides, whether or not its glyph can be
-    // read.
+    // The first entry that matches determines the result, even if its glyph
+    // cannot be read.
     stands = Get16(image, at + 6);
     if (!PlainGlyph(image, record, stands, nullptr)) {
       return 0;
@@ -286,14 +293,14 @@ std::size_t PlainLigature(const Bytes& image, std::size_t record, std::uint32_t 
   return 0;
 }
 
-// Checks that, of every two and three of `glyphs`, which are its own, the
-// face forms the ligature that the image's bytes encode, and forms none with
-// a glyph whose face number names another face.
+// Checks that the face forms, from every two and three of its own `glyphs`, the
+// ligature that the image's bytes encode, and forms none with a glyph that has
+// another face's number.
 void CheckLigatures(const Bytes& image, const Face& face, std::size_t number, const std::vector<Glyph>& glyphs) {
   const std::size_t record = kHeaderBytes + (number * kFaceBytes);
   BN_FUZZ_CHECK(face.Ligatures() == image[record + 42], "a face's ligatures are not as many as the image says");
-  // The marks of the glyphs that begin a ligature, from the list as this
-  // target decodes it.
+  // One bit for each glyph that begins a ligature, by its number modulo 64, as
+  // LigatureFirsts() returns them.
   std::uint64_t firsts = 0;
   for (std::size_t i = 0; i < image[record + 42]; ++i) {
     firsts |= std::uint64_t{1} << (Get16(image, Get32(image, record + 44) + (i * kLigatureBytes)) % 64U);
@@ -352,8 +359,7 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
   static_cast<void>(face.Ascent());
   static_cast<void>(face.Descent());
 
-  // Its lines: what its record of lines holds, which follows the records of
-  // the faces of outlines; or none.
+  // The records of lines follow the records of the outline faces.
   const bn::draw::FaceLines lines = fonts.Lines(face);
   if (fonts.HasLines()) {
     const std::size_t at = kHeaderBytes + (fonts.Faces() * kFaceBytes) + (fonts.OutlineFaces() * kOutlineFaceBytes) +
@@ -376,7 +382,7 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
       found.Valid() && found.Role() == face.Role() && found.Style() == face.Style() && found.Size() == face.Size(),
       "a face is not found by its role, style and size");
   BN_FUZZ_CHECK(catalog.Nearest({family, face.Style()}, face.Size()).Valid(), "a face is not the nearest to itself");
-  // The nearest face to each style, found by walking the faces.
+  // Finds the nearest face to each style by walking the faces.
   for (std::uint8_t style = 0; style <= 3; ++style) {
     const std::array<std::uint8_t, 4> order = {style, static_cast<std::uint8_t>(style & 1U),
                                                static_cast<std::uint8_t>(style & 2U), 0};
@@ -401,7 +407,8 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
   const bool inOrder = InOrder(ranges);
   const auto mostSteps = static_cast<std::uint32_t>(std::bit_width(ranges.size()));
 
-  // The code points from the input, and those at the edges of each range.
+  // The code points from the input, and the code points at the edges of each
+  // range.
   std::vector<std::uint32_t> codePoints(asked.begin(), asked.end());
   for (const Range& range : ranges) {
     codePoints.push_back(range.first);
@@ -438,7 +445,8 @@ void CheckFace(const Bytes& image, const FontImage& fonts, std::size_t number, s
     BN_FUZZ_CHECK(has == wanted, "a code point has a glyph, or has none, against what its ranges say");
   }
 
-  // By number: the first, the last, and the one past it.
+  // Look up glyphs by number: the first, the last, the number after the last,
+  // and the middle one.
   for (const std::uint32_t index : {std::uint32_t{0}, face.Glyphs() - 1, face.Glyphs(), face.Glyphs() / 2}) {
     Glyph glyph;
     const bool has = face.GlyphAt(index, glyph);
@@ -463,7 +471,7 @@ bool SameGlyph(const Glyph& one, const Glyph& other) {
          one.leftMoved == other.leftMoved && one.rightMoved == other.rightMoved;
 }
 
-// A sink that receives an outline and ignores it.
+// Receives an outline and ignores it.
 class Nowhere final : public bn::draw::PathSink {
  public:
   void MoveTo(bn::draw::Point /*to*/) noexcept override {}
@@ -475,9 +483,8 @@ class Nowhere final : public bn::draw::PathSink {
   void Close() noexcept override {}
 };
 
-// Checks a face of outlines of an image opened as a span: what it reports
-// about itself against the image's bytes as this target decodes them, and
-// each glyph that it returns.
+// Checks an outline face of an image opened as a span: its metrics against the
+// image's bytes, as this target decodes them, and each glyph that it returns.
 void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t number,
                    std::span<const std::uint32_t> asked) {
   const OutlineFace face = fonts.OutlinesAt(number);
@@ -502,7 +509,7 @@ void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t numbe
     const std::size_t at = Get32(image, record + 24) + (std::size_t{glyph.index} * kOutlineGlyphBytes);
     BN_FUZZ_CHECK(glyph.advance == Get16(image, at) && glyph.outline.size() == Get16(image, at + 2),
                   "a glyph of a face of outlines says other than its record");
-    // Its outline lies among the face's own outlines, and so inside the
+    // The outline must be inside the face's own outlines, and so inside the
     // image.
     const std::uint32_t begins = Get32(image, at + 4);
     BN_FUZZ_CHECK(std::uint64_t{begins} + glyph.outline.size() <= outlineBytes, "an outline past the face's outlines");
@@ -512,8 +519,7 @@ void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t numbe
     BN_FUZZ_CHECK(face.GlyphAt(glyph.index, again) && again.advance == glyph.advance &&
                       again.outline.data() == glyph.outline.data() && again.outline.size() == glyph.outline.size(),
                   "a glyph is not the glyph its number gives");
-    // Whatever its bytes are, OutlineReader measures it and passes it to a
-    // sink without harm.
+    // OutlineReader must accept any bytes without harm.
     bn::draw::OutlineBox box;
     std::uint32_t points = 0;
     Nowhere nowhere;
@@ -537,8 +543,8 @@ void CheckOutlines(const Bytes& image, const FontImage& fonts, std::size_t numbe
   BN_FUZZ_CHECK(!face.GlyphAt(face.Glyphs(), past), "a glyph past the last");
 }
 
-// Checks the faces of outlines of the same image, opened through a map,
-// against those of `whole`.
+// Checks the outline faces of the same image, opened through a map, against
+// those of `whole`.
 void CheckOutlinesThroughAMap(FontImage& fonts, const bn::test::CopyingByteMap& map, const FontImage& whole,
                               std::span<const std::uint32_t> asked) {
   BN_FUZZ_CHECK(fonts.OutlineFaces() == whole.OutlineFaces(), "not the faces of outlines the whole image has");
@@ -571,8 +577,8 @@ void CheckOutlinesThroughAMap(FontImage& fonts, const bn::test::CopyingByteMap& 
   }
 }
 
-// Checks the same image, opened through a map, against `whole`, which has
-// it opened as a span. The map has `room` bytes of room and no more.
+// Checks the same image, opened through a map with `room` bytes of room,
+// against `whole`, which is the image opened as a span.
 void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<const std::uint32_t> asked,
                       std::size_t room) {
   bn::test::CopyingByteMap map(image, room);
@@ -624,9 +630,9 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
       Glyph same;
       BN_FUZZ_CHECK(!other.Held() && !other.Missing(glyph) && !other.Find(asked[0], glyph) && other.LastSteps() == 0,
                     "a face that is not held has a glyph");
-      // Its stretch of the image, as this target computes it: from the start
-      // of its first table to the end of its last, its kerning and its
-      // ligatures included if it has any.
+      // The face's stretch of the image, as this target computes it: from the
+      // start of its first table to the end of its last, including its kerning
+      // and ligatures if it has any.
       const std::size_t record = kHeaderBytes + (number * kFaceBytes);
       const std::uint64_t rangesAt = Get32(image, record + 16);
       const std::uint64_t glyphsAt = Get32(image, record + 24);
@@ -659,8 +665,8 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
                     "what is mapped for a face is not its own stretch");
       BN_FUZZ_CHECK(fonts.FaceAt(number).Held() && fonts.Hold(other) && fonts.Held() == 1,
                     "a face held is not held when found or asked again");
-      // It returns what the whole image's face returns, reading from its
-      // stretch alone, which is a copy of exactly the stretch's size.
+      // A held face reads only the copy of its stretch. It must return what the
+      // same face of the whole image returns.
       std::vector<std::uint32_t> codePoints(asked.begin(), asked.end());
       for (const Range& range : RangesOf(image, record)) {
         codePoints.push_back(range.first);
@@ -688,7 +694,6 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
         BN_FUZZ_CHECK(other.GlyphAt(index, same) == found && (!found || SameGlyph(glyph, same)),
                       "a glyph by its number is another through a map");
       }
-      // Its kerning, read from its stretch, is the whole image's.
       for (std::size_t first = 0; first < wholeGlyphs.size(); ++first) {
         for (std::size_t second = 0; second < wholeGlyphs.size(); ++second) {
           BN_FUZZ_CHECK(other.Kern(mappedGlyphs[first], mappedGlyphs[second]) ==
@@ -696,7 +701,6 @@ void CheckThroughAMap(const Bytes& image, const FontImage& whole, std::span<cons
                         "two glyphs are kerned otherwise through a map");
         }
       }
-      // And its ligatures.
       for (std::size_t first = 0; first < wholeGlyphs.size(); ++first) {
         for (std::size_t second = 0; second < wholeGlyphs.size(); ++second) {
           for (std::size_t third = 0; third < wholeGlyphs.size(); ++third) {
@@ -750,7 +754,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (status != FontStatus::kOk) {
     BN_FUZZ_CHECK(status == FontStatus::kBadImage, "an image was refused for no reason there is");
     BN_FUZZ_CHECK(fonts.Faces() == 0 && !fonts.FaceAt(0).Valid(), "an image that was refused has faces");
-    // Opening it through a map that has room for all of it rejects it too.
+    // Opening the image through a map that has room for all of it must fail
+    // too.
     bn::test::CopyingByteMap map(image);
     FontImage mapped;
     BN_FUZZ_CHECK(mapped.Open(map) == FontStatus::kBadImage && mapped.Faces() == 0 && map.Stretches() == 0,
@@ -775,7 +780,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   for (std::size_t number = 0; number < fonts.OutlineFaces() && number < kFacesTried; ++number) {
     CheckOutlines(image, fonts, number, asked);
   }
-  // Through a map: with room for all of it, or for the part that the input
+  // The map has room for the whole image, or only for the part that the input
   // specifies.
   std::size_t room = image.size() * 2;
   if ((choices & 2U) != 0) {

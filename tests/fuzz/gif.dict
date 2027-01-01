@@ -1,6 +1,6 @@
-# Pieces of GIF that the GIF reader looks for. tools/fuzz.py gives them to
-# the fuzzing engine for the GIF target, since the engine would take a long
-# time to reach them by mutating bytes. One piece per line, in quotes.
+# Pieces of GIF that the GIF reader recognizes. tools/fuzz.py gives them to the
+# fuzzing engine, which would take a long time to find them by changing bytes.
+# Each line has one piece, in quotes.
 
 # The signatures, and others that nearly match
 "GIF89a"
@@ -12,8 +12,8 @@
 "\x2c"
 "\x3b"
 
-# Extensions: a graphic control extension with transparency, a comment,
-# text drawn over the picture, and an application extension
+# Extensions: a graphic control extension with transparency, a comment, text to
+# draw over the picture, and an application extension
 "\x21\xf9\x04\x01\x00\x00"
 "\x21\xfe"
 "\x21\x01\x0c"
@@ -25,7 +25,7 @@
 "\x80"
 "\xc0"
 
-# Code sizes, and data blocks of the largest size and of none
+# Code sizes, and data blocks: one of the largest size, and an empty one
 "\x02"
 "\x08"
 "\xff"

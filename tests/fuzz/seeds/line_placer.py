@@ -1,8 +1,10 @@
 """The seeds of the fuzz target line_placer (tests/fuzz/line_placer_fuzz.cpp).
 
-Its input: byte 0 (a hyphen, the fallback face, the spread), then a line's text In the text a byte
-of 1, 2 or 3 is a change of style, a byte of 4, 5 or 6 letter spacing for that style, a byte of 7
-a change to a style that stands for a picture, and a byte of 0 a cut between pieces.
+Its input: byte 0 (whether the line shows a hyphen, whether there is a fallback
+face, and the extra width), then a line's text. In the text, a byte of 1, 2, or
+3 changes the style, a byte of 4, 5, or 6 gives the current style letter
+spacing, a byte of 7 changes to a style that represents a picture, and a zero
+byte cuts the text into pieces.
 """
 
 from __future__ import annotations
@@ -41,8 +43,9 @@ def make() -> None:
     seed("letters-on-one-another", b"\x06quick \x03fox \x02\x06jumps", hyphen=True, spread=4)
     seed("a-long-stretch-apart", b"\x04" + b"b" * 251 + b"quiz" + b"k" * 300, hyphen=True)
     seed("marks-and-blanks-apart", "\x04e\u0301 a\u00a0\0\u00a0b\u00a0 \x02\x05e\0\u0301\u00a0\u00a0".encode(), hyphen=True)
-    # Combining marks: U+0304 goes above its letter, U+0323 below, U+0338 through, and U+0361 over two letters. The
-    # font draws U+0301 in the rows of its letter.
+    # Combining marks: U+0304 is above its letter, U+0323 below it, U+0338
+    # through it, and U+0361 over two letters. The font draws U+0301 in the rows
+    # of its letter.
     seed("marks-on-letters", "e\u0304x p\u0323 k\u0338u t\u0361s\u0301".encode(), spread=5)
     seed("two-marks-on-a-letter", "p\u0323\u0323\u0304\u0301 \x02p\u0304\u0304\u0323q".encode())
     seed("marks-after-a-ligature-and-a-blank", "fi\u0304 ffi\u0323 a\u00a0\u0304 qu\u0304 \x02kz\u0304".encode())
@@ -57,14 +60,16 @@ def make() -> None:
     seed("a-long-stretch", b"b" * 251 + b"quiz" + b"k" * 300, hyphen=True)
     seed("a-long-stretch-that-ends-inside-a-character", b"b" * 251 + "éééé".encode() + b"q" * 260 + "é".encode())
     seed("a-long-stretch-of-two-styles", b"k" * 200 + b"\x02" + b"z" * 300 + b"\x01k")
-    # A stretch cut where its buffer is full, inside a character with more bytes than it may have, and a byte that
-    # continues it in another style, which stays in the character's style.
+    # The placer cuts this stretch where its buffer is full, inside a character
+    # that has more bytes than a character may have. A byte in another style
+    # then continues the character, and stays in the character's style.
     seed("a-character-cut-in-a-long-stretch", b"b" * 251 + b"\xf0\x80\x80\x80\x02\x80 k")
     seed("a-cut-after-every-byte", b"\0".join(bytes([byte]) for byte in b"quo office kz fi of f i"), spread=6)
     seed("only-cuts-and-styles", b"\0\x02\0\x01\x03\0")
-    # Inline pictures: between words, inside one, two side by side, at the line's start and at its end
-    # where it shows no hyphen, with letter spacing that does not reach them, and with bytes that continue a
-    # character after one.
+    # Inline pictures: between words, inside a word, side by side, at the line's
+    # start, and at its end, where the line shows no hyphen. Also with letter
+    # spacing, which does not affect them, and before bytes that continue a
+    # character.
     seed("pictures", b"a \x07\x1a\x01 b\x07\x1a\x01c q\x07\x1a\x1a\x01u", spread=5)
     seed("a-picture-first-and-last", b"\x07\x1a\x01of\x07\x1a", hyphen=True)
     seed("a-picture-apart", b"\x04k\x07\x1a\x01k \x07\x1a \x01z", spread=2)

@@ -14,11 +14,11 @@
 #include "draw/png.h"
 #include "png_builder.h"
 
-// A second PNG decoder, written in the plainest way. It reads the whole file at
-// once, examines its chunks one after another, decompresses its data with zlib,
-// undoes its filters, and turns its pixels to gray from their samples
-// (png_builder.h). It follows the rules that draw/png.h states, and shares none
-// of PngReader's code. tests/e2e/reference/png.py does the same decoding in
+// Decodes PNG files in a second, simpler way. The decoder reads the whole file
+// at once, examines its chunks one after another, decompresses its data with
+// zlib, undoes its filters, and converts its pixels to gray from their samples
+// (png_builder.h). It follows the rules in docs/pictures.md (PNG), and shares
+// none of PngReader's code. tests/e2e/reference/png.py does the same decoding in
 // Python.
 
 namespace bn::test {
@@ -32,25 +32,28 @@ struct PngReference {
   std::uint32_t rows = 0;
   std::uint32_t passed = 0;
   std::uint32_t bad = 0;
-  // Whether the point where decoding stops is certain. It is not when a chunk
-  // of the data is bad, or when zlib rejects the data before the last row's
-  // end: PngReader may then stop sooner or later, depending on how far ahead
-  // its inflater has read. PngReader inflates nothing after the last row. It is
-  // certain when the data has too many blocks in a row that produce nothing,
-  // which the inflater rejects and zlib does not: the reference counts them.
+  // Whether the reference knows exactly where PngReader stops. It does not if a
+  // chunk of the data is bad, or if zlib rejects the data before the end of the
+  // last row: PngReader may then stop sooner or later, depending on how far
+  // ahead its inflater has read. PngReader inflates nothing after the last row.
+  // The reference does know if the data has too many blocks in a row that
+  // produce nothing: the inflater rejects them, zlib does not, and the
+  // reference counts them.
   bool exact = true;
-  // Whether the status is certain where the point is not. After its last row,
-  // PngReader reads the rest of the data, so where the data before a faulty
-  // chunk holds every row, the reading ends in that chunk's fault, whether
-  // the inflater reached the chunk before the last row or not.
+  // Whether the status is certain although the stopping point is not. PngReader
+  // reads the rest of the data after its last row. So if the data before a
+  // faulty chunk holds every row, the decoding ends with that chunk's fault,
+  // whether or not the inflater reached the chunk before the last row.
   bool statusKnown = false;
-  // Whether PngReader may call the data bad where this decoder calls it
-  // truncated, after the same rows: the data ends in a block that has produced
-  // nothing yet. The inflater rejects a block's header as soon as nothing that
-  // could follow would make it valid, and zlib may first read more of it.
+  // Whether PngReader may report bad data after the same rows where this
+  // decoder reports truncated data, because the data ends in a block that has
+  // produced nothing yet. The inflater rejects a block's header as soon as
+  // nothing that follows could make it valid, and zlib may first read more of
+  // it.
   bool mayBeBad = false;
-  // The rows exceeded what the caller requested it to compute, so it stopped.
-  // The rows it has are correct, and how the decoding would end is unknown.
+  // Whether it stopped because the rows exceeded what the caller requested. The
+  // rows that it has are correct, but the rest of the file could still end the
+  // decoding in any status.
   bool leftOff = false;
 };
 
@@ -59,9 +62,9 @@ inline std::uint32_t ReferenceBe32(std::span<const std::uint8_t> bytes, std::siz
          (std::uint32_t{bytes[at + 2]} << 8U) | bytes[at + 3];
 }
 
-// What PngReader should produce from `file`, given `room` bytes for rows and a
-// whole window. It computes no more than `mostBytes` bytes of decompressed
-// rows.
+// Returns what PngReader should produce from `file`, given `room` bytes for
+// rows and a whole window. Computes no more than `mostBytes` bytes of
+// decompressed rows.
 inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint64_t room,
                                    std::size_t mostBytes = 67108864) {
   using draw::PngStatus;
@@ -263,12 +266,12 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
   z.avail_in = static_cast<uInt>(input.size());
   z.next_out = plain.data();
   z.avail_out = static_cast<uInt>(plain.size());
-  // zlib stops at the end of each block, for the reference to count the blocks
-  // in a row that produce nothing.
+  // zlib stops at the end of each block, so that the reference can count the
+  // blocks in a row that produce nothing.
   int result = Z_OK;
   bool refused = false;
   unsigned emptyInARow = 0;
-  uLong madeBefore = 0;  // By the end of the last block.
+  uLong madeBefore = 0;  // The output by the end of the last block.
   while (result == Z_OK && z.avail_out > 0 && !refused) {
     result = inflate(&z, Z_BLOCK);
     if (result == Z_OK && (static_cast<unsigned>(z.data_type) & 128U) != 0) {
@@ -279,15 +282,14 @@ inline PngReference ReadPngPlainly(std::span<const std::uint8_t> file, std::uint
   }
   const std::size_t made = plain.size() - z.avail_out;
   inflateEnd(&z);
-  // It left off only if zlib stopped because the output was full, so that
-  // everything zlib produced is present.
+  // The output limit stopped the decoding only if zlib filled the whole output.
   out.leftOff = out.leftOff && made == plain.size();
   const bool zlibFailed =
       made < plain.size() && (result == Z_DATA_ERROR || result == Z_MEM_ERROR || result == Z_NEED_DICT);
   if (zlibFailed) {
     out.exact = false;
   }
-  // The rows that were decompressed whole, with their filters undone.
+  // The rows that zlib decompressed whole, with their filters undone.
   std::vector<std::uint8_t> above(stride, 0);
   std::vector<std::uint8_t> row(stride);
   const std::size_t back = picture.Back();

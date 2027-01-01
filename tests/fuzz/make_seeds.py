@@ -1,41 +1,31 @@
 #!/usr/bin/env python3
 """Writes the seed inputs of the fuzz targets, into inputs/<target>/seed-*.
 
-A seed is an input that is known to take its target somewhere worth
-starting from: a sound stream, a sound book, a table of contents with
-entries in it, a language's hyphenation table and words for it, a drawing
-that uses a little of everything. The fuzzing engine generates new inputs
-by mutating the ones it has, so the code that the seeds reach is where it
-begins. The program that runs through the kept inputs (see
-tests/fuzz/CMakeLists.txt) runs the seeds too.
+A seed is an input from which the fuzzing engine starts, such as a valid
+stream, a small book, or a drawing that uses a little of everything
+(docs/fuzzing.md, Seeds and kept inputs). The script generates every seed from
+text written for the purpose, so no seed contains anything from a book.
 
-This script generates every seed from text written for the purpose: no
-seed contains anything from a book. Each target's file describes the
-layout of its input. The first byte or two hold the target's choices, and
-the target's module in seeds/ puts them there.
+Run the script, and commit what it writes, after a change to how a target reads
+its input or to the version of a format. It does not change the files named
+found-*, which are inputs that found a fault.
 
-Run it after changing how a target reads its input, or a version that the
-seeds carry, and commit what it writes. The files named found-* beside the
-seeds are inputs that once found a fault: this script leaves them alone.
+For each target in targets.txt, the script calls make() in seeds/<target>.py,
+which adds the target's seeds to SEEDS in seeds/registry.py. The modules share
+the code in seeds/builders.py and seeds/texts.py. The comment at the top of each
+target's source file describes the layout of its input.
 
-With --check it writes nothing, and fails if the kept seeds are not the ones
-it would write: a seed missing, one that it no longer makes, or one with
-other bytes. CTest runs that as e2e.FuzzSeeds. So the script must make the
-same bytes on every system and with every version of Python: use no floating
-point whose last bit can decide a byte, no order of a set, and no clock.
+With --check, the script writes nothing, and fails if a kept seed is missing or
+has other bytes, or if the script does not generate it. CTest runs this check
+as e2e.FuzzSeeds. The script must therefore generate the same bytes on every
+system and with every version of Python. Do not let a byte depend on the last
+bit of a floating-point number, on the order of a set, or on a clock.
 
-Python's zlib, which compresses some seeds, is the exception: another
-implementation of it, such as zlib-ng, writes other streams for the same
-data. The script recognizes one by a sample. It then leaves the targets with
-compressed seeds as they are, and with --check compares only the names of
-their seeds.
-
-The function make() of the module named after the target, in seeds/ beside
-this script, makes the target's seeds, and the module describes the layout
-of the target's input. The module writes the seeds with seeds/registry.py,
-which also holds the zlib that compresses some of them, and takes what more
-than one target's seeds hold from seeds/builders.py and seeds/texts.py. The
-targets are those that targets.txt beside this script lists.
+Python's zlib, which compresses some seeds, is the exception, because another
+implementation, such as zlib-ng, compresses the same data to other bytes. The
+script compresses a few samples to recognize another implementation. It then
+does not write the seeds of any target that has a compressed seed, and exits
+with 1. With --check, it compares only the names of those seeds.
 
 Usage: tests/fuzz/make_seeds.py [--check] [--inputs FOLDER]
   --inputs names the folder of the kept inputs (default: inputs/ beside this
@@ -50,28 +40,27 @@ import sys
 import zlib
 from pathlib import Path
 
-# Or Python leaves compiled copies of the modules in seeds/, and of the
-# end-to-end tests' scripts and modules that some of them import, beside them.
+# Keeps Python from writing compiled copies beside the modules in seeds/ and
+# beside the modules of the end-to-end tests that some of them import.
 sys.dont_write_bytecode = True
 
-# The package of the targets' modules beside this script. Running the script
-# with runpy.run_path(), as tests/e2e/fuzz_seeds.py does, puts no folder of
-# it on the path.
+# Makes the package `seeds` importable. tests/e2e/fuzz_seeds.py runs this script
+# with runpy.run_path(), which does not add the script's folder to the path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from seeds import registry  # noqa: E402  (found through the path set just above)
 
 INPUTS = Path(__file__).resolve().parent / "inputs"
 
-# The targets, each with its module in seeds/, in the order in which the script
-# makes their seeds. targets.txt lists them for the build and tools/fuzz.py too.
+# The names of the targets, in the order of targets.txt, which is the order in
+# which the script generates their seeds.
 TARGETS = [line.split()[0] for line in (INPUTS.parent / "targets.txt").read_text(encoding="utf-8").splitlines()
            if line.strip() and not line.startswith("#")]
 
 
 def differences(folder: Path, names_only: set[str]) -> list[str]:
-    """How the kept seeds differ from the ones made, one line for each seed, or for the targets in `names_only`
-    only how their names differ."""
+    """Returns one line for each difference between the kept seeds in `folder` and the generated ones. For the targets
+    in `names_only`, compares only the names."""
     found = []
     kept = {path.relative_to(folder).as_posix(): path for path in folder.glob("*/seed-*")}
     for target, seeds in sorted(registry.SEEDS.items()):
@@ -120,7 +109,7 @@ def main() -> int:
         for name, data in seeds.items():
             (directory / f"seed-{name}").write_bytes(data)
         print(f"{target}: {len(seeds)} seeds, {sum(map(len, seeds.values()))} bytes")
-    # A target whose seeds were not written leaves the kept ones out of date.
+    # The kept seeds of a target that the script skipped may be out of date.
     return 1 if not_compared else 0
 
 

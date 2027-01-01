@@ -1,60 +1,50 @@
-// The fuzz target for the hyphenator (layout/hyphenator.h), which reads two
-// kinds of input that it does not trust: a language's table of patterns, and
-// a book's words.
+// The fuzz target for layout::Hyphenator (layout/hyphenator.h), which reads a
+// language's table of patterns and the words of a book.
 //
 // The input:
 //
-//   byte 0   bit 0:        whether the input supplies the language as a table
-//                          (0) or as patterns (1)
-//            bits 1 to 3:  how many hyphenation points the target leaves
-//                          room for when it queries a word a second time
+//   byte 0   bit 0:        0 if the input describes the language with a table,
+//                          1 if it does so with patterns
+//            bits 1 to 3:  the room for hyphenation points when the target
+//                          queries a word for the second time (kRoom)
 //
-//   then, for a table: the table itself. The target treats the first 16
-//   bytes as its header, and after them as many bytes as that header states
-//   the language's tag and the table's three pieces occupy, or all the
-//   remaining bytes if there are fewer.
+//   then, for a table: the table. Its first 16 bytes are the header, which
+//   states the lengths of the language tag and of the table's three pieces. The
+//   target reads that many bytes after the header, or all that are left.
 //
-//   for patterns: one byte, whose bits 0 to 2 are one less than the fewest
-//   letters before a break and bits 3 to 5 one less than the fewest after;
-//   then the patterns as TeX writes them (hy3ph .un1 4m1p), separated by
-//   spaces, up to a line end. The target reads a byte that is not a
-//   lowercase letter, a digit, a period or a space as a lowercase letter.
-//   It builds a table from the patterns in the plainest way, which stores
-//   identical branches once for each place they occur.
+//   or, for patterns: one byte, with the fewest letters before a break, minus
+//   one, in bits 0 to 2, and the fewest after a break, minus one, in bits 3 to
+//   5. Then the patterns as TeX writes them (hy3ph .un1 4m1p), separated by
+//   spaces, up to a line feed. The target replaces any byte that a pattern
+//   cannot have with a lowercase letter. It builds a table in which identical
+//   branches are not shared.
 //
-//   then the words, each up to a line end. With patterns, the target reads a
-//   byte of a word that is not a letter from a to z, uppercase or lowercase,
-//   as a lowercase letter.
+//   then the words, each up to a line feed. With patterns, the target replaces
+//   any byte of a word that is not an ASCII letter with a lowercase letter.
 //
-// What must hold for any input:
+// The target puts the table, the word, and the room for points each in memory of
+// exactly its size, so that the sanitizer reports any access outside them. It
+// checks, for any input:
 //
-//   - the hyphenator either opens a table or rejects it;
-//   - a rejected table yields no hyphenation point for any word and has no
-//     language;
-//   - a table that opens is a header, its language's tag and its three
-//     pieces and nothing more, of the version that this code reads, and its
-//     language is the tag where it lies in the table;
-//   - the hyphenator reports a table of another version as such;
-//   - the hyphenator reads nothing outside the table or the word, and writes
-//     nothing outside the room for hyphenation points: the target puts each
-//     in memory of exactly its size, where the sanitizer sees it;
-//   - no word needs more work than MostWorkFor() allows for a word of that
-//     many characters;
-//   - a word's hyphenation points are in order, each at the start of one of
-//     its characters. By the target's own reading of the word and of the
-//     table's letter list, at least LeftMin() letters come directly before
-//     each point and at least RightMin() directly after it, so that no point
-//     is next to anything that is not a letter;
-//   - a word of more than kMaxLetters characters has no hyphenation points;
-//   - with room for fewer points, the hyphenator returns the first ones;
-//   - the same table at another address in memory, opened by a hyphenator
-//     that had another table open before, yields the same points;
-//   - with a table, the points are the ones that the target finds by reading
-//     the table one edge at a time, each stretch of the word's letters by
-//     itself;
-//   - with patterns, the points are the ones that the target finds by laying
-//     every pattern over every position in the word (both in
-//     tests/support/hyphen_patterns.h).
+//   - The hyphenator opens or rejects a table. A table that opens has only a
+//     header, its language tag, and its three pieces. Language() points to the
+//     tag in the table. Open() returns kOtherVersion if and only if the table
+//     is of another version. After it rejects a table, the hyphenator has no
+//     language, and finds no points.
+//   - A word needs at most the work that MostWorkFor() allows for its number of
+//     characters.
+//   - The points of a word are in order, each at the start of a character. At
+//     least LeftMin() letters are directly before a point, and at least
+//     RightMin() directly after it.
+//   - A word of more than kMaxLetters characters has no points.
+//   - If a word has more points than there is room for, the hyphenator returns
+//     the first points.
+//   - A copy of the table at another address, in a hyphenator that had another
+//     table open before, gives the same points.
+//   - The points match a second implementation
+//     (tests/support/hyphen_patterns.h). For a table, it reads the table one
+//     edge at a time. For patterns, it compares every pattern with every
+//     position in the word.
 
 #include <algorithm>
 #include <array>
@@ -74,25 +64,25 @@ namespace {
 using bn::layout::Hyphenator;
 using bn::layout::HyphenStatus;
 
-// A table's pieces, in bytes, as layout/hyphenator.h lays them out.
+// The sizes, in bytes, of the header and of an entry in the letter list and in
+// the list of edges (docs/hyphenation.md, The table's format).
 constexpr std::size_t kHeaderBytes = 16;
 constexpr std::size_t kListedBytes = 4;
 constexpr std::size_t kEdgeBytes = 5;
 
 constexpr std::uint8_t kLineEnd = '\n';
-// The most words of one input that the target queries, and the most work
-// (Hyphenator::LastWork()) that they may cost before it queries no more. A
-// table can make one word cost a million, and the target must finish an input
-// in a small fraction of a second.
+// The target queries at most kMostWords words of an input, and stops once they
+// have cost kMostWork (Hyphenator::LastWork()). With some tables, a single word
+// costs about a million, and the target must finish an input in a small
+// fraction of a second.
 constexpr std::size_t kMostWords = 16;
 constexpr std::uint32_t kMostWork = 200000;
-// How many hyphenation points the target leaves room for when it queries a
-// word a second time.
+// The room for hyphenation points when the target queries a word for the second
+// time.
 constexpr std::array<std::size_t, 8> kRoom = {0, 1, 2, 3, 5, 8, 20, 62};
-// For patterns: the most bytes that the target reads, which keeps the table
-// built from them within what its two-byte counts can hold; and the most
-// letters in one pattern, which keeps the table within the longest pattern
-// that a table's header can state.
+// The most bytes of patterns, so that the two-byte counts of the table do not
+// overflow, and the most letters in a pattern, so that the header can state the
+// length of the longest pattern.
 constexpr std::size_t kMostPatternBytes = 4096;
 constexpr std::size_t kMostPatternLetters = 12;
 
@@ -100,8 +90,8 @@ std::uint32_t Number16(std::span<const std::uint8_t> bytes, std::size_t at) {
   return std::uint32_t{bytes[at]} | (std::uint32_t{bytes[at + 1]} << 8U);
 }
 
-// Removes the next line from the front of `bytes` and returns it: what comes
-// before the first line end, or everything if there is none.
+// Removes the next line from the front of `bytes`, and returns it without its
+// line feed.
 std::span<const std::uint8_t> TakeLine(std::span<const std::uint8_t>& bytes) {
   const auto end = std::ranges::find(bytes, kLineEnd);
   const auto length = static_cast<std::size_t>(end - bytes.begin());
@@ -110,7 +100,8 @@ std::span<const std::uint8_t> TakeLine(std::span<const std::uint8_t>& bytes) {
   return line;
 }
 
-// The letter list of a table that opened, which follows its language's tag.
+// Returns the letter list of a table that opened. The list follows the language
+// tag.
 std::span<const std::uint8_t> LetterListOf(std::span<const std::uint8_t> table) {
   return table.subspan(kHeaderBytes + table[15], Number16(table, 8) * kListedBytes);
 }
@@ -126,7 +117,7 @@ std::uint8_t LetterListed(std::span<const std::uint8_t> listed, std::uint32_t co
   return 0;
 }
 
-// How many bytes UTF-8 needs for a code point.
+// Returns the number of bytes that a code point has in UTF-8.
 std::size_t BytesFor(std::uint32_t codePoint) {
   if (codePoint < 0x80) {
     return 1;
@@ -137,17 +128,17 @@ std::size_t BytesFor(std::uint32_t codePoint) {
   return codePoint < 0x10000 ? 3 : 4;
 }
 
-// One character of a word, as the target's own reading of the word finds it.
+// A character of a word.
 struct Character {
-  std::size_t at = 0;       // How many bytes of the word come before it.
-  bool letter = false;      // Whether it is one of the language's letters,
-  std::uint8_t symbol = 0;  // and which one.
+  std::size_t at = 0;       // Its position in the word, in bytes.
+  bool letter = false;      // Whether the language's letter list has it.
+  std::uint8_t symbol = 0;  // The letter that the list assigns to it.
 };
 
 // Returns the characters of `word`. A byte that does not begin a valid UTF-8
-// character counts as a character by itself, and not as a letter. That is
-// the case where the character is incomplete, uses more bytes than it needs,
-// is half of a surrogate pair, or lies past the last code point.
+// character counts as a separate character that is not a letter. A UTF-8
+// character is invalid if it is incomplete, has more bytes than it needs, is
+// half of a surrogate pair, or is past the last code point.
 std::vector<Character> CharactersOf(std::string_view word, std::span<const std::uint8_t> listed) {
   std::vector<Character> characters;
   characters.reserve(word.size());
@@ -179,19 +170,18 @@ std::vector<Character> CharactersOf(std::string_view word, std::span<const std::
   return characters;
 }
 
-// A table that comes from no input: its first state has an edge for each of
-// twelve letters and for a word's end, and further states follow those
-// edges.
+// Returns a table that does not depend on the input. Its first state has edges
+// for eleven letters and for the boundary of a word, and the table has other
+// states after that one.
 const std::vector<std::uint8_t>& TableOpenedBefore() {
   static const std::vector<std::uint8_t> kTable = bn::test::PlainHyphenTable(
       {"1a", "b1", "1c2", "d3d", "e1e1", ".f1", "g1.", "hy3ph", "1in", "j2k", "k1l1m", "2l1", ".m2n."}, 1, 1);
   return kTable;
 }
 
-// A language as the target holds it: the table in memory of exactly its
-// size, a copy of the same bytes at another address, and a hyphenator on
-// each. The second hyphenator had another table open before, and must keep
-// nothing from that table.
+// A table in memory of exactly its size, a copy at another address, and a
+// hyphenator for each. The second hyphenator had another table open before, and
+// must not keep any data from that table.
 struct Language {
   explicit Language(std::span<const std::uint8_t> bytes)
       : table(bytes.begin(), bytes.end()), copy(bytes.begin(), bytes.end()) {
@@ -205,9 +195,9 @@ struct Language {
   std::span<const std::uint8_t> listed;  // The table's letter list, once the table opens.
 };
 
-// Finds where `word` may be broken, and checks the answer against everything
-// that does not depend on the patterns. Returns the hyphenation points, and
-// adds what the word cost to `spent`.
+// Returns the hyphenation points of `word`, and adds the work for the word to
+// `spent`. Makes all of the checks of the word except the comparison with the
+// second implementation.
 std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, std::size_t room, std::uint32_t& spent) {
   Hyphenator& hyphenator = language.hyphenator;
   std::vector<std::uint8_t> places(Hyphenator::kMaxLetters);
@@ -223,7 +213,7 @@ std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, st
   BN_FUZZ_CHECK(characters.size() <= Hyphenator::kMaxLetters || count == 0,
                 "a word too long to be looked at was given places");
 
-  std::size_t next = 0;  // The character that the current point comes before.
+  std::size_t next = 0;  // The character after the current point.
   for (std::size_t i = 0; i < count; ++i) {
     BN_FUZZ_CHECK(i == 0 || places[i] > places[i - 1], "a word's places are not in order");
     while (next < characters.size() && characters[next].at < places[i]) {
@@ -245,14 +235,14 @@ std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, st
                   "a place has fewer letters directly after it than the language leaves");
   }
 
-  // Again with less room, in memory of exactly that size.
+  // Queries the word again with less room, in memory of exactly that size.
   std::vector<std::uint8_t> fewer(room);
   const std::size_t given = hyphenator.Find(word, fewer);
   BN_FUZZ_CHECK(
       given == std::min(count, room) && std::ranges::equal(std::span<const std::uint8_t>(fewer).first(given),
                                                            std::span<const std::uint8_t>(places).first(given)),
       "with room for fewer places, the first ones were not given");
-  // And with the same table at another address.
+  // Queries the word with the copy of the table.
   std::vector<std::uint8_t> again(Hyphenator::kMaxLetters);
   const std::size_t same = language.elsewhere.Find(word, again);
   BN_FUZZ_CHECK(same == count && std::ranges::equal(std::span<const std::uint8_t>(again).first(same), places),
@@ -260,9 +250,9 @@ std::vector<std::uint8_t> PlacesOf(Language& language, std::string_view word, st
   return places;
 }
 
-// A language that the input supplies as a table, in the table's own bytes.
+// Tests an input that supplies a table.
 void ReadTable(bn::fuzz::Input& input, std::size_t room) {
-  // How long the table's header states the table is.
+  // The length of the table that its header states.
   bn::fuzz::Input ahead = input;
   const std::span<const std::uint8_t> header = ahead.Take(kHeaderBytes);
   std::size_t stated = kHeaderBytes;
@@ -312,8 +302,7 @@ void ReadTable(bn::fuzz::Input& input, std::size_t room) {
     if (!opened) {
       continue;
     }
-    // The target reads the table one edge at a time, for each stretch of
-    // letters by itself, in a word that is not too long to examine.
+    // Each run of letters in the word is a separate word for the patterns.
     const std::vector<Character> characters = CharactersOf({word.data(), word.size()}, language.listed);
     std::vector<std::uint8_t> byReading;
     for (std::size_t first = 0; first < characters.size() && characters.size() <= Hyphenator::kMaxLetters;) {
@@ -335,10 +324,9 @@ void ReadTable(bn::fuzz::Input& input, std::size_t room) {
   }
 }
 
-// Returns the patterns in a line of an input, and makes a pattern of
-// whatever is not one: a byte that cannot be in a pattern becomes a
-// lowercase letter, a pattern that already has the most letters allowed ends
-// before its next letter, and a pattern with no letter is dropped.
+// Returns the patterns in a line of the input. Replaces a byte that cannot be in
+// a pattern with a lowercase letter, splits a pattern that has more than
+// kMostPatternLetters letters, and drops a pattern without letters.
 std::vector<std::string> PatternsIn(std::span<const std::uint8_t> line) {
   std::vector<std::string> patterns;
   std::string pattern;
@@ -367,8 +355,7 @@ std::vector<std::string> PatternsIn(std::span<const std::uint8_t> line) {
   return patterns;
 }
 
-// A language that the input supplies as patterns, which by themselves determine
-// where a word may be broken.
+// Tests an input that supplies patterns.
 void ReadPatterns(bn::fuzz::Input& input, std::size_t room) {
   const unsigned fewest = input.Byte();
   const auto leftMin = static_cast<std::uint8_t>((fewest & 7U) + 1U);
@@ -384,7 +371,7 @@ void ReadPatterns(bn::fuzz::Input& input, std::size_t room) {
 
   std::uint32_t spent = 0;
   for (std::size_t words = 0; words < kMostWords && spent < kMostWork && !rest.empty(); ++words) {
-    // The word as the target queries it, and in lowercase.
+    // The word as the target queries it, and the same word in lowercase.
     std::string written;
     std::string small;
     for (const std::uint8_t byte : TakeLine(rest)) {

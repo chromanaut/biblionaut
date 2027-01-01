@@ -16,12 +16,12 @@
 #include "epub/segment.h"
 
 // Writes a book's bundle (epub/bundle.h) for a test, from chapters that the
-// test describes as blocks of text. It drives `BundleMaker`, and a
-// `SegmentWriter` for each chapter's segment, in the plainest way.
+// test describes as blocks of text. It uses `BundleMaker`, and a
+// `SegmentWriter` for each chapter's segment.
 
 namespace bn::test {
 
-// One thing in a block: text, a change of style, a picture, or an id.
+// An item of a block: text, a change of style, a picture, or an id.
 struct BookPiece {
   enum class What : std::uint8_t { kText, kStyle, kPicture, kAnchor };
   What what = What::kText;
@@ -39,14 +39,15 @@ struct BookBlock {
   epub::BlockStyle style;
   std::vector<BookPiece> pieces;
   // Where the block began in its source document. 0 means 100 bytes after the
-  // block before it, which puts the first block at 100.
+  // previous block's source, or 100 for the first block.
   std::uint32_t source = 0;
 };
 
-// A chapter: its blocks, or a document that was not imported, and the tags of
-// the languages that its style items name, where the first tag is language 1.
-// An imported chapter is whole, cut short after its blocks, or refused with no
-// blocks, as `state` records, for the reason `reason` (epub::ImportReason).
+// A chapter: its blocks, or a document that was not imported. `languages` holds
+// the tags of the languages that its style items name, and the first tag is
+// language 1. `state` records whether an imported chapter is whole, cut short
+// after its blocks, or refused with no blocks, and `reason` records why
+// (epub::ImportReason).
 struct BookChapter {
   bool imported = true;
   std::vector<BookBlock> blocks;
@@ -72,7 +73,7 @@ inline BookPiece BookStyle(const epub::RunStyle& run) {
   return piece;
 }
 
-// An id named `name`, where the block has reached.
+// Returns an id named `name` at the current place in the block.
 inline BookPiece BookAnchor(std::string name) {
   BookPiece piece;
   piece.what = BookPiece::What::kAnchor;
@@ -86,7 +87,7 @@ inline BookPiece BookPicture() {
   return piece;
 }
 
-// Picture `number` of the book, `width` by `height` pixels.
+// Returns picture `number` of the book, `width` by `height` pixels.
 inline BookPiece BookPicture(std::uint16_t number, std::uint16_t width, std::uint16_t height) {
   BookPiece piece = BookPicture();
   piece.picture = number;
@@ -95,7 +96,7 @@ inline BookPiece BookPicture(std::uint16_t number, std::uint16_t width, std::uin
   return piece;
 }
 
-// A block that is nothing but picture `number`, `width` by `height`.
+// Returns a block that contains only picture `number`, `width` by `height`.
 inline BookBlock BookPictureBlock(std::uint16_t number, std::uint16_t width, std::uint16_t height,
                                   const epub::BlockStyle& style = {}) {
   BookBlock block;
@@ -105,7 +106,7 @@ inline BookBlock BookPictureBlock(std::uint16_t number, std::uint16_t width, std
   return block;
 }
 
-// A paragraph of `text`, with `style`.
+// Returns a paragraph of `text`, with `style`.
 inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style = {}) {
   BookBlock block;
   block.style = style;
@@ -113,8 +114,8 @@ inline BookBlock BookParagraph(std::string text, const epub::BlockStyle& style =
   return block;
 }
 
-// An entry of a book's table of contents: its depth, the document it points
-// into, the id it points to there (none for the document's start), and its
+// An entry of a book's table of contents: its depth, the document that it
+// points to, the id in that document (empty for the document's start), and its
 // label.
 struct BookContentsEntry {
   std::uint8_t depth = 0;
@@ -123,16 +124,16 @@ struct BookContentsEntry {
   std::string label;
 };
 
-// What a bundle's tables hold besides the chapters, the pictures and the
+// What a bundle's tables hold besides the chapters, the pictures, and the
 // language: the book's title and its table of contents.
 struct BookTables {
   std::string title;
   std::vector<BookContentsEntry> contents;
 };
 
-// What a bundle's header page records of the import rules when this code's
-// importer makes the bundle. The book shelf has a bundle made under any other
-// rules made again (books/book_shelf.h).
+// Returns a header page's record of the import rules that this code's importer
+// follows. The book shelf remakes a bundle that records other rules
+// (books/book_shelf.h).
 inline epub::BundleBook MadeUnderTheImportersRules() {
   epub::BundleBook book;
   book.textRules = epub::kImportTextRules;
@@ -141,14 +142,13 @@ inline epub::BundleBook MadeUnderTheImportersRules() {
 }
 
 // Writes the bundle of a book of `chapters` at `path` in `storage`, which the
-// caller has started. It passes a chapter's text to the segment writer `cut`
-// bytes at a time, and moves a cut that falls inside a character to the end of
-// that character. The header page describes the book as `about` does, with as
-// many documents as there are chapters and as many pictures as `pictures`
-// holds. `pictures` holds the records of the pictures table. Of the book's
-// strings, the title is the one that `tables` holds, the language is
-// `language`, and the rest are empty. The contents are the entries that
-// `tables` holds. Returns false if any call fails.
+// caller has started. Passes a chapter's text to the segment writer `cut` bytes
+// at a time, and moves a cut that falls inside a character to the end of that
+// character. `pictures` holds the records of the pictures table. The header
+// page describes the book as `about` does, except that its counts come from
+// `chapters`, `pictures`, and `tables`. The title and the contents come from
+// `tables`, and the book's other strings, except `language`, are empty. Returns
+// false if any call fails.
 inline bool WriteBundle(core::Storage& storage, std::string_view path, const std::vector<BookChapter>& chapters,
                         std::size_t cut = 700, const epub::BundleBook& about = {},
                         const std::vector<epub::BundleFile>& pictures = {}, std::string_view language = {},
@@ -163,7 +163,7 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     epub::BundleMaker maker(page);
     bool ok = maker.Begin(file) == epub::BundleStatus::kOk &&
               maker.BeginTable(epub::BundleTable::kStrings) == epub::BundleStatus::kOk;
-    // The title, the author, the language and the identifier, each stored as a
+    // The title, the author, the language, and the identifier, each stored as a
     // two-byte length followed by its bytes.
     for (const std::string_view text :
          {std::string_view(tables.title), std::string_view(), language, std::string_view()}) {
@@ -185,8 +185,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
       ok = maker.WriteFile(pictures[i]) == epub::BundleStatus::kOk;
     }
     ok = ok && maker.BeginTable(epub::BundleTable::kContents) == epub::BundleStatus::kOk;
-    // Each entry as epub/book_bundle.h describes it: its depth, the length of
-    // its id, its document, the length of its label, the id, and the label.
+    // Each entry as docs/bundle.md describes it: its depth, the length of its
+    // id, its document, the length of its label, the id, and the label.
     for (std::size_t i = 0; ok && i < tables.contents.size(); ++i) {
       const BookContentsEntry& entry = tables.contents[i];
       const std::array<std::uint8_t, 6> head = {entry.depth,
@@ -234,7 +234,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
       }
       continue;
     }
-    // The writer's memory begins at a multiple of four, as a vector's does.
+    // The writer requires memory that begins at a multiple of four, as a
+    // vector's does.
     epub::SegmentWriter writer(std::span<std::uint8_t>(memory).first(epub::kSegmentWriterBytes));
     if (writer.Begin(file, bundle.DataEnd()) != epub::SegmentStatus::kOk) {
       return false;
@@ -292,8 +293,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
     }
     while (writer.Step()) {
     }
-    // The sizes of the pictures that the chapter shows, where the test
-    // specifies them.
+    // The sizes of the pictures that the chapter shows, if the test specifies
+    // them.
     for (std::size_t i = 0; i < writer.Pictures(); ++i) {
       for (const BookBlock& block : chapter.blocks) {
         for (const BookPiece& piece : block.pieces) {
@@ -320,8 +321,8 @@ inline bool WriteBundle(core::Storage& storage, std::string_view path, const std
 }
 
 // Changes the lowest bit of byte `at` of table `table` of the bundle at `path`
-// in `storage`, as a card that fails can change it. Returns false if the
-// bundle does not open, the table has no such byte, or a read or write fails.
+// in `storage`, as a failing card can. Returns false if the bundle does not
+// open, the table has no such byte, or a read or write fails.
 inline bool FlipTableBit(core::Storage& storage, std::string_view path, epub::BundleTable table, std::uint32_t at) {
   alignas(4) std::array<std::uint8_t, epub::kBundlePageBytes> page{};
   std::array<std::uint8_t, 4096> buffer{};

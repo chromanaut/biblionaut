@@ -1,33 +1,36 @@
-// The fuzz target for the sheet reader, which reads an SVG file's own style
-// sheet (draw/svg_sheet.h), and for the declaration reader, which reads the
-// declarations of a sheet's rules and of `style` attributes
+// The fuzz target for the sheet reader, which reads the style sheet inside an
+// SVG file (draw/svg_sheet.h), and for the declaration reader, which reads the
+// declarations of the sheet's rules and of `style` attributes
 // (draw/svg_declarations.h).
 //
 // The input:
 //
-//   byte 0    bits 0 to 2: how large a piece of the sheet the target passes
-//             to the sheet reader in each call, for the second reading
-//   the rest  the text of a sheet, or bytes that look like one
+//   byte 0    bits 0 to 2: how many bytes of the sheet the target passes to the
+//             sheet reader in each call of the second reading
+//   the rest  the text of a style sheet, or bytes that look like one
 //
-// What must hold, whatever the bytes are:
+// The target reads the sheet twice, whole and in pieces. It checks that:
 //
-//   - a call consumes no more than it was passed, and consumes a byte or
-//     reports something; so there are no more calls than twice the bytes
-//     plus two, and the sheet reader reports nothing that the bytes did not
-//     contain;
-//   - the sheet reader reports a rule as its selectors, then its
-//     declarations, then its end: never a declaration, or an end, without a
-//     selector before it;
-//   - a selector is a class or an element's name, made of the letters,
-//     digits, `_`, `-` and bytes beyond ASCII that a name may contain, and
-//     does not begin with a digit;
-//   - a property's name is in lowercase, contains no whitespace, and is no
-//     longer than kLongestName; a value has no whitespace at either end and
-//     is no longer than kLongestValue;
-//   - the sheet cut into pieces reads as it does whole: the same items, in
-//     the same order, and the same report of what was dropped;
-//   - the same text has the same declarations in it as a `style` attribute, up
-//     to a `}` that would end a rule, and after the `{` of a rule.
+//   - a call consumes no more bytes than the target passed, and consumes a byte
+//     or reports an item. So there are at most two calls for each byte, and two
+//     more;
+//   - the sheet reader reports a rule's selectors, then its declarations, and
+//     then its end. It reports no declaration and no end without a selector
+//     before it;
+//   - a selector is a class or the name of an element, of at most
+//     kLongestSelectors bytes. The name contains only letters, digits, `_`,
+//     `-`, and bytes outside ASCII, and does not begin with a digit;
+//   - a property's name is in lowercase, contains no white space, and has at
+//     most kLongestName bytes. A value has no white space at either end, and
+//     has at most kLongestValue bytes;
+//   - both readings report the same items in the same order, and the same
+//     Dropped();
+//   - both readers find the same declarations in the same text: the declaration
+//     reader, which reads the text as a `style` attribute up to a `}` that would
+//     end a rule, and the sheet reader, which reads it as the contents of a
+//     rule.
+//
+// The length of the input is the only limit on the work.
 
 #include <cstddef>
 #include <cstdint>
@@ -134,9 +137,9 @@ Reading Read(std::string_view sheet, std::size_t piece) {
   return reading;
 }
 
-// The declarations that the reader reports as the text of a `style` attribute
-// arrives, up to the `}` that would end a rule. Without that `}`, the last
-// declaration is not finished.
+// Returns the declarations in the text of a `style` attribute, up to the `}`
+// that would end a rule. Leaves out an unfinished last declaration if the text
+// has no such `}`, because the sheet reader does not report it either.
 std::string ReadAttribute(std::string_view text) {
   std::string told;
   SvgDeclarationReader reader;
@@ -157,7 +160,7 @@ std::string ReadAttribute(std::string_view text) {
   return told;
 }
 
-// The declarations of a rule that has `text` after its `{`.
+// Returns the declarations of a rule that has `text` after its `{`.
 std::string ReadRule(std::string_view text) {
   std::string told;
   SvgSheetReader reader;

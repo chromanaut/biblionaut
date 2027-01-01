@@ -1,61 +1,65 @@
-// The fuzz target for drawing a whole SVG file (draw/svg_render.h), and
-// through it for everything that reads a file: its tags, the values of its
-// attributes, path data, the flattener and the filler.
+// The fuzz target for drawing a whole SVG file (draw/svg_render.h). The
+// renderer uses every other piece that reads a drawing, so the target also
+// tests the tag reader, the parsing of attribute values and path data, the
+// flattener, and the filler.
 //
 // The input:
 //
-//   byte 0   bits 0 to 2: how many bytes of the file the target passes to
-//                         the renderer in each call
-//            bits 3 to 5: how many rows a strip has
-//            bits 6 to 7: how large the picture is
-//   byte 1   bits 0 to 1: the tolerance, how far a line may lie from its
-//                         curve
-//            bits 2 to 4: how much memory there is for what the file
-//                         defines
-//            bits 5 to 6: how the picture is rotated into the strips' rows
-//                         (SvgRenderer::PlaceOn()): not at all, a quarter
-//                         turn either way, or a half turn
-//            bit 7:       whether no stroke is drawn thinner than a
-//                         pixel (SvgRenderer::SetThinnestStroke())
-//   the rest a file, or bytes that look like one
+//   byte 0    bits 0 to 2: how many bytes of the file the target passes to the
+//             renderer in each call
+//             bits 3 to 5: how many rows a strip has
+//             bits 6 and 7: the size of the picture
+//   byte 1    bits 0 and 1: the tolerance, which is how far a line may lie from
+//             its curve
+//             bits 2 to 4: how much memory the renderer has for the file's
+//             definitions
+//             bits 5 and 6: how SvgRenderer::PlaceOn() rotates the picture: not
+//             at all, a quarter turn in either direction, or a half turn
+//             bit 7: SvgRenderer::SetThinnestStroke() makes every stroke at
+//             least a pixel wide
+//   the rest  an SVG file, or bytes that look like one
 //
-// The target reads the file three times: once with nothing to draw into,
-// once drawing the whole picture from the whole file passed at once, and
-// once drawing in strips from the file cut into pieces, as the two bytes
-// specify. What must hold, whatever the bytes are:
+// The target processes the file four times. It reads the file without a filler,
+// which draws nothing. It draws the whole picture from the whole file, passed
+// at once. It draws the picture in strips from pieces of the file, as bytes 0
+// and 1 specify. And it records the drawing in a SpoolWriter, and replays the
+// recording a band at a time. It checks that:
 //
-//   - a call consumes no more than it was passed, and there are no more
-//     calls than three times the bytes the renderer read, of the file and of
-//     what it kept of the file: the renderer cannot be made to loop;
-//   - a call passes an outline no more than kMostCommandsPerStep commands
-//     and fills no more than one shape, so its lines, the cells they add
-//     to and the pixels a fill examines are bounded too;
-//   - a call reads either the file or what the renderer kept of it, not
-//     both; it reads no more than kReusedPerStep bytes of what was kept, and
-//     begins no more than kTokensPerStep elements;
-//   - the renderer keeps no more than there is memory for or than the file
-//     holds, and in a pass it reads again no more than kMostReused bytes
-//     plus what it was reading when it reached that limit;
-//   - whatever the memory for definitions held before a pass changes
-//     nothing: the target fills it with different bytes before each pass;
-//   - where that memory has room for the whole file besides what the renderer
-//     keeps in it, the renderer holds every outline's data until its tag ends,
-//     so no transform comes too late;
-//   - once the file has failed, the renderer consumes whatever else it is
-//     passed and does nothing with it, and the offset of the error is not
-//     past the file's end;
-//   - no more than kDeepest groups are open at once;
-//   - nothing is written outside the strip, and the filler's cells end as
-//     they began;
+//   - a call consumes no more bytes than the target passed;
+//   - the reading ends: the number of calls is at most a few more than three
+//     times the bytes that the renderer reads, from the file or from what it
+//     kept of the file;
+//   - a call passes on at most kMostCommandsPerStep commands, fills at most one
+//     shape or stroke, begins at most kTokensPerStep elements, searches what it
+//     kept at most kMostLooksPerStep times, and makes at most kMostLinesPerStep
+//     lines. These limits also bound the cells that the lines add to, and the
+//     pixels that a fill examines;
+//   - a call reads either the file or what the renderer kept of it, not both,
+//     and at most kReusedPerStep bytes of what it kept;
+//   - the renderer keeps no more bytes than its memory or the file holds. In
+//     one pass, it reads again at most kMostReused bytes, plus the rest of what
+//     it is reading when it reaches that limit;
+//   - the earlier contents of the renderer's memory change nothing. Before it
+//     draws each strip, the target fills the memory with a different byte from
+//     the previous strip's;
+//   - no transform comes too late (kLateTransform) if the memory has room for
+//     the whole file in addition to what the renderer keeps. The renderer can
+//     then hold each shape's path data until the tag ends;
+//   - after the file has failed, the renderer consumes the remaining bytes and
+//     does nothing with them. The offset of the error is not past the file's
+//     end;
+//   - at most kDeepest groups are open at once;
+//   - the renderer writes nothing outside the strip, and the filler's cells are
+//     zero at the end;
 //   - a file that is not a drawing leaves the picture unchanged;
-//   - every strip's reading of the file is the same reading, and so is
-//     the reading with nothing to draw into, which draws nothing and reports
-//     nothing left out that the drawing does not report too;
-//   - the two pictures are the same, byte for byte, however the picture
-//     was cut into strips and the file into pieces; and so is the picture
-//     that the renderer draws once into a SpoolWriter and that the writer
-//     replays a band at a time, each step of the replay reading at most one
-//     chunk and filling at most once.
+//   - the readings for all strips, and the reading without a filler, find the
+//     same elements and end with the same status. The reading without a filler
+//     reports nothing left out that the drawing does not report;
+//   - the picture is the same, byte for byte, whether the target draws it
+//     whole, in strips from pieces of the file, or from the recording. A step
+//     of the replay reads at most one chunk and fills at most once.
+//
+// kMostLines and kMostReusedHere limit the work for each input.
 
 #include <algorithm>
 #include <array>
@@ -90,46 +94,45 @@ struct PictureSize {
 };
 
 constexpr std::array<std::size_t, 8> kPieces = {SIZE_MAX, 1, 2, 3, 7, 64, 255, 1024};
-// A 0 here stands for the whole picture.
+// 0 selects the whole picture.
 constexpr std::array<std::size_t, 8> kStripRows = {0, 1, 2, 3, 5, 8, 13, 24};
 constexpr std::array<PictureSize, 4> kSizes = {
     {{.width = 40, .height = 24}, {.width = 24, .height = 40}, {.width = 7, .height = 5}, {.width = 64, .height = 48}}};
-// A sixteenth of a pixel, a quarter, a whole one, and a 64th.
+// A sixteenth of a pixel, a quarter, a whole pixel, and a 64th.
 constexpr std::array<Fixed, 4> kTolerances = {256, 1024, 4096, 64};
 
-// How much memory there is for what the file defines. The first, which a
-// seed gets when it leaves these bits at 0, is more than a file of the
-// length that the engine generates can fill.
+// The bytes of memory for the file's definitions. The first size, which a seed
+// selects by leaving these bits at 0, is more than a file of the length that
+// the engine generates can fill.
 constexpr std::array<std::size_t, 8> kRooms = {16384, 0, 24, 96, 300, 1024, 4096, 8192};
 
-// A few bytes of path data can demand millions of lines: an arc can become
-// up to 32,768 of them. Past this many, the target stops the drawing: the
-// engine looks for faults in what the file holds, not in how long a drawing
-// can be made to run. The same holds for a few bytes of elements that use
-// elements that use others: the renderer's own limit on what it reads
-// again, kMostReused, is far above what is worth an engine's time, and a
-// unit test takes a file up to that limit.
+// The target stops a drawing after this many lines, or after the renderer has
+// read this many bytes again. A few bytes of path data can demand millions of
+// lines, because one arc can become 32,768 of them. Likewise, a few `use`
+// elements can make the renderer read millions of bytes again. The renderer's
+// own limit, kMostReused, is too high for fuzzing, and a unit test covers a
+// file that reaches it.
 constexpr std::uint64_t kMostLines = 200000;
 constexpr std::uint64_t kMostReusedHere = 200000;
 
-// How much work a drawing has done so far, over all its strips.
+// The work that a drawing has done so far, over all its strips.
 struct Work {
   std::uint64_t lines = 0;
   std::uint64_t reused = 0;
 };
 
-// The memory that the target provides a renderer for what a file defines:
-// of exactly the chosen size, so that a byte read or written past either
-// end of it lies outside any allocated memory.
+// The renderer's memory for the file's definitions. The allocation has exactly
+// the chosen size, so that AddressSanitizer reports a byte read or written past
+// either end.
 class Room {
  public:
   explicit Room(std::size_t size) : bytes_(size) {}
 
   std::span<std::uint8_t> Block() noexcept { return bytes_; }
   std::size_t Size() const noexcept { return bytes_.size(); }
-  // Fills it with bytes that a pass might mistake for something kept,
-  // different bytes each time, so that a pass that read any of them would
-  // produce a different result from the others.
+  // Fills the memory with a byte that the renderer could mistake for part of a
+  // definition. Two consecutive passes get different bytes, so their results
+  // can differ if the renderer reads memory that it has not written.
   void Litter() noexcept {
     constexpr std::string_view kLitter = "<>/'\"= #&;]au";
     std::ranges::fill(bytes_, static_cast<std::uint8_t>(kLitter[passes_ % kLitter.size()]));
@@ -141,8 +144,8 @@ class Room {
   std::size_t passes_ = 0;
 };
 
-// The guard bytes on either side of a strip, which show whether anything
-// was written there.
+// The guard bytes on each side of a strip, which change if the renderer writes
+// outside the strip.
 constexpr std::size_t kGuardBytes = 32;
 constexpr std::uint8_t kGuard = 0xA5;
 
@@ -152,7 +155,7 @@ struct Reading {
   std::uint32_t errorOffset = 0;
   SvgReport report;
   SvgSize size;
-  bool leftOff = false;  // The drawing reached kMostLines, and the file was not read to its end.
+  bool leftOff = false;  // The drawing reached one of the target's limits before the file's end.
 };
 
 bool SameSize(const SvgSize& one, const SvgSize& other) {
@@ -161,9 +164,9 @@ bool SameSize(const SvgSize& one, const SvgSize& other) {
          one.height.value == other.height.value && one.height.unit == other.height.unit && one.box == other.box;
 }
 
-// Whether two readings found the same file. The comparison leaves out
-// `lines`: they depend on the strip, since a curve outside the strip is
-// not cut into lines.
+// Returns whether two readings found the same elements and ended in the same
+// way. The comparison leaves out `lines`, which depends on the strip: the
+// flattener does not divide a curve that is outside the strip.
 bool SameFile(const Reading& one, const Reading& other) {
   return one.status == other.status && one.errorOffset == other.errorOffset &&
          one.report.leftOut == other.report.leftOut && one.report.elements == other.report.elements &&
@@ -174,10 +177,10 @@ bool SameFile(const Reading& one, const Reading& other) {
          one.report.looked == other.report.looked && SameSize(one.size, other.size);
 }
 
-// Passes the file to the renderer, `piece` bytes at a time, with `filler`
-// to draw into or none, and checks that every call stays within what a
-// call may do. `room` is the renderer's memory for definitions, and `work`
-// the work that the drawing has done so far, over all its strips.
+// Passes the file to the renderer, `piece` bytes at a time, and checks each
+// call against its bounds. `filler` may be null, and the renderer then draws
+// nothing. `room` is the renderer's memory for definitions, and `work` counts
+// the work of the drawing over all its strips.
 Reading Read(SvgRenderer& renderer, Filler* filler, std::string_view file, std::size_t piece, PictureSize picture,
              Fixed tolerance, Room& room, Work& work) {
   Reading reading;
@@ -196,8 +199,8 @@ Reading Read(SvgRenderer& renderer, Filler* filler, std::string_view file, std::
   for (std::size_t at = 0; at < file.size() && !reading.leftOff;) {
     std::string_view bytes = file.substr(at, piece);
     at += bytes.size();
-    // At the end of the file, until the renderer has done what its last bytes
-    // left to do.
+    // At the end of the file, the target calls Step() until the renderer has no
+    // more work pending.
     while ((!bytes.empty() || (at == file.size() && renderer.Pending())) && !reading.leftOff) {
       const SvgReport before = renderer.Report();
       const std::uint32_t cellsBefore = filler == nullptr ? 0 : filler->CellsTouched();
@@ -223,9 +226,9 @@ Reading Read(SvgRenderer& renderer, Filler* filler, std::string_view file, std::
                     "more is kept than there is memory for, or less than was");
       BN_FUZZ_CHECK(made <= SvgRenderer::kMostLinesPerStep, "a call made more lines than its commands can come to");
       if (filler != nullptr) {
-        // Each line, and each closing of an outline, for which the filler
-        // adds a line itself: one for each command, and one for each of a
-        // stroke's pieces, which have more lines than that.
+        // The filler adds a line when an outline closes. Each command closes at
+        // most one outline. Each piece of a stroke is also an outline, but it
+        // has at least two lines, so there are at most `made` pieces.
         BN_FUZZ_CHECK(filler->CellsTouched() - cellsBefore <= ((2 * made) + commands + 2) * cellsALine,
                       "a call added to more cells than its lines may");
         BN_FUZZ_CHECK(filler->PixelsVisited() - visitedBefore <= pixels,
@@ -263,8 +266,8 @@ Reading Read(SvgRenderer& renderer, Filler* filler, std::string_view file, std::
   BN_FUZZ_CHECK(reading.report.kept <= file.size(), "more is kept of a file than it holds");
   BN_FUZZ_CHECK(reading.report.reused <= SvgRenderer::kMostReused + (SvgRenderer::kDeepestUse * room.Size()),
                 "more was read again than the most that may be");
-  // The renderer makes at most a record for each element and each rule, and no
-  // record is larger than the longest rule's.
+  // The renderer makes at most one record for each element and each rule. The
+  // longest rule has the largest record.
   const std::uint64_t records = (std::uint64_t{reading.report.elements} + reading.report.rules) *
                                 (SvgRenderer::kBytesPerDefinition + SvgRenderer::kLongestRule);
   BN_FUZZ_CHECK(reading.report.kept + records + file.size() + SvgRenderer::kHeldSpare > room.Size() ||
@@ -289,12 +292,11 @@ Reading Read(SvgRenderer& renderer, Filler* filler, std::string_view file, std::
 // The result of drawing the file.
 struct Drawing {
   std::vector<std::uint8_t> picture;
-  Reading reading;  // The first strip's.
+  Reading reading;  // The reading for the first strip, or the reading that reached a limit.
 };
 
-// The matrix that places the picture, `page` across and down, in the
-// strips' rows, for each of the four turns; and (TurnedSize()) how large
-// the picture is there.
+// Returns the matrix that rotates a picture of size `page` by `turn` into the
+// strips' rows. TurnedSize() returns the size of the rotated picture.
 bn::draw::Matrix Turned(unsigned turn, PictureSize page) {
   constexpr bn::draw::Coefficient kOne = bn::draw::kCoefficientOne;
   const auto across = static_cast<Fixed>(page.width * kFixedOne);
@@ -327,9 +329,9 @@ Drawing Draw(std::string_view file, PictureSize page, unsigned turn, std::size_t
   Work work;
   for (std::size_t top = 0; top < size.height; top += stripRows) {
     const std::size_t rows = std::min(stripRows, size.height - top);
-    // The strip and its cells each have their own allocation, of exactly
-    // their size, with guard bytes on either side of the strip that must be
-    // unchanged afterward.
+    // The strip and its cells have separate allocations of exactly the size
+    // that they need. The guard bytes on each side of the strip must not
+    // change.
     std::vector<std::uint8_t> strip((size.width * rows) + (2 * kGuardBytes), kGuard);
     const std::span<std::uint8_t> gray = std::span(strip).subspan(kGuardBytes, size.width * rows);
     std::ranges::fill(gray, std::uint8_t{255});
@@ -359,7 +361,7 @@ Drawing Draw(std::string_view file, PictureSize page, unsigned turn, std::size_t
   return drawing;
 }
 
-// A recording kept in memory, which counts its reads.
+// Stores a recording in memory, and counts the reads.
 class MemorySpool final : public bn::draw::SpoolStore {
  public:
   std::size_t reads = 0;
@@ -380,10 +382,11 @@ class MemorySpool final : public bn::draw::SpoolStore {
   std::vector<std::uint8_t> bytes_;
 };
 
-// Draws the file once into a SpoolWriter, and then each band of
-// `stripRows` rows from that recording: what the writer replays into a band
-// must be what drawing into it directly produces, and each step of the replay
-// reads at most one chunk and fills at most once.
+// Draws the file once into a SpoolWriter, and replays the recording in bands of
+// `stripRows` rows, or of more rows if the picture would otherwise have too
+// many bands. Checks that each step of the replay reads at most one chunk and
+// fills at most once, and returns the picture, which must be the same as the
+// one drawn directly.
 std::vector<std::uint8_t> Spooled(std::string_view file, PictureSize page, unsigned turn, std::size_t stripRows,
                                   Fixed tolerance, std::size_t roomSize, Fixed thinnest) {
   const PictureSize size = TurnedSize(turn, page);
@@ -454,7 +457,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const unsigned turn = (second >> 5U) & 3U;
   const Fixed thinnest = (second & 0x80U) != 0 ? kFixedOne : 0;
 
-  // With nothing to draw into.
+  // Read the file without a filler.
   Room room(roomSize);
   SvgRenderer renderer;
   renderer.KeepDefinitionsIn(room.Block());
@@ -477,9 +480,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       Spooled(file, picture, turn, std::min(stripRows, turnedRows), tolerance, roomSize, thinnest) == whole.picture,
       "a file kept and given back a band at a time is not the file drawn whole");
 
-  // The reading that drew nothing found the same file, and everything that
-  // it reports as left out, the drawing reports too. (The drawing can
-  // report more: only drawing an outline finds what is wrong in it.)
+  // The drawing must report everything that the reading without a filler
+  // reports as left out. The drawing can report more, because the renderer
+  // finds the errors in an outline only when it draws the outline.
   BN_FUZZ_CHECK(read.status == whole.reading.status && read.errorOffset == whole.reading.errorOffset &&
                     read.report.elements == whole.reading.report.elements &&
                     read.report.deepest == whole.reading.report.deepest &&

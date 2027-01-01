@@ -2,32 +2,36 @@
 //
 // The input:
 //
-//   byte 0          bits 0 to 2: the levels, 2, 3, 4, 5, 8, 16, 255 or 256
-//                   bits 3 and 4: the bytes that the maker reads at a time, 1,
-//                   7, 100 or 512
-//                   bits 5 and 6: the memory for a band's cells, 32 KB, 8 KB,
-//                   2 KB or none
-//                   bit 7: the store fails after 16 chunks
-//   bytes 1 and 2   the width of the picture to make, and its height: 0 is
-//                   kept as 0, and anything else is brought into 1 to 160
-//   the rest        the file
+//   byte 0         bits 0 to 2: the number of gray levels: 2, 3, 4, 5, 8, 16,
+//                  255, or 256
+//                  bits 3 and 4: the bytes that the maker reads at a time: 1,
+//                  7, 100, or 512
+//                  bits 5 and 6: the memory for a band's cells: 32 KB, 8 KB, 2
+//                  KB, or none
+//                  bit 7: the store fails after 16 chunks
+//   bytes 1 and 2  the width and the height of the picture to make. Side()
+//                  keeps 0, and maps any other value to a side from 1 to 160.
+//   the rest       the file
 //
-// What must hold, whatever they are:
+// The target checks that:
 //
-//   - the maker rejects a picture that it cannot make, and outputs no row of
+//   - the maker refuses a picture that it cannot make, and outputs no row of
 //     it;
-//   - a step reads the source at most once, outputs at most one row and
-//     appends at most eight chunks to the recording;
-//   - when the store rejects a chunk the maker reports the failure;
+//   - a step reads the source at most once, outputs at most one row, and
+//     appends at most DrawingMaker::kChunksPerStep chunks to the recording;
+//   - the maker reports the failure when the store rejects a chunk;
 //   - the maker never runs out of room for a picture that it began, and stops
-//     at one as too large only once the recording is as long as it may be;
-//   - no row comes before the source's end;
-//   - the rows arrive in order, each as wide as the picture and no more of
-//     them than it is high, and each pixel is the gray of one of the levels;
-//   - a finished picture has every row, and one that is not finished has a
-//     status that says why;
-//   - a picture drawn from a recording has the pixels of the same picture
-//     rendered whole.
+//     with kTooLarge only when the recording has reached its maximum length;
+//   - the maker outputs no row before the source ends;
+//   - the rows arrive in order, each as wide as the picture, and never more of
+//     them than its height;
+//   - each pixel is the gray of one of the levels;
+//   - a finished picture has every row, and an unfinished one has a status that
+//     gives the reason;
+//   - a finished picture has the same pixels as the file rendered whole,
+//     without a recording.
+//
+// The target stops a picture after kMostLines lines.
 
 #include <algorithm>
 #include <array>
@@ -56,9 +60,8 @@ using bn::draw::SpoolWriter;
 constexpr std::uint32_t kLargest = 160;
 constexpr std::size_t kRowBytes = 16384;
 constexpr std::size_t kMostStored = 16;
-// The most lines that the target lets a file draw, as a count of the
-// renderer's: a few bytes of `use` or dashes can draw very many. The target
-// abandons a picture past it.
+// The target stops a picture after the renderer has drawn this many lines. A
+// few bytes of `use` elements or dashes can demand far more.
 constexpr std::uint32_t kMostLines = 100000;
 
 std::uint32_t Side(std::uint32_t number) { return number == 0 ? 0 : 1 + (number % kLargest); }
@@ -103,7 +106,8 @@ class Store final : public bn::draw::SpoolStore {
   bool failed = false;
 };
 
-// The same picture rendered in one strip and dithered.
+// Renders the file in one strip and dithers it. The maker must output the same
+// pixels.
 std::vector<std::uint8_t> Whole(std::span<const std::uint8_t> file, std::uint32_t width, std::uint32_t height,
                                 std::uint32_t levels) {
   using bn::draw::Filler;
@@ -152,7 +156,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::vector<std::int16_t> errors(bn::draw::Ditherer::ErrorsFor(kLargest));
   const DrawingMaker::Memory memory{
       .window = window, .rows = rowMemory, .input = part, .afterSource = cells, .errors = errors};
-  // It is large, so it goes on the heap, not the stack.
+  // The maker is too large for the stack.
   const auto maker = std::make_unique<DrawingMaker>(memory, nullptr);
 
   bn::fuzz::PiecewiseSource source(file, part.size());
@@ -188,8 +192,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (store.failed) {
     BN_FUZZ_CHECK(maker->Status() == DrawingMakeStatus::kStoreFailed, "the store failed without stopping the maker");
   }
-  // The maker holds a few commands and lines between steps. If a step made more
-  // than there is room for, the maker would stop with one of these two.
+  // The maker has room for a limited number of commands and lines between
+  // steps. A step that exceeded that room would end with kNoRoom or kTooLarge.
   BN_FUZZ_CHECK(maker->Status() != DrawingMakeStatus::kNoRoom, "the maker ran out of room for a picture it began");
   if (maker->Status() == DrawingMakeStatus::kTooLarge) {
     BN_FUZZ_CHECK(store.bytes.size() == DrawingMaker::kMostRecorded, "a recording with room left was too large");

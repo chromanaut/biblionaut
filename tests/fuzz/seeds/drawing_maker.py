@@ -1,7 +1,9 @@
-"""The seeds of the fuzz target drawing_maker (tests/fuzz/drawing_maker_fuzz.cpp).
+"""The seeds of the fuzz target drawing_maker
+(tests/fuzz/drawing_maker_fuzz.cpp).
 
-Its input: byte 0 (the levels, the bytes read at a time, the memory for cells, and whether the store
-fails), the width and the height to make, then a file.
+Its input: byte 0 (the levels, the bytes per read, the memory for cells, and
+whether the store fails), the width and the height of the picture to make, then
+a file.
 """
 
 from __future__ import annotations
@@ -10,8 +12,9 @@ from .registry import write, made_for
 
 
 def make() -> None:
-    """The svg target's drawings, each made at a size of its own: some in memory and some from a recording, with
-    much and little memory for a band, and with a store that fails."""
+    """Makes seeds from the svg target's drawings, in several sizes: some that
+    the maker draws in memory and some from a recording, with much and little
+    memory for a band, and one with a store that fails."""
 
     def seed(name: str, file: bytes, width: int, height: int, level: int = 2, read: int = 3, cells: int = 0,
              fails: bool = False) -> None:
@@ -26,7 +29,8 @@ def make() -> None:
     held = dict(drawings)["long-path-data-held-until-its-tag-ends"][2:]
     seed("long-path-data-held-until-its-tag-ends", held, 159, 105, read=1)
     drawing = drawings[0][1][2:]
-    # Six rows per band give this drawing 18 chunks, past the store's limit of 16.
+    # With six rows per band, this drawing needs more chunks than the 16 after
+    # which the store fails.
     seed("a-store-that-fails", drawing, 159, 159, cells=2, fails=True)
     seed("bands-of-a-few-rows", drawing, 159, 100, cells=2)
     seed("no-memory-for-a-band", drawing, 159, 159, cells=3)

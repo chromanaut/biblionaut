@@ -1,6 +1,7 @@
 """The seeds of the fuzz target png (tests/fuzz/png_fuzz.cpp).
 
-Its input: bytes 0 and 1 (how the file is supplied and how its data is split), then a PNG file.
+Its input: bytes 0 and 1 (how the source returns the file, and how the target
+splits its data), then a PNG file.
 """
 
 from __future__ import annotations
@@ -20,9 +21,8 @@ def png_chunk(name: bytes, body: bytes) -> bytes:
 
 
 def png_rows(width: int, height: int, colour: int, depth: int, filters: list[int], seed: int) -> bytes:
-    """Rows of random samples, each preceded by a filter byte. The samples
-    are not filtered: with the data given uncompressed, that makes no
-    difference to the work the PNG reader does."""
+    """Returns rows of random samples, each after a filter byte. The samples are
+    not filtered, which makes no difference to the PNG reader's work."""
     rng = random.Random(seed)
     samples = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
     stride = (width * samples * depth + 7) // 8
@@ -49,7 +49,8 @@ def make() -> None:
         if colour == 3:
             entries = 1 << depth
             extra = png_chunk(b"PLTE", bytes((i * 37) & 255 for i in range(3 * entries)))
-            # Alphas for the first half of the entries, from none to nearly solid.
+            # Alphas for the first half of the entries, from transparent to half
+            # opaque.
             extra += png_chunk(b"tRNS", bytes(i * 255 // entries for i in range(max(1, entries // 2))))
         elif colour == 0:
             extra = png_chunk(b"tRNS", struct.pack(">H", 1))
@@ -58,8 +59,8 @@ def make() -> None:
         data = png_chunk(b"IDAT", png_rows(13, 7, colour, depth, every_filter, number))
         seed(f"kind-{colour}-depth-{depth}", PNG_SIGNATURE + header(13, 7, depth, colour) + extra + data + end)
 
-    # A file as an encoder writes it, used as it is: compressed, with chunks
-    # to skip before the data and after.
+    # A compressed file as an encoder writes it, which the target uses
+    # unchanged, with chunks to skip before the data and after it.
     rows = png_rows(40, 30, 2, 8, [1, 4, 2], 100)
     stream = deflate(rows, window=15)
     sound = (PNG_SIGNATURE + header(40, 30, 8, 2) + png_chunk(b"gAMA", struct.pack(">I", 45455)) +
@@ -69,28 +70,28 @@ def make() -> None:
     seed("a-file-as-it-is-a-byte-at-a-time", sound, piece=0, as_is=True, plain=False)
     seed("a-file-as-it-is-cut-short", sound[: len(sound) // 2], as_is=True, plain=False)
     seed("a-file-with-a-wrong-checksum", sound[:60] + bytes([sound[60] ^ 1]) + sound[61:], as_is=True, plain=False)
-    # The last data chunk's checksum wrong, which the PNG reader reads after the
-    # last row.
+    # The checksum of the last data chunk is wrong. The PNG reader reads it
+    # after the last row.
     last_crc = sound.index(b"tIME") - 5
     seed("the-last-data-chunk-with-a-wrong-checksum", sound[:last_crc] + bytes([sound[last_crc] ^ 1]) +
          sound[last_crc + 1:], as_is=True, plain=False)
-    # A data chunk after the first whose length is more than a chunk may hold.
+    # The length of a later data chunk is more than a chunk may have.
     cut = sound.index(b"IDAT", sound.index(b"IDAT") + 4) - 4
     seed("a-later-chunk-of-data-too-long", sound[:cut] + b"\x80\x00\x00\x00IDAT" + sound[cut + 8:], as_is=True,
          plain=False)
 
-    # The data in chunks of one byte, with empty chunks between them: as many
-    # as the PNG reader skips, and one more.
+    # The data in small chunks, with as many empty chunks between them as the
+    # PNG reader skips, and then with one more.
     long_rows = png_rows(300, 4, 2, 8, [0], 101)
     seed("data-a-byte-to-a-chunk", PNG_SIGNATURE + header(300, 4, 8, 2) + png_chunk(b"IDAT", long_rows) + end,
          data_piece=0, empty=2, level=0)
     seed("too-many-empty-chunks", PNG_SIGNATURE + header(300, 4, 8, 2) + png_chunk(b"IDAT", long_rows) + end,
          data_piece=2, empty=3)
-    # Room: a byte less than the picture needs, and 64 bytes.
+    # Less room than the picture needs: a byte less, and only 64 bytes.
     seed("a-byte-less-room", PNG_SIGNATURE + header(20, 3, 8, 6) + png_chunk(b"IDAT", png_rows(20, 3, 6, 8, [4], 102)),
          room=1)
     seed("little-room", PNG_SIGNATURE + header(5, 3, 1, 0) + png_chunk(b"IDAT", png_rows(5, 3, 0, 1, [1], 103)), room=2)
-    # What the PNG reader rejects.
+    # Files that the PNG reader rejects.
     seed("interlaced", PNG_SIGNATURE + header(8, 8, 8, 0, 1) + png_chunk(b"IDAT", png_rows(8, 8, 0, 8, [0], 104)) + end)
     seed("a-filter-there-is-not", PNG_SIGNATURE + header(8, 4, 8, 0) + png_chunk(b"IDAT", png_rows(8, 4, 0, 8, [0, 5], 105)))
     seed("a-palette-picture-without-a-palette",
@@ -106,16 +107,16 @@ def make() -> None:
     seed("nothing", b"")
 
     # The data after as many blocks that produce nothing as the inflater
-    # accepts, and after one more, which it rejects and zlib does not. Each is
-    # a stored block, not the last, of no bytes.
+    # accepts, and after one more, which the inflater rejects and zlib accepts.
+    # Each is an empty stored block that is not the last.
     few_rows = png_rows(20, 3, 2, 8, [0], 103)
     stream = deflate(few_rows, window=15)
     for number, name in ((16, "the-data-after-empty-blocks"), (17, "the-data-after-too-many-empty-blocks")):
         blocks = stream[:2] + b"\x00\x00\x00\xff\xff" * number + stream[2:]
         seed(name, PNG_SIGNATURE + header(20, 3, 8, 2) + png_chunk(b"IDAT", blocks) + end, as_is=True, plain=False)
     # One row, and then the start of a block whose codes have no code lengths,
-    # which nothing after it could make valid. The inflater rejects it there,
-    # and zlib reads on.
+    # which nothing after it could make valid. The inflater rejects the block
+    # there, and zlib reads on.
     row = few_rows[:61]
     cut_short = stream[:2] + b"\x00" + struct.pack("<HH", 61, 0xFFFF ^ 61) + row + b"\xcd" + bytes(6)
     seed("the-data-ends-in-a-header-that-nothing-completes",

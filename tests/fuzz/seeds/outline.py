@@ -27,8 +27,8 @@ def make() -> None:
                   (radius, -k, 2)]
         return [(x, -y, kind) for x, y, kind in points] if backwards else points
 
-    # A capital letter as a font has one: an outer contour, and a counter
-    # that winds the other way, in curves of the second degree.
+    # A capital letter as in a font: an outer contour, and a counter that winds
+    # the other way, in quadratic curves.
     letter = [[(60, 0, 0), (60, 714, 0), (330, 714, 0), (560, 714, 1), (560, 530, 0), (560, 400, 1), (440, 370, 0),
                (600, 340, 1), (600, 190, 0), (600, 0, 1), (350, 0, 0)],
               [(150, 400, 0), (310, 400, 0), (460, 400, 1), (460, 530, 0), (460, 640, 1), (320, 640, 0),

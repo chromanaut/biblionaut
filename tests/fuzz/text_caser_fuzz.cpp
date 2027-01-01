@@ -1,31 +1,27 @@
-// The fuzz target for the caser of a book's text (epub/text_caser.h), which
-// puts the text in the case that CSS `text-transform` asks for as the
-// importer reads it.
+// The fuzz target for the caser, which applies CSS's `text-transform` to a
+// book's text (epub/text_caser.h).
 //
 // The input:
 //
-//   byte 0   bits 0 and 1: the transform: none, uppercase, lowercase or
+//   byte 0   bits 0 and 1: the transform: none, uppercase, lowercase, or
 //                          capitalize
-//            bits 2 to 5:  how many bytes more than kMostCasedBytes each call
-//                          has to write in
-//   byte 1               how many bytes of the text the caser passes before
-//                        it cases the rest, modulo one more than the text's
-//                        length
+//            bits 2 to 5:  how much more room than kMostCasedBytes each call
+//                          has to write into
+//   byte 1   how many bytes of the text the caser passes before it cases the
+//            rest, modulo the text's length plus one
+//   the rest the text
 //
-//   then the text.
+// The target checks that:
 //
-// What must hold, whatever the bytes are:
-//
-//   - each call reads at least one character, writes no more than its room,
-//     and writes at most three times the bytes it reads;
-//   - the text cased a few bytes at a time is the text cased in one call;
-//   - with none, the text comes out as it went in. In uppercase and in
-//     lowercase, each character comes out as Unicode's mapping of it
-//     (unicode::MapCase()), and each byte that is not UTF-8 as it is. With
-//     capitalize, each character comes out as itself or, if it changes in
-//     uppercase, as its titlecase mapping;
-//   - a caser that passes text follows its words as a caser that copies the
-//     same text does: what each makes of the text after it is the same.
+//   - each call reads at least one character, and writes at most its room and
+//     at most three times the bytes that it reads;
+//   - the text cased in several calls equals the text cased in one call;
+//   - with no transform, the text stays the same. In uppercase and lowercase,
+//     each character becomes its mapping by unicode::MapCase(), and bytes that
+//     are not UTF-8 stay the same. With capitalize, a character stays the same
+//     or, if uppercase would change it, becomes its titlecase mapping;
+//   - Pass(), which skips text, leaves the caser in the same state as copying
+//     that text, so the caser treats the text that follows in the same way.
 
 #include <array>
 #include <cstddef>
@@ -53,8 +49,8 @@ std::string Encoded(const bn::unicode::CaseMapping& mapping) {
   return out;
 }
 
-// Cases `text` with calls that each have `room` bytes to write in, and checks
-// each call's bounds.
+// Cases `text` in calls that each have `room` bytes to write into, and checks
+// the bounds of each call.
 std::string CasedInParts(TextCaser& caser, std::string_view text, StyleTransform transform, std::size_t room) {
   std::string out;
   std::string part(room, '\0');
@@ -74,7 +70,7 @@ std::string CasedInParts(TextCaser& caser, std::string_view text, StyleTransform
   return out;
 }
 
-// Checks the cased text against Unicode's mapping of each character.
+// Checks the cased text against the mapping of each character.
 void CheckMapped(std::string_view text, std::string_view out, StyleTransform transform) {
   std::size_t at = 0;
   std::size_t written = 0;
@@ -113,10 +109,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   const auto transform = static_cast<StyleTransform>(unsigned{data[0]} & 0x03U);
   const std::size_t room = TextCaser::kMostCasedBytes + ((unsigned{data[0]} >> 2U) & 0x0FU);
-  const std::string_view text(reinterpret_cast<const char*>(data + 2), size - 2);  // NOLINT: bytes as text.
+  const std::string_view text(reinterpret_cast<const char*>(data + 2), size - 2);  // NOLINT: to read bytes as text.
   const std::size_t passed = data[1] % (text.size() + 1);
 
-  // In one call, and in parts.
   TextCaser whole;
   std::string all(3 * text.size(), '\0');
   const TextCaser::Cased done = whole.Case(text, transform, all);
@@ -130,7 +125,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   CheckMapped(text, all, transform);
 
-  // Passing the first part of the text, and copying it.
+  // One caser passes the start of the text, and another copies it. Both must
+  // case the rest in the same way.
   const std::string_view before = text.substr(0, passed);
   const std::string_view after = text.substr(passed);
   TextCaser passes;

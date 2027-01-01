@@ -1,49 +1,61 @@
 // The fuzz target for the library's index (books/library_index.h). The target
-// reads a file from the card for the rows of a page, saves the open book's
-// record into it, adds the record of a book that has never been opened, and
-// reads it again.
+// puts a file on the card, reads the rows of a page from it, saves the open
+// book's record, adds the records of the books that need a title, and reads the
+// file again.
+//
+// A record is whole if its magic, version, and checksum are valid, and its
+// lengths and percentage are in range.
 //
 // The input:
 //
-//   byte 0   bit 0: the target repairs the magic, the version and the checksum
-//                   of every record
-//            bits 1 and 2: the open book: none, a book of another name, or the
-//                   book of the first or of the last record
-//            bit 3: whether the open book's percentage is exact
-//            bit 4: the target adds the new book before it saves the open one
-//            bits 5 to 7: how many steps the index reads for another page first
-//   byte 1   how much of the open book had been read, in percent; above 100,
-//            the viewer did not know; and the kind of the added books' covers
-//   byte 2   the EPUBs of the first and of the last record's book, as the
-//            listing has them, in bits 0 and 1, and 2 and 3: the file that the
-//            record was written from, one of another time, or one of another size
-//            bit 4: the open book's bundle records another time of its EPUB
-//            bit 5: the open book's bundle was built from another EPUB
-//   the rest    the file's bytes
+//   byte 0    bit 0: the target repairs the magic, the version, and the
+//             checksum of every record
+//             bits 1 and 2: the open book: none, a book with another name, or
+//             the book of the first or the last record
+//             bit 3: whether the open book's percentage is exact
+//             bit 4: the target adds the books before it saves the open one
+//             bits 5 to 7: how many steps the index first reads for another
+//             page
+//   byte 1    the share of the open book that the reader has read, in percent.
+//             Above 100, the viewer does not know the share. The byte also
+//             selects the kind of the added books' covers
+//   byte 2    bits 0 and 1: the listed EPUB of the first record's book: the
+//             file that the record was written from, a file with another time,
+//             or a file with another size
+//             bits 2 and 3: the same for the last record's book
+//             bit 4: the open book's bundle records another time for its EPUB
+//             bit 5: the open book's bundle was built from another EPUB
+//   the rest  the file's bytes
 //
-// What must hold, whatever the bytes are:
+// The target decodes the file's records itself, from the format's layout, and
+// checks that:
 //
-//   - reading makes one read of at most eight records in each step, writes
-//     nothing, and leaves no file open;
-//   - a row is known only if its book is the open one or a whole record names
-//     it, which the target works out from the format's layout (and zlib's
-//     CRC-32), and it then shows what the first such record holds, as soon as
-//     the index says that the rows are known, and however far it had read for
-//     another page;
-//   - a book is new if it has no record, or one with the number 0, or one
-//     written from an EPUB of another size, which shows nothing of the record;
-//   - a row asks for its title where the book has no record, or one written from
-//     another EPUB, or one without a cover that other rules than the firmware's
-//     looked for, and never for the open book's;
-//   - a row has a cover, and the index reads where it is, where a record written
-//     from the same EPUB says so of a file that a row can show;
-//   - the open book's row shows what the viewer knew, and the share in the file
-//     where the viewer knew none and the EPUB has the record's size;
-//   - saving and adding each change one record of the file, or add one at its
-//     end. The rows show an added book at once, and a new title replaces the
-//     record of the EPUB before it. Reading again, with the same index or a new
-//     one, shows the same rows, and then nothing is left to save;
-//   - the index never denies that a book with a record may have one.
+//   - each step makes at most one read, of at most kRecordsPerStep records.
+//     Reading writes nothing, and leaves no file open;
+//   - once RowsKnown() returns true, a row is known only if its book is the open
+//     book or a whole record names the book. The row then shows what the viewer
+//     knew, or what the first such record holds. This is true however far the
+//     index had read for another page;
+//   - a book is new if it has no record, if its record has the number 0, or if
+//     its record was written from an EPUB of another size. In the last case,
+//     the row shows nothing from the record;
+//   - a row needs its title if its book has no record, or if the record was
+//     written from another EPUB. It also needs its title if the record has no
+//     cover, and a firmware with other cover rules (kCoverRules) wrote the
+//     record. The open book's row never needs its title;
+//   - a row has a cover if the record's EPUB has the listed file's size, and
+//     the record names a cover that a row can show. The open book's row has
+//     none. ReadCover() returns the cover only if the EPUB's time matches too;
+//   - if the viewer does not know the open book's share, the open book's row
+//     shows the share in the file, provided that the record's EPUB has the same
+//     size;
+//   - Save() and Add() each change one record of the file, or append one. The
+//     rows show an added book immediately, and its record replaces the record
+//     of the earlier EPUB. Reading again, with the same index or with a new
+//     one, produces the same rows, and leaves nothing to save;
+//   - BeginOrder() adds every book that the reader has opened, with the latest
+//     number in the book's records;
+//   - MayHold() returns true for every book that has a record.
 
 #include <zlib.h>
 
@@ -79,7 +91,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 constexpr std::size_t kSlot = 512;
 constexpr std::size_t kPerStep = 8;
-// The format's layout, written out here a second time.
+// A second definition of the format's layout, independent of the index's own.
 constexpr std::uint8_t kVersion = 3;
 constexpr std::size_t kAtPercent = 6;
 constexpr std::size_t kAtExact = 7;
@@ -96,7 +108,8 @@ constexpr std::size_t kAtEpubModified = 452;
 constexpr std::size_t kAtCover = 456;
 constexpr std::size_t kCoverBytes = 32;
 constexpr std::size_t kAtChecksum = 508;
-// The longest file the target uses: two steps' records, and part of another.
+// The longest file that the target uses: the records of two steps, and part of
+// another record.
 constexpr std::size_t kMostBytes = (2 * kPerStep * kSlot) + 100;
 
 struct Known {
@@ -107,7 +120,7 @@ struct Known {
   bool isNew = false;
   EpubStamp epub;
   std::uint32_t read = 0;
-  Bytes cover;  // As the record has it, where a row can show it.
+  Bytes cover;  // The record's bytes for a cover that a row can show, or none.
   std::uint8_t coverRules = bn::epub::kCoverRules;
 };
 
@@ -134,8 +147,9 @@ std::uint32_t Load32(const std::uint8_t* at) {
 
 std::uint32_t Load16(const std::uint8_t* at) { return at[0] | (std::uint32_t{at[1]} << 8U); }
 
-// A record's 32 bytes for a cover: they are none unless the file is in the EPUB, is
-// a JPEG, a PNG or a GIF, and has one of the numbers of the book's pictures.
+// Returns a record's 32 bytes for a cover, or none unless the cover's file is
+// in the EPUB, is a JPEG, a PNG, or a GIF, and has a valid number among the
+// book's pictures.
 Bytes LoadCover(const std::uint8_t* at) {
   const bool pixels = at[22] == std::to_underlying(bn::epub::MediaType::kJpeg) ||
                       at[22] == std::to_underlying(bn::epub::MediaType::kPng) ||
@@ -143,7 +157,7 @@ Bytes LoadCover(const std::uint8_t* at) {
   return pixels && (at[23] & 2U) != 0 && Load16(at + 24) < Load16(at + 26) ? Bytes(at, at + kCoverBytes) : Bytes();
 }
 
-// Whether `cover` is what those bytes say.
+// Returns whether `cover` matches those bytes.
 bool IsCover(const bn::reader::EpubCover& cover, const Bytes& bytes) {
   const std::uint8_t* const at = bytes.data();
   const bn::epub::ZipEntry& entry = cover.file.entry;
@@ -154,7 +168,7 @@ bool IsCover(const bn::reader::EpubCover& cover, const Bytes& bytes) {
          cover.directoryChecksum == Load32(at + 28);
 }
 
-// What the record at `slot` holds, if it is whole.
+// Returns what the record at `slot` holds, or nothing if it is not whole.
 std::optional<Known> Load(const std::uint8_t* slot) {
   const std::uint32_t checksum = Load32(slot + kAtChecksum);
   const std::size_t name = slot[kAtNameBytes];
@@ -204,11 +218,11 @@ const Known* Find(const std::vector<std::optional<Known>>& records, const std::s
   return nullptr;
 }
 
-// The index's file as it is now.
+// Returns the current bytes of the index's file.
 Bytes FileNow(const FakeStorage& storage) { return storage.Contents(std::string(LibraryIndex::kPath)); }
 
-// The rows that a page must show: the open book's as the viewer knew it, and
-// each other book's from the file.
+// The rows that a page must show: the open book's row as the viewer knew it,
+// and every other book's row from the file.
 struct Page {
   const std::vector<ListedBook>& books;
   const std::optional<Known>& open;
@@ -239,7 +253,8 @@ struct Page {
   }
 };
 
-// Reads where each cover of the page is, once the index has read the page.
+// Checks the cover of each row with ReadCover(), after the index has read the
+// page.
 void CheckCovers(FakeStorage& storage, LibraryIndex& index, const Page& page) {
   for (std::size_t i = 0; i < page.books.size(); ++i) {
     const std::size_t reads = storage.reads.size();
@@ -253,8 +268,8 @@ void CheckCovers(FakeStorage& storage, LibraryIndex& index, const Page& page) {
   }
 }
 
-// Reads the rows of a page to the end, or for at most `most` steps, and checks
-// them and the work that each step does.
+// Reads the rows of a page, for at most `most` steps, and checks the rows and
+// the work of each step.
 void Read(FakeStorage& storage, LibraryIndex& index, const Page& page, std::size_t most = SIZE_MAX) {
   const Bytes before = FileNow(storage);
   index.BeginRead(page.books);
@@ -265,7 +280,8 @@ void Read(FakeStorage& storage, LibraryIndex& index, const Page& page, std::size
     BN_FUZZ_CHECK(storage.reads.size() <= reads + 1, "a step makes at most one read");
     BN_FUZZ_CHECK(storage.reads.size() == reads || storage.reads.back().size <= kPerStep * kSlot,
                   "a read is of at most eight records");
-    // A pass over the file, and a step for each record that it had read before.
+    // The index makes one pass over the file, and a step for each record that
+    // it had read before.
     BN_FUZZ_CHECK(steps <= (page.records.size() / kPerStep) + 1 + page.records.size(), "the reading ends");
     if (index.RowsKnown()) {
       page.Check(index);
@@ -281,7 +297,7 @@ void Read(FakeStorage& storage, LibraryIndex& index, const Page& page, std::size
   }
 }
 
-// Has the index tell an order when each book was read, and checks the order.
+// Checks what BeginOrder() adds to an order.
 void CheckOrder(FakeStorage& storage, LibraryIndex& index, const std::vector<ListedBook>& books,
                 const std::vector<std::optional<Known>>& records) {
   ReadingOrder order;
@@ -306,11 +322,11 @@ void CheckOrder(FakeStorage& storage, LibraryIndex& index, const std::vector<Lis
   }
 }
 
-// Checks what a write did to the file, and returns the records that it holds.
+// Checks what a write did to the file, and returns the file's records.
 std::vector<std::optional<Known>> Written(const FakeStorage& storage, const Bytes& before) {
   BN_FUZZ_CHECK(storage.OpenCount() == 0, "no file is left open");
   const Bytes& after = storage.Contents(std::string(LibraryIndex::kPath));
-  // One record is another's, or new, and every other byte is as it was.
+  // The write must change or append exactly one record.
   std::size_t changed = 0;
   for (std::size_t at = 0; at < after.size(); at += kSlot) {
     const std::size_t end = std::min(at + kSlot, after.size());
@@ -342,14 +358,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   }
   std::vector<std::optional<Known>> records = LoadAll(file);
 
-  // A page of rows: a book that no record is likely to name, and those of the
-  // first and the last record.
+  // A page of rows: a book that no record is likely to name, and the books of
+  // the first and the last record.
   std::vector<ListedBook> books = {{.name = "another.epub", .epub = {.bytes = 7, .modified = 7}}};
   const auto list = [&books, &records](std::size_t at, std::uint32_t choice) {
     if (at >= records.size() || !records[at]) {
       return;
     }
-    // Names that differ only in case are one book to the card, which lists it
+    // The card treats names that differ only in case as one file, and lists it
     // once.
     const Known& known = *records[at];
     if (std::ranges::any_of(books, [&known](const auto& other) { return Lower(other.name) == Lower(known.name); })) {
@@ -366,8 +382,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (const std::size_t which = (choices >> 1U) & 3U; which != 0) {
     const ListedBook& book = books[std::min(which - 1, books.size() - 1)];
     open = Known{.name = book.name, .title = "Open", .author = "Author", .share = {}, .epub = book.epub, .cover = {}};
-    // The time that the bundle records gives way to the listing's, unless the
-    // bundle is of another EPUB.
+    // The index uses the listing's time instead of the bundle's, unless the
+    // bundle was built from an EPUB of another size.
     bundled = book.epub;
     if ((epubs & 32U) != 0) {
       ++bundled.bytes;
@@ -394,8 +410,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
   };
   setOpen();
-  // The share that the file holds shows where the viewer knew none, if it is of
-  // an EPUB of that size.
+  // The row shows the share in the file if the viewer does not know the share.
   if (open && !open->share) {
     if (const Known* kept = Find(records, open->name); kept != nullptr && kept->epub.bytes == open->epub.bytes) {
       open->share = kept->share;
@@ -428,7 +443,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       }
       const Bytes before = FileNow(storage);
       const auto title = std::to_string(i) + " added";
-      // One of the kinds of file, which the row shows or does not.
+      // A cover of any kind of file, some of which a row cannot show.
       bn::reader::EpubCover cover{.file = {.entry = {},
                                            .kind = static_cast<std::uint8_t>(percent % 12U),
                                            .flags = static_cast<std::uint8_t>(epubs & 3U)},
@@ -462,7 +477,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     add();
   }
 
-  // The index has kept up with its own writes.
+  // The index must be consistent with the file after its own writes.
   Read(storage, index, page);
   setOpen();
   Read(storage, index, page);

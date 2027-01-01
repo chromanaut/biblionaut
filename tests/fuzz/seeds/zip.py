@@ -33,8 +33,8 @@ def make() -> None:
 
     seed("no-entries", 1, Zip().finish())
 
-    # More than the target reads of one file's entries, a byte at a time until
-    # it has made as many calls of that size as it makes.
+    # An entry with more data than the target reads in all. The target first
+    # makes calls of one byte, up to its limit for small calls.
     long = Zip()
     long.add("short", text[:60])
     long.add("long", bytes(600000), deflated=True)
@@ -51,12 +51,12 @@ def make() -> None:
     same.add("twice", b"the second")
     seed("one-name-twice", 2, same.finish())
 
-    # Two names that differ only in case, which the EPUB standard forbids;
-    # one that no other name matches in any case; and two pairs of names that
-    # differ only in a byte that is no ASCII letter, by the bit that makes an
-    # ASCII letter small: "[" and "{", and the last bytes of "é" and "É".
-    # Each pair is in a search's way, since a search begins after the entry
-    # that the last one found.
+    # Two names that differ only in case, which the EPUB standard forbids, and a
+    # name that no other name matches in any case. Then two pairs of names that
+    # differ only by the bit that makes an ASCII letter lowercase, in a byte
+    # that is not an ASCII letter: "[" and "{", and the last bytes of "é" and
+    # "É". A search begins after the entry that the previous search found, so a
+    # search for one name of a pair can meet the other name first.
     cases = Zip()
     cases.add("OEBPS/Chapter.xhtml", b"the capital")
     cases.add("OEBPS/chapter.xhtml", b"the small letter")
@@ -73,7 +73,7 @@ def make() -> None:
     odd.add("plain", text[:40])
     seed("entries-that-are-not-read", 4, odd.finish())
 
-    # Entries for which the directory records something false.
+    # Entries with a false checksum or size in the directory, and a sound one.
     wrong = Zip()
     wrong.add("wrong-checksum", text[:70], crc=0x12345678)
     wrong.add("wrong-checksum-compressed", text, deflated=True, crc=0x12345678)

@@ -7,14 +7,14 @@
 #include <string>
 #include <vector>
 
-// Builds ZIP files in memory for tests: valid ones, compressed and checksummed
-// by zlib, with a record of where each part went, so that a test can then
-// corrupt it.
+// Builds valid ZIP files in memory for tests, with zlib's compression and
+// checksums. It records where it puts each part, so that a test can then
+// corrupt that part.
 
 namespace bn::test {
 
-// Where the fields of the three kinds of ZIP record are, counted from the
-// start of the record.
+// The positions of the fields in the three kinds of ZIP record, counted from
+// the start of the record.
 namespace zip_field {
 
 // A directory record.
@@ -45,7 +45,8 @@ inline constexpr std::size_t kHeaderExtraLength = 28;
 
 }  // namespace zip_field
 
-// Writes a 16-bit or 32-bit number into `bytes` the way ZIP stores them.
+// Writes a 16-bit or 32-bit number at `at` in `bytes`, lowest byte first, as
+// ZIP stores numbers.
 inline void Put16(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint32_t value) {
   bytes.at(at) = static_cast<std::uint8_t>(value);
   bytes.at(at + 1) = static_cast<std::uint8_t>(value >> 8U);
@@ -56,11 +57,11 @@ inline void Put32(std::vector<std::uint8_t>& bytes, std::size_t at, std::uint32_
   Put16(bytes, at + 2, value >> 16U);
 }
 
-// How one entry is to be written.
+// How ZipBuilder writes an entry.
 struct ZipEntryOptions {
-  bool deflate = false;  // Compressed; otherwise stored as it is.
-  // Leaves the sizes and checksum out of the entry's own header and puts them
-  // after its data, as a writer does that cannot seek back.
+  bool deflate = false;  // Whether to compress the contents or store them as they are.
+  // Whether to put the sizes and the checksum after the entry's data instead of
+  // in its own header, as a writer does that cannot seek back.
   bool descriptor = false;
   // The three members below have an initializer that they do not need, because
   // without one the compiler warns about every `{.deflate = true}` that leaves
@@ -70,15 +71,15 @@ struct ZipEntryOptions {
   std::vector<std::uint8_t> recordExtra{};  // and the one in its directory record.
   std::string comment{};                    // The entry's comment, in its directory record.
   // NOLINTEND(readability-redundant-member-init)
-  std::uint32_t flags = 0;  // Flag bits to set, in both.
+  std::uint32_t flags = 0;  // Flag bits to set in both the header and the directory record.
 };
 
-// Where an entry's parts are in the file.
+// The positions of an entry's parts in the file.
 struct ZipPlaced {
   std::size_t header = 0;    // Its own header.
-  std::size_t data = 0;      // Its data,
-  std::size_t dataSize = 0;  // and how much of that there is.
-  std::size_t record = 0;    // Its directory record. Known once Finish() has run.
+  std::size_t data = 0;      // Its data.
+  std::size_t dataSize = 0;  // The size of its data in the file.
+  std::size_t record = 0;    // Its directory record, known after Finish().
 };
 
 class ZipBuilder {
@@ -124,14 +125,14 @@ class ZipBuilder {
     return *this;
   }
 
-  // Bytes that belong to no entry.
+  // Adds bytes that belong to no entry.
   ZipBuilder& Loose(const Bytes& bytes) {
     Append(bytes);
     return *this;
   }
 
-  // Writes the directory and the end record, with `comment` after it, and
-  // returns the whole file.
+  // Writes the directory and the end record, with `comment` after it. Returns
+  // the whole file.
   Bytes Finish(const Bytes& comment = {}) {
     directory_ = bytes_.size();
     for (Item& item : items_) {
@@ -171,13 +172,14 @@ class ZipBuilder {
     return bytes_;
   }
 
-  // Where each part went. The positions of the directory and the end record are
-  // known once Finish() has run.
+  // The positions of the parts. Those of the directory and the end record are
+  // known after Finish().
   const Placed& At(std::size_t index) const { return items_.at(index).placed; }
   std::size_t Directory() const { return directory_; }
   std::size_t EndRecord() const { return endRecord_; }
 
-  // `contents` compressed with DEFLATE, with no header or trailer around it.
+  // Returns `contents` compressed as a raw DEFLATE stream, with no header or
+  // trailer.
   static Bytes Deflated(const Bytes& contents) {
     z_stream stream = {};
     Bytes out;

@@ -12,14 +12,14 @@
 #include "core/byte_source.h"
 #include "core/byte_store.h"
 
-// What the fuzz targets share.
+// The check, the input, and the sources that the fuzz targets share
+// (docs/fuzzing.md).
 
 namespace bn::fuzz {
 
-// Unless `holds`, prints what was wrong and where, and aborts the program.
-// A target reports a fault that no sanitizer would catch this way: the
-// engine keeps the input that caused it, and the program that runs through
-// the kept inputs fails.
+// Aborts the program unless `holds`, after it prints `what` and the position. A
+// target calls it, through BN_FUZZ_CHECK, to report a fault that no sanitizer
+// reports. The fuzzing engine then saves the input.
 inline void Check(bool holds, const char* file, int line, const char* condition, const char* what) noexcept {
   if (!holds) {
     std::fprintf(stderr, "%s:%d: %s (%s)\n", file, line, what, condition);
@@ -27,16 +27,15 @@ inline void Check(bool holds, const char* file, int line, const char* condition,
   }
 }
 
-// A macro, so that the check records the file, the line and the text of
-// the condition.
+// A macro, so that the message contains the file, the line, and the text of the
+// condition.
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage)
 #define BN_FUZZ_CHECK(condition, what) ::bn::fuzz::Check((condition), __FILE__, __LINE__, #condition, what)
 
-// The bytes a target receives, read from the front a few at a time. A
-// target reads its choices (the size of the pieces to read, how much memory
-// to provide) from the first bytes, and the input it tests from the rest.
-// Past the end, every byte reads as zero, so a target accepts an input of
-// any length, including an empty one.
+// Reads the bytes that a target receives, from front to back. The first bytes
+// are usually the target's choices, such as how much memory the code under test
+// has. Byte() returns zero past the end, so a target accepts an input of any
+// length, including an empty one.
 class Input {
  public:
   Input(const std::uint8_t* data, std::size_t size) noexcept : bytes_(data, size) {}
@@ -50,30 +49,30 @@ class Input {
     return byte;
   }
 
-  // A number of two bytes, the low one first.
+  // Reads a number of two bytes, low byte first.
   std::uint32_t Number16() noexcept {
     const std::uint32_t low = Byte();
     return low | (std::uint32_t{Byte()} << 8U);
   }
 
-  // The next `count` bytes, or as many as there are.
+  // Reads the next `count` bytes, or all that are left if there are fewer.
   std::span<const std::uint8_t> Take(std::size_t count) noexcept {
     const std::span<const std::uint8_t> taken = bytes_.first(std::min(count, bytes_.size()));
     bytes_ = bytes_.subspan(taken.size());
     return taken;
   }
 
-  // Everything that is left.
+  // Reads all bytes that are left.
   std::span<const std::uint8_t> Rest() noexcept { return Take(bytes_.size()); }
-  // Whether nothing is left.
+  // Returns whether no bytes are left.
   bool Empty() const noexcept { return bytes_.empty(); }
 
  private:
   std::span<const std::uint8_t> bytes_;
 };
 
-// A source over memory that returns at most `piece` bytes per call, and
-// counts the calls made to it and the bytes it returned.
+// A source in memory that returns at most `piece` bytes from a call, and counts
+// its calls and the bytes that it returned.
 class PiecewiseSource final : public core::ByteSource {
  public:
   PiecewiseSource(std::span<const std::uint8_t> bytes, std::size_t piece) noexcept
@@ -89,7 +88,7 @@ class PiecewiseSource final : public core::ByteSource {
     return static_cast<std::ptrdiff_t>(count);
   }
 
-  // How many bytes it has returned, and in how many calls.
+  // Return how many bytes Read() has returned, and how many calls it received.
   std::size_t Taken() const noexcept { return taken_; }
   std::size_t Calls() const noexcept { return calls_; }
 
@@ -100,8 +99,8 @@ class PiecewiseSource final : public core::ByteSource {
   std::size_t calls_ = 0;
 };
 
-// A file in memory that counts the bytes read from it, so that a target can
-// check how much a step read.
+// A store in memory that counts the bytes that it returned, so that a target
+// can check how much a step reads.
 class CountedStore final : public core::ByteStore {
  public:
   explicit CountedStore(std::span<const std::uint8_t> bytes) noexcept : bytes_(bytes) {}
@@ -116,7 +115,7 @@ class CountedStore final : public core::ByteStore {
     return static_cast<std::ptrdiff_t>(count);
   }
 
-  // How many bytes it has returned.
+  // Returns how many bytes ReadAt() has returned.
   std::size_t Taken() const noexcept { return taken_; }
 
  private:
@@ -124,10 +123,9 @@ class CountedStore final : public core::ByteStore {
   std::size_t taken_ = 0;
 };
 
-// Whether `text` consists of whole UTF-8 characters: each lead byte is
-// followed by as many continuation bytes as it requires, and no
-// continuation byte appears without a lead byte. (The function does not
-// check which characters they are.)
+// Returns whether `text` consists of whole UTF-8 characters: each lead byte has
+// its continuation bytes, and each continuation byte has a lead byte. The
+// function does not check that the characters are valid.
 inline bool IsWholeCharacters(std::string_view text) noexcept {
   std::size_t at = 0;
   while (at < text.size()) {
@@ -157,9 +155,8 @@ inline bool IsWholeCharacters(std::string_view text) noexcept {
   return true;
 }
 
-// Makes each ASCII capital in `text` its small letter, and each small
-// letter its capital: the same name in another case, as a book made where
-// file names ignore case can write it.
+// Swaps the case of each ASCII letter in `text`. Targets use it because a book
+// may write a file's name in another case than the ZIP file does.
 inline void SwapAsciiCase(std::span<char> text) noexcept {
   for (char& ch : text) {
     if (ch >= 'A' && ch <= 'Z') {
@@ -170,9 +167,9 @@ inline void SwapAsciiCase(std::span<char> text) noexcept {
   }
 }
 
-// Reads every byte of `text`, so that a sanitizer catches text whose bytes
-// are not all there. The sum serves only to keep the compiler from
-// optimizing the reads away.
+// Reads every byte of `text`, so that AddressSanitizer reports a text that
+// extends past its memory. Returns the sum of the bytes, which only keeps the
+// compiler from removing the reads.
 inline std::uint32_t Touch(std::string_view text) noexcept {
   std::uint32_t sum = 0;
   for (const char ch : text) {

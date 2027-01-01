@@ -1,51 +1,54 @@
-// The fuzz target for the glyph store (draw/glyph_store.h), over flash that
-// is erased at the start or that holds what the input says.
+// The fuzz target for the glyph store (draw/glyph_store.h), over flash that is
+// erased at the start or that holds bytes of the input.
 //
 // The input:
 //
-//   byte 0   bits 0 and 1: the shape of a group
-//            bits 2 and 3: how many groups the flash has
-//            bit 4: the flash begins with bytes of the input in every
-//                   group, and is not all erased
-//            bit 5: with bit 4, each group begins with the header of its
-//                   shape, and the input's bytes follow it
-//   with bit 4, a number of two bytes (low byte first), and that many bytes
-//   then     requests, four bytes each: what to do, which key, and a
-//            number of two bytes (low byte first)
+//   byte 0  bits 0 and 1: the shape of a group
+//           bits 2 and 3: how many groups the flash has
+//           bit 4: every group of the flash begins with bytes of the input.
+//           Otherwise the flash is erased
+//           bit 5: with bit 4, each group begins with the header of its shape,
+//           and the input's bytes follow it
+//   then    with bit 4, a number of two bytes (low byte first), and that many
+//           bytes
+//   then    requests, four bytes each: an operation, a key, and a number of two
+//           bytes (low byte first)
 //
-//   The keys from 224 on are sixteen pairs, and the two keys of a pair have
-//   the same tag, the same group and the same first slot.
+// The keys from kFirstTwin on are sixteen pairs. The two keys of a pair have
+// the same tag, the same group, and the same first slot.
 //
-//   what to do, by the first byte's remainder on division by eight:
-//     0, 1  store a value for the key, as long as the number says
-//     2, 3  find the key's value
-//     4     erase one sector of the group that the number selects
-//     5     the power fails during the next write, after as many bytes as
-//           the number's low byte says, and comes back after that request
-//     6     close the store and open it again, as a restart does
-//     7     store a value in two parts
+// The operation is the first byte modulo eight:
 //
-// What must hold, whatever the flash holds and whatever the requests are:
+//   0, 1  store a value for the key, with a length from the number
+//   2, 3  find the key's value
+//   4     erase one sector of the group that the number selects
+//   5     make the power fail during the next write, after as many bytes as the
+//         number's low byte. The power returns after that request
+//   6     open the store again, as a restart does
+//   7     store a value in two parts
 //
-//   - the store reads nothing outside the flash, and a value that it finds
-//     lies inside one group of the flash;
-//   - it writes only what flash can store without an erase;
+// The target checks that:
+//
+//   - the store reads nothing outside the flash, and a value that it finds lies
+//     inside one group of the flash;
+//   - the store writes only what flash can store without an erase;
 //   - a search examines at most kMostProbes slots in each of two groups;
-//   - a value that the store accepted is the key's value, byte for byte,
-//     until its group is erased, through any loss of power and any
-//     restart;
-//   - a value whose writing the power cut short is found whole or not at
-//     all;
-//   - the store finds nothing for a key that it never accepted a value for,
-//     in flash that began erased;
-//   - a request to store an acceptable value fails only when the power
-//     fails, and reports no room only when neither of the key's groups is
-//     erased or has both room for the record and an erased slot within
-//     reach;
-//   - storing writes at most a header, the record in pieces of kWriteBytes
-//     and a slot;
+//   - a key keeps the value that the store accepted for it, byte for byte,
+//     through any loss of power and any restart, until an erase of its group;
+//   - after a loss of power during a write, the store finds the whole value or
+//     nothing;
+//   - in flash that began erased, the store finds nothing for a key that never
+//     had a value;
+//   - storing an acceptable value fails with kFailed only if the power failed.
+//     It fails with kFull only if neither of the key's two groups is erased,
+//     and each is unusable, has too little room for the record, or has as many
+//     written slots as a search examines;
+//   - to store a value, the store writes at most a header, the record in pieces
+//     of kWriteBytes, and a slot;
 //   - an erase step erases at most one sector, and reports correctly whether
-//     the group is then wholly erased.
+//     the whole group is then erased.
+//
+// The target runs at most kMostRequests requests.
 
 #include <algorithm>
 #include <array>
@@ -74,20 +77,20 @@ constexpr std::array<GlyphStoreShape, 4> kShapes = {{{.groupSectors = 1, .slots 
                                                      {.groupSectors = 2, .slots = 3},
                                                      {.groupSectors = 4, .slots = 300}}};
 constexpr std::array<std::size_t, 4> kGroups = {1, 2, 3, 5};
-// The most requests of an input that the target carries out.
+// The most requests of an input that the target runs.
 constexpr std::size_t kMostRequests = 400;
 
 struct Known {
   std::vector<std::uint8_t> value;
   std::size_t group = 0;
-  bool whole = true;  // False for a value whose writing the power cut short.
+  bool whole = true;  // False if the power failed while the store wrote the value.
 };
 
-// Sixteen pairs of glyphs of font 9. The two keys of a pair have the same
-// tag, the same group however many groups a flash here has, and the same
-// first slot in every shape here: only their bytes in a record tell them
-// apart. They are the first such pairs of the font, found by trying its
-// glyphs in turn.
+// Sixteen pairs of glyphs of font 9. The two keys of a pair have the same tag,
+// the same group for every number of groups in kGroups, and the same first slot
+// in every shape in kShapes. Only the key's bytes in a record distinguish them.
+// They are the font's first such pairs, found by a search through its glyph
+// numbers.
 constexpr std::size_t kFirstTwin = 224;
 constexpr std::array<std::array<std::uint32_t, 2>, 16> kTwins = {{{276208, 524300},
                                                                   {74731, 525270},
@@ -119,7 +122,8 @@ std::vector<std::uint8_t> ValueOf(std::uint8_t which, std::size_t length) {
   std::uint32_t state = (std::uint32_t{which} * 2654435761U) ^ static_cast<std::uint32_t>(length);
   for (std::uint8_t& byte : value) {
     state = state * 1664525U + 1013904223U;
-    // Every fourth value is mostly erased bytes, which a record may hold.
+    // Every fourth value consists mostly of 0xFF, the value of an erased byte,
+    // which a record may hold.
     byte = (which % 4 == 3 && (state >> 20U) % 4 != 0) ? std::uint8_t{0xFF} : static_cast<std::uint8_t>(state >> 24U);
   }
   return value;
@@ -140,7 +144,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t tableEnd = 16 + std::size_t{shape.slots} * 8;
   const bool erasedAtStart = (choices & 0x10U) == 0;
 
-  // No margin: the sanitizer reports a read past either end.
+  // The memory has no margin, so the sanitizer reports a read past either end.
   std::vector<std::uint8_t> memory(groups * groupBytes, 0xFF);
   if (!erasedAtStart) {
     const std::span<const std::uint8_t> bytes = input.Take(input.Number16());
@@ -173,8 +177,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::map<std::uint8_t, Known> known;
   const std::uint8_t* const begin = flash.Bytes().data();
 
-  // Checks a value that the store found, and returns whether it is the
-  // value that the target expects for the key.
+  // Finds the key's value, checks it against the value that the target expects,
+  // and returns whether the store has one.
   const auto found = [&](GlyphStore& from, std::uint8_t which) {
     const std::span<const std::uint8_t> value = from.Find(KeyOf(which));
     BN_FUZZ_CHECK(from.LastSteps() <= 2 * GlyphStore::kMostProbes, "a search examined too many slots");
@@ -247,7 +251,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         if (status == GlyphStoreStatus::kFailed) {
           BN_FUZZ_CHECK(off, "storing failed with the power on");
           known[which] = Known{.value = value, .whole = false};
-          // A store may not rely on what it knew before the write failed.
+          // After a failed write, the store must not rely on what it recorded
+          // earlier.
           found(store, which);
           break;
         }
@@ -294,8 +299,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(flash.Refused() == 0, "the store wrote what flash cannot store without an erase");
   }
   flash.PowerOn();
-  // Everything that was stored is there at the end, in a store that has
-  // read nothing yet.
+  // A new store, which has read nothing yet, must find every stored value.
   GlyphStore last;
   BN_FUZZ_CHECK(last.Open(flash, shape) == GlyphStoreStatus::kOk, "the store did not open");
   const std::map<std::uint8_t, Known> atEnd = known;

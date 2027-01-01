@@ -1,95 +1,115 @@
-// The fuzz target for a chapter in pages (layout/chapter_pager.h): either a
-// chapter that the target writes from what the input describes, or the
-// input's own bytes as a chapter's segment, which the pager reads and lays
-// out in pages.
+// The fuzz target for layout::ChapterPager (layout/chapter_pager.h), which
+// reads a chapter's segment and lays the chapter out in pages. The target
+// either writes the chapter from the input's description, or passes the input's
+// own bytes as the segment.
 //
 // The input:
 //
-//   byte 0   bit 0: 0, the target writes the chapter; 1, the rest of the
-//                   input is one
-//            bits 1, 2: how many records a page's lines have: 8, 16, 64,
-//                   or one for every line a page could hold
-//            bit 3: the chooser that fills a page up has the fewest
-//                   entries it works with, not one for every line
-//            bits 4, 5: how many nodes the line breaker has: 32, 64 or 256
-//            bit 6: a line whose block specifies no height has a height of
-//                   zero; and, for a chapter that is the input's bytes, the
-//                   target first corrects the checksum of each page that the
+//   byte 0   bit 0: 0 if the target writes the chapter, 1 if the rest of the
+//                   input is the chapter
+//            bits 1, 2: the number of line records, which limits the lines of a
+//                   page: 8, 16, 64, or one for every line that a page could
+//                   hold
+//            bit 3: PageFromBottom, which chooses the first line of a page that
+//                   the pager fills from the bottom up, has the fewest entries
+//                   that it accepts, instead of one for every line
+//            bits 4, 5: the number of nodes for the line breaker: 32, 64, or
+//                   256
+//            bit 6: in a chapter that the target writes, the measures give a
+//                   block that specifies no line height a height of zero, which
+//                   the pager raises to one. In the input's own bytes,
+//                   the target repairs the checksum of each page that the
 //                   directory names
-//            bit 7: for a chapter that is the input's bytes, its record's
-//                   checksum, blocks and characters are the directory's
+//            bit 7: for the input's own bytes, the target sets the checksum,
+//                   the blocks, and the characters of the chapter's record from
+//                   the directory
 //   byte 1   the height of a page: three times this byte, plus one
 //   byte 2   the width of a page's text: eight times this byte, plus 200
-//   2 bytes  the seed from which the target computes the places whose
-//            pages it requests; and, for a chapter that the target writes,
-//            the top bit specifies that the target changes one bit of the
-//            chapter last, and then requests each block's lines again
+//   2 bytes  the seed that chooses the places for which the target requests
+//            pages. For a chapter that the target writes, if the top bit is
+//            set, the target changes one bit of the chapter at the end, and
+//            requests each block's lines again
 //
-//   then, for a chapter that the target writes, items for the writer, each
-//   a byte whose low three bits select the kind, followed by what that kind
-//   needs: the start of a block (its kind and its page-break requests,
-//   whether it continues the block before, whose end then records that, and
-//   which of six lengths it has, each a byte); text, from the bytes that
-//   follow; text that the target generates to a length; a style; a picture;
-//   the end of a block; a run of small blocks; and the start or end of a
-//   link. Bit 3 of that byte specifies, for a block, that it keeps its white
-//   space as written, and for generated text, that some of its lines begin
-//   with spaces and tabs. The target passes nothing that would be out of order,
-//   and stops after the item that reaches 300 blocks or 4,000 bytes of text.
+//   then, for a chapter that the target writes, items for the writer. The low
+//   three bits of an item's first byte select its kind, and the bytes that the
+//   kind needs follow:
 //
-//   or, for a chapter that is the input's bytes: 2 bytes, the length of its
-//   directory, which is the segment's last bytes; and the segment.
+//     0  the start of a block: a byte for its kind, its requests for page
+//        breaks, and whether it continues the previous block or is kept with
+//        it, then a byte with a bit for each of its six lengths and the number
+//        of characters in its drop cap, and then a byte for each length that it
+//        has. Bit 3 of the first byte makes the block keep its white space as
+//        written
+//     1  text from the input
+//     2  text that the target generates. Bit 3 of the first byte puts spaces
+//        and tabs at the start of some of its lines
+//     3  a style
+//     4  a picture
+//     5  the end of a block
+//     6  a run of small blocks
+//     7  the start or the end of a link
 //
-// What must hold for a chapter that the target writes:
+//   The target skips an item that would be out of order, and stops after the
+//   item that reaches kMostBlocks or kMostCharacters.
 //
-//   - every piece of the pager's work ends kOk;
-//   - a block's lines are the lines that the setter produces from the
-//     block's whole text, with the same indentation, and each with the height,
-//     the space above, and the marks that the block's record and the previous
-//     block assign;
-//   - the page down from a line, the page up to a line and the page around
-//     a place consist of the lines that summing heights over the whole
-//     chapter selects, each at the position that the sum yields. A page
-//     with more lines than there are records ends, or begins, where the
-//     records run out, and reports that it did. With the fewest entries, a
-//     page filled up still consists of the chapter's lines in order, and
-//     ends where the target requested;
-//   - with one bit of the chapter changed, the pager either returns no lines
-//     for a block (the segment reader reports why) or returns the lines it
-//     returned before, except for what the first two of them inherit from the
-//     block before: the space above the first, and whether each is kept with
-//     the line before it. The pager reads that block's head without the rest
-//     of the block, and so without its checksum;
-//   - paging down from the chapter's first line, each page begins where the
-//     one before ended: for the first 80 pages, or as many as the work
-//     allowed for an input permits (`kMostWork`, below), which in all but
-//     the longest chapters covers every line.
+//   or, for the input's own bytes: the length of the directory (2 bytes), and
+//   then the segment, which ends with the directory.
 //
-// What must hold for any bytes, laid out with a table's rows sharing the
-// page according to what the chapter records that their columns need (or
-// evenly, for one seed in three): every piece of work ends kOk, or reports
-// that the chapter could not be read or has no such block. A page
-// that the pager returns has lines that follow one another down the page.
-// The lines of a table row laid out side by side count as one line, each in
-// a cell and none above the row's first line.
-// Where every block that a page can reach is where the chapter's index has it,
-// and the blocks of each table row agree about where the row begins:
+// The target checks, for any input:
 //
-//   - the page's lines are in the chapter's order, each after the end of the
-//     one before, with no block left out between them;
-//   - a page filled down, or about a place, holds that place, and `next` is
-//     past the page's last line: further into that line's block, or in the
-//     block after it. The chapter's end is `next` only after its last block;
-//   - a page filled up lies above the requested place, and its last line is in
-//     that place's block or in the one before. `next` is the place, or, where
-//     the page holds the whole of the place's row, the block after the row;
-//   - the page down from a page's `next` begins there, for the first pages
-//     from a place that the seed selects.
+//   - A step makes at most one call to the segment reader or to
+//     ParagraphSetter. It reads at most 8 KB from storage, in at most two
+//     reads. It accepts at most as many lines as the line breaker has nodes.
+//     The length of the chapter bounds the number of steps.
+//   - The lines of a page follow one another down the page. The page is higher
+//     than requested only if it has a single line. The lines of a table row
+//     that the pager lays out side by side count as one line. Each of those
+//     lines is in a cell, and none is above the row's first line.
 //
-// For both: no step makes more than one call to the segment reader or the
-// setter, requests more than a page of data from the file, or accepts more
-// lines than the line breaker has nodes, and no piece of work takes more
-// steps than the chapter's bytes allow.
+// For a chapter that it writes, the target compares the pager with a reference,
+// a second implementation that holds the whole chapter in memory
+// (tests/support/pager_reference.h):
+//
+//   - All work ends with kOk.
+//   - The lines of a block are those that ParagraphSetter produces from the
+//     block's whole text, with the same indentation, height, space above, and
+//     marks. They are the same although the pager measures some paragraphs with
+//     a second measure, which has the same widths (Lender).
+//   - The page down from a line, the page up to a line, and the page around a
+//     place have the lines that the reference finds by adding heights, at the
+//     same positions. If a page needs more lines than there are records, the
+//     pager cuts it short and reports that. If PageFromBottom has the fewest
+//     entries, a page up to a line may have different lines. They are still
+//     lines of the chapter in order, and a page that the pager filled from the
+//     bottom up ends at the requested place.
+//   - From the chapter's first line, each page down begins where the previous
+//     page ended. The target stops after 80 pages, or once they have cost
+//     kMostWorkOfAKind, so it covers all but the longest chapters.
+//   - With one bit of the chapter changed, the pager either reports that it
+//     could not read a block, or returns the same lines. Two things may differ:
+//     the space above the first line, and whether either of the first two lines
+//     is kept with the previous line. They depend on the previous block. The
+//     pager reads only the head of that block, so it does not verify the
+//     block's checksum.
+//
+// For the input's own bytes, all work ends with kOk, or with a status that
+// means that the pager could not read the chapter or that the chapter has no
+// such block. The pager divides the page's width among the columns of a table
+// by the needs that the chapter records for them, or evenly for one seed in
+// three. If every block that a page can reach is sound (SoundBlocks()), the
+// target also checks:
+//
+//   - The lines of the page are in the chapter's order, without overlaps, and
+//     include lines of every block between the first and the last.
+//   - A page down from a place or around a place contains the place. Its
+//     `next`, the place where the next page begins, is after its last line, in
+//     the same block or at the start of the next block. It is the chapter's end
+//     only after the last block.
+//   - A page up to a place begins above the place. If the pager filled it from
+//     the bottom up, its last line is in the block of the place or in the
+//     previous block. Its `next` is then the place, or the block after a table
+//     row if the page has the whole row that contains the place.
+//   - The page down from a page's `next` begins there.
 
 #include <algorithm>
 #include <array>
@@ -161,43 +181,50 @@ using Bytes = std::vector<std::uint8_t>;
 using Lines = std::vector<ChapterLine>;
 
 const char* const kPath = "/s";
-// The most that the target writes into a chapter.
+// The target stops writing items once the chapter reaches either of these
+// limits.
 constexpr std::size_t kMostBlocks = 300;
 constexpr std::size_t kMostCharacters = 4000;
-// How much work an input may cost: each byte of text measured costs
-// `kByteIs`, and each read of storage `kReadIs`, which is roughly what each
-// costs here relative to the other. For a page that begins far down a long
-// block, the pager lays out the block from its start, and for a page filled
-// up through blocks a pixel high, it finds hundreds of them through the
-// index, at two reads each. So some pages cost a hundred times what others
-// do, and the target must finish an input within a few seconds at the
-// lowest priority the machine offers, where the engine at times gets almost
-// no processor time. The target stops requesting pages down, pages up to
-// places and around them, and pages of any bytes once each kind has cost
-// `kMostWorkOfAKind`. At `kMostWork`, the target abandons the input where it
-// stands, partway through a page if necessary.
+// The limits on the work for an input. A byte of measured text counts as
+// kByteIs, and a read from storage as kReadIs, roughly in proportion to the
+// time that each needs.
+//
+// Some pages cost a hundred times as much as others. For a page that begins far
+// down a long block, the pager lays out the block from its start. If it fills a
+// page from the bottom up with blocks that are one pixel high, it finds
+// hundreds of blocks through the index, with two reads for each. The target
+// must still finish an input within a few seconds at the machine's lowest
+// priority, at which the engine sometimes gets almost no processor time.
+//
+// The target makes several series of requests, and ends each once it has cost
+// kMostWorkOfAKind. At kMostWork, the target stops working on the input, even
+// partway through a page.
 constexpr std::uint64_t kByteIs = 3;
 constexpr std::uint64_t kReadIs = 50;
 constexpr std::uint64_t kMostWorkOfAKind = 8000;
 constexpr std::uint64_t kMostWork = 60000;
-// How many blocks of a chapter that is the input's bytes the target reads
-// to find out how many are sound.
+// The most blocks that SoundBlocks() examines.
 constexpr std::uint32_t kMostSoundBlocks = 1000;
 
-// ---- A block's measures, by the target's own rules ----
+// ---- The measures of a block ----
 
-// The rules read a block's lengths as whole pixels and a run's style as its
-// two lowest bits, and make a picture as high as the chapter records its
-// file, or as high as it is declared, or 100. A drop cap stands beside zero
-// to ten lines, chosen by its first byte and its style's bits, and is five
-// times its last byte wide. So some drop caps stand beside no line, some
-// beside more lines than are allowed, and some are as wide as their block's
-// lines. A drop cap that is a picture stands beside zero to ten lines, chosen
-// by the height that the chapter records for its file, and is five times the
-// low byte of that file's width wide; one with no recorded size is not dropped.
-// An inline picture that does not stand on a line of its own is as
-// wide as its file plus its run's style; one with no recorded size is not
-// drawn.
+// Simple rules for the measures that the pager requests, which the reference
+// uses too:
+//
+//   - A length of a block is its amount in pixels, and the style number of a
+//     run is its two lowest bits.
+//   - The height of a picture is the height that the chapter records for its
+//     file, or else the height that the book declares, or else 100 pixels.
+//   - A drop cap is beside zero to ten lines, depending on its first byte and
+//     its style, and its width is five times its last byte. So some drop caps
+//     are beside zero lines, some are beside more lines than the pager allows,
+//     and some are as wide as the lines of their block.
+//   - The number of lines and the width of a picture that is a drop cap depend
+//     in the same way on the size that the chapter records for its file. The
+//     pager does not drop a picture without a recorded size.
+//   - An inline picture is as wide as its file plus the style of its run, so
+//     that the style affects the width. The pager does not draw an inline
+//     picture without a recorded size.
 class Rules final : public BlockSetting {
  public:
   static std::uint16_t Pixels(const StyleLength& length) {
@@ -262,20 +289,15 @@ class Rules final : public BlockSetting {
 
   int width = 1200;
   std::uint16_t usualLineHeight = 20;
-  // What a table's rows share, which for a chapter that the target writes
-  // is nothing: the pager lays out those rows in order.
+  // The measures for the columns of a table. They are zero for a chapter that
+  // the target writes, because it has no tables.
   std::uint16_t pageWidth = 0;
   std::uint16_t columnGap = 0;
   std::uint16_t narrowestColumn = 0;
   std::uint16_t characterWidth = 0;
 };
 
-// ---- A chapter as the target passed it to the writer ----
-
-// The target keeps each block as the reference takes one. The reference
-// (tests/support/pager_reference.h) computes every line of the chapter
-// without the pager, and each page by summing heights over all of the
-// chapter's lines.
+// ---- Lines ----
 
 using Sizes = bn::test::HandSizes;
 
@@ -306,8 +328,8 @@ struct Got {
   Lines lines;
 };
 
-// Lends some paragraphs a second measure with the same widths, so every
-// line and page must be as it is without a source.
+// Gives the pager a second measure with the same widths for some paragraphs,
+// which must not change any line or page.
 class Lender final : public bn::layout::ParagraphSource {
  public:
   bn::layout::TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept override {
@@ -335,9 +357,9 @@ struct Desk {
     BN_FUZZ_CHECK(file.Open(storage, kPath, mode) == StorageStatus::kOk, "the chapter's file does not open");
   }
 
-  // Runs the piece of work that was begun to its end, checking each step
-  // against what a step may do; or runs it until the input has cost as much
-  // work as it may, and records that it gave up.
+  // Finishes the work that a call began with the status `begun`, and checks
+  // that each step stays within its limits. Stops and sets `gaveUp` if the
+  // input reaches kMostWork.
   PagerStatus Run(PagerStatus begun) {
     if (begun != PagerStatus::kOk) {
       BN_FUZZ_CHECK(!pager.Step() && pager.Status() == begun, "work that did not begin went on");
@@ -374,12 +396,12 @@ struct Desk {
     got.lines.assign(pager.Lines().begin(), pager.Lines().end());
     return got;
   }
-  // How much work has been done.
+  // Returns the work so far (kMostWork).
   std::uint64_t Work() const {
     return (kByteIs * (face.BytesMeasured() + lender.face.BytesMeasured())) + (kReadIs * storage.reads.size());
   }
-  // The pages that the target requests from here on may cost `work`, and
-  // the target requests no more once they have.
+  // Sets the work that the next series of requests may cost. Spent() returns
+  // whether the series has reached it.
   void Allow(std::uint64_t work) { allowed = Work() + work; }
   bool Spent() const { return Work() >= allowed; }
 
@@ -411,14 +433,12 @@ struct Desk {
   std::uint16_t pageHeight;
   std::size_t mostSteps = 0;
   std::uint64_t allowed = 0;
-  // The target abandoned a piece of work where it stood, because the input
-  // had cost as much work as an input may: nothing that the work returned
-  // may be checked.
+  // Whether Run() stopped because the input reached kMostWork. The results are
+  // then incomplete, and the target must not check them.
   bool gaveUp = false;
 };
 
-// Checks what holds for any page that the pager returns, whatever the
-// chapter.
+// Checks what is true of every page, including a page of a damaged chapter.
 void CheckAnyPage(const Desk& desk, const Got& got) {
   if (got.status != PagerStatus::kOk) {
     return;
@@ -431,10 +451,9 @@ void CheckAnyPage(const Desk& desk, const Got& got) {
   }
   BN_FUZZ_CHECK(got.page.first == got.lines[0].Place(), "a page that does not begin with its first line");
   BN_FUZZ_CHECK(!got.lines[0].Is(bn::layout::kLineSameRow), "a page that begins part of the way through a row");
-  // A line follows the one before down the page. The lines of a table row
-  // laid out side by side count as one line, from where the row's first
-  // line begins to where the lowest of them ends, and each of them begins
-  // within it.
+  // Each line begins below the previous one. The lines of a table row that are
+  // side by side count as one line, which extends from the top of the row's
+  // first line to the bottom of its lowest line.
   std::uint32_t bottom = 0;
   std::uint32_t top = 0;
   std::uint32_t lines = 0;
@@ -453,24 +472,22 @@ void CheckAnyPage(const Desk& desk, const Got& got) {
   BN_FUZZ_CHECK(bottom <= desk.pageHeight || lines == 1, "lines that stand higher than the page");
 }
 
-// Whether `a` is before `b` in the chapter.
+// Returns whether `a` is before `b` in the chapter.
 bool Before(const ChapterPlace& a, const ChapterPlace& b) {
   return a.block < b.block || (a.block == b.block && a.into < b.into);
 }
 
-// Whether the page's first line is the one that `place` is on, or before it.
-// The characters before a block's first line, which are white space, belong to
-// that line.
+// Returns whether the page's first line contains `place` or is before it. The
+// white space before a block's first line belongs to that line.
 bool BeginsByThen(const Got& got, const ChapterPlace& place) {
   return !Before(place, got.page.first) ||
          (place.block == got.page.first.block && got.lines[0].Is(bn::layout::kLineFirst));
 }
 
-// Checks where a page that is there lies in the chapter, of `blocks` blocks:
-// that its lines are in the chapter's order, and that it ends after the last
-// of them. `asked` is the place that it was requested from, about, or, if
-// `up`, up to. Every block that the page can reach must be sound
-// (SoundBlocks()).
+// Checks the order of a page's lines, and where the page begins and ends, in a
+// chapter of `blocks` blocks. `asked` is the place that the target requested,
+// and `up` is whether it requested the page up to that place. The page must have
+// lines, and every block that it can reach must be sound (SoundBlocks()).
 void CheckWhereItLies(const Got& got, const ChapterPlace& asked, bool up, std::uint32_t blocks) {
   for (std::size_t i = 1; i < got.lines.size(); ++i) {
     const ChapterLine& before = got.lines[i - 1];
@@ -503,9 +520,10 @@ void CheckWhereItLies(const Got& got, const ChapterPlace& asked, bool up, std::u
                 "a page up to a place that does not end with the line above it");
 }
 
-// How many of the chapter's first blocks are sound: the segment reader reads
-// each to its end, where the index has it, and a block that is not the first
-// of its table row follows one that names the same row of the same table.
+// Returns the number of sound blocks at the start of the chapter. A sound block
+// meets three conditions. It is at the offset that the index gives, and the
+// segment reader can read it to its end. If it continues a table row, the
+// previous block names the same row of the same table.
 std::uint32_t SoundBlocks(BlockFile& file, const BundleChapter& record) {
   alignas(4) std::array<std::uint8_t, 4096> page{};
   SegmentReader reader(page);
@@ -526,7 +544,7 @@ std::uint32_t SoundBlocks(BlockFile& file, const BundleChapter& record) {
   if (reader.SeekStart() != SegmentStatus::kOk) {
     return 0;
   }
-  ChapterPlace cell{.block = UINT32_MAX, .into = 0};  // The row and the table of the block before.
+  ChapterPlace cell{.block = UINT32_MAX, .into = 0};  // The row and the table of the previous block.
   for (std::uint32_t number = 0; number < offsets.size(); ++number) {
     SegmentBlock head;
     SegmentStatus status = SegmentStatus::kMore;
@@ -558,7 +576,7 @@ std::uint32_t SoundBlocks(BlockFile& file, const BundleChapter& record) {
   return static_cast<std::uint32_t>(offsets.size());
 }
 
-// ---- A chapter the target writes ----
+// ---- A chapter that the target writes ----
 
 StyleLength InPixels(std::uint8_t pixels) {
   StyleLength length;
@@ -581,8 +599,8 @@ std::string MadeText(std::size_t bytes, std::uint32_t seed, bool listing) {
   return text;
 }
 
-// Passes the writer what the input describes, and keeps a copy of what it
-// passed.
+// Writes the blocks that the input describes, and keeps a copy of them for the
+// reference.
 class Giver {
  public:
   Giver(SegmentWriter& writer, std::vector<HandBlock>& chapter) : writer_(writer), chapter_(chapter) {}
@@ -653,9 +671,8 @@ class Giver {
     set(8, bn::epub::kBlockIndent, style.indent);
     set(16, bn::epub::kBlockMarginLeft, style.marginLeft);
     set(32, bn::epub::kBlockMarginRight, style.marginRight);
-    // Its page-break requests, and how many of its first characters form a
-    // drop cap.
-    // And whether it continues the block before, or is kept with it.
+    // The requests for page breaks, the number of characters in the drop cap,
+    // and whether the block continues the previous block or is kept with it.
     const bool carries = (kind & 0x40U) != 0;
     const bool withPrevious = (kind & 0x80U) != 0 && !carries;
     const auto breaking =
@@ -770,8 +787,9 @@ class Giver {
   std::size_t characters_ = 0;
 };
 
-// Checks that the page consists of the chapter's lines from `first` up to
-// `end`, each at the position that summing the heights yields.
+// Checks that the page has the chapter's lines from `first` up to, but not
+// including, `end`. Each line must be at the position that the heights of the
+// previous lines add up to.
 void CheckPage(const Got& got, const Lines& all, std::size_t first, std::size_t end, bool filledDown, bool cutShort,
                ChapterPlace next) {
   BN_FUZZ_CHECK(got.status == PagerStatus::kOk && got.page.found, "a page that should be there is not");
@@ -802,7 +820,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
   BN_FUZZ_CHECK(writer.BeginEndBlocks() == SegmentStatus::kOk, "the blocks would not end");
   while (writer.Step()) {
   }
-  // Every other picture's size is known.
+  // Records a size for the pictures with odd numbers.
   Sizes sizes;
   for (std::size_t i = 0; i < writer.Pictures(); ++i) {
     const std::uint16_t number = writer.PictureNumber(i);
@@ -843,7 +861,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
     return index < all.size() ? all[index].Place() : chapterEnd;
   };
 
-  // Each block's lines.
+  // The lines of each block.
   std::size_t at = 0;
   for (std::uint32_t block = 0; block < blocks; ++block) {
     Lines lines;
@@ -860,8 +878,8 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
   }
   BN_FUZZ_CHECK(at == all.size(), "fewer lines than the setter gives of the chapter's text");
 
-  // Paging down from the chapter's first line, each page begins where the
-  // one before ended.
+  // Requests pages down from the chapter's first line, each from the end of the
+  // previous page.
   desk.Allow(kMostWorkOfAKind);
   std::vector<std::size_t> firsts;
   for (std::size_t first = 0; first < all.size() && firsts.size() < 80 && (firsts.empty() || !desk.Spent());) {
@@ -882,7 +900,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
   }
   BN_FUZZ_CHECK(atEnd.status == PagerStatus::kOk && !atEnd.page.found, "a page that begins at the chapter's end");
 
-  // Pages up to places, and around places, that the input's numbers choose.
+  // Requests pages up to places and around places that the seed chooses.
   std::uint32_t state = seed;
   const auto next = [&state](std::uint32_t limit) {
     state = (state * 1664525U) + 1013904223U;
@@ -897,7 +915,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
       desk.pager.Forget();
     }
     if (next(8) == 0) {
-      // Something else uses the segment reader between two pages.
+      // Other code may use the segment reader between two pages.
       BN_FUZZ_CHECK(desk.reader.FindCharacters(next(1000)) == SegmentStatus::kOk, "a place was not looked for");
     }
     ChapterPlace before = placeOf(index);
@@ -913,9 +931,10 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
     if (end == 0) {
       BN_FUZZ_CHECK(up.status == PagerStatus::kOk && !up.page.found, "a page above the chapter's first line");
     } else if (choices.fewEntries) {
-      // The chooser may have run out of entries: the page still consists of
-      // the chapter's lines in order, and ends where the target requested
-      // unless it reached a line that starts a page.
+      // If PageFromBottom ran out of entries, the page can have different lines
+      // from the reference's. They must still be lines of the chapter in order.
+      // They must also end at the requested place, unless the page reached a
+      // line that starts a page.
       BN_FUZZ_CHECK(up.status == PagerStatus::kOk && up.page.found, "no page above a line that has lines above it");
       const std::size_t first = LinesAbove(all, up.page.first);
       BN_FUZZ_CHECK(first < all.size() && first + up.lines.size() <= all.size(), "a page of lines the chapter has not");
@@ -955,7 +974,7 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
     return;
   }
 
-  // One bit changed, somewhere before the directory.
+  // Changes one bit before the directory.
   Bytes& bytes = desk.storage.entries.at(kPath).data;
   const std::size_t changed = next(record.directoryOffset);
   bytes[changed] = static_cast<std::uint8_t>(bytes[changed] ^ (1U << next(8)));
@@ -987,8 +1006,8 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
         if (i == 0) {
           got.gap = want.gap;
         }
-        // The second line is kept with the first in a block that the block
-        // before is kept with.
+        // If the previous block is kept with this block, the second line is kept
+        // with the first.
         if (i < 2) {
           got.flags = static_cast<std::uint8_t>(got.flags & ~fromBefore);
           want.flags = static_cast<std::uint8_t>(want.flags & ~fromBefore);
@@ -1000,12 +1019,11 @@ void Written(bn::fuzz::Input& input, const Choices& choices, const Rules& rules,
   }
 }
 
-// ---- Any bytes at all ----
+// ---- The input's own bytes as a segment ----
 
 void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, const Rules& given, std::uint32_t seed) {
-  // Here the pager shares out a table's rows: the page is as wide as a
-  // block's lines, and a character is as wide as the seed specifies, or has
-  // no width.
+  // With these measures, the pager lays out the cells of a table row side by
+  // side. If a character has no width, the columns are equally wide.
   Rules rules = given;
   rules.pageWidth = static_cast<std::uint16_t>(rules.width);
   rules.columnGap = 10;
@@ -1040,7 +1058,7 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
   desk.mostSteps = (segment.size() * 100) + 100000;
   const std::uint32_t blocks = desk.reader.Blocks();
   const std::uint32_t soundBlocks = SoundBlocks(desk.file, record);
-  // Whether every block that the page can reach is sound.
+  // Returns whether every block that the page can reach is sound.
   const auto isSound = [soundBlocks, blocks](const Got& got, const ChapterPlace& asked) {
     return got.status == PagerStatus::kOk && got.page.found && got.lines.back().block < soundBlocks &&
            (asked.block < soundBlocks || (asked.block >= blocks && soundBlocks == blocks));
@@ -1058,8 +1076,8 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
   };
   desk.Allow(kMostWorkOfAKind);
   for (int trial = 0; trial < 4 && !desk.Spent(); ++trial) {
-    // Mostly among the first blocks, where a segment of a few bytes has its
-    // blocks; occasionally anywhere, including past the end.
+    // Usually chooses one of the first blocks, because a short segment has only
+    // those. Sometimes chooses any block, or a number past the last block.
     const std::uint32_t block = next(4) == 0 ? next(blocks + 2) : next(8);
     const ChapterPlace place{.block = block, .into = next(4) == 0 ? next(5000) : 0};
     Lines lines;
@@ -1080,7 +1098,7 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
       }
     }
   }
-  // Pages down, each from where the one before ends.
+  // Requests pages down, each from the end of the previous page.
   desk.Allow(kMostWorkOfAKind);
   ChapterPlace from{.block = next(4) == 0 ? next(blocks + 1) : next(8), .into = 0};
   for (int pages = 0; pages < 12 && !desk.Spent(); ++pages) {
@@ -1096,7 +1114,8 @@ void AnyBytes(bn::fuzz::Input& input, unsigned bits, const Choices& choices, con
     }
     if (isSound(got, from)) {
       CheckWhereItLies(got, from, false, blocks);
-      // The place of a row is its first block, whatever its first line's.
+      // If a page begins with a table row, its place can differ from that of
+      // its first line, because the place of a row is its first block.
       BN_FUZZ_CHECK(pages == 0 || got.page.first == from ||
                         (got.page.first.block == from.block && got.lines[0].Is(bn::layout::kLineFirst)),
                     "a page does not begin where the one before it ended");

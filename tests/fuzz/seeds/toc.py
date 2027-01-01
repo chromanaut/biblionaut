@@ -1,6 +1,8 @@
 """The seeds of the fuzz target toc (tests/fuzz/toc_fuzz.cpp).
 
-Its input: bytes 0 and 1, then the nav, the NCX, or both.
+Its input: byte 0 (which tables the book has, which one the target requests, and
+when the handler stops the reader), byte 1 (the parser's memory, and whether the
+package lists many more files), then the nav, the NCX, or both.
 """
 
 from __future__ import annotations
@@ -49,13 +51,13 @@ def make() -> None:
     long_label = ("A label that goes on, and on, with café and 中文 in it; " * 8).encode()
     seed("nav-with-a-long-label", 0, 0, 0, NAV.replace(b"One", long_label, 1))
     seed("not-a-table-of-contents", 0, 0, 0, XHTML)
-    # The best of the two is asked for, and the nav gives no entry: the
-    # reader reads the NCX in its place.
+    # The target requests the best of the two. The nav has no entries, so the
+    # reader reads the NCX instead.
     seed("both-and-the-nav-is-no-table-of-contents", 2, 0, 0, XHTML, NCX)
     seed("both-and-the-nav-stops-being-xml-at-once", 2, 0, 0, b"<html><body><nav>&nbsp; never closed", NCX,
          deflated=True)
-    # Tables that are dense with links, in a book whose package lists a thousand
-    # files more, so that a step looks up only a few of the links.
+    # Tables with many links, in a book whose package lists a thousand more
+    # files, so that a step looks up only a few of the links.
     links = b"".join(b'<li><a href="%s"/></li>' % name for name in (b"notes.xhtml", b"ch1.xhtml", b"gone.xhtml")) * 40
     seed("dense-nav-of-a-book-of-many-files", 0, 0, 0,
          b'<html xmlns:epub="http://www.idpf.org/2007/ops"><nav epub:type="toc"><ol>' + links + b"</ol></nav></html>",

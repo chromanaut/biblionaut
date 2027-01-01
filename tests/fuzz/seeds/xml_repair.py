@@ -1,6 +1,7 @@
 """The seeds of the fuzz target xml_repair (tests/fuzz/xml_repair_fuzz.cpp).
 
-Its input: byte 0 (the pieces the document is given in, and the room the repairer writes into), then a document.
+Its input: byte 0 (the bytes passed at a time, and the room that the repairer
+has to write into), then a document.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ def make() -> None:
     def seed(name: str, document: bytes, *, piece: int = 0, room: int = 0) -> None:
         write("xml_repair", name, bytes([piece | (room << 3)]) + document)
 
-    # Documents that are XML, which pass unchanged.
+    # Documents that are XML, which the repairer does not change.
     seed("a-chapter", XHTML)
     seed("a-chapter-a-byte-at-a-time", XHTML, piece=1, room=1)
     seed("empty-elements-written-whole", b"<html><body><p>a<br/>b<img src='x'/><hr></hr></p></body></html>", room=2)
@@ -24,7 +25,7 @@ def make() -> None:
     seed("long-declaration", b"<?xml version='1.0'" + b" " * 100 + b"encoding='ISO-8859-1'?><p>caf\xe9</p>", piece=1)
     seed("long-references", b"<!DOCTYPE p SYSTEM 'x.dtd'><p>&#" + b"0" * 40 + b"65;&" + b"n" * 100 + b";</p>", room=1)
     seed("brackets-and-references", b"<p>]]&amp;> ]&#93;]></p>", piece=1, room=1)
-    # The mistakes that the repairer repairs.
+    # Mistakes that the repairer repairs.
     seed("slash-after-value", b"<p>A<span hidden=x/>B<img src=images/cover.png/></p>", piece=1, room=1)
     seed("a-tag-closed-out-of-turn", b"<html><body><p><b>x<i>y</b>z</i></p><P>q</p></body></html>", piece=3)
     seed("empty-elements-without-their-slash",

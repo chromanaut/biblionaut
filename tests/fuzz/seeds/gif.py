@@ -1,8 +1,9 @@
 """The seeds of the fuzz target gif (tests/fuzz/gif_fuzz.cpp).
 
-Its input: byte 0 (how many bytes the source returns per call, the room for rows, whether the target
-uses the file as it is), byte 1 (when the target compresses the data: how long its blocks are, and
-where its clear codes and end code go), then a GIF file.
+Its input: byte 0 (how many bytes the source returns per call, the room for
+rows, and whether the target uses the file unchanged), byte 1 (if the target
+compresses the data, the length of its blocks, and where its clear codes and its
+end code are), then a GIF file.
 """
 
 from __future__ import annotations
@@ -42,14 +43,15 @@ def make() -> None:
     seed("past-the-screen", gif_screen(25, 15, 16, 57) + gif_image(10, 5, 30, 20) + b"\x04" + gif_blocks(plain) +
          b"\x3b")
     seed("of-no-size", gif_screen(25, 15, 16, 58) + gif_image(10, 5, 0, 20) + b"\x04" + gif_blocks(b"") + b"\x3b")
-    # The table filled: cleared, or kept in use while full; and frequent clear codes.
+    # The table fills: the target clears it, or goes on using it while it is
+    # full. Then a clear code after every code.
     many = random.Random(59).randbytes(64 * 64)
     filled = gif_screen(64, 64, 256, 60) + gif_image(0, 0, 64, 64) + b"\x08" + gif_blocks(many) + b"\x3b"
     seed("the-table-filled", filled, blocks=7)
     seed("the-table-going-on-full", filled, full=True, blocks=6)
     seed("clear-after-every-code", gif_screen(30, 20, 16, 61) + image + b"\x3b", clears=1, blocks=0)
     seed("no-end-code-no-first-clear", gif_screen(30, 20, 16, 62) + image + b"\x3b", no_end=True, no_first=True)
-    # Files as an encoder writes them, used as they are.
+    # Files as an encoder writes them, which the target uses unchanged.
     sound = gif_screen(40, 30, 32, 63) + gif_control(True, 1) + gif_image(0, 0, 40, 30) + b"\x05" + \
         gif_blocks(gif_lzw(gif_indices(1200, 32, 64), 5)) + b"\x3b"
     seed("a-file-as-it-is", sound, as_is=True)
@@ -58,7 +60,7 @@ def make() -> None:
     seed("a-file-of-version-87a", gif_screen(40, 30, 32, 63, b"87a") + sound[13 + 96:], as_is=True)
     seed("a-byte-less-room", sound, room=1, as_is=True)
     seed("little-room", sound, room=2, as_is=True)
-    # What the GIF reader rejects.
+    # Files that the GIF reader rejects.
     seed("interlaced", gif_screen(8, 8, 4, 65) + gif_image(0, 0, 8, 8, interlaced=True) + b"\x02" +
          gif_blocks(gif_indices(64, 4, 66)) + b"\x3b")
     seed("no-image", gif_screen(8, 8, 4, 67) + b"\x21\xfe\x01a\x00\x3b", as_is=True)
@@ -69,11 +71,13 @@ def make() -> None:
     seed("codes-that-cannot-come", gif_screen(8, 8, 4, 71) + gif_image(0, 0, 8, 8) + b"\x02\x02\x9c\xff\x00",
          as_is=True)
     seed("a-wide-screen", gif_screen(65535, 65535) + gif_image(0, 0, 1, 1) + b"\x02" + gif_blocks(b"\x00"))
-    # Three of the image's rows lie on the screen, and the GIF reader decodes all 2,000 pixels of each.
+    # Three of the image's rows are on the screen, and the GIF reader decodes
+    # all 2,000 pixels of each.
     seed("an-image-far-wider-than-its-screen", gif_screen(3, 5, 4, 72) + gif_image(1, 2, 2000, 9) + b"\x02" +
          gif_blocks(gif_indices(2000 * 3, 4, 73)) + b"\x3b")
-    # The same, of more pixels than the target has decoded: 45 of the image's rows, and a clear code whenever the
-    # table is full.
+    # A similar image, with more pixels than the target lets the GIF reader
+    # decode. The data holds 45 of the image's rows, and has a clear code
+    # whenever the table is full.
     seed("an-image-of-more-pixels-than-are-decoded", gif_screen(1, 65535, 4, 74) + gif_image(0, 0, 65535, 65535) +
          b"\x02" + gif_blocks(gif_lzw(bytes(65535 * 45), 2)) + b"\x3b", as_is=True)
     seed("not-a-gif", b"\x89PNG\r\n\x1a\n" + bytes(20), as_is=True)

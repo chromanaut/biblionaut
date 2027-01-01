@@ -1,64 +1,54 @@
-// The fuzz target for the package reader (epub/package.h).
+// The fuzz target for the package reader (epub/package.h) and for the table of
+// a book's paths (BookPaths in epub/import_sources.h).
 //
 // The input:
 //
-//   byte 0   bit 0:        0, the target makes the book; 1, the rest is the book
+//   byte 0   bit 0:        0: the target builds the book; 1: the rest is the
+//                          ZIP file
 //            bits 1 and 2: how much memory the package has
 //            bit 3:        how much memory the XML parser has
-//            bit 4:        in a book the target makes, the files are compressed
-//            bit 5:        and are in the ZIP file in reverse order
-//            bit 6:        and the ZIP file ends with a comment
+//            bits 4 to 6:  for a book that the target builds: compress the
+//                          files, reverse their order, and end the ZIP file
+//                          with a comment
 //
-//   then, for a book the target makes:
+//   then, for a book that the target builds:
 //
-//   2 bytes    the length of what follows, low byte first
+//   2 bytes    the length of the container, low byte first
 //   that many  META-INF/container.xml
 //   the rest   OEBPS/content.opf, the package file
 //
-//   The target makes a sound ZIP file of those two files and of a few files
-//   that a package may name (kOtherFiles below), because nearly every
-//   change to a ZIP file made of the input's own bytes would fail at an
-//   entry's checksum. For a book that is the input's own bytes, the rest is
-//   the ZIP file.
+// The target puts these two files into a valid ZIP file, for the reason that
+// MakeBook() gives (fuzz_book.h). It adds the files in kOtherFiles, for the
+// package to name.
 //
-// The target reads the package a step at a time, twice. What has to hold,
-// whatever the bytes are:
+// The target reads the whole package twice, and the title, the author, and the
+// cover once (kNamesAndCover). It checks that:
 //
-//   - the reading ends, with a status it can return, and the package never
-//     reports a sound ZIP file as unreadable;
-//   - no step reads more from storage than a step may (five blocks), or
-//     makes more comparisons than kComparesPerStep: the blocks here are too
-//     small for one document or one entry of the directory to need more;
-//   - the package reports nothing about the book until the reading has
-//     finished;
-//   - a book that was read has documents. They and its manifest fit in the
-//     memory the package was given. Each document that is in the ZIP file
-//     can be found again, as the same file, by the name of its entry, in
-//     any case of its ASCII letters;
-//   - the package has found every file that is there: a document whose path
-//     is the name of an entry of the ZIP file is present, and is the first
-//     entry of that name, and so is the cover, where it is a picture. In a book
-//     that the target makes, the package finds the same documents, cover and
-//     tables of contents with the ZIP file's entries in the reverse order;
-//   - the title, author and language consist of whole characters, with no
-//     line end, tab or two spaces in a row;
-//   - the book's paths, copied into memory of exactly the size that
-//     BookPaths reports (epub/import_sources.h), give each path the chapter
-//     and the picture that the package gives it, once the package has
-//     forgotten the book's files (ForgetFiles()) and its memory is
-//     overwritten; the package then answers for no path, and keeps the cover
-//     and the title;
-//   - the second reading, in as much memory divided into two blocks, reports
-//     what the first reported, uses as much memory, and gives each path the
-//     same chapter and picture;
-//   - a third reading, of the title and the author alone, needs no memory for
-//     the book's files and reads no more from storage in a step. Where the
-//     first reading read the whole package file, this one ends well too, and
-//     each name that it gives is the one that the first gave. It leaves out
-//     only what comes after the end of the first metadata. A cover that it finds
-//     is the one that the first found, and it finds one wherever the first did,
-//     but for a book whose metadata may name the cover after a picture of the
-//     manifest (MayNameTheCoverLate()).
+//   - each pass ends with a status that it may end with, and never reports a
+//     valid ZIP file as unreadable;
+//   - a step reads at most five blocks (kMostStorageForAStep) and makes at most
+//     kComparesPerStep comparisons. The books here are too small for the
+//     exceptions that the header allows;
+//   - the package reports nothing about the book until the pass has finished;
+//   - a book that the package has read has documents, and they fit in the
+//     package's memory. If the target built the book, SpineIndexOf() finds each
+//     document that the ZIP file has by the name of its entry, in any case of
+//     its ASCII letters;
+//   - the package finds every document and the cover if the ZIP file has them,
+//     each as the first entry of that name. If the target built the book, the
+//     package finds the same files with the entries in reverse order;
+//   - the title, the author, and the language are whole characters with no
+//     line end, tab, or double space;
+//   - BookPaths, with a table of exactly BundlePathsBytes(), gives each path
+//     the same chapter and picture as the package did, after the package
+//     forgot its files (ForgetFiles()) and the target overwrote its memory. The
+//     package then knows no path, and keeps the title and the cover;
+//   - the second pass, with the same memory divided into two blocks, gives the
+//     same results and uses as much memory;
+//   - the pass for the names needs no memory for files. If the first pass read
+//     the whole package file, this pass succeeds, and every name and the cover
+//     that it finds equal those of the first pass. It may miss a cover only if
+//     MayNameTheCoverLate().
 
 #include <algorithm>
 #include <array>
@@ -88,16 +78,14 @@ using bn::epub::ZipStatus;
 constexpr std::array<std::size_t, 4> kPackageMemoryBytes = {24576, 4096, 512, 64};
 constexpr std::array<std::size_t, 2> kParserMemoryBytes = {32768, 12288};
 
-// The files that a book the target makes holds besides its container and
-// its package, for a package to name. The kept inputs name them, and most
-// of the inputs that the engine derives from those still do.
+// The other files of a book that the target builds. The seeds' package files
+// name them, and so do most inputs that the engine derives from the seeds.
 constexpr std::array<std::string_view, 9> kOtherFiles = {
     "OEBPS/toc.ncx",    "OEBPS/nav.xhtml",   "OEBPS/cover.jpg", "OEBPS/ch1.xhtml", "OEBPS/text/ch2.xhtml",
     "OEBPS/ch 3.xhtml", "OEBPS/notes.xhtml", "OEBPS/style.css", "ch4.xhtml"};
 
-// Whoever makes a book can make its reading take as many steps as they
-// like, but not an endless number: a book of `bookBytes` bytes cannot need
-// more steps than this.
+// Returns a number of steps that no book of `bookBytes` bytes needs. The target
+// treats a pass that takes more as endless.
 constexpr std::size_t MostSteps(std::size_t bookBytes) noexcept { return 2048 * (bookBytes + 64); }
 
 std::vector<std::uint8_t> MadeBook(bn::fuzz::Input& input, unsigned choices) {
@@ -121,7 +109,7 @@ void CheckText(std::string_view text, std::size_t most) {
                 "a piece of what the book says of itself has a run of spaces or line ends left in it");
 }
 
-// What a reading reported, to compare with what another reports.
+// What a pass reported, to compare two passes.
 struct Said {
   PackageStatus status = PackageStatus::kOk;
   std::size_t documents = 0;
@@ -145,7 +133,7 @@ struct Reading {
   Package package{packageMemory};
 };
 
-// Reads the package of the book in `reading`, a step at a time.
+// Reads the whole package, and checks each step against its bounds.
 Said ReadPackage(Reading& reading, std::size_t bookBytes) {
   Package& package = reading.package;
   bool more =
@@ -175,19 +163,20 @@ Said ReadPackage(Reading& reading, std::size_t bookBytes) {
           .title = std::string(package.Title())};
 }
 
-// Whether the package file may name the cover after it has listed a picture, where
-// the reading of the names alone may have no cover. `texts` is the container's text
-// and then the package file's, because a container can name itself as the package
-// file; it is empty where the target does not know them. The target cannot tell in a
-// text of UTF-16, which has zero bytes.
+// Returns whether the package file may name the cover after it lists a picture.
+// The pass for the names may then miss the cover. `texts` is the text of the
+// container and then of the package file, because a container can name itself
+// as the package file. If the target did not build the book, `texts` is empty,
+// and the function returns true. It also returns true for a text with a zero
+// byte, such as one in UTF-16, which it cannot search.
 bool MayNameTheCoverLate(std::string_view texts) {
   const std::size_t item = texts.find("item");
   return item == std::string_view::npos || texts.find("meta", item) != std::string_view::npos ||
          texts.find('\0') != std::string_view::npos;
 }
 
-// Reads the title, the author and the cover alone, through one file, and compares
-// them with what the reading of the whole package gave.
+// Reads only the title, the author, and the cover, with one BlockFile for both
+// the directory and the entries, and compares them with those of `whole`.
 void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, const Package& whole,
                 std::string_view texts) {
   Reading reading(file, 0, parserBytes);
@@ -231,8 +220,8 @@ void CheckNames(std::span<const std::uint8_t> file, std::size_t parserBytes, con
                 "the cover found alone is another file");
 }
 
-// Goes through the directory of the ZIP file, and checks that the package has
-// found each entry whose name is the path of a document or of the cover.
+// Walks the ZIP file's directory, and checks that the package found each entry
+// whose name is the path of a document or of the cover.
 void CheckWhatIsThere(Reading& reading) {
   const Package& package = reading.package;
   const std::span<const SpineItem> spine = package.Spine();
@@ -251,7 +240,7 @@ void CheckWhatIsThere(Reading& reading) {
       continue;  // The package skips an entry that it cannot read, or whose name is longer than any path.
     }
     const std::string_view path(name.data(), entry.nameLength);
-    // Where the ZIP file has a name twice, in any case, its first entry counts.
+    // If the ZIP file has a name twice, in any case, its first entry counts.
     const std::size_t place = package.SpineIndexOf(path);
     if (place != Package::kNotInSpine && !met[place]) {
       met[place] = true;
@@ -264,9 +253,10 @@ void CheckWhatIsThere(Reading& reading) {
                     "the cover is in the ZIP file and is missing, or is another entry");
     }
   }
-  // The spine may list a file again. CopyPathHashes() gives such a document
-  // the first document's hash, which tells it from the others: it is missing
-  // only if a document that lists its file first is.
+  // The spine may list a file more than once. CopyPathHashes() gives each
+  // later document of such a file the hash of the spine's first document,
+  // which identifies these later documents here. A later document may be
+  // missing only if the first document of the same file is missing too.
   constexpr std::size_t kHashBytes = Package::kPathHashBytes;
   std::vector<std::uint8_t> documents(spine.size() * kHashBytes);
   BN_FUZZ_CHECK(package.CopyPathHashes(0, documents), "a book that was read has no hashes of its paths");
@@ -280,7 +270,7 @@ void CheckWhatIsThere(Reading& reading) {
   BN_FUZZ_CHECK(firstMissing || !againMissing, "a document is missing whose file another document has found");
 }
 
-// Checks everything that a package reports once it has read a book.
+// Checks what the package reports after it has read a book.
 void CheckWhatWasRead(Reading& reading, bool made) {
   const Package& package = reading.package;
   const std::span<const SpineItem> spine = package.Spine();
@@ -302,16 +292,16 @@ void CheckWhatWasRead(Reading& reading, bool made) {
     BN_FUZZ_CHECK(entry.has_value(), "a document's entry cannot be read again");
     const std::expected<std::size_t, ZipStatus> named = bn::epub::ReadZipEntryName(reading.book.entries, *entry, name);
     if (!made) {
-      continue;  // In a ZIP file of the input's own bytes, the entry's own header may hold anything.
+      continue;  // In an arbitrary ZIP file, the entry's own header may have any name.
     }
     BN_FUZZ_CHECK(named && *named <= name.size(), "a document's entry has no name to read back");
     const std::size_t length = *named;
-    // That name finds the document again: at this place, or at an earlier
-    // place that holds the same file.
+    // That name must find this document, or an earlier one with the same file.
     const std::size_t place = package.SpineIndexOf(std::string_view(name.data(), length));
     BN_FUZZ_CHECK(place <= i && spine[place].present && spine[place].record == item.record,
                   "a document is not found, at its first place, by the name of its own entry");
-    // So does the name in another case of its ASCII letters.
+    // The name with the case of each ASCII letter swapped must find the same
+    // document.
     bn::fuzz::SwapAsciiCase(std::span(name).first(length));
     BN_FUZZ_CHECK(package.SpineIndexOf(std::string_view(name.data(), length)) == place,
                   "a document is not found, at its first place, by the name of its own entry in another case");
@@ -323,13 +313,13 @@ void CheckWhatWasRead(Reading& reading, bool made) {
     }
   }
   CheckWhatIsThere(reading);
-  // A path that is not the book's, and one that is no path.
+  // An empty path.
   BN_FUZZ_CHECK(package.SpineIndexOf("") == Package::kNotInSpine || package.SpineIndexOf("") < spine.size(),
                 "a path was found at a place past the last document");
 }
 
-// Which chapter and which picture a path is, with whether the chapter is
-// linear: 2 where the path is no chapter.
+// The chapter and the picture that a path belongs to. `linear` is 2 if the path
+// is not a chapter's.
 struct Answer {
   std::size_t chapter = 0;
   unsigned linear = 2;
@@ -357,10 +347,10 @@ Answer AnswerOf(const bn::epub::BookPaths& paths, std::string_view path) {
   return answer;
 }
 
-// Copies the table of the paths of the book that the package read, has the
-// package forget the book's files, and checks that each path has the chapter
-// and the picture that the package gave it. A package that has read no book has
-// no paths. Returns what the package said of each path.
+// Copies the package's table of paths, makes the package forget the book's
+// files, and overwrites its memory. Checks that BookPaths, which reads the
+// table, then gives each path the same answer as the package did. Returns these
+// answers, or none if the package did not read a book.
 std::vector<Answer> CheckPaths(Reading& reading) {
   Package& package = reading.package;
   bn::epub::BookPaths paths;
@@ -368,8 +358,8 @@ std::vector<Answer> CheckPaths(Reading& reading) {
     BN_FUZZ_CHECK(bn::test::PathsOf(package).empty(), "a package that read no book has paths");
     return {};
   }
-  // The name of each entry of the ZIP file, which is the path of every file
-  // that the book has, and a few names that are no file's.
+  // The names of the ZIP file's entries, which are the paths of the book's
+  // files, and a few paths that hardly any book has.
   std::vector<std::string> asked = {"", "OEBPS", "no-such-file.xhtml"};
   std::array<char, bn::epub::kMaxBookPath> name{};
   bn::epub::ZipArchive::Cursor cursor;
@@ -412,8 +402,8 @@ std::vector<Answer> CheckPaths(Reading& reading) {
   return before;
 }
 
-// Gives the package its memory back for the next reading, with `lentFiles`
-// files' worth of it in a block of its own.
+// Gives the package the same amount of memory for the next pass, but moves the
+// room for `lentFiles` of the manifest's files into a second block.
 void DivideMemory(Reading& reading, std::size_t lentFiles) {
   const std::size_t lentBytes = lentFiles * 16;
   BN_FUZZ_CHECK(lentBytes <= reading.packageMemory.size(), "the manifest of a book that was read is over the memory");
@@ -424,9 +414,9 @@ void DivideMemory(Reading& reading, std::size_t lentFiles) {
                 "a package given other memory still answered for the book it had read");
 }
 
-// Reads the book again, as `reading` read it and `said` reports it, from a ZIP
-// file with the same entries in the reverse order, and checks that the package
-// finds the same files in it.
+// Reads the same book from `reversed`, a ZIP file with its entries in reverse
+// order, and checks that the package finds the same files as in `reading`.
+// `said` is what the first pass reported.
 void CheckOtherOrder(const Reading& reading, std::span<const std::uint8_t> reversed, const Said& said) {
   Reading other(reversed, reading.packageMemory.size(), reading.parserMemory.size());
   BN_FUZZ_CHECK(other.archive.Open(other.book.directory) == ZipStatus::kOk,
@@ -494,9 +484,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const std::size_t used = reading.package.MemoryUsed();
   const std::vector<Answer> answers = CheckPaths(reading);
 
-  // Reads the book again with the same objects, which have all been used once.
-  // A book that was read is read again in as much memory in two blocks, the
-  // second with room for some or all of the manifest's files.
+  // The second pass reuses the same objects. If the first pass succeeded, the
+  // second has as much memory in two blocks, and the second block has room for
+  // none, some, or all of the manifest's files.
   DivideMemory(reading, first.status == PackageStatus::kOk ? file.size() % (std::size_t{first.manifestItems} + 1) : 0);
   const Said second = ReadPackage(reading, file.size());
   BN_FUZZ_CHECK(second == first, "a second reading of the same book did not say what the first said");

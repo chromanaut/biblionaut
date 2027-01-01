@@ -19,24 +19,26 @@
 #include "layout/made_up_face.h"
 #include "layout/paragraph_setter.h"
 
-// A second working-out of a chapter's lines and pages, for comparison with what
-// layout::ChapterPager returns (layout/chapter_pager.h).
+// Computes a chapter's lines and pages in a second, simpler way, for comparison
+// with what layout::ChapterPager returns (layout/chapter_pager.h).
 //
-// It works from the whole chapter, held in memory as a test wrote it down. It
-// passes the setter each block's whole text and gathers the lines, and it
-// chooses a page by summing the heights of every line from the page's first.
-// The pager reads the chapter from a segment a piece at a time, and holds a
-// few blocks' lines at once. The two share the ParagraphSetter, the made-up
-// face and the BlockSetting that the test passes to both. They share none of
-// the code that reads a block, finds its drop cap, gives a line its height, its
-// space above and its marks, or chooses where a page begins and ends.
+// This code works from the whole chapter in memory, as a test wrote it. It
+// passes each block's whole text to the setter and gathers the lines. It
+// chooses a page by adding the heights of all the lines from the page's first.
+// The pager reads the chapter from a segment a piece at a time, and holds only
+// a few blocks' lines.
 //
-// It does not lay out a table's rows side by side: the unit tests work those
-// out themselves, from the lines that this header returns for each cell.
+// The two share the ParagraphSetter, the made-up face, and the BlockSetting
+// that the test passes to both. They share none of the code that reads a block,
+// finds its drop cap, computes a line's height, the space above it, and its
+// flags, or chooses where a page begins and ends.
+//
+// This code does not lay out a table's rows side by side. The unit tests
+// compute those rows from the lines that this code returns for each cell.
 
 namespace bn::test {
 
-// A picture among a block's characters: where it is, its number among the
+// A picture among a block's characters: its position, its number among the
 // book's pictures, and the width and height that it declares.
 struct HandPicture {
   std::size_t at = 0;
@@ -49,36 +51,36 @@ struct HandPicture {
 struct HandBlock {
   epub::SegmentBlockKind kind = epub::SegmentBlockKind::kParagraph;
   epub::BlockStyle style;
-  // Its characters, with the pager's byte for each picture
-  // (ChapterPager::kPictureByte), and where each run of them ends, with the
-  // style item that the run stands under. The setter receives each run in one
-  // piece.
+  // The block's characters, with the pager's byte for each picture
+  // (ChapterPager::kPictureByte), and the end and the style item of each run of
+  // them. The setter receives each run in one piece, unless a picture divides
+  // it.
   std::string characters;
   std::vector<std::pair<std::size_t, epub::RunStyle>> runs;
-  // The picture that comes before any character, if one does: its number
-  // among the book's pictures, and the width and height that it declares.
+  // Whether a picture comes before any character, and, if one does, its number
+  // among the book's pictures and the width and height that it declares.
   bool pictureFirst = false;
   std::uint16_t picture = 0;
   epub::StyleLength pictureWidth;
   epub::StyleLength pictureHeight;
-  // Every picture among its characters, the first one included.
+  // Every picture among its characters, including the first one.
   std::vector<HandPicture> pictures;
-  // Where a drop cap at the block's start can extend no further: the first
-  // picture, or the first style item that has characters before it. And the
-  // last style item that has no characters before it, which a drop cap stands
-  // under.
+  // The end of the characters that a drop cap may use: the first picture, or
+  // the first style item that has characters before it. `capitalRun` is the
+  // drop cap's style: the last style item that has no characters before it.
   std::size_t capitalEnd = std::string::npos;
   epub::RunStyle capitalRun;
-  // Its end records that the next block continues it (epub::kEndCarriedOn).
+  // Whether its end records that the next block continues it
+  // (epub::kEndCarriedOn).
   bool carriedOn = false;
 };
 
-// The width and the height of each picture that the chapter's directory
-// records a size for, by the picture's number.
+// The width and the height of each picture whose size the chapter's directory
+// records, by the picture's number.
 using HandSizes = std::map<std::uint16_t, std::pair<std::uint16_t, std::uint16_t>>;
 
-// Where a block of a table's row laid out side by side goes: where its cell's
-// columns begin, and how wide they are.
+// The place of a block in a table row that is laid out side by side: where its
+// cell's columns begin, and how wide they are.
 struct HandCell {
   std::uint16_t left = 0;
   std::uint16_t room = 0;
@@ -86,17 +88,19 @@ struct HandCell {
 // The cell of each block that has one, by the block's number.
 using HandCells = std::map<std::uint32_t, HandCell>;
 
-// Every line of a chapter, computed one block at a time by passing the setter
-// the block's whole text, without the pager. `rules` measures each block, run
-// and drop cap, as it does for the pager, and `nodes` is how many nodes the
-// line breaker has. A block in `cells` is as wide as its cell, and has no drop
-// cap. Where `wide` is given, it receives each block in `cells` that holds a
-// picture wider than its cell: a picture that the block is, or an inline
-// picture on a line of its own. The value says whether the picture starts
-// the block, for keeping a caption on the second pass. Where `cut` is given,
-// it receives each block in `cells` whose lines are narrower than on the page
-// and of which one cuts a word (layout::TextLine::cut). Returns false, with the
-// lines so far, if the setter refused to begin a block.
+// Computes every line of a chapter without the pager, and puts the lines in
+// `all`. `rules` measures each block, run, and drop cap, as for the pager, and
+// the line breaker has `nodes` nodes. A block in `cells` is as wide as its
+// cell, and has no drop cap.
+//
+// `wide`, if given, receives each block in `cells` with a picture wider than
+// its cell, either as the whole block or on a line of its own. Its value says
+// whether the picture starts the block. Pass the same map again without that
+// row's cells, and the row's next block is kept with the picture, as a caption.
+// `cut`, if given, receives each block in `cells` that is narrower than on the
+// page and has a line that cuts a word (layout::TextLine::cut).
+//
+// Returns false, with the lines so far, if the setter refuses to begin a block.
 [[nodiscard]] inline bool LinesByHand(const std::vector<HandBlock>& chapter, const HandSizes& sizes,
                                       layout::BlockSetting& rules, std::size_t nodes, const HandCells& cells,
                                       std::vector<layout::ChapterLine>& all,
@@ -152,9 +156,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     };
 
     // The drop cap: as many of the block's first characters as its record
-    // specifies, from what comes before `capitalEnd`. Where the rules drop
-    // it, the lines beside it are narrower and the setter does not receive
-    // its bytes.
+    // specifies, up to `capitalEnd`. If the rules make it a drop cap, the lines
+    // beside it are narrower, and the setter does not receive its bytes.
     const unsigned wanted =
         inCell ? 0U
                : (std::uint32_t{block.style.breaking} & std::uint32_t{epub::kBreakDropped}) >> epub::kBreakDroppedShift;
@@ -175,7 +178,7 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       rules.MeasureDropped(head, {.letters = before.substr(0, capital), .run = block.capitalRun}, dropped);
     }
     // A picture that comes before any character is the drop cap itself, and
-    // is one character.
+    // counts as one character.
     const bool pictureCapital = wanted != 0 && block.pictureFirst;
     if (pictureCapital) {
       rules.MeasureDropped(head, {.picture = firstPicture}, dropped);
@@ -185,8 +188,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       beside = std::min<std::size_t>(dropped.lines, layout::LineBreaker::kMaxFirstLines);
     }
     const std::uint32_t droppedBytes = beside == 0 ? 0U : pictureCapital ? 1U : static_cast<std::uint32_t>(capital);
-    // A block that is a picture has lines as high as its picture, unless the
-    // picture is dropped.
+    // A block that is a picture has lines as high as that picture, unless the
+    // picture is a drop cap.
     const bool pictureBlock =
         block.pictureFirst && block.kind == epub::SegmentBlockKind::kPicture && (!pictureCapital || beside == 0);
     if (pictureBlock) {
@@ -208,11 +211,11 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     if (setter.Begin(settings, face, gathered) != layout::ParagraphStatus::kOk) {
       return false;
     }
-    // The inline pictures that stand on lines of their own, by where
-    // each is, with the height of its line: as many of them as the pager
-    // allows, in no block with a drop cap beside its lines, and not a block's
-    // first picture where the block is a picture and its lines are as high
-    // as that picture.
+    // The inline pictures that have a line of their own, by position, with the
+    // height of that line. There are no more than the pager allows, and none in
+    // a block with a drop cap beside its lines. The picture of a block that is
+    // a picture is not one of them, because the block's lines already have its
+    // height.
     std::map<std::size_t, std::uint16_t> lone;
     for (const HandPicture& picture : block.pictures) {
       if (beside != 0 || lone.size() == layout::ChapterPager::kMostLonePictures) {
@@ -236,11 +239,9 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         lone[picture.at] = pictureHeight(declared);
       }
     }
-    // The other inline pictures, by where each is: all but those on lines of
-    // their own, a drop cap, and the first picture of a
-    // block that is a picture whose lines are as high as it. Each is in the
-    // style that the rules return for it, in its run's style, where its size
-    // is known.
+    // The other inline pictures, by position. These exclude a drop cap, and the
+    // picture of a block whose lines are as high as it. Each has the style that
+    // the rules return for it, or its run's style if the rules do not draw it.
     std::map<std::size_t, const HandPicture*> inlines;
     for (const HandPicture& picture : block.pictures) {
       const bool capitalOrBlock = picture.at == 0 && ((pictureCapital && beside != 0) || pictureBlock);
@@ -263,14 +264,14 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       const layout::InlinePicture measured = rules.MeasureInline(head, declared, style);
       return measured.drawn ? measured.style : style;
     };
-    // Before a block's first style item, its text is in the style of no item.
+    // The text before a block's first style item has the default style.
     layout::RunMeasures run;
     rules.MeasureRun(head, epub::RunStyle{}, run);
     setter.UseHyphenator(run.hyphenator);
-    // The setter receives the text in runs, and a picture that stands on a
-    // line of its own with the line ended before it, unless nothing is on
-    // that line yet, and after it, before the next byte that is neither a
-    // space nor a line feed.
+    // The setter receives the text in runs. The line ends before a picture that
+    // has a line of its own, unless that line is still empty. It also ends
+    // after the picture, before the next byte that is neither a space nor a
+    // line feed.
     const auto give = [&setter](std::string_view text, std::uint16_t style) {
       while (!text.empty()) {
         text.remove_prefix(setter.AddText(text, style));
@@ -322,8 +323,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
         }
       }
     }
-    // A block that the next block continues ends no paragraph: the setter lays
-    // out its last line as it lays out any other.
+    // If the next block continues this one, the paragraph does not end here,
+    // and the setter lays out the block's last line like any other.
     while (!setter.Finish(block.carriedOn)) {
     }
     if (cut != nullptr && narrowed &&
@@ -333,26 +334,27 @@ using HandCells = std::map<std::uint32_t, HandCell>;
     if (gathered.text.empty()) {
       gathered.text.push_back(layout::TextLine{.last = !block.carriedOn});
     }
-    // A block that continues the one before belongs to its paragraph: there is
-    // no space between them, and its first line is kept with the line before,
-    // as a paragraph's lines are kept with each other.
+    // A block that continues the previous block belongs to the same paragraph,
+    // so there is no space between them.
     const bool carries = asks(block.style, epub::kBreakCarriesOn);
-    // A block of a table's row after the row's first, as far as its record
-    // shows where the row and the table begin.
+    // Whether the block is in a table's row after the row's first block, if its
+    // record states where the row and the table begin.
     const epub::BlockStyle& style = block.style;
     const bool laterInRow = (style.has & epub::kBlockTable) != 0 && style.tableDepth != 0 &&
                             (style.has & epub::kBlockTableStart) != 0 && style.rowStart != 65535 &&
                             style.tableStart != 65535 && style.rowStart <= style.tableStart &&
                             style.tableStart <= number && style.rowStart != 0;
-    // A heading, or a title marked only by being kept with the next block.
+    // Whether the block is a heading, or a title that only kBreakKeepWithNext
+    // marks.
     const bool heading = block.kind == epub::SegmentBlockKind::kHeading || asks(block.style, epub::kBreakKeepWithNext);
-    // Whether the block is kept with the one before it: one of them asks for
-    // it, or it follows, in a row, a picture that is wider than its cell.
+    // Whether the block is kept with the previous block: one of the two
+    // requires it, or the block is its row's second and the first starts with a
+    // picture that is wider than its cell.
     const bool stays =
         keptWithBefore || asks(block.style, epub::kBreakKeepWithPrevious) ||
         (laterInRow && style.rowStart == 1 && wide != nullptr && wide->contains(number - 1) && wide->at(number - 1));
-    // Whether the paragraph's last line, if this block has it, is kept with
-    // the line before it.
+    // Whether the paragraph's last line, if this block has it, is kept with the
+    // previous line.
     const bool endKept = !block.carriedOn && (heading || !lone.empty());
     for (std::size_t i = 0; i < gathered.text.size(); ++i) {
       const layout::TextLine& line = gathered.text[i];
@@ -379,19 +381,21 @@ using HandCells = std::map<std::uint32_t, HandCell>;
                        ? std::uint16_t{0}
                        : static_cast<std::uint16_t>(std::min<std::uint32_t>(measures.spaceBefore + spaceAbove, 65535));
         flags |= std::uint32_t{layout::kLineFirst};
-        // A picture that begins a block of a row after the row's first is
-        // kept with the end of the cell before it.
+        // A picture that begins a later block of a row is kept with the end of
+        // the previous cell.
         const bool kept = (carries ? asks(block.style, epub::kBreakKeepTogether) : stays) ||
                           ((lonePicture || pictureBlock) && laterInRow);
         flags |= kept || (last && carries && endKept) ? std::uint32_t{layout::kLineKept} : 0U;
         flags |= number == 0 || asks(block.style, epub::kBreakPageBefore) ? std::uint32_t{layout::kLineStarts} : 0U;
       } else {
-        // A heading's second line and its last are kept with the line
-        // before, and so are the second line of a block that stays, a
-        // picture under a caption of one line, and the last line of a block
-        // with a picture on a line of its own. Where the block continues the
-        // block before, or the next block continues it, these first and last
-        // lines are its paragraph's, not the block's.
+        // These lines are kept with the previous line: text directly after a
+        // picture that has a line of its own, every line of a block that is
+        // kept together, and every line beside a drop cap. So are the second
+        // line of a heading or of a block that stays, a picture on the second
+        // line, and the last line of a heading or of a block that has a picture
+        // on a line of its own. If the block continues the previous block, its
+        // second line is not its paragraph's second. If the next block
+        // continues it, its last line is not its paragraph's last.
         const bool secondKept = !carries && (heading || stays || lonePicture);
         const bool caption = all.back().Is(layout::kLinePicture) && !lone.contains(line.begin);
         flags |= caption || asks(block.style, epub::kBreakKeepTogether) || i < beside || (i == 1 && secondKept) ||
@@ -402,8 +406,8 @@ using HandCells = std::map<std::uint32_t, HandCell>;
       if (i < beside) {
         made.beside = static_cast<std::uint8_t>(beside - i);
         if (last) {
-          // The last line of a block with fewer lines than its drop cap
-          // stands beside is also as high as the lines it lacks.
+          // If a block has fewer lines than its drop cap, its last line is also
+          // as high as the missing lines.
           made.height =
               static_cast<std::uint16_t>(std::min<std::size_t>(std::size_t{made.height} * (beside - i), 65535));
         }
@@ -429,8 +433,8 @@ inline bool Starts(const layout::ChapterLine& line) { return line.Is(layout::kLi
 inline bool Kept(const layout::ChapterLine& line) { return line.Is(layout::kLineKept); }
 inline bool MayBegin(const layout::ChapterLine& line) { return Starts(line) || !Kept(line); }
 
-// Returns the height of the lines from `first` up to, and not including,
-// `end`, on a page that begins with `first`.
+// Returns the height of the lines from `first` up to, but not including, `end`,
+// on a page that begins with `first`.
 inline std::uint32_t HeightOf(const HandLines& lines, std::size_t first, std::size_t end) {
   std::uint32_t height = lines[first].height;
   if (Starts(lines[first])) {
@@ -442,8 +446,9 @@ inline std::uint32_t HeightOf(const HandLines& lines, std::size_t first, std::si
   return height;
 }
 
-// Where a page that begins with `first` ends, with records for `most` lines.
-// Sets `cutShort` to whether it would have held more lines with more records.
+// Returns where a page that begins with `first` ends, with records for `most`
+// lines. Sets `cutShort` to whether the page would hold more lines if it had
+// more records.
 inline std::size_t DownByHand(const HandLines& lines, std::size_t first, std::uint32_t pageHeight, std::size_t most,
                               bool& cutShort) {
   cutShort = false;
@@ -464,7 +469,7 @@ inline std::size_t DownByHand(const HandLines& lines, std::size_t first, std::ui
   }
   cutShort = forced;
   // The page stopped at a line that does not fit, or that has no record. If
-  // that line is kept with the one above, the page ends at the last place
+  // that line is kept with the previous line, the page ends at the last place
   // where it may end.
   if (end < lines.size() && !Starts(lines[end]) && Kept(lines[end])) {
     for (std::size_t place = end - 1; place > first; --place) {
@@ -476,13 +481,13 @@ inline std::size_t DownByHand(const HandLines& lines, std::size_t first, std::ui
   return end;
 }
 
-// The same, with a record for every line.
+// Returns the same as the function above, with a record for every line.
 inline std::size_t DownByHand(const HandLines& lines, std::size_t first, std::uint32_t pageHeight) {
   bool cutShort = false;
   return DownByHand(lines, first, pageHeight, lines.size(), cutShort);
 }
 
-// Where a page that ends before `end` begins.
+// Returns where a page that ends before `end` begins.
 inline std::size_t UpByHand(const HandLines& lines, std::size_t end, std::uint32_t pageHeight) {
   std::size_t highest = end - 1;
   while (highest > 0 && !Starts(lines[highest]) && HeightOf(lines, highest - 1, end) <= pageHeight) {
@@ -496,7 +501,7 @@ inline std::size_t UpByHand(const HandLines& lines, std::size_t end, std::uint32
   return highest;
 }
 
-// Where the page that shows the line `asked` begins.
+// Returns where the page that shows the line `asked` begins.
 inline std::size_t HoldingByHand(const HandLines& lines, std::size_t asked, std::uint32_t pageHeight) {
   for (std::size_t place = asked;; --place) {
     if (place != asked && HeightOf(lines, place, asked + 1) > pageHeight) {
@@ -508,8 +513,8 @@ inline std::size_t HoldingByHand(const HandLines& lines, std::size_t asked, std:
   }
 }
 
-// How many of the lines are above a place: those in a block before it, and
-// those in its block that begin before it.
+// Returns the number of lines above a place: those in earlier blocks, and those
+// in its own block that begin before it.
 inline std::size_t LinesAbove(const HandLines& lines, layout::ChapterPlace place) {
   std::size_t above = 0;
   while (above < lines.size() &&
@@ -519,8 +524,8 @@ inline std::size_t LinesAbove(const HandLines& lines, layout::ChapterPlace place
   return above;
 }
 
-// The line that holds a place: the last line of its block that begins at or
-// before the place, or the block's first line if none does.
+// Returns the line that holds a place: the last line of its block that begins
+// at or before the place, or the block's first line if none does.
 inline std::size_t LineHolding(const HandLines& lines, layout::ChapterPlace place) {
   std::size_t holding = lines.size();
   for (std::size_t i = 0; i < lines.size(); ++i) {

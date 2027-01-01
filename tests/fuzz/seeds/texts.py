@@ -1,5 +1,5 @@
-"""Documents that more than one target's seeds hold: a page of a book, a book's container and
-navigation documents, and a drawing."""
+"""Documents that the seeds of more than one target contain: a page of a book, a
+book's container and navigation documents, and a drawing."""
 
 from __future__ import annotations
 

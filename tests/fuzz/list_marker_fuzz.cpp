@@ -1,34 +1,31 @@
 // The fuzz target for the marker before a list item: its text
-// (layout/list_marker.h) for the marker and the number that a book's record
-// specifies, and the picture of a marker's shape (draw/marker.h).
+// (layout/list_marker.h) and the bitmap of its shape (draw/marker.h).
 //
 // The input:
 //
 //   byte 0       the marker, as a record holds it: any number
 //   bytes 1-4    the item's number, low byte first
-//   byte 5       the shape to draw, by this byte modulo 3: a disc, a circle
-//                or a square
-//   bytes 6, 7   the shape's box, its width and its height in pixels
-//   byte 8       the room the target provides the picture: the bytes that the
-//                picture needs plus this byte read as signed, and never
-//                fewer than zero
+//   byte 5       the shape to draw, by this byte modulo 3: a disc, a circle, or
+//                a square
+//   bytes 6, 7   the width and the height of the shape's box, in pixels
+//   byte 8       a signed number. The room for the bitmap is the bytes that the
+//                bitmap needs plus this number, and at least zero
 //
-// What must hold for any input:
+// The target checks that:
 //
-//   - the text is what CSS's predefined counter styles produce, as the
-//     target computes it independently: the three bullets, figures, figures
-//     with at least two digits, letters for numbers from 1, roman numerals
-//     for numbers from 1 to 3999, figures where a style cannot write the
-//     number, and a period after a number; and an empty text for none or
-//     for a marker that is none of these;
+//   - the text is what CSS's predefined counter styles produce, as Expected()
+//     computes it. The styles are three bullets, decimal numbers, decimal
+//     numbers with at least two digits, letters for numbers from 1, and roman
+//     numerals for numbers from 1 to 3999. If a style cannot write the number,
+//     the text is the decimal number. The text ends with a period unless it is
+//     a bullet, and is empty for any other marker;
 //   - the text is no longer than kMostMarkerBytes;
-//   - PaintMarker() draws a shape where its box is not empty and the room is
-//     enough, and then it writes nothing past its picture's bytes and
-//     overwrites every one of them; where it does not draw the shape, it
-//     writes nothing at all;
-//   - a square is all ink; a disc and a circle in a square box are unchanged
-//     when flipped about either axis or either diagonal, and at no pixel
-//     does the circle have more ink than the disc.
+//   - PaintMarker() draws a shape only if the box is not empty and the room is
+//     large enough. It then writes every byte of the bitmap, and nothing past
+//     the bitmap. Otherwise it writes nothing;
+//   - a square is all ink. A disc or a circle in a square box is symmetric
+//     about both axes and both diagonals, and the circle has no more ink than
+//     the disc at any pixel.
 
 #include <algorithm>
 #include <array>
@@ -48,7 +45,8 @@ using bn::draw::MarkerShape;
 using bn::draw::PaintMarker;
 using bn::draw::PictureBytes;
 
-// The marker's text, worked out here: each style as CSS defines it.
+// Returns the marker's text, which this function computes from CSS's definition
+// of each style.
 std::string Expected(std::uint8_t marker, std::uint32_t number) {
   std::string figures = std::to_string(number) + ".";
   switch (marker) {
@@ -67,8 +65,8 @@ std::string Expected(std::uint8_t marker, std::uint32_t number) {
       if (number == 0) {
         return figures;
       }
-      // The digits of a number written in letters, from the last: each digit
-      // is a letter, counting a as one, so 26 is z and 27 is aa.
+      // The last letter first. The letters count from a = 1, so 26 is z and 27
+      // is aa.
       std::string letters;
       std::uint64_t left = number;
       while (left > 0) {
@@ -83,7 +81,7 @@ std::string Expected(std::uint8_t marker, std::uint32_t number) {
       if (number == 0 || number > 3999) {
         return figures;
       }
-      // Thousands, hundreds, tens and ones, each from its own row.
+      // Thousands, hundreds, tens, and ones, each from its own row.
       static const std::array<std::array<const char*, 10>, 4> kDigits = {{
           {"", "m", "mm", "mmm", "", "", "", "", "", ""},
           {"", "c", "cc", "ccc", "cd", "d", "dc", "dcc", "dccc", "cm"},
@@ -102,7 +100,7 @@ std::string Expected(std::uint8_t marker, std::uint32_t number) {
   }
 }
 
-// Returns a pixel's ink from a picture in the format of a glyph's picture.
+// Returns a pixel's ink from a bitmap in the format of a glyph's bitmap.
 int InkAt(const std::vector<std::uint8_t>& picture, std::size_t pixel) {
   const unsigned byte = picture[(2 * pixel) / 8];
   return static_cast<int>((byte >> (6U - ((2 * pixel) % 8))) & 3U);
@@ -125,7 +123,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(text.size() <= bn::layout::kMostMarkerBytes, "a marker's text is longer than there is room for");
   BN_FUZZ_CHECK(std::string(text) == Expected(marker, number), "a marker's text is not what CSS writes");
 
-  // The picture, and a canary after it.
+  // The bitmap, with spare bytes after it that must not change.
   const std::size_t bytes = PictureBytes(width, height);
   const auto given = static_cast<std::size_t>(std::max<std::int64_t>(static_cast<std::int64_t>(bytes) + more, 0));
   std::vector<std::uint8_t> picture(given + 16, 0xA5);

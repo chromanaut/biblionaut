@@ -1,7 +1,9 @@
-"""The seeds of the fuzz target picture_maker (tests/fuzz/picture_maker_fuzz.cpp).
+"""The seeds of the fuzz target picture_maker
+(tests/fuzz/picture_maker_fuzz.cpp).
 
-Its input: byte 0 (JPEG or PNG, the levels, the piece), the size to make, byte 5 (the room for rows,
-GIF, and whether the maker reads the file at any place), then the file.
+Its input: byte 0 (JPEG or PNG, the levels, and the bytes per call), the size of
+the picture to make, byte 5 (the room for rows, whether the file is a GIF, and
+whether the maker reads it from a ByteStore), then the file.
 """
 
 from __future__ import annotations
@@ -15,8 +17,8 @@ from .registry import write, made_for
 
 
 def picture_maker_gifs() -> list[tuple[str, bytes]]:
-    """GIF files as an encoder writes them, for the picture maker: the gif target's seeds hold indices for that
-    target to compress, which are not GIF files as they are."""
+    """Returns GIF files as an encoder writes them. The gif target's seeds are
+    not valid GIF files, because they hold indices for that target to compress."""
 
     def image(indices: bytes, size: int, block: int = 255) -> bytes:
         return bytes([size]) + gif_blocks(gif_lzw(indices, size), block) + b"\x3b"
@@ -40,11 +42,13 @@ def picture_maker_gifs() -> list[tuple[str, bytes]]:
          image(gif_indices(64, 4, 112), 2)),
         ("a-wide-screen", gif_screen(65535, 65535) + gif_image(0, 0, 1, 1) + image(b"\x00", 2)),
     ]
-    # Cut short in its data, which, in blocks of one byte, yields some rows first.
+    # Cut short in its data. The data is in blocks of one byte, so that it still
+    # yields some rows.
     whole = dict(gifs)["blocks-of-a-byte"]
     gifs.append(("cut-short", whole[: len(whole) // 2]))
-    # Images far wider than their screens. The GIF reader decodes every pixel of the rows that lie on the screen:
-    # 262,140 of the first image, and 19,660,500 of the second, which is more than the maker's limit.
+    # Images far wider than their screens. The GIF reader decodes every pixel of
+    # the rows that are on the screen. For the second image, that is more than
+    # the maker's limit.
     gifs.append(("an-image-far-wider-than-its-screen", gif_screen(2, 4, 4, 113) + gif_image(0, 0, 65535, 4) +
                  image(bytes(65535 * 4), 2)))
     gifs.append(("an-image-of-more-pixels-than-the-limit", gif_screen(2, 300, 4, 114) + gif_image(0, 0, 65535, 300) +
@@ -53,16 +57,16 @@ def picture_maker_gifs() -> list[tuple[str, bytes]]:
 
 
 def make() -> None:
-    """The PNG, JPEG and GIF targets' seeds, each made at a size of its own:
-    larger and smaller, in levels from two to all of them, through pieces of
-    one byte and of everything, and with too little room for their rows."""
+    """Makes seeds from the PNG and JPEG targets' seeds and from the GIF files
+    above, in various sizes: larger and smaller, with two levels up to all of
+    them, from a source that returns one byte or everything, and with too little
+    room for the rows."""
     levels = {2: 0, 3: 1, 4: 2, 5: 3, 8: 4, 16: 5, 255: 6, 256: 7}
     rooms = {16384: 0, 4096: 1, 512: 2, 0: 3}
 
     def seed(name: str, file: bytes, *, jpeg: bool, width: int, height: int, level: int = 4, piece: int = 15,
              room: int = 16384, gif: bool = False, from_file: bool = False) -> None:
-        # Sizes as the target reads them: the target adds one to 1 to 96,
-        # and reads 0 as it is.
+        # The target adds one to a width or a height from 1 to 95, and keeps 0.
         first = int(jpeg) | (levels[level] << 1) | (piece << 4)
         header = bytes([first]) + struct.pack("<2H", width, height) + bytes([rooms[room] | (4 if gif else 0) |
                                                                             (8 if from_file else 0)])
@@ -91,12 +95,14 @@ def make() -> None:
     seed("png-read-as-jpeg", png, jpeg=True, width=29, height=29)
     seed("png-read-as-gif", png, jpeg=False, width=29, height=29, gif=True)
     seed("gif-too-little-room", gifs[0][1], jpeg=False, width=29, height=29, room=0, gif=True)
-    # One row more than the maker allows, each of one pixel: the header alone decides.
+    # One row more than the maker allows, with one pixel in each. The header
+    # alone decides.
     tall = PNG_SIGNATURE + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 65536, 8, 0, 0, 0, 0)) + png[33:]
     seed("png-too-many-rows", tall, jpeg=False, width=1, height=29)
     seed("nothing", b"", jpeg=False, width=29, height=29)
-    # From a file that the maker reads at any place: progressive JPEGs, which it makes from every scan, cut short
-    # and with little room among them, and a picture of each other kind.
+    # From a file that the maker reads at any position: progressive JPEGs, which
+    # it makes from every scan, some of them cut short or with little room, and
+    # a picture of each other kind.
     scans = dict(made_for("jpeg_scans"))
     for number, name in enumerate((
             "gray", "ycbcr-2x2", "ycbcr-4x1", "at-a-quarter", "a-coefficient-to-a-scan", "a-bit-to-a-scan",

@@ -9,11 +9,12 @@
 
 #include "draw/gif.h"
 
-// A second GIF decoder, written in the plainest way. It reads the whole file at
-// once, examines its blocks one after another, decodes its codes with a table
-// that keeps each code's whole string, and builds the screen a row at a time.
-// It follows the rules that draw/gif.h states, and shares none of GifReader's
-// code. tests/e2e/reference/gif.py does the same decoding in Python.
+// Decodes GIF files in a second, simpler way. The decoder reads the whole file
+// at once, examines its blocks one after another, decodes its codes with a
+// table that keeps each code's whole string, and builds the screen a row at a
+// time. It follows the rules in docs/pictures.md (GIF), and shares none of
+// GifReader's code. tests/e2e/reference/gif.py does the same decoding in
+// Python.
 
 namespace bn::test {
 
@@ -25,18 +26,19 @@ struct GifReference {
   std::vector<std::uint8_t> gray;  // The rows it produced, one after another.
   std::uint32_t rows = 0;
   std::uint32_t passed = 0;
-  // Whether it read the first image's descriptor, and the pixels of the image
-  // in the rows that lie on the screen, counted a row at a time.
+  // Whether it read the first image's descriptor, and the number of the image's
+  // pixels in the rows that are on the screen.
   bool imageKnown = false;
   std::uint64_t imagePixels = 0;
-  // The rows exceeded what the caller requested it to compute, so it stopped.
-  // The rows it has are correct, and how the decoding would end is unknown.
+  // Whether it stopped because the rows exceeded what the caller requested. The
+  // rows that it has are correct, but the rest of the file could still end the
+  // decoding in any status.
   bool leftOff = false;
 };
 
-// What GifReader should produce from `file`, given `room` bytes for rows and
-// whole tables. It computes no more than `mostBytes` bytes of rows, and decodes
-// not many more pixels of the image than that.
+// Returns what GifReader should produce from `file`, given `room` bytes for
+// rows and whole tables. Computes no more than `mostBytes` bytes of rows, and
+// decodes few more pixels of the image than that.
 inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint64_t room,
                                    std::size_t mostBytes = 67108864) {
   using draw::GifStatus;
@@ -82,7 +84,7 @@ inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint
   if (room < width) {
     return ended(GifStatus::kNoRoom);
   }
-  // A table as grays: black past its end.
+  // A color table's grays, black past its end.
   std::array<std::uint8_t, 256> grays{};
   const auto readTable = [&](std::size_t entries) {
     std::span<const std::uint8_t> colours;
@@ -176,7 +178,7 @@ inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint
   if (transparent) {
     grays[none] = 255;
   }
-  // The screen a row at a time: give() adds a row once it is complete.
+  // The screen, one row at a time: give() adds a row once it is complete.
   std::vector<std::uint8_t> row(width, 255);
   const auto give = [&]() {
     if (out.gray.size() >= mostBytes) {
@@ -271,7 +273,7 @@ inline GifReference ReadGifPlainly(std::span<const std::uint8_t> file, std::uint
       }
       havePrevious = true;
       previous = string;
-      // Strings may stand for far more pixels than a row holds.
+      // Strings may represent far more pixels than a row holds.
       if (pixel > mostBytes) {
         out.leftOff = true;
         return finished();

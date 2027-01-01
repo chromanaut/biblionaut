@@ -1,7 +1,6 @@
-# Pieces of CSS that the CSS reader looks for. tools/fuzz.py gives them to
-# the fuzzing engine for the target that reads CSS, since the engine would
-# take a long time to reach them by mutating bytes. One piece per line, in
-# quotes.
+# Pieces of CSS that the CSS reader recognizes. tools/fuzz.py gives them to the
+# fuzzing engine, which would take a long time to find them by changing bytes.
+# Each line has one piece, in quotes.
 
 # Tokens and punctuation
 "/*"

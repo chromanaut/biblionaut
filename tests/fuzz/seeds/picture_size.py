@@ -1,4 +1,8 @@
-"""The seeds of the fuzz target picture_size (tests/fuzz/picture_size_fuzz.cpp)."""
+"""The seeds of the fuzz target picture_size (tests/fuzz/picture_size_fuzz.cpp).
+
+Its input: byte 0 (the kind of picture to read the file as, and the bytes per
+call), then the picture's file.
+"""
 
 from __future__ import annotations
 
@@ -8,9 +12,10 @@ from .registry import write, made_for
 
 
 def make() -> None:
-    """Pictures of each kind whose size the target reads: the PNG and JPEG seeds' own files (written just before
-    this), GIFs of both versions, and SVGs that state their size in every way; each read as its own kind, as
-    another kind, and in pieces."""
+    """Makes seeds of each kind of picture whose size the target reads: files
+    from the seeds of the png and jpeg targets, GIFs of both versions, and SVGs
+    that state their size in every way. The target reads each file as its own
+    kind, and some as another kind."""
     kinds = {"other": 0, "jpeg": 1, "png": 2, "gif": 3, "svg": 4}
 
     def seed(name: str, file: bytes, kind: str, piece: int = 0) -> None:

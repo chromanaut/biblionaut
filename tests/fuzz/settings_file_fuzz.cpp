@@ -1,39 +1,33 @@
-// The fuzz target for the file that keeps the reader's settings
+// The fuzz target for the file that stores the reader's settings
 // (settings/settings_file.h). The target reads a file from the card, saves
-// settings over it and reads them again.
+// other settings over it, and reads them again.
+//
+// A slot is whole if the file holds all of it, and its magic, version, and
+// checksum are valid.
 //
 // The input:
 //
-//   byte 0   bit 0: the target repairs the first slot's magic, version and
-//                   checksum, where the file is long enough to hold the slot
-//            bit 1: the same for the second slot
-//   the rest    the file's bytes
+//   byte 0    bit 0: the target repairs the first slot's magic, version, and
+//             checksum, if the file is long enough to hold the slot
+//             bit 1: the same for the second slot
+//   the rest  the file's bytes
 //
-// What must hold, whatever the bytes are:
+// The target decodes the slots itself (SlotOf()), and checks that:
 //
-//   - reading ends in settings or a status. It reads storage once for each
-//     slot that the file is long enough to hold, one slot at a time, writes
-//     nothing, and leaves no file open;
-//   - reading returns settings only if a slot is whole, which the target
-//     works out from the format's layout (and zlib's CRC-32). They are those
-//     of the whole slot with the later number, counting around, or of the
-//     first slot where neither is later, as the format reads them: a
-//     typeface other than the sans reads as the serif, an alignment other
-//     than "as in the book" or "justified" as left, a sleep screen other
-//     than the band or the plain page as the cover, a path longer than the
-//     most a path holds as no book, a light's byte of 0 or above 101 as no
-//     light (any other is the position plus one), a vibration's byte other
-//     than 1 (off) or 2 (on) as none, a warmth's byte of 0 or above 101 as
-//     no warmth (any other is the warmth plus one), a byte for the light's
-//     switch other than 1 (off) or 2 (on) as none, a byte at 330 other than 1
-//     as not asleep in the library, and a title at 332 that the byte at 331
-//     says is longer than 120 bytes as no title. Reading returns no settings if
-//     neither slot is whole;
-//   - saving settings over the file writes one whole slot where the format
-//     specifies (the one that is not the newer whole one, or the first where
-//     neither is), syncs once, and leaves the other slot unchanged. Reading
-//     again returns those settings. With the slot it wrote damaged, reading
-//     returns what it returned before.
+//   - Read() reads storage once for each slot that the file is long enough to
+//     hold, one slot at a time. It writes nothing, and leaves no file open;
+//   - Read() returns the settings of the newer whole slot, as Newer() finds it,
+//     and kNone if neither slot is whole;
+//   - Read() accepts any value in a whole slot. It replaces an unknown typeface
+//     with the serif, an unknown alignment with ragged, and an unknown sleep
+//     screen with the cover. It leaves unset a light, a warmth, a margin, a
+//     vibration, or a light switch that is out of range, and a path or a title
+//     that is too long;
+//   - Write() writes one whole slot and syncs once. It overwrites the slot that
+//     is not the newer whole one, or the first slot if neither is whole. It
+//     leaves the other slot unchanged. Read() then returns the saved settings;
+//   - if the target then damages the slot that Write() wrote, Read() returns
+//     what it returned before the save.
 
 #include <zlib.h>
 
@@ -65,9 +59,9 @@ using Bytes = std::vector<std::uint8_t>;
 
 const char* const kPath = "/settings";
 constexpr std::size_t kSlot = 512;
-// The version of the format, and where a slot holds the light, the
-// vibration, the light's warmth, the margin, the light's switch, and whether
-// the device went to sleep in the library.
+// The version of the format, and the offsets in a slot of the light, the
+// vibration, the light's warmth, the margin, the light's switch, whether the
+// device went to sleep in the library, and the title of the book's part.
 constexpr std::uint8_t kVersion = 2;
 constexpr std::size_t kAtLight = 273;
 constexpr std::size_t kAtVibration = 274;
@@ -90,7 +84,7 @@ void Put32(Bytes& bytes, std::size_t at, std::uint32_t value) {
   }
 }
 
-// What a slot holds, read at the offsets that the format specifies.
+// The contents of a slot, read at the offsets that the format specifies.
 struct Slot {
   bool whole = false;
   std::uint32_t sequence = 0;
@@ -173,10 +167,10 @@ Slot SlotOf(const Bytes& bytes, std::size_t index) {
   return slot;
 }
 
-// Returns the slot that reading must use: the whole one with the later
-// number, which is ahead of the other by less than half the range of
-// numbers, wrapping around from the largest to 0. Where neither is later,
-// it returns the first, and where neither is whole, -1.
+// Returns the slot that Read() must use: the whole slot with the later number.
+// The numbers wrap around, so a number is later if it is ahead of the other by
+// less than half the range. Returns the first slot if neither number is later,
+// and -1 if neither slot is whole.
 int Newer(const Bytes& bytes) {
   const Slot first = SlotOf(bytes, 0);
   const Slot second = SlotOf(bytes, 1);
@@ -187,8 +181,7 @@ int Newer(const Bytes& bytes) {
   return first.whole ? 0 : -1;
 }
 
-// Reads the settings, and checks that reading requests from storage only
-// what it may.
+// Reads the settings, and checks how the reading used storage.
 std::expected<ReaderSettings, SlotStatus> Read(FakeStorage& storage, SettingsFile& file) {
   const std::size_t size = storage.entries.at(kPath).data.size();
   storage.reads.clear();
@@ -230,7 +223,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   storage.Put(kPath, bytes);
   SettingsFile file(storage);
 
-  // Read.
   const std::expected<ReaderSettings, SlotStatus> read = Read(storage, file);
   const int newer = Newer(bytes);
   if (newer < 0) {
@@ -240,15 +232,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(*read == SlotOf(bytes, static_cast<std::size_t>(newer)).settings, "not the newer slot's settings");
   }
 
-  // Saves other settings over the file, and reads them again.
+  // Save other settings over the file, and read them again.
   ReaderSettings saved = read.value_or(ReaderSettings{});
   saved.bodySize = {static_cast<std::uint16_t>(saved.bodySize.pixels % 38 + 1), 217};
   saved.margin = static_cast<std::uint16_t>((saved.margin.value_or(0) + 1) % (ReaderSettings::kMostMargin + 1));
   saved.kind = saved.kind == bn::draw::FaceRole::kSans ? bn::draw::FaceRole::kSerif : bn::draw::FaceRole::kSans;
   saved.sleepScreen = saved.sleepScreen == bn::reader::SleepScreen::kPlain ? bn::reader::SleepScreen::kCover
                                                                            : bn::reader::SleepScreen::kPlain;
-  // No light becomes 0, and a position one more, up to the most and then
-  // none again.
+  // Each optional setting changes to its next value. The value after the
+  // highest is unset, and the value after unset is the lowest.
   if (!saved.light) {
     saved.light = 0;
   } else if (*saved.light < bn::core::kLightMost) {
@@ -256,7 +248,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   } else {
     saved.light.reset();
   }
-  // No vibration becomes off, off becomes on, and on becomes none.
   if (!saved.vibration) {
     saved.vibration = false;
   } else if (!*saved.vibration) {
@@ -264,8 +255,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   } else {
     saved.vibration.reset();
   }
-  // No warmth becomes 0, and a warmth one more, up to the most and then none
-  // again.
   if (!saved.warmth) {
     saved.warmth = 0;
   } else if (*saved.warmth < bn::core::kWarmthMost) {
@@ -273,7 +262,6 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   } else {
     saved.warmth.reset();
   }
-  // No switch becomes off, off becomes on, and on becomes none.
   if (!saved.lightOn) {
     saved.lightOn = false;
   } else if (!*saved.lightOn) {
@@ -282,7 +270,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     saved.lightOn.reset();
   }
   saved.inLibrary = !saved.inLibrary;
-  // The title one byte longer, up to the most and then none again.
+  // The title grows by one byte, and the longest title becomes empty.
   const std::string title(saved.Part());
   saved.SetPart(title.size() < ReaderSettings::kMostPartBytes ? title + 'n' : std::string());
   storage.written.clear();
@@ -306,7 +294,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   BN_FUZZ_CHECK(written.whole && written.settings == saved, "the slot written is not the settings");
   BN_FUZZ_CHECK(Read(storage, file) == saved, "the settings saved are not read");
 
-  // Damages the slot written, as a power loss during the write could.
+  // Damage the slot that was written, as a power loss during the write could.
   Bytes spoilt = after;
   spoilt[slot * kSlot + 12] ^= 0x01U;
   storage.Put(kPath, spoilt);

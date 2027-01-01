@@ -1,7 +1,7 @@
 """The seeds of the fuzz target segment (tests/fuzz/segment_fuzz.cpp).
 
-Its input: byte 0 (a segment that the target writes, or the input's bytes, and what the target
-repairs or changes), then things to pass to the writer, or a segment.
+Its input: byte 0 (whether the target writes the segment or the input has it,
+and what the target repairs or changes), then calls to the writer, or a segment.
 """
 
 from __future__ import annotations
@@ -14,22 +14,22 @@ from .registry import E2E, write
 
 
 def make() -> None:
-    # The end-to-end tests' second writer writes the segments that are given as
-    # bytes. That writer follows the format's description and shares none of
+    # The writer of the end-to-end tests writes the segments that a seed has as
+    # bytes. It follows the description of the format, and shares no code with
     # the code under test.
     sys.path.insert(0, str(E2E))
     import segment_tool
     from reference.segment import write_segment
 
-    # Things passed to the writer: a byte whose low four bits select the
-    # kind, followed by what that kind needs.
+    # Calls to the writer: a byte whose low four bits select the call, and then
+    # the bytes that the call needs.
     end_link, end = bytes([6]), bytes([10])
 
     def begin(kind: int = 1, mask: int = 0, step: int = 10) -> bytes:
         return bytes([(kind - 1) << 4]) + struct.pack("<HB", mask, step)
 
-    # A block of a table: a style that records both a cell and where its table
-    # begins is followed by a byte that names the cell.
+    # A block of a table. If its style has both a cell and the start of its
+    # table, a byte for the cell follows.
     def cell(column: int, text: bytes, *, starts: bool = False, spans: bool = False, inner: bool = False) -> bytes:
         place = column | (32 if spans else 0) | (64 if inner else 0) | (128 if starts else 0)
         return begin(6, 0x9000, 1) + bytes([place]) + said(text) + end
@@ -80,14 +80,14 @@ def make() -> None:
                                                                for number in range(30)) + end
             + b"".join(anchor(b"between-%03d" % number + b"m" * 180) for number in range(30)) + begin() + end)
     # Ids of 200 bytes, 19 to a page: enough to fill every anchor page that a
-    # segment may have, a few more, and then short ones, which the last page
-    # has room for.
+    # segment may have, a few more, and then short ones, for which the last page
+    # has room.
     written("more-ids-than-are-kept", begin() + said(b"a word") + ids(255, 200) * 9 + ids(200, 200) + ids(5, 1) + end)
-    # Tables: one whose cells come in no order, with an empty column, a cell
-    # that spans two columns, a table in a cell, a picture, white space of
-    # every kind and columns past the last that is measured; one of a single
-    # column, which has no page; and, after a block in no cell, one more,
-    # which the chapter ends.
+    # Tables. The cells of the first are in no order, and it has an empty
+    # column, a cell that spans two columns, a table in a cell, a picture, every
+    # kind of white space, and columns past the last that the writer measures.
+    # The second has a single column, and so no columns page. A block in no cell
+    # ends the third. The last ends with the chapter.
     written("tables-with-columns", cell(0, b"a heading", starts=True) + cell(2, b"two words\tand\r\nmore")
             + cell(0, "caf\u00e9 \u6f22\u5b57".encode()) + cell(1, b"a cell of two columns, not measured", spans=True)
             + cell(3, b"a table inside another, not measured", inner=True)
@@ -102,23 +102,23 @@ def make() -> None:
                                                                  for number in range(16)) + end, languages=7)
     written("pictures-by-their-numbers", begin() + b"".join(picture(number, number % 2, b"p")
                                                               for number in (900, 3, 512, 3, 0xFFFF, 77, 0, 0xFFFE)) + end)
-    # More pictures than a chapter's directory has room for, which is also
-    # a directory of more than a page.
+    # More pictures than a chapter's directory has room for, which also makes
+    # the directory longer than a page.
     written("more-pictures-than-are-kept", begin() + b"".join(picture(3 * number, 0, b"") for number in range(520)) + end)
     written("nothing-at-all", b"")
     written("a-block-of-nothing", begin() + end)
     written("things-out-of-turn", said(b"no block") + end_link + end + begin() + end_link + link(0, 1, b"a")
             + link(0, 2, b"b") + begin(2) + said(b"a link left open") + link(0, 3, b"c"))
-    # The same chapter with one byte changed: in a block, in a page, in the
+    # The same chapter with a bit changed: in a block, in a page, or in the
     # directory.
     for number, change in enumerate((8 * 5, 8 * 60 + 3, 8 * 150 + 1, 8 * 260, 8 * 330 + 7, 8 * 400, 8 * 480 + 2,
                                      8 * 580 + 5, 8 * 650)):
         written(f"one-byte-changed-{number}", every, languages=1, change=change)
     written("a-byte-of-an-index-page-changed", run(300), change=8 * 6000 + 4)
 
-    # Segments as bytes. Byte 0: 1; 2 copies the directory's checksum and
-    # its counts into the chapter's record; 4 corrects the checksums of the
-    # pages in the directory.
+    # Segments as bytes. Byte 0: 1 selects this form, 2 copies the directory's
+    # checksum and its counts into the chapter's record, and 4 corrects the
+    # checksums of the pages in the directory.
     def given(name: str, choices: int, segment: bytes, directory: int, block: int = 1, place: int = 5,
               looked_for: bytes = b"id-0") -> None:
         write("segment", name, bytes([choices]) + struct.pack("<HHHB", directory, block, place, len(looked_for))
@@ -142,13 +142,13 @@ def make() -> None:
     given("nothing-but-a-directory", 3, struct.pack("<HHHHIIIHH", 0, 0, 0, 0, 0, 0, 0, 0, 0), 24)
     given("nothing", 3, b"", 0)
 
-    # Tables, with a columns page for each of two columns or more.
+    # Tables. Each that has at least two columns has a columns page.
     tables = segment_tool.with_tables(segment_tool.make_chapter(13, 30, [], False), 13)
     segment, record = write_segment(tables, 4)
     given("tables-and-their-columns", 3, segment, record["directory_bytes"], block=2)
 
-    # A style in a language that the chapter does not name: the segment
-    # reader returns the item before it checks the block's checksum.
+    # A style in a language that the chapter does not name. The segment reader
+    # returns the item before it checks the block's checksum.
     styled = {"state": "whole", "reason": 0, "source_bytes": 9, "languages": [b"fr"], "sizes": {},
               "things": [("block", 1, 0, 0, {}), ("style", 1, 1, 2, False, 1, 900, -20), ("text", b"x"), ("end",)]}
     segment, record = write_segment(styled, 3)
@@ -178,7 +178,7 @@ def make() -> None:
                                                       struct.pack("<H", 999)), directory)
     given("a-page-of-another-length-among-the-blocks", 3, changed(segment, index_page - 2, b"\xf0\x0f"), directory)
 
-    # A block with an item of a kind that does not exist: the segment reader skips it.
+    # A block with an item of an unknown kind, which the segment reader skips.
     block = struct.pack("<BBH", 1, 0, 0) + struct.pack("<BBH", 9, 5, 3) + b"???" + struct.pack("<BBH", 1, 0, 2) + b"ok"
     block += struct.pack("<BBHI", 6, 0, 8, 2)
     block += struct.pack("<I", zlib.crc32(block))

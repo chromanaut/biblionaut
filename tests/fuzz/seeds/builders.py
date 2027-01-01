@@ -1,5 +1,5 @@
-"""Code that writes parts of seeds that more than one target's seeds hold: a ZIP file, the parts
-of a GIF, and a glyph's outline."""
+"""Builders for what the seeds of more than one target contain: ZIP files, parts
+of GIF files, and glyph outlines."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from .registry import deflate
 
 
 class Zip:
-    """A ZIP file written a field at a time, so that a seed holds exactly what it tests."""
+    """Builds a ZIP file field by field, so that a seed can record false values."""
 
     def __init__(self) -> None:
         self.data = b""
@@ -31,9 +31,8 @@ class Zip:
         crc: int | None = None,
         size: int | None = None,
     ) -> None:
-        """Adds an entry. `crc` and `size`, where given, are the checksum and
-        the size that the file records for the contents in place of the
-        true ones."""
+        """Adds an entry. `crc` and `size`, if given, replace the true checksum
+        and size of the contents in the fields of the file."""
         stored = deflate(contents) if deflated else contents
         method = (8 if deflated else 0) if method is None else method
         flags |= 0x0008 if descriptor else 0
@@ -63,7 +62,9 @@ class Zip:
 
 
 def gif_lzw(indices: bytes, size: int) -> bytes:
-    """GIF's LZW in its simplest form: a clear code first, the table cleared when full, and the end code last."""
+    """Returns `indices`, compressed with GIF's LZW in its simplest form: a
+    clear code first, a clear code whenever the table is full, and the end code
+    last."""
     clear, end = 1 << size, (1 << size) + 1
     width, next_code, table = size + 1, clear + 2, {}
     bits, count, out = 0, 0, bytearray()
@@ -126,7 +127,7 @@ def gif_control(transparent: bool, index: int) -> bytes:
 
 
 def gif_indices(count: int, colours: int, seed: int) -> bytes:
-    """Indices in runs, as a picture's are."""
+    """Returns indices in runs, as in a picture."""
     rng = random.Random(seed)
     out, index = bytearray(), 0
     for _ in range(count):
@@ -137,7 +138,8 @@ def gif_indices(count: int, colours: int, seed: int) -> bytes:
 
 
 def outline_number(value: int) -> bytes:
-    """A number as an outline encodes it: seven bits per byte, lowest first, the top bit set in all but the last."""
+    """Returns a number as an outline encodes it: seven bits per byte, lowest
+    first, with the top bit set in every byte except the last."""
     out = bytearray()
     while value > 0x7F:
         out.append(0x80 | (value & 0x7F))
@@ -147,7 +149,9 @@ def outline_number(value: int) -> bytes:
 
 
 def outline_bytes(contours: list[list[tuple[int, int, int]]]) -> bytes:
-    """An outline of contours of points, each (x, y, kind): 0 on the outline, 1 and 2 a curve's control points."""
+    """Returns an outline (draw/outline.h). Each contour is a list of points (x,
+    y, kind). The kind is 0 for a point on the curve, 1 for a quadratic control
+    point, and 2 for a cubic one."""
     folded = lambda value: value * 2 if value >= 0 else -value * 2 - 1  # noqa: E731
     out = bytearray(outline_number(len(contours)))
     x = y = 0

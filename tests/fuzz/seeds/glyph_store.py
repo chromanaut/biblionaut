@@ -1,8 +1,8 @@
 """The seeds of the fuzz target glyph_store (tests/fuzz/glyph_store_fuzz.cpp).
 
-Its input: byte 0 (the shape, the groups, what the flash holds at the
-start), with bit 4 a length and that many bytes for every group, then
-requests of four bytes.
+Its input: byte 0 (the shape of a group, the number of groups, and what the
+flash holds at the start), with bit 4 a length and that many bytes for every
+group, then requests of four bytes.
 """
 
 from __future__ import annotations
@@ -37,29 +37,30 @@ def make() -> None:
             made.append((what, which, number))
         return made
 
-    # As a reader fills it: values stored and found, a few keys each.
+    # Values that the store stores and finds, as it does while someone reads.
     seed("stored-and-found", 3, 1, some([PUT, PUT, FIND, PUT_IN_PARTS], 120, 200, 300))
-    # Small groups that fill: values put aside, no room, and groups erased.
+    # Small groups that fill up, and groups that the store erases.
     seed("groups-that-fill", 0, 2, some([PUT, PUT, PUT, FIND, ERASE], 200, 256, 500))
     seed("few-slots", 2, 1, some([PUT, PUT, FIND, ERASE], 120, 256, 60))
     seed("one-group", 1, 0, some([PUT, PUT, FIND, ERASE, RESTART], 150, 256, 400))
-    # The power fails during writes, after any number of bytes and with the
-    # byte being written in any state.
+    # The power fails during writes, after any number of bytes, and leaves the
+    # byte that was being written in any state.
     cuts = []
     for at in range(0, 120, 3):
         cuts += [(CUT, 0, at | (chooser.randrange(256) << 8)), (PUT, at, 80), (FIND, at, 0), (PUT, at, 80)]
     seed("power-lost-in-a-write", 1, 1, cuts)
     seed("power-lost-and-restarts", 0, 3, some([PUT, PUT, CUT, FIND, RESTART, ERASE], 250, 64, 300))
-    # Values longer than a write, the longest that a group holds, and values
-    # that no group holds.
+    # Values longer than one write, a value as long as a group can hold, and a
+    # value that is too long for a group.
     seed("long-values", 3, 1, [(PUT, 1, 0x8000 | 16265), (PUT, 2, 0x8000 | 16000), (FIND, 1, 0), (PUT, 3, 0x8000 | 16300),
                                (PUT, 7, 0), (PUT_IN_PARTS, 200, 599), (FIND, 200, 0), (ERASE, 0, 0), (ERASE, 0, 1)])
-    # Values that are mostly erased bytes, which a record may hold and end
-    # in, with the power failing among them.
+    # Values that consist mostly of the byte of erased flash, which a record may
+    # contain and end in. The power also fails while the store writes them.
     seed("values-of-erased-bytes", 1, 1, some([PUT, FIND, CUT, RESTART], 160, 64, 200) + [(PUT, 3 + 4 * i, 300) for i in range(20)])
 
-    # The keys from 224 on, in pairs that have one tag, one group and one first
-    # slot: a key's value is not its twin's, before and after both are stored.
+    # The keys from 224 on are pairs of keys with the same tag, the same group,
+    # and the same first slot. The store must not confuse the two keys of a
+    # pair, before and after it has stored both.
     twins = []
     for pair in range(16):
         one, other = 224 + 2 * pair, 225 + 2 * pair
@@ -68,11 +69,12 @@ def make() -> None:
     seed("keys-with-one-tag-in-few-slots", 2, 2,
          [(what, 224 + which % 32, number) for what, which, number in some([PUT, PUT, FIND, ERASE, CUT], 200, 32, 120)])
 
-    # Flash that holds something else: bytes of no meaning, in every group.
+    # Flash that holds meaningless bytes in every group.
     noise = bytes(chooser.randrange(256) for _ in range(900))
     seed("flash-that-holds-anything", 1, 2, some([PUT, FIND, FIND, ERASE], 150, 256, 200), held=noise)
-    # Groups with their headers, and slots and records of no meaning: slots
-    # that are whole (each half the other's complement) and lead anywhere.
+    # Groups with valid headers, and with meaningless slots and records. Some of
+    # the slots are whole (each half is the other's complement) and point
+    # anywhere.
     slots = b""
     for _ in range(40):
         half = bytes(chooser.randrange(256) for _ in range(4))

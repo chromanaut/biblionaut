@@ -1,6 +1,7 @@
 """The seeds of the fuzz target face_setting (tests/fuzz/face_setting_fuzz.cpp).
 
-Its input: six bytes of choices (the reader's, the image, the page), then requests.
+Its input: six bytes (the reader's choices, the image, and the page), then
+queries.
 """
 
 from __future__ import annotations
@@ -14,22 +15,24 @@ def make() -> None:
 
     def head(*, sans: bool = False, body: int = 1, image: int = 0, at_a_time: bool = False, size: int = 20,
              width: int = 400, height: int = 75, room: int = 255, beside: int = 0) -> bytes:
-        """`body` is 0 for an unknown body class, 1 for serif and 2 for sans; `height` is an eighth of the
-        page's height, `room` is in units of 256 bytes, and `beside` selects the room beside the page's text: 0
-        for as much as any marker needs, 1 for none, 2 for 8 pixels and 3 for 24."""
+        """`body` is 0 for an unknown body class, 1 for serif, and 2 for sans.
+        `height` is an eighth of the page's height. `room` is in units of 256
+        bytes. `beside` selects the room beside the page's text: 0 for as much
+        as any marker needs, 1 for none, 2 for 8 pixels, and 3 for 24."""
         choices = (1 if sans else 0) | (body << 1) | (image << 3) | (0x20 if at_a_time else 0) | (beside << 6)
         return bytes([choices, size]) + struct.pack("<H", width) + bytes([height, room])
 
     def length(em: int = 0, px: int = 0, percent: int = 0) -> bytes:
-        """Each amount is a signed byte, and stands for 257 times its value."""
+        """Each amount is a signed byte that represents 257 times its value."""
         return struct.pack("<bbb", em, px, percent)
 
     def block(size: int = 1000, *, multiple: int | None = None, line: bytes | None = None, indent: bytes = b"",
               left: bytes = b"", right: bytes = b"", before: bytes = b"", after: bytes = b"",
               heading: bool = False, marker: int | None = None, number: int = 1, from_right: bool = False,
               outer: tuple = (), drop_cap: bool = False) -> bytes:
-        """`marker` is the marker as a record stores it, or None for no marker. `outer` holds the markers of the
-        items around the block's own, nearest first, each as its marker, its number and its length. `drop_cap` is
+        """`marker` is the marker as a record stores it, or None for no marker.
+        `outer` has the markers of the items around the block's own, nearest
+        first, each as its marker, its number, and its length. `drop_cap` is
         true for a block whose record marks a drop cap."""
         form = ((1 if multiple is not None or line is not None else 0) | (2 if multiple is not None else 0)
                 | (4 if heading else 0) | ((marker + 1) << 3 if marker is not None else 0)
@@ -45,7 +48,8 @@ def make() -> None:
         return written
 
     def run(bits: int = 0, family: int = 0, size: int = 1000, spacing: int = 0) -> bytes:
-        """`spacing`, from -16 to 15, stands for eight times its cube, in thousandths of the reader's size."""
+        """`spacing`, from -16 to 15, represents eight times its cube, in
+        thousandths of the reader's size."""
         return bytes([1, bits, family | ((spacing & 31) << 3)]) + struct.pack("<H", size)
 
     def picture(declared: bytes, wide: int, high: int, of: int) -> bytes:
@@ -65,15 +69,16 @@ def make() -> None:
     write("face_setting", "sizes-of-runs", head(size=24) + block() + b"".join(run(2, 0, size) for size in sizes))
     for size in (0, 1, 22, 23, 27, 28, 255):
         write("face_setting", f"a-reader-who-asks-for-{size}", head(size=size) + block(1100) + run(2))
-    # More faces in a block than the measure has numbers for; and the block
-    # after it, which has all the numbers available again.
+    # More faces in a block than the measure has numbers for. All the numbers
+    # are available again for the next block.
     many = b"".join(run(bits, family, size) for size in (1000, 1200, 1500) for family in (0, 2, 3)
                     for bits in (0, 1, 2, 3))
     write("face_setting", "more-faces-than-numbers", head() + block() + many + many + block(1200) + many)
     write("face_setting", "more-faces-than-numbers-before-any-block", head(sans=True) + many + many)
-    # Text raised, lowered, and both, in two sizes, in a block, in a larger one and in one whose step is not a
-    # whole number of thirds or fifths; and at the smallest step, where raised text uses the face of the text
-    # around it.
+    # Text that is raised, lowered, and both, in two sizes: in a block, in a
+    # larger block, and in a block whose step is not a whole number of thirds or
+    # fifths. Also at the smallest step, where raised text uses the face of the
+    # text around it.
     moved = b"".join(run(bits, 0, size) for size in (800, 1000) for bits in (32, 64, 96, 33, 66))
     amounts = b"".join(run(0, 0, 1000, spacing) for spacing in (2, 3, 15, -2, -3, -16))
     write("face_setting", "letters-apart",
@@ -85,17 +90,17 @@ def make() -> None:
           head(size=30) + block() + run(0) + moved + block(1500) + moved + block(800) + moved)
     write("face_setting", "raised-at-the-smallest-step",
           head(size=20) + block() + run(0) + run(32, 0, 800) + run(32, 1, 900) + run(64, 0, 800))
-    # List items with every kind of marker, and some with none, one with a
-    # margin for the marker to stand in, one with no margin, and one read
-    # from right to left.
+    # List items with every kind of marker, and some without a marker. Then an
+    # item without a margin for its marker, and one that is read from right to
+    # left.
     write("face_setting", "markers",
           head(size=30) + b"".join(block(left=length(0, 40), marker=marker, number=number) + run(0)
                                    for marker, number in ((1, 1), (2, 2), (3, 3), (4, 12), (5, 7), (6, 28), (7, 0),
                                                           (8, 1994), (9, 4000), (0, 5), (14, 5)))
           + block(marker=4, number=0xFFFFFFFF) + block(left=length(0, 40), marker=8, number=3888, from_right=True))
-    # Items whose markers would extend further beyond the page's text than the room beside it allows: with no
-    # margin, with some margin, with a hanging indent, read from right to left, and too narrow to move in as far
-    # as the marker would require.
+    # Items whose markers need more room than there is beside the page's text:
+    # without a margin, with a small margin, with a hanging indent, read from
+    # right to left, and with lines too narrow to make room for the marker.
     for beside, name in ((1, "none"), (2, "8-pixels"), (3, "24-pixels")):
         write("face_setting", f"markers-with-room-beside-the-page-for-{name}",
               head(size=30, beside=beside)
@@ -105,10 +110,11 @@ def make() -> None:
                                                               (b"", b"", 1, 1), (b"", b"", 2, 1)))
               + block(marker=8, number=1994, from_right=True) + run(0)
               + block(right=length(0, 0, 95), marker=8, number=3888) + run(0))
-    # The first blocks of nested items, with the markers of the items around them: an outer item whose start side
-    # is further out than the marker inside it, and one whose start side is not; three outer items; outer markers
-    # that are none or unknown; lengths in em and percent, and one that is negative; and the same read from right
-    # to left. With as much room beside the page as any marker needs, and with 8 pixels.
+    # The first blocks of nested items, with the markers of the items around
+    # them: an outer item that starts further out than the marker inside it, and
+    # one that does not, three outer items, outer markers that are none or
+    # unknown, lengths in em and percent, and a negative length. Then the same
+    # blocks read from right to left.
     nested = ((length(0, 80), 1, 1, ((4, 3, length(0, 40)),)),
               (length(0, 50), 4, 12, ((6, 2, length(0, 4)),)),
               (length(0, 120), 2, 1, ((4, 12, length(0, 40)), (8, 1994, length(0, 80)), (1, 1, length(0, 120)))),
@@ -122,9 +128,9 @@ def make() -> None:
                          for side, marker, number, outer in nested)
               + b"".join(block(right=side, marker=marker, number=number, outer=outer, from_right=True) + run(0)
                          for side, marker, number, outer in nested))
-    # Items that begin with a drop cap, which takes the place of the first line's indent: an indented first line,
-    # and one that reaches out, read from left to right and from right to left, with an outer item's marker and
-    # without one. With as much room beside the page as any marker needs, and with 8 pixels.
+    # Items that begin with a drop cap, which replaces the first line's indent.
+    # The first line is indented or hangs, the item is read in either direction,
+    # and some items have an outer item's marker.
     for beside, name in ((0, "any-room"), (2, "8-pixels")):
         write("face_setting", f"markers-of-items-with-drop-caps-with-{name}-beside-the-page",
               head(size=30, beside=beside)
@@ -179,8 +185,8 @@ def make() -> None:
           + capital(b"T", 1799) + capital(b"T", 1800) + capital(b"T", 4000) + capital(b"T", 4001)
           + capital(b"T", 3000, 2) + capital(b"T", 3000, 1) + capital(b"T", 3000, 0, 2) + capital(b"T", 3000, 0, 3)
           + block(1500, multiple=2000) + capital(b"W", 65535) + capital(quote + b"TW") + capital(b"TTTT"))
-    # A Q, whose tail reaches below the baseline: beside lines far apart, lines
-    # close together and lines a pixel apart, and after a quotation mark.
+    # A Q, whose tail reaches below the baseline: beside lines that are far
+    # apart, close together, and a pixel apart, and after a quotation mark.
     write("face_setting", "capitals-with-tails",
           head(size=30) + block() + capital(b"Q") + capital(b"Q", 5000) + capital(quote + b"Q") + capital(b"TQ")
           + block(multiple=3000) + capital(b"Q") + block(multiple=800) + capital(b"Q") + capital(b"Q", 5000)
@@ -195,10 +201,12 @@ def make() -> None:
     write("face_setting", "capitals-in-images-with-no-outlines",
           head(image=2, size=40) + block() + capital(b"T") + capital(b"W", 5000))
 
-    # A picture that may be a drop cap, which the target asks of every picture: its declared width and height, its
-    # own size, and whether the chapter records that size. Pictures that stand beside three lines and two, by their
-    # own size and by a declared one; pictures too small, too wide and of no size; a block too narrow for the lines
-    # beside one; and a block of larger text.
+    # The target queries every picture as a possible drop cap. Each has the
+    # width and the height that the book declares, its own size, and bits that
+    # state whether the chapter records that size. Some fit beside three lines
+    # or two, by their own size or by a declared one. Others are too small, too
+    # wide, or without a size, or are in a block that is too narrow for the
+    # lines beside them. The last is in a block of larger text.
     def initial(wide: int, high: int, of: int = 3, width: bytes = b"", height: bytes = b"") -> bytes:
         return bytes([2]) + (width or length()) + (height or length()) + struct.pack("<HH", wide, high) + bytes([of])
 
@@ -209,13 +217,15 @@ def make() -> None:
     write("face_setting", "pictures-dropped", head(size=30) + block() + initials)
     write("face_setting", "pictures-dropped-in-an-image-with-no-outlines", head(image=2, size=40) + block() + initials)
     def told(tables: tuple[bytes, bytes], fallback: bytes, book: bytes, chapter: list[bytes]) -> bytes:
-        """A request that reports a chapter's languages: the tags of the two hyphenators' tables, the reader's
-        default language, the book's language, and the chapter's languages."""
+        """Returns a query that passes a chapter's languages: the tags of the
+        two hyphenators' tables, the default language, the book's language, and
+        the chapter's languages."""
         tags = [*tables, fallback, book] + chapter
         return bytes([0x13, len(chapter)]) + b"".join(bytes([len(tag)]) + tag for tag in tags)
 
     def run_in(language: int, bits: int = 0) -> bytes:
-        """A run in the chapter's language with this number, 0 for the book's own."""
+        """Returns a run in the chapter's language with this number, where 0 is
+        the book's language."""
         return bytes([1 | (language << 2), bits, 0]) + struct.pack("<H", 1000)
 
     every_language = b"".join(run_in(number) for number in range(9)) + run_in(63)

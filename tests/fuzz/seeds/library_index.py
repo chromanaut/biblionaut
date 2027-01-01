@@ -1,7 +1,9 @@
-"""The seeds of the fuzz target library_index (tests/fuzz/library_index_fuzz.cpp).
+"""The seeds of the fuzz target library_index
+(tests/fuzz/library_index_fuzz.cpp).
 
-Its input: byte 0 (whether the target repairs the records, and which book is open), how much of
-the open book had been read, which EPUBs the listing has, then the file.
+Its input: byte 0 (whether the target repairs the records, which book is open,
+and what the target does first), byte 1 (how much of the open book had been
+read), byte 2 (which EPUBs the listing has), then the file.
 """
 
 from __future__ import annotations
@@ -17,32 +19,32 @@ LIBRARY_FORMAT = declared("books/include/books/library_index.h", "kLibraryFormat
 # The version of the rules that look for a book's cover.
 COVER_RULES = declared("epub/include/epub/package.h", "kCoverRules")
 
-# Byte 0: 1 repairs every record; the open book is none, another one, or the
-# one of the first or the last record; its share is exact; the target adds a new
-# book before it saves the open one; and how many steps the index reads for
-# another page first.
+# Byte 0: repair every record. The open book is none, another one, or the book
+# of the first or the last record. Its percentage is exact. The target adds
+# books before it saves the open one. The other bits are how many steps the
+# index first reads for another page.
 REPAIR = 1
 OPEN_ANOTHER, OPEN_FIRST, OPEN_LAST = 2, 4, 6
 EXACT = 8
 ADD_FIRST = 16
 STEP_FIRST = 32
 
-# Byte 2: the listing has another EPUB of the first or of the last record's book, of another time
-# or of another size; and the open book's bundle records another time, or was built from another
-# EPUB.
+# Byte 2: the listed EPUB of the first or of the last record's book has another
+# time, or another size. The open book's bundle records another time, or was
+# built from another EPUB.
 FIRST_TIME, FIRST_SIZE = 1, 2
 LAST_TIME, LAST_SIZE = 4, 8
 BUNDLE_TIME = 16
 BUNDLE_SIZE = 32
 
 
-# The kinds of a picture's file, as a bundle records them (epub::MediaType).
+# Kinds of picture file, as a bundle records them (epub::MediaType).
 JPEG, SVG = 4, 7
 
 
 def record(name: str, title: str, author: str, percent: int, read: int, exact: int = 1,
            epub: tuple[int, int] = (300_000, 0x5B214C00), cover: bytes = b"", rules: int = COVER_RULES) -> bytes:
-    """A record of the index, whole."""
+    """Returns a whole record of the index."""
     texts = [text.encode() for text in (name, title, author)]
     head = b"BNLB" + struct.pack("<HBBIBBBB", LIBRARY_FORMAT, percent, exact, read, *map(len, texts), rules)
     body = head + b"".join(text.ljust(room, b"\0") for text, room in zip(texts, (248, 120, 64)))
@@ -52,7 +54,8 @@ def record(name: str, title: str, author: str, percent: int, read: int, exact: i
 
 
 def cover_of(kind: int, number: int, pictures: int, flags: int = 6) -> bytes:
-    """The bytes of a record that say where the cover is: a bundle's record of a picture, and the rest."""
+    """Returns the bytes of a record that state where the cover is: a bundle's
+    record of a picture, and the fields after it."""
     return struct.pack("<IIIIHHHBBHHI", 70, 9_000, 10_000, 0x1234ABCD, 8, 0, 15, kind, flags, number, pictures, 0xCAFE0123)
 
 

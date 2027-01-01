@@ -27,7 +27,7 @@ using bn::test::PlacesByHand;
 using bn::test::PlacesByTable;
 using bn::test::PlainHyphenTable;
 
-// Patterns as one text, a line each.
+// Joins the patterns into a text with one pattern on each line.
 std::string Lines(const std::vector<std::string>& patterns) {
   std::string text;
   for (const std::string& pattern : patterns) {
@@ -48,7 +48,7 @@ TEST(HyphenPack, MakesATableThatBreaksWordsWhereThePatternsAllow) {
   EXPECT_EQ(packed.patterns, 9U);
   EXPECT_EQ(packed.exceptions, 0U);
   EXPECT_EQ(packed.letters, 9U);  // a e h i n o p t y
-  EXPECT_EQ(packed.listed, 18U);  // and their capitals.
+  EXPECT_EQ(packed.listed, 18U);  // The same letters and their capitals.
   EXPECT_EQ(packed.deepest, 5U);
   EXPECT_EQ(BrokenByTable(packed.table, "hyphenation"), "hy-phen-ation");
   EXPECT_EQ(BrokenByTable(packed.table, "Hyphenation"), "Hy-phen-ation");
@@ -99,7 +99,7 @@ TEST(HyphenPack, AgreesWithLayingEveryPatternOverEveryPlace) {
     ASSERT_TRUE(packed.ok) << "round " << round << ": " << packed.error;
     Hyphenator hyphenator;
     ASSERT_EQ(hyphenator.Open(packed.table), HyphenStatus::kOk) << "round " << round;
-    // And a table of the same patterns, written the plain way.
+    // A table of the same patterns without shared branches.
     const std::vector<std::uint8_t> plain = PlainHyphenTable(patterns, leftMin, rightMin);
     Hyphenator plainly;
     ASSERT_EQ(plainly.Open(plain), HyphenStatus::kOk) << "round " << round;
@@ -117,13 +117,13 @@ TEST(HyphenPack, AgreesWithLayingEveryPatternOverEveryPlace) {
     edgesUnshared += packed.edgesUnshared;
   }
   EXPECT_GT(placesInAll, 10000U);
-  // Keeping identical branches once saves edges even in patterns made up with
-  // no intended likeness.
+  // Even random patterns have some identical branches.
   EXPECT_LT(edges, edgesUnshared);
 }
 
 TEST(HyphenPack, StoresIdenticalBranchesOnce) {
-  // Twenty first letters, each followed by the same four endings.
+  // The patterns begin with 20 different letters, each followed by the same
+  // four endings.
   std::vector<std::string> patterns;
   for (char first = 'a'; first < 'a' + 20; ++first) {
     for (const std::string_view rest : {"xy1z", "x2yy", "zz3z", "z1x"}) {
@@ -132,9 +132,9 @@ TEST(HyphenPack, StoresIdenticalBranchesOnce) {
   }
   const Packed packed = PackOf(Lines(patterns), {}, {}, 1, 1);
   ASSERT_TRUE(packed.ok) << packed.error;
-  // Under each of the 20 first letters, the plain tree has the same eight
-  // branches: x, xy, xyz, xyy, z, zz, zzz and zx. Kept once, they make eight
-  // edges in all.
+  // Below each of the 20 first letters, the tree has the same eight branches:
+  // x, xy, xyz, xyy, z, zz, zzz, and zx. The table stores those eight edges
+  // once.
   EXPECT_EQ(packed.edgesUnshared, 20U * 9U);
   EXPECT_EQ(packed.edges, 20U + 8U);
   EXPECT_EQ(packed.widest, 20U);
@@ -157,29 +157,29 @@ TEST(HyphenPack, LetsNoPatternChangeTheBreaksOfAnException) {
   EXPECT_EQ(BrokenByTable(packed.table, "abcde"), "ab-cde");
   EXPECT_EQ(BrokenByTable(packed.table, "Abcde"), "Ab-cde");
   EXPECT_EQ(BrokenByTable(packed.table, "edcba"), "edcba");
-  // Only those words: not words that contain them, or that they contain.
+  // An exception does not apply to longer or shorter words.
   EXPECT_EQ(BrokenByTable(packed.table, "abcdea"), "a-b-c-d-e-a");
   EXPECT_EQ(BrokenByTable(packed.table, "bcde"), "b-c-d-e");
-  // Between two non-letters, the word still matches its exception.
+  // Characters that are not letters divide the word, so the exception applies.
   EXPECT_EQ(BrokenByTable(packed.table, "3abcde3"), "3ab-cde3");
 
-  // The language's minimum letters on each side of a break still apply.
+  // The fewest letters on each side of a break also apply to an exception.
   const Packed wider = PackOf(patterns, "a-b-c-d-e", {}, 2, 2);
   ASSERT_TRUE(wider.ok) << wider.error;
   EXPECT_EQ(BrokenByTable(wider.table, "abcde"), "ab-c-de");
 }
 
 TEST(HyphenPack, ReadsALettersOtherFormsFromTheListOfLetters) {
-  // The patterns contain an e with an acute accent, and its capital and the
-  // plain E should count as the same letter. When a list is given, a to z do
-  // not get their capitals automatically.
+  // The list makes the capital E, with and without an acute accent, count as
+  // the patterns' accented e. With a list, the letters a to z do not get their
+  // capitals automatically.
   const std::string patterns = "1\xC3\xA9 1b";
   const Packed packed = PackOf(patterns, {},
                                "\xC3\xA9\xC3\x89"
                                "E\nbB\nq\n",
                                1, 1);
   ASSERT_TRUE(packed.ok) << packed.error;
-  EXPECT_EQ(packed.letters, 3U);  // The two the patterns use, and q from the list.
+  EXPECT_EQ(packed.letters, 3U);  // Two from the patterns, and q from the list.
   EXPECT_EQ(packed.listed, 6U);
   EXPECT_EQ(BrokenByTable(packed.table,
                           "b\xC3\xA9"
@@ -190,12 +190,12 @@ TEST(HyphenPack, ReadsALettersOtherFormsFromTheListOfLetters) {
                           "B"),
             "B-\xC3\x89-B");
   EXPECT_EQ(BrokenByTable(packed.table, "bEb"), "b-E-b");
-  // q is a letter of the language that no pattern uses; x is not a letter of
-  // the language, so it divides the word.
+  // q is a letter that no pattern uses. x is not a letter, so it divides the
+  // word.
   EXPECT_EQ(BrokenByTable(packed.table, "bqb"), "bq-b");
   EXPECT_EQ(BrokenByTable(packed.table, "bbxbb"), "b-bxb-b");
 
-  // Without a list, a to z get their capitals and no other letter does.
+  // Without a list, only the letters a to z get their capitals.
   const Packed unlisted = PackOf(patterns, {}, {}, 1, 1);
   ASSERT_TRUE(unlisted.ok) << unlisted.error;
   EXPECT_EQ(unlisted.letters, 2U);
@@ -223,7 +223,7 @@ TEST(HyphenPack, MakesATableOfNoPatterns) {
   ASSERT_TRUE(packed.ok) << packed.error;
   EXPECT_EQ(packed.patterns, 0U);
   EXPECT_EQ(packed.edges, 0U);
-  EXPECT_EQ(packed.table.size(), 16U + 6U);  // The header and the language's tag, x-test.
+  EXPECT_EQ(packed.table.size(), 16U + 6U);  // The header, and the language tag `x-test`.
   EXPECT_EQ(BrokenByTable(packed.table, "hyphenation"), "hyphenation");
 }
 
@@ -252,7 +252,7 @@ TEST(HyphenPack, ReportsWhatIsWrongWithPatternsItCannotPack) {
             "exceptions, line 1: an exception must be a word with a `-` at each place where it may be broken");
   EXPECT_EQ(errorOf("1a 1b", {}, "aA\nbA\n"), "letters, line 2: a character counts as two letters");
 
-  // More letters than a table can name: 255 of them.
+  // One letter more than a table can number.
   std::string many;
   for (std::uint32_t letter = 0; letter < 255; ++letter) {
     const std::uint32_t codePoint = 0x400 + letter;
@@ -262,7 +262,7 @@ TEST(HyphenPack, ReportsWhatIsWrongWithPatternsItCannotPack) {
     many += '\n';
   }
   EXPECT_EQ(errorOf(many), "too many letters: 255, and a table holds at most 254");
-  // A pattern longer than any word that the hyphenator looks at.
+  // One letter more than the longest pattern that a table can hold.
   EXPECT_EQ(errorOf(std::string(66, 'a')),
             "a pattern has 66 letters, and a table holds patterns of at most 65 letters");
 

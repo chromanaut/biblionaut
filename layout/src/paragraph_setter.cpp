@@ -12,28 +12,26 @@ namespace bn::layout {
 
 namespace {
 
-// Places to end a line made as a last resort, and lines ended at the current
-// point in the text because the records ran out.
+// The totals of LastResortCuts() and LinesCutShort() for all paragraphs.
 core::Counter wordsCut{"words_cut"};
 core::Counter linesCutShort{"lines_cut_short"};
 
-// A record is where in the text its item begins, with the kind of item in
-// the three bits above.
+// A record contains the item's offset in the text, or its width for
+// Kind::kIndent, and the kind of item in the three bits above.
 constexpr std::uint32_t kKindShift = 29;
 constexpr std::uint32_t kPlaceMask = (1U << kKindShift) - 1U;
 static_assert(ParagraphSetter::kMaxText <= kPlaceMask);
 
 constexpr std::uint32_t kWidestItem = 0xFFFF;
 
-// The Unicode blocks of the scripts whose lines may end between any two
-// characters, or that are written without spaces between words, so that no
-// character shows where a line may end.
+// The Unicode blocks of scripts in which a line may end between any two
+// characters, or that have no spaces between words.
 struct Block {
   std::uint32_t first = 0;
   std::uint32_t last = 0;
 };
 constexpr std::array<Block, 12> kBlocksWithoutSpaces = {{
-    {.first = 0x0E00, .last = 0x109F},    // Thai, Lao, Tibetan and Burmese
+    {.first = 0x0E00, .last = 0x109F},    // Thai, Lao, Tibetan, and Burmese
     {.first = 0x1100, .last = 0x11FF},    // Korean letters
     {.first = 0x1780, .last = 0x17FF},    // Khmer
     {.first = 0x2E80, .last = 0xA4CF},    // Chinese, Japanese, Korean letters, and Yi
@@ -56,14 +54,15 @@ constexpr bool WrittenWithoutSpaces(std::uint32_t character) noexcept {
 
 constexpr std::uint8_t Byte(char ch) noexcept { return static_cast<std::uint8_t>(ch); }
 
-// The third byte of U+2010, U+2012, U+2013 or U+2014, whose first two are
-// E2 80: a hyphen or a dash that a line may end after.
+// Returns whether `third` is the third byte of a hyphen or a dash after which a
+// line may end: U+2010, U+2012, U+2013, or U+2014. The first two bytes are E2
+// 80.
 constexpr bool IsDashByte(std::uint8_t third) noexcept {
   return third == 0x90 || third == 0x92 || third == 0x93 || third == 0x94;
 }
 
-// How many bytes the hyphen or dash that begins `text` has: 0 if it begins
-// with neither.
+// Returns the size of the hyphen or dash at the start of `text`, or 0 if there
+// is none.
 std::size_t DashAt(std::string_view text) noexcept {
   if (text.empty()) {
     return 0;
@@ -77,8 +76,8 @@ std::size_t DashAt(std::string_view text) noexcept {
   return 0;
 }
 
-// Whether `text` begins with a word joiner (U+2060) or U+FEFF, which a book
-// puts where no line may end.
+// Returns whether `text` begins with a word joiner (U+2060) or U+FEFF, which
+// books use to prevent a line break.
 bool JoinerAt(std::string_view text) noexcept {
   if (text.size() < 3) {
     return false;
@@ -89,8 +88,8 @@ bool JoinerAt(std::string_view text) noexcept {
   return (first == 0xE2 && second == 0x81 && third == 0xA0) || (first == 0xEF && second == 0xBB && third == 0xBF);
 }
 
-// Whether `text` begins with a mark that is drawn over or under the letter
-// before it (U+0300 to U+036F), which no cut should separate from that letter.
+// Returns whether `text` begins with a combining mark (U+0300 to U+036F), which
+// must stay with the letter before it.
 bool MarkAt(std::string_view text) noexcept {
   if (text.size() < 2) {
     return false;
@@ -100,11 +99,10 @@ bool MarkAt(std::string_view text) noexcept {
   return (first == 0xCC && second >= 0x80 && second <= 0xBF) || (first == 0xCD && second >= 0x80 && second <= 0xAF);
 }
 
-// How many bytes of punctuation that ends a sentence, or closes a bracket or
-// a quotation, begin `text`: . , ; : ! ? ) ] } > " ' or U+2019, U+201D,
-// U+00BB. 0 if none does. No line may begin with one, so no line ends after
-// a dash that one follows. When a word that is an address ends with these,
-// they are not part of the address.
+// Returns the size of the closing punctuation at the start of `text`, or 0 if
+// there is none. The marks are . , ; : ! ? ) ] } > " ' and U+2019, U+201D, and
+// U+00BB. No line may begin with one of them, and an address does not include
+// them at its end.
 std::size_t ClosingAt(std::string_view text) noexcept {
   if (text.empty()) {
     return 0;
@@ -126,11 +124,11 @@ std::size_t ClosingAt(std::string_view text) noexcept {
 
 // ---- Addresses ----
 
-// Letters and figures are those of ASCII.
 constexpr bool IsLetterOrFigure(char ch) noexcept { return core::IsAsciiLetter(ch) || core::IsAsciiDigit(ch); }
 
-// How many bytes of a bracket or a quotation mark that opens a word begin
-// `text`: ( [ < " ' or U+2018, U+201C, U+00AB. 0 if none does.
+// Returns the size of the opening bracket or quotation mark at the start of
+// `text`, or 0 if there is none. The marks are ( [ < " ' and U+2018, U+201C,
+// and U+00AB.
 std::size_t OpeningAt(std::string_view text) noexcept {
   if (text.empty()) {
     return 0;
@@ -149,37 +147,38 @@ std::size_t OpeningAt(std::string_view text) noexcept {
   return 0;
 }
 
-// One label of a domain name, as far as the scan has read it.
+// The properties of a label of a domain name, which LookAt() updates for each
+// of its bytes.
 struct Label {
   std::size_t bytes = 0;
-  bool small = true;     // All its bytes are lowercase letters.
-  bool capitals = true;  // All its bytes are uppercase letters.
+  bool small = true;     // Whether all bytes are lowercase letters.
+  bool capitals = true;  // Whether all bytes are uppercase letters.
 
   void Take(char ch) noexcept {
     ++bytes;
     small = small && core::IsAsciiSmall(ch);
     capitals = capitals && core::IsAsciiCapital(ch);
   }
-  // Whether it can be the last label of a name: two to six letters, all
+  // Returns whether it can be the last label of a name: two to six letters, all
   // lowercase or all uppercase.
   bool CanBeLast() const noexcept { return bytes >= 2 && bytes <= 6 && (small || capitals); }
 };
 
-// What one scan of a word finds.
+// The results of LookAt().
 struct WordLook {
   bool softHyphen = false;
   bool address = false;
-  // Where an address in it would begin and end: after the brackets and
-  // quotation marks that open the word, and before the punctuation that
-  // ends it.
+  // The range of the word without the opening marks at its start and the
+  // closing punctuation at its end. If the word is an address, this is the
+  // address.
   std::size_t start = 0;
   std::size_t end = 0;
 };
 
-// Scans `word` once, a byte at a time, for a soft hyphen and for whether it
-// is an address (see the header). `begins` is false when the word is a part,
-// other than the first, of a run of bytes too long to be one word. The scan
-// then does not look for what has to be at the start of a word.
+// Scans `word` once for a soft hyphen, and determines whether it is an address
+// (docs/paragraph-setter.md, Addresses). `begins` is false for a later part of
+// a split word. The scan then does not look for what only the start of a word
+// can have: opening marks, "www.", and a domain name.
 WordLook LookAt(std::string_view word, bool begins) noexcept {
   WordLook look;
   const std::size_t size = word.size();
@@ -191,24 +190,23 @@ WordLook LookAt(std::string_view word, bool begins) noexcept {
   }
   look.start = from;
   look.end = from;
-  std::size_t closingLeft = 0;  // Bytes of a closing character still to come.
+  std::size_t closingLeft = 0;  // The remaining bytes of a closing mark.
   const std::string_view rest = core::Part(word, from, size);
   look.address = begins && rest.size() > 4 && core::AsciiLower(rest[0]) == 'w' && core::AsciiLower(rest[1]) == 'w' &&
                  core::AsciiLower(rest[2]) == 'w' && rest[3] == '.' && IsLetterOrFigure(rest[4]);
 
-  // The domain name that the word begins with, if it begins with one: the
-  // labels continue until a byte that is not a letter, figure, hyphen or
-  // dot, and do not change after that.
+  // The state of a domain name at the start of the word. The name ends at the
+  // first byte that is not a letter, a digit, a hyphen, or a dot.
   bool inName = begins;
-  bool slashAfter = false;    // A slash follows the name.
-  bool moreAfter = false;     // A letter or a figure follows the name, and no slash comes straight after it.
-  bool labelMissing = false;  // A dot has come with no label before it.
+  bool slashAfter = false;    // Whether a slash directly follows the name.
+  bool moreAfter = false;     // Whether there is a letter or a digit after the name, and not slashAfter.
+  bool labelMissing = false;  // Whether there is a dot without a label before it.
   std::size_t dots = 0;
   Label label;
-  Label previous;              // The label before the current one.
-  std::size_t beforeThat = 0;  // The bytes of the one before that.
+  Label previous;              // The label before `label`.
+  std::size_t beforeThat = 0;  // The size of the label before `previous`.
 
-  bool atSeen = false;  // An @ with a letter or a figure on either side.
+  bool atSeen = false;  // Whether there is an @ between two letters or digits.
   for (std::size_t i = from; i < size; ++i) {
     const char ch = word[i];
     if (closingLeft != 0) {
@@ -240,11 +238,11 @@ WordLook LookAt(std::string_view word, bool begins) noexcept {
     const char after = i + 1 < size ? word[i + 1] : ' ';
     look.softHyphen = look.softHyphen || (Byte(ch) == 0xC2 && Byte(after) == 0xAD);
     atSeen = atSeen || (ch == '@' && IsLetterOrFigure(before) && IsLetterOrFigure(after));
-    // "://" after a letter, or a dot that a letter follows after such an @.
+    // Whether this is the colon of a "://" after a letter.
     const bool scheme = ch == ':' && core::IsAsciiLetter(before) && after == '/' && i + 2 < size && word[i + 2] == '/';
     look.address = look.address || scheme || (ch == '.' && atSeen && core::IsAsciiLetter(after));
   }
-  // A dot that the name ends with belongs to a sentence, not to the name.
+  // A dot at the end of the name is the end of a sentence.
   const bool endsWithDot = label.bytes == 0;
   const Label& last = endsWithDot ? previous : label;
   const std::size_t lastButOne = endsWithDot ? beforeThat : previous.bytes;
@@ -344,8 +342,7 @@ bool ParagraphSetter::EndLine() noexcept {
   bool done = false;
   if (!Step() && Ready()) {
     GiveLineEnd(at_);
-    // The text writes no line end here, so spaces that come now begin no line
-    // of the text.
+    // Spaces indent a line after a line feed, but not after EndLine().
     indenting_ = false;
     wordGoesOn_ = false;
     done = true;
@@ -364,7 +361,7 @@ bool ParagraphSetter::Finish(bool goesOn) noexcept {
   }
   bool done = false;
   if (!Step()) {
-    // Spaces that nothing followed are on no line.
+    // The setter drops the spaces at the end of the paragraph.
     (void)breaker_.Finish(goesOn);
     status_ = ParagraphStatus::kNotStarted;
     done = true;
@@ -379,7 +376,7 @@ std::size_t ParagraphSetter::Gather(std::string_view text, std::uint16_t style) 
   std::size_t taken = 0;
   while (taken < text.size() && taken < kWordBufferBytes) {
     if (at_ >= kMaxText) {
-      // The setter accepts no more text. A word in progress ends here.
+      // The setter completes the word in progress, and then drops all text.
       if (wordSize_ != 0) {
         WordIsWhole(false);
         return taken;
@@ -390,8 +387,8 @@ std::size_t ParagraphSetter::Gather(std::string_view text, std::uint16_t style) 
     ++work_;
     if (IsSpace(ch) || ch == '\n') {
       if (wordSize_ != 0) {
-        // The word has ended. It goes to the breaker before the setter
-        // accepts the byte that ended it.
+        // The word ends here. The setter adds it to the breaker before it
+        // accepts this byte.
         WordIsWhole(false);
         break;
       }
@@ -421,9 +418,8 @@ std::size_t ParagraphSetter::Gather(std::string_view text, std::uint16_t style) 
       continue;
     }
 
-    // A byte that continues a character is in the style of the byte before
-    // it. So a word changes style only where a character begins, and the
-    // setter never cuts a word in too many styles inside a character.
+    // A continuation byte has the style of the byte before it, so neither a
+    // change of style nor a split at kMaxStyles can be inside a character.
     const std::uint16_t styleHere =
         core::ContinuesCharacter(ch) && (wordSize_ != 0 || wordGoesOn_) ? styleBefore_ : style;
     if (wordSize_ == 0) {
@@ -457,7 +453,8 @@ void ParagraphSetter::WordIsWhole(bool cut) noexcept {
   wordWhole_ = true;
   wordCut_ = cut;
   wordAsked_ = false;
-  // In the part after a cut, the word's first character came long before.
+  // A later part of a split word is not at the start of the word, so a line may
+  // end after a hyphen there.
   letterSeen_ = wordGoesOn_;
   breakCount_ = 0;
   breakNext_ = 0;
@@ -489,8 +486,8 @@ bool ParagraphSetter::Step() noexcept {
     PreparePieces();
     return true;
   }
-  // All of the word has gone to the breaker. If it was cut, the setter keeps
-  // its last bytes, which the next part continues from.
+  // The breaker has the whole word. If it is a part of a split word, the next
+  // part needs the last bytes of this part.
   if (wordCut_) {
     partLast_ = word_[wordSize_ - 1];
     partBeforeLast_ = wordSize_ >= 2 ? word_[wordSize_ - 2] : '\0';
@@ -511,14 +508,11 @@ void ParagraphSetter::AskHyphenator() noexcept {
   const bool wasAddress = wordGoesOn_ && address_;
   address_ = look.address || wasAddress;
   addressStart_ = look.start;
-  // In a part that more of the run follows, the address continues to the
-  // part's end and past it.
+  // If another part follows, the address continues after the end of this one.
   addressEnd_ = wordCut_ ? wordSize_ + 1 : look.end;
-  // Whether a line may end where the rest of an address begins, judged by
-  // its first bytes and the last bytes of the part before.
   breakFirst_ = wasAddress && AddressBreakAt(0);
-  // Pass the hyphenator no part of a run longer than a word, no address, and
-  // no word whose breaks the book marks with soft hyphens.
+  // The setter does not hyphenate a part of a split word, an address, or a word
+  // in which the book marks the breaks with soft hyphens.
   if (hyphenator_ == nullptr || wordCut_ || wordGoesOn_ || address_ || look.softHyphen) {
     return;
   }
@@ -535,7 +529,8 @@ std::uint16_t ParagraphSetter::StyleAt(std::size_t at) const noexcept {
 }
 
 bool ParagraphSetter::CutsWordAt(std::size_t at) const noexcept {
-  // Before the first byte of the rest of a run comes the part before.
+  // The character before the first byte is in the previous part of a split
+  // word.
   const bool freelyBefore = at == 0 ? wordGoesOn_ && partEndsFreely_ : LinesEndFreelyBefore(at);
   return !freelyBefore && !LinesEndFreelyAt(at);
 }
@@ -546,7 +541,7 @@ bool ParagraphSetter::LinesEndFreelyAt(std::size_t at) const noexcept {
 }
 
 bool ParagraphSetter::LinesEndFreelyBefore(std::size_t at) const noexcept {
-  // A character has four bytes at most.
+  // A character has at most four bytes.
   for (std::size_t back = 1; back <= 4 && back <= at; ++back) {
     if (!core::ContinuesCharacter(word_[at - back])) {
       return LinesEndFreelyAt(at - back);
@@ -557,8 +552,8 @@ bool ParagraphSetter::LinesEndFreelyBefore(std::size_t at) const noexcept {
 
 void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& next, After& after) noexcept {
   const std::string_view word(word_.data(), wordSize_);
-  // The nearest break the hyphenator gave, and the nearest change of style:
-  // the piece goes no further than either.
+  // The piece ends at the latest at the next hyphenation point or the next
+  // change of style.
   while (breakNext_ < breakCount_ && breaks_[breakNext_] <= from) {
     ++breakNext_;
   }
@@ -578,12 +573,11 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
     }
   }
 
-  // Before that, a mark in the text itself may end the piece.
+  // A break in the text itself can end the piece earlier.
   std::size_t i = from;
   while (i < stop) {
     ++work_;
     if (i > from && AddressBreakAt(i)) {
-      // Inside an address, where a line may end before this byte.
       end = i;
       next = i;
       after = After::kAddress;
@@ -591,14 +585,14 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
     }
     const std::uint8_t byte = Byte(word[i]);
     if (byte == 0xC2 && i + 1 < wordSize_ && Byte(word[i + 1]) == 0xAD) {
-      // A soft hyphen: the piece ends before it and the next begins after.
+      // A soft hyphen, which belongs to neither piece.
       end = i;
       next = i + 2;
       after = After::kHyphen;
       return;
     }
     if (byte == 0xE2 && i + 2 < wordSize_ && Byte(word[i + 1]) == 0x80 && Byte(word[i + 2]) == 0x8B) {
-      // A zero width space, likewise.
+      // A zero width space, which belongs to neither piece.
       end = i;
       next = i + 3;
       after = After::kFree;
@@ -614,11 +608,8 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
     if (past > stop) {
       break;
     }
-    // A line may end after the dash only if the word has begun, something
-    // follows that is neither another dash, nor a joiner, nor punctuation
-    // that no line begins with (a question mark after a dash, or the
-    // quotation mark that closes interrupted speech), the dash is not a
-    // minus before a figure, and it is not a hyphen-minus in an address.
+    // docs/paragraph-setter.md (Where a line may end inside a word) gives the
+    // reasons for these conditions.
     const bool minusBeforeFigure = dash == 1 && past < wordSize_ && word[past] >= '0' && word[past] <= '9';
     const std::string_view rest = core::Part(word, past, wordSize_);
     const bool follows = past < wordSize_ && DashAt(rest) == 0 && !JoinerAt(rest) && ClosingAt(rest) == 0;
@@ -635,36 +626,34 @@ void ParagraphSetter::NextCut(std::size_t from, std::size_t& end, std::size_t& n
   if (stopIsBreak) {
     after = After::kHyphen;
   } else {
-    // Where the style changes, an address may have a place to end a line.
+    // A change of style can be at a break of an address.
     after = AddressBreakAt(stop) ? After::kAddress : After::kNothing;
   }
 }
 
 bool ParagraphSetter::AddressBreakAt(std::size_t at) const noexcept {
-  // The place must have address on both sides. Only the rest of an address
-  // that was cut is ever checked at its first byte.
+  // Both sides of the break must contain a part of the address. `at` is 0 only
+  // for a later part of a split address.
   if (!address_ || at >= wordSize_ || at >= addressEnd_ || (at != 0 && at <= addressStart_)) {
     return false;
   }
   const char ch = word_[at];
   const char next = at + 1 < wordSize_ ? word_[at + 1] : '\0';
-  // Before the first bytes of the rest of a run come the last bytes of the
-  // part before.
+  // The bytes before a later part of a split word are in the previous part.
   const char last = wordGoesOn_ ? partLast_ : '\0';
   const char lastButOne = wordGoesOn_ ? partBeforeLast_ : '\0';
   const char before = at >= 1 ? word_[at - 1] : last;
   const char beforeThat = at >= 2 ? word_[at - 2] : (at == 1 ? last : lastButOne);
-  // Before a single slash, a dot, a hyphen-minus, an underscore, a tilde, a
-  // question mark, a number sign, a percent sign, a comma, an at sign, an
-  // equals sign or an ampersand, where more of the address follows it.
+  // A line may end before one of these characters if more of the address
+  // follows the character.
   const bool single = ch == '/' && before != '/' && next != '/';
   const bool beforeIt = single || ch == '.' || ch == '-' || ch == '_' || ch == '~' || ch == '?' || ch == '#' ||
                         ch == '%' || ch == ',' || ch == '@' || ch == '=' || ch == '&';
   if (beforeIt && at + 1 < addressEnd_) {
     return true;
   }
-  // After a colon that is not of "://", after a double slash, and after an
-  // equals sign or an ampersand.
+  // A line may end after a colon that is not in "://", after a double slash,
+  // and after an equals sign or an ampersand.
   const bool slashes = before == '/' && beforeThat == '/' && ch != '/';
   return (before == ':' && (ch != '/' || next != '/')) || slashes || before == '=' || before == '&';
 }
@@ -691,17 +680,16 @@ void ParagraphSetter::PreparePieces() noexcept {
       piece.lineEnd = 0;
       ++pieceCount_;
     } else if (pieceCount_ != 0 && pieces_[pieceCount_ - 1].after == After::kNothing) {
-      // A mark straight after a change of style: it follows the piece
-      // before.
+      // There is a soft hyphen or a zero width space directly after a change of
+      // style, so the break belongs to the previous piece.
       pieces_[pieceCount_ - 1].after = after;
     }
-    // A cut always moves on, but nothing here depends on that.
+    // NextCut() always advances, but this loop ends even if it does not.
     from = std::max(next, from + 1);
   }
   piecesEnd_ = std::min(from, wordSize_);
 
-  // The setter measures each stretch of pieces that lie end to end in one
-  // style as one stretch.
+  // Measure adjacent pieces in one style together.
   for (std::size_t first = 0; first < pieceCount_;) {
     const std::uint16_t style = StyleAt(pieces_[first].begin);
     std::size_t end = first + 1;
@@ -736,15 +724,15 @@ void ParagraphSetter::MeasurePieces(std::size_t first, std::size_t end) noexcept
 }
 
 void ParagraphSetter::FeedWord() noexcept {
-  // Pass the breaker one item, or make room in the records. A piece that
-  // nothing follows needs no item after it, and the loop moves on to the
-  // next piece.
+  // Each call adds at most one item, or does one step of Ready(). The loop
+  // repeats only after a piece without a break, which needs no item after its
+  // box.
   while (pieceNext_ < pieceCount_) {
     Piece& piece = pieces_[pieceNext_];
     const std::uint32_t begins = wordAt_ + piece.begin;
 
     if (breakFirst_) {
-      // The rest of an address may begin a line.
+      // A line may end between the previous part of the address and this one.
       if (Ready()) {
         GiveBreak(After::kAddress, 0, 0, begins);
         breakFirst_ = false;
@@ -753,8 +741,8 @@ void ParagraphSetter::FeedWord() noexcept {
     }
 
     if (breakBeforeRest_) {
-      // The piece is going a character at a time. A line may end before its
-      // next character.
+      // The setter adds this piece one character at a time, and a line may end
+      // before the next one.
       if (Ready()) {
         GiveBreak(After::kLastResort, 0, 0, begins);
         breakBeforeRest_ = false;
@@ -763,7 +751,7 @@ void ParagraphSetter::FeedWord() noexcept {
     }
 
     if (pieceBoxed_) {
-      // The piece has gone to the breaker. Next comes what follows it.
+      // The breaker has the piece, and needs the break after it.
       if (piece.after != After::kNothing) {
         if (!Ready()) {
           return;
@@ -790,8 +778,7 @@ void ParagraphSetter::FeedWord() noexcept {
       GiveIndent();
       return;
     }
-    // The setter keeps a stretch with nowhere to end a line no wider than
-    // the narrowest line.
+    // A stretch without a break must not be wider than the narrowest line.
     const std::uint32_t room = narrowest_ > run_ ? narrowest_ - run_ : 0;
     const bool whole = !byCharacters_ && !wordCut_ && !wordGoesOn_;
     if (whole && piece.width <= room) {
@@ -800,18 +787,15 @@ void ParagraphSetter::FeedWord() noexcept {
       return;
     }
     if (whole && afterBox_ && piece.width <= narrowest_) {
-      // It would fit on a line of its own, but does not fit after what has
-      // come since the latest place a line could end. That place is not
-      // straight before it, so what is straight before it ends a stretch
-      // that was measured by itself (a piece ends with no place to end a line
-      // only where the style changes), and its width is already that of a
-      // line that ends after it.
+      // The piece fits on a line, but not together with the boxes since the
+      // latest break. No break is directly before it, so the style changes
+      // there. The text before it was therefore measured by itself, and a line
+      // that ends there has no additional width.
       GiveBreak(After::kLastResort, 0, 0, begins);
       return;
     }
-    // It is wider than a line, or part of a run of bytes too long to be a
-    // word. It goes to the breaker a character at a time, and a line may end
-    // after any of its characters.
+    // The piece is wider than a line, or is in a split word. Add it one
+    // character at a time, with breaks between the characters.
     byCharacters_ = true;
     FeedCharacterOf(piece, room);
     return;
@@ -820,8 +804,7 @@ void ParagraphSetter::FeedWord() noexcept {
 
 std::size_t ParagraphSetter::MeasureCharacterOf(const Piece& piece, std::uint16_t& width) noexcept {
   const std::string_view word(word_.data(), wordSize_);
-  // The piece's first character: the bytes that continue it are part of it,
-  // and so is a mark drawn over it.
+  // Include the continuation bytes of the character and its combining marks.
   std::size_t to = piece.begin + 1U;
   while (to < piece.end) {
     if (core::ContinuesCharacter(word[to])) {
@@ -834,7 +817,7 @@ std::size_t ParagraphSetter::MeasureCharacterOf(const Piece& piece, std::uint16_
   }
   const std::array<std::uint8_t, 1> ends = {static_cast<std::uint8_t>(to - piece.begin)};
   std::array<std::uint16_t, 1> widths{};
-  std::array<std::uint16_t, 1> hyphens{};  // No hyphen is shown between characters.
+  std::array<std::uint16_t, 1> hyphens{};  // Unused: a break between characters shows no hyphen.
   work_ += static_cast<std::uint32_t>(2 * (to - piece.begin));
   measure_->Measure(core::Part(word, piece.begin, to), StyleAt(piece.begin), ends, widths, hyphens);
   width = widths[0];
@@ -846,14 +829,14 @@ void ParagraphSetter::FeedCharacterOf(Piece& piece, std::uint32_t room) noexcept
   const std::size_t to = MeasureCharacterOf(piece, width);
   const std::uint32_t begins = wordAt_ + piece.begin;
   if (run_ != 0 && afterBox_ && width > room) {
-    // It does not fit after what has come since the latest place a line
-    // could end. Whatever comes straight before it, a character or a piece
-    // that ends its stretch, was measured with nothing after it.
+    // The character does not fit after the boxes since the latest break. The
+    // text directly before it was measured by itself, so a line that ends there
+    // has no additional width.
     GiveBreak(After::kLastResort, 0, 0, begins);
     return;
   }
-  // With nothing before it but an indentation, after which no line may end, it
-  // goes on a line however wide it is.
+  // If only an indentation is before the character, no line may end there, so
+  // the character stays on this line even if it is too wide.
   GiveBox(width, begins, wordAt_ + static_cast<std::uint32_t>(to));
   if (to == piece.end) {
     pieceBoxed_ = true;
@@ -881,7 +864,7 @@ std::uint32_t ParagraphSetter::FirstWordNeeds() noexcept {
     }
   }
   if (toFirstBreak == 0) {
-    toFirstBreak = width;  // A line may end only after the word.
+    toFirstBreak = width;  // The word has no breaks.
   }
   std::uint32_t needs = 0;
   for (const std::uint32_t part : {width, toFirstBreak, std::uint32_t{pieces.front().width}}) {
@@ -891,8 +874,8 @@ std::uint32_t ParagraphSetter::FirstWordNeeds() noexcept {
     }
   }
   if (wordCut_ || wordGoesOn_ || needs == 0) {
-    // The word goes to the breaker a character at a time, and the first
-    // character by itself can be wider than it is among the others.
+    // The setter adds the word one character at a time, and the first character
+    // can be wider by itself than beside the next one.
     std::uint16_t character = 0;
     static_cast<void>(MeasureCharacterOf(pieces.front(), character));
     needs = std::max<std::uint32_t>(needs, character);
@@ -908,14 +891,13 @@ bool ParagraphSetter::Ready() noexcept {
     room_ = Room::kSettle;
     return true;
   }
-  // Every record but one is in use, and the setter keeps that one for a line
-  // end.
+  // Only one record is free, which the setter reserves for a line end.
   switch (room_) {
     case Room::kSettle: {
       const std::uint32_t pending = breaker_.Pending();
       breaker_.Settle(breaker_.Items());
       if (breaker_.Pending() == pending) {
-        // Everything held would go on one line, so that line has to end here.
+        // All the items are on one line, so the line must end here.
         room_ = Room::kEndLine;
       }
       break;
@@ -964,7 +946,7 @@ void ParagraphSetter::GiveBox(std::uint16_t width, std::uint32_t at, std::uint32
 }
 
 void ParagraphSetter::GiveSpace() noexcept {
-  // A line that ends at it ends with the word before it.
+  // A line that ends at this space ends after the previous word.
   Remember(Kind::kSpace, boxEnd_);
   breaker_.AddSpace(static_cast<std::uint16_t>(spaceWidth_));
   spaceWaiting_ = false;
@@ -980,22 +962,21 @@ void ParagraphSetter::GiveIndent() noexcept {
   if (width == 0) {
     return;
   }
-  // No line may end between the indentation and the word, so the setter does
-  // not count it as a box that a place to end a line may follow.
+  // afterBox_ stays false, because no line may end between the indentation and
+  // the word.
   Remember(Kind::kIndent, width);
   breaker_.AddBox(static_cast<std::uint16_t>(width));
   run_ += width;
 }
 
 void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint16_t lineEnd, std::uint32_t at) noexcept {
-  // The breaker gets no place to end a line unless a box comes before it.
+  // A break without a box before it would allow an empty line.
   if (!afterBox_) {
     return;
   }
   if (after == After::kHyphen && run_ + hyphen > narrowest_) {
-    // With the hyphen after it, what has come since the latest place to end
-    // a line is too wide for the narrowest line. A line may end here without
-    // a hyphen, as a last resort.
+    // The narrowest line has no room for the hyphen, so a line may end here
+    // only without it.
     after = After::kLastResort;
   }
   switch (after) {
@@ -1005,8 +986,6 @@ void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint16_t
       Remember(Kind::kHyphen, at);
       breaker_.AddBreak(hyphen, hyphenPenalty_, true);
       break;
-    // With nothing shown, a line that ends here is as wide as its pieces plus
-    // what its last glyph gains by having nothing after it.
     case After::kFree:
       Remember(Kind::kOther, at);
       breaker_.AddBreak(lineEnd, 0);
@@ -1022,14 +1001,13 @@ void ParagraphSetter::GiveBreak(After after, std::uint16_t hyphen, std::uint16_t
       wordsCut.Add();
       break;
   }
-  // A line that ends here holds no more than the narrowest line does.
   run_ = 0;
   afterBox_ = false;
 }
 
 void ParagraphSetter::GiveLineEnd(std::uint32_t at) noexcept {
-  // The line ends with its last word: spaces before the line end are not on
-  // it. An empty line is placed where the line end itself is.
+  // The line ends after its last word, without the spaces that follow. An empty
+  // line is at the offset of the line end.
   Remember(Kind::kOther, boxOnLine_ ? boxEnd_ : at);
   breaker_.AddForcedBreak();
   spaceWaiting_ = false;
@@ -1049,7 +1027,6 @@ void ParagraphSetter::OnLine(const Line& line) noexcept {
   const bool indented = line.firstItem < line.endItem && KindOf(line.firstItem) == Kind::kIndent;
   text.indent = indented ? static_cast<std::uint16_t>(PlaceOf(line.firstItem)) : std::uint16_t{0};
   text.begin = PlaceOf(line.firstItem + (indented ? 1U : 0U));
-  // A line that ends with the paragraph ends with its last word.
   text.end = atEnd ? boxEnd_ : PlaceOf(line.endItem);
   text.width = line.width - text.indent;
   text.number = line.number;

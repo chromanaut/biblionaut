@@ -18,28 +18,26 @@ namespace bn::hyphen_tool {
 
 namespace {
 
-// What the table can hold: see layout/hyphenator.h.
+// The limits and the constants of the table's format (docs/hyphenation.md).
 constexpr std::size_t kMostLetters = 254;
 constexpr std::size_t kMostEdges = 0xFFFF;
 constexpr std::size_t kMostValueBytes = 0x7FFE;
 constexpr std::uint32_t kNoNext = 0xFFFF;
 constexpr std::uint32_t kLastEdge = 0x8000;
-// The numbers that an exception is written with. They are higher than any
-// number a pattern can carry, so no pattern changes them. The even one marks
-// a place that must not be broken, and the odd one a place that may be.
+// The numbers of an exception. They are higher than the digits of a pattern, so
+// no pattern can change them. As in a pattern, an odd number allows a break.
 constexpr std::uint8_t kNeverBreak = 14;
 constexpr std::uint8_t kMayBreak = 15;
 
-// A letter, as a table numbers it: 0 for the end of a word.
+// A letter's number in the table, or kWordEnd.
 using Symbol = std::uint8_t;
 constexpr Symbol kWordEnd = 0;
 
-// A pattern's numbers, as pairs of (how many letters back from its end the
-// place is, the number), for the places that have a number, nearest the end
-// first.
+// A pattern's numbers other than 0, in order from the pattern's end. Each pair
+// is the position, as a count of letters back from the end, and the number.
 using Value = std::vector<std::pair<std::uint8_t, std::uint8_t>>;
 
-// One token of the text, as code points, and the line it was on.
+// A sequence of code points from an input, and the line that it is on.
 struct Token {
   std::vector<std::uint32_t> characters;
   std::size_t line = 0;
@@ -49,9 +47,9 @@ std::string OnLine(std::size_t line, const std::string& what) { return "line " +
 
 bool IsSpace(std::uint32_t character) { return character < 0x80U && core::IsAsciiSpace(static_cast<char>(character)); }
 
-// Splits text into its tokens: runs of characters with no space in them,
-// leaving out whatever follows a `%` on its line. If `byLine`, a token is a
-// whole line with its spaces removed.
+// Splits text into tokens at white space, and ignores everything from a `%` to
+// the end of the line. With `byLine`, each token is a whole line without its
+// spaces.
 bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std::string& error) {
   Token token;
   std::size_t line = 1;
@@ -75,7 +73,7 @@ bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std:
       ++line;
       inComment = false;
     } else if (inComment) {
-      // Ignored.
+      // Skip it.
     } else if (character == '%') {
       inComment = true;
     } else if (IsSpace(character)) {
@@ -93,9 +91,8 @@ bool Tokens(std::string_view text, bool byLine, std::vector<Token>& tokens, std:
   return true;
 }
 
-// A pattern as it goes into the tree: its letters, including any ends of a
-// word, and the number at each place, which is before each letter and after
-// the last.
+// A parsed pattern. `numbers` has one element for the position before each
+// letter, and one for the position after the last.
 struct Pattern {
   std::vector<std::uint32_t> letters;  // 0 for the end of a word.
   std::vector<std::uint8_t> numbers;
@@ -104,7 +101,7 @@ struct Pattern {
 bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
   pattern = Pattern{};
   pattern.numbers.push_back(0);
-  bool numbered = false;  // The current place already has its number.
+  bool numbered = false;  // Whether the current position already has a number.
   for (std::size_t i = 0; i < token.characters.size(); ++i) {
     const std::uint32_t character = token.characters[i];
     if (character >= '0' && character <= '9') {
@@ -137,9 +134,8 @@ bool ReadPattern(const Token& token, Pattern& pattern, std::string& error) {
   return true;
 }
 
-// Reads an exception, a word written with its breaks, as the pattern that
-// breaks that word, and no other word, the same way: the whole word between
-// its two ends, with a number at every place between two letters.
+// Converts an exception to a pattern that matches only the whole word, with a
+// number at every position between two letters.
 bool ReadException(const Token& token, Pattern& pattern, std::string& error) {
   pattern = Pattern{};
   pattern.letters.push_back(0);
@@ -168,7 +164,7 @@ bool ReadException(const Token& token, Pattern& pattern, std::string& error) {
     error = OnLine(token.line, "an exception has a `-` with no letter after it");
     return false;
   }
-  // The places beside the word's ends are not between two letters.
+  // The positions before the first letter and after the last need no number.
   pattern.numbers[1] = 0;
   pattern.numbers.back() = 0;
   pattern.letters.push_back(0);
@@ -176,15 +172,15 @@ bool ReadException(const Token& token, Pattern& pattern, std::string& error) {
   return true;
 }
 
-// The tree of patterns, with a branch for each letter.
+// A node of the tree of patterns, before Packer merges identical branches.
 struct Node {
   std::map<Symbol, std::size_t> children;
   Value value;
 };
 
-// The edges that leave a state, one for each letter in order. Each edge holds
-// the letter, where its pattern's numbers are (0 if no pattern ends there),
-// and the state it leads to (kNoNext if none).
+// An edge holds its letter, one more than the offset of its pattern's numbers
+// (or 0 if no pattern ends there), and the index of the next state (or
+// kNoNext).
 using Edge = std::tuple<Symbol, std::uint32_t, std::uint32_t>;
 using State = std::vector<Edge>;
 
@@ -204,8 +200,7 @@ class Packer {
         node = nodes_.size() - 1;
       }
     }
-    // A pattern that appears twice gets, at each place, the larger of the
-    // numbers that its two occurrences specify.
+    // If a pattern occurs twice, each position gets the larger number.
     std::array<std::uint8_t, 256> byBack{};
     for (const auto& [back, number] : nodes_[node].value) {
       byBack[back] = number;
@@ -223,9 +218,8 @@ class Packer {
     packed_.deepest = std::max(packed_.deepest, symbols.size());
   }
 
-  // Turns the tree into states, keeping one copy of identical states, and
-  // writes them out. Returns false, with the error set, if they do not fit
-  // in a table.
+  // Converts the tree to states without duplicates, and writes their edges and
+  // values. Returns false, and sets the error, if they do not fit in a table.
   bool Write(std::vector<std::uint8_t>& edges, std::vector<std::uint8_t>& values) {
     const std::uint32_t root = StatesOfTheTree();
     if (!packed_.error.empty()) {
@@ -237,8 +231,8 @@ class Packer {
       values = values_;
       return true;
     }
-    // Where each state's edges begin: the first state first, and the rest in
-    // the order in which a walk from the first state reaches them.
+    // The first edge of each state. The root must be first, because the
+    // hyphenator begins at edge 0. The others follow in breadth-first order.
     std::vector<std::uint32_t> startOf(states_.size(), kNoNext);
     std::vector<std::uint32_t> order = {root};
     std::size_t total = states_[root].size();
@@ -281,11 +275,10 @@ class Packer {
   }
 
  private:
-  // Builds the state for each node's branches, reusing an identical state
-  // built earlier where there is one, and returns the first node's state, or
-  // kNoNext if the tree has no branches at all. A node is always created
-  // after the node it branches from, so a walk from the last node to the
-  // first reaches every node's branches before the node itself.
+  // Builds a state for each node that has children, or reuses an identical
+  // state. Returns the root's state, or kNoNext if the tree is empty. Add()
+  // creates a node after its parent, so a loop from the last node to the first
+  // reaches the children of a node before the node.
   std::uint32_t StatesOfTheTree() {
     std::vector<std::uint32_t> stateOf(nodes_.size(), kNoNext);
     for (std::size_t node = nodes_.size(); node-- > 0;) {
@@ -306,8 +299,8 @@ class Packer {
     return stateOf[0];
   }
 
-  // Returns one more than the position of a pattern's numbers among the
-  // values, or 0 if the pattern has none. Identical numbers are stored once.
+  // Returns one more than the offset of `value` in values_, or 0 if `value` is
+  // empty. Adds it to values_ unless an identical one is already there.
   std::uint32_t ValueOf(const Value& value) {
     if (value.empty()) {
       return 0;
@@ -381,9 +374,8 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   }
   packed.exceptions = all.size() - packed.patterns;
 
-  // The language's letters: every letter that a pattern uses, and every one
-  // that the list of letters names. The letters are numbered in the order of
-  // their code points.
+  // The language's letters are those in the patterns, the exceptions, and the
+  // list of letters. Their numbers follow the order of their code points.
   tokens.clear();
   if (!Tokens(letters, true, tokens, packed.error)) {
     packed.error = "letters, " + packed.error;
@@ -412,8 +404,7 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   }
   packed.letters = symbolOf.size();
 
-  // The characters that stand for them: each letter itself, and its other
-  // forms.
+  // The table's letter list contains each letter and its other forms.
   std::map<std::uint32_t, Symbol> listed = symbolOf;
   const auto alsoStandsFor = [&](std::uint32_t character, std::uint32_t letter, std::size_t line) {
     const auto [found, added] = listed.try_emplace(character, symbolOf[letter]);
@@ -444,7 +435,6 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   }
   packed.listed = listed.size();
 
-  // The tree, and the states that it reduces to.
   Packer packer(packed);
   for (const Pattern& pattern : all) {
     if (pattern.letters.size() > layout::Hyphenator::kMaxDeepest) {
@@ -468,7 +458,6 @@ Packed Pack(std::string_view patterns, std::string_view exceptions, std::string_
   packed.deepest = std::max<std::size_t>(packed.deepest, 1);
   packed.valueBytes = values.size();
 
-  // The table itself.
   if (options.language.size() > layout::Hyphenator::kMaxLanguageBytes) {
     packed.error = "the language's tag is " + std::to_string(options.language.size()) +
                    " bytes long, and a table holds at most " + std::to_string(layout::Hyphenator::kMaxLanguageBytes);

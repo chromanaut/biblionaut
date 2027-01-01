@@ -10,8 +10,8 @@ namespace bn::layout {
 
 namespace {
 
-// Where Unicode's canonical combining classes put the marks that the placer puts
-// on their letters.
+// Unicode's canonical combining classes of the marks that the placer moves onto
+// their letters.
 constexpr std::uint8_t kThrough = 1;
 constexpr std::uint8_t kJoinedBelow = 202;  // A cedilla and an ogonek, among others.
 constexpr std::uint8_t kBelow = 220;
@@ -20,9 +20,8 @@ constexpr std::uint8_t kBelowTwo = 233;  // Below its letter and the next one.
 constexpr std::uint8_t kAboveTwo = 234;
 constexpr std::uint8_t kIotaSubscript = 240;
 
-// How many rows up an italic stroke rises for each pixel that it leans to the
-// right, which decides how far from the middle of a slanted letter a mark goes.
-// Noto's italics lean 12 degrees, a pixel in 4.7 rows.
+// The number of rows in which an italic stroke moves one pixel to the right.
+// The strokes of Noto's italics lean 12 degrees, which is a pixel in 4.7 rows.
 constexpr std::int32_t kItalicRowsToAPixel = 5;
 
 }  // namespace
@@ -35,8 +34,8 @@ void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, 
   const auto over = static_cast<std::int32_t>(std::min<std::uint32_t>(spread, FaceMeasure::kMostPixels));
   extra_ = spaces_ > 0 ? over / spaces_ : 0;
   leftOver_ = spaces_ > 0 ? over % spaces_ : 0;
-  // The amount owed starts at a half, so that a single leftover pixel goes
-  // to the middle of the line and not to one end.
+  // Starting at half a pixel puts a single leftover pixel in the middle of the
+  // line and not at one end.
   owed_ = spaces_ / 2;
   inSpace_ = false;
   stretchSize_ = 0;
@@ -88,9 +87,8 @@ void LinePlacer::PlaceText(std::string_view text, std::uint16_t style, std::uint
       Flush(true);
       std::int32_t by = 0;
       if (!inSpace_) {
-        // Each place adds its share of the leftover pixels to the amount
-        // owed, and a place receives a pixel when the amount owed reaches a
-        // whole pixel.
+        // Each gap adds its share of the leftover pixels to owed_, and
+        // receives a pixel when owed_ reaches a whole pixel.
         owed_ += leftOver_;
         std::int32_t more = 0;
         if (leftOver_ > 0 && owed_ >= spaces_) {
@@ -100,7 +98,7 @@ void LinePlacer::PlaceText(std::string_view text, std::uint16_t style, std::uint
         by += extra_ + more;
         inSpace_ = true;
       }
-      // A space in a style that stands for a picture is as wide as in style 0.
+      // The measure also counts a space in a picture's style as in style 0.
       const std::uint16_t spaced = IsPictureStyle(style) ? std::uint16_t{0} : style;
       if (ch != '\n') {
         by += measure_->SpaceStep(spaced);
@@ -111,18 +109,16 @@ void LinePlacer::PlaceText(std::string_view text, std::uint16_t style, std::uint
       continue;
     }
     inSpace_ = false;
-    // A byte that continues a character is in the style the character began
-    // in, as in the setter.
+    // A continuation byte belongs to the character before it, whatever its
+    // style is, as in the setter.
     const bool goesOn = core::ContinuesCharacter(ch) && stretchSize_ != 0;
     if (core::ContinuesCharacter(ch) && (afterPicture_ || (!goesOn && IsPictureStyle(style)))) {
-      // It continues a picture, or begins nothing in a picture's style: no
-      // width, and, as after a picture, no hyphen.
+      // The setter also gives this byte no width, and the measure gives it no
+      // hyphen.
       afterPicture_ = true;
       continue;
     }
     if (IsPictureStyle(style) && !goesOn) {
-      // A picture: what comes before it is drawn first, and nothing is kerned
-      // with it.
       Flush(true);
       sink_->OnPicture(pen_, static_cast<std::uint16_t>(PictureWidth(style) / FaceMeasure::kUnitsToAPixel));
       Move(PictureWidth(style) / FaceMeasure::kUnitsToAPixel, style, marks, false);
@@ -138,7 +134,7 @@ void LinePlacer::PlaceText(std::string_view text, std::uint16_t style, std::uint
       Flush(true);
     }
     if (stretchSize_ == 0 && !goesOn) {
-      style_ = style;  // A byte that continues a character keeps the character's style.
+      style_ = style;
     }
     stretch_[stretchSize_] = ch;
     SetMarks(stretchSize_, marks);
@@ -153,13 +149,10 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
   }
   Replay(!hyphen);
   const auto& measure = Flush(false);
-  // The last glyph of a line that ends inside a word, where a hyphen is
-  // shown, has the hyphen after it, and is kerned with the hyphen.
   draw::Glyph mark;
   const bool shown = hyphen && !afterPicture_ && measure.HyphenGlyph(style_, mark);
   PlaceKept(measure, shown ? &mark : nullptr);
   if (shown) {
-    // In the style and with the marks of the text before it.
     sink_->OnGlyph(mark, pen_, measure_->RiseOf(style_));
     Move(measure.PenStep(style_, mark), style_, lastMarks_, false);
   }
@@ -169,7 +162,7 @@ std::int32_t LinePlacer::End(bool hyphen) noexcept {
 
 const FaceMeasure& LinePlacer::Flush(bool more) noexcept {
   if (stretchSize_ == 0) {
-    return *measure_;  // Nothing has come since the previous stretch, whose last glyph has been reported.
+    return *measure_;  // The placer has already reported the last glyph.
   }
   const std::string_view text(stretch_.data(), stretchSize_);
   const auto shaped = measure_->Shape(style_, text, true);
@@ -177,8 +170,9 @@ const FaceMeasure& LinePlacer::Flush(bool more) noexcept {
     const auto rise = measure_->RiseOf(style_);
     const auto origin = pen_;
     if (shaped.ink.empty() && shaped.pixels != 0) {
-      // The page may run out of picture space after measuring the
-      // word. Keep the line's geometry and show one missing glyph.
+      // The shaper measured the word but could not make its bitmaps, for
+      // example because the page has no memory left. Show one U+FFFD, and keep
+      // the word's width so that the rest of the line does not move.
       draw::Glyph placeholder;
       if (measure_->FaceOf(style_).Find(0xfffd, placeholder)) {
         sink_->OnGlyph(placeholder, origin, rise);
@@ -203,7 +197,7 @@ const FaceMeasure& LinePlacer::Flush(bool more) noexcept {
     if (mark) {
       FindLetter(core::Part(text, keptAt, at));
     }
-    // A character that is not drawn separates two glyphs as a space does.
+    // Do not kern glyphs across a character that is not drawn.
     PlaceKept(measure, drawn ? &glyph : nullptr);
     if (mark) {
       PutOnLetter(measure, glyph, core::CharacterAt(text, at).codePoint);
@@ -232,8 +226,8 @@ void LinePlacer::FindLetter(std::string_view characters) noexcept {
   if (!keeping_) {
     return;
   }
-  // The columns of a ligature are its letters' in equal shares: its last
-  // letter's middle is half a share before its right edge.
+  // Each letter of a ligature has an equal share of its columns, so the middle
+  // of the last letter is half a share before the right edge.
   const auto letters = std::ranges::count_if(characters, [](char ch) { return !core::ContinuesCharacter(ch); });
   const std::int32_t width = kept_.width != 0 ? kept_.width : kept_.advance / FaceMeasure::kUnitsToAPixel;
   letter_ = {.middle = (2 * (pen_ + kept_.left + width)) -
@@ -257,8 +251,9 @@ void LinePlacer::PutOnLetter(const FaceMeasure& measure, const draw::Glyph& mark
   }
   const draw::Face face = measure.FaceOf(style_);
   const std::int32_t bottom = mark.top - mark.height;
-  // A mark that would touch its letter moves too: a font leaves a row or more
-  // between an x and most marks above it, and that much is left here.
+  // If a mark above would touch the letter, raise it until the gap equals the
+  // font's gap between the mark and an x. If the font leaves no such gap, the
+  // mark touches the letter.
   if (above && bottom <= letter_.top) {
     up_ = letter_.top - std::min<std::int32_t>(face.XHeight(), bottom);
   } else if (below && mark.top >= letter_.bottom) {
@@ -269,9 +264,9 @@ void LinePlacer::PutOnLetter(const FaceMeasure& measure, const draw::Glyph& mark
     if ((face.Style() & draw::kItalic) != 0) {
       middle += ((2 * (mark.top + up_)) - mark.height - letter_.middleRow) / kItalicRowsToAPixel;
     }
-    // Twice the distance from the middle of the mark's picture, drawn at the
-    // pen, to there. It does not depend on where the pen is in the line, so a
-    // mark is in the same place on every such letter.
+    // The numerator is twice the distance from the middle of the mark's bitmap,
+    // drawn at the pen, to `middle`. It does not depend on the pen's position
+    // in the line, so a mark is in the same place on every such letter.
     across_ = (middle - (2 * (pen_ + mark.left)) - mark.width) / 2;
   }
   letter_.top = std::max<std::int32_t>(letter_.top, mark.top + up_);

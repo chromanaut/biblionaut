@@ -20,10 +20,9 @@ void CapitalGatherer::Take(std::string_view& text) noexcept {
     if (goesOn_ != 0 && core::ContinuesCharacter(text.front())) {
       --goesOn_;
     } else if (wanted_ == 0) {
-      gathering_ = false;  // The last character had fewer bytes than its first byte indicated.
+      gathering_ = false;  // The last character is truncated.
       return;
     } else {
-      // A character begins; its first byte shows how many more bytes it has.
       --wanted_;
       goesOn_ = static_cast<std::uint8_t>(core::CharacterBytes(text.front()) - 1);
     }

@@ -13,11 +13,11 @@ namespace {
 constexpr std::uint32_t kHyphen = 0x2010;
 constexpr std::uint32_t kHyphenMinus = 0x002D;
 constexpr std::uint32_t kSpace = 0x0020;
-constexpr std::uint32_t kReplacement = 0xFFFD;  // Drawn in place of a byte that is not valid UTF-8.
+constexpr std::uint32_t kReplacement = 0xFFFD;  // Drawn for a byte that is not valid UTF-8.
 
-// The characters that are never drawn, as runs from a first to a last, in
-// order: those with the property Default_Ignorable_Code_Point in version
-// 17.0.0 of the Unicode Character Database (its DerivedCoreProperties.txt).
+// The characters that are never drawn, in ascending order: those with the
+// property Default_Ignorable_Code_Point in DerivedCoreProperties.txt of the
+// Unicode Character Database, version 17.0.0.
 struct Run {
   std::uint32_t first;
   std::uint32_t last;
@@ -42,7 +42,7 @@ constexpr std::array<Run, 17> kNeverDrawn = {{
     {0xE0000, 0xE0FFF},  // Tags and more variation selectors
 }};
 
-// A number of pixels as a width, limited to FaceMeasure::kMostPixels.
+// Converts pixels to a width, after limiting them to FaceMeasure::kMostPixels.
 std::uint16_t Width(std::uint32_t pixels) noexcept {
   return static_cast<std::uint16_t>(std::min<std::uint32_t>(pixels, FaceMeasure::kMostPixels) *
                                     FaceMeasure::kUnitsToAPixel);
@@ -52,9 +52,8 @@ std::uint16_t Width(std::uint32_t pixels) noexcept {
 
 void FaceMeasure::SetFace(std::uint16_t style, draw::Face face) noexcept {
   if (style < kMostStyles) {
-    // The measure keeps a style's values under the style's own number if it has
-    // a face, and under 0 otherwise, so this entry is the only one that goes
-    // stale.
+    // Only this entry becomes stale: a style without a face uses the kept
+    // values of style 0, and not its own.
     SetRunFace(style, {}, 0);
     faces_[style] = face;
     kept_[style].known = false;
@@ -90,8 +89,8 @@ const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view te
   auto id = source_->ids_[style];
   auto pixels = source_->pixels_[style];
   if (pixels == 0) {
-    // ScreenText isolates stretches that the installed UI face lacks.
-    // Use the ordinary file plans, worker and picture caches for these too.
+    // ScreenText passes the characters that the interface's face lacks as
+    // separate stretches. Use the sans font file for them, at the same size.
     const auto face = FaceOf(style);
     draw::Glyph glyph;
     if (!face.Valid() || face.Role() != draw::FaceRole::kUi || FallbackOf(style).Valid() ||
@@ -120,8 +119,8 @@ const FaceMeasure& FaceMeasure::ForText(std::uint16_t style, std::string_view te
 }
 
 void FaceMeasure::Prefetch(std::string_view text, std::uint16_t style) noexcept {
-  // Limit speculative work on long paragraphs. The source may decline
-  // this prefix and still measure smaller stretches on demand.
+  // The limit bounds the work on a long paragraph, most of which may not be on
+  // the page.
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0 && !text.empty()) {
     constexpr std::size_t kLookahead = 128;
     source_->Prefetch(source_->ids_[style], source_->pixels_[style],
@@ -212,8 +211,7 @@ void FaceMeasure::SetOldstyleFigures(std::uint16_t style, bool oldstyle) noexcep
 bool FaceMeasure::OldstyleFiguresOf(std::uint16_t style) const noexcept { return HasForm(style, kOldstyleFigures); }
 
 bool FaceMeasure::Drawn(std::uint32_t codePoint) noexcept {
-  // The first run that does not end before the character decides: for nearly
-  // all of a book's text, that is the first run.
+  // For nearly all of a book's text, the loop ends at the first run.
   for (const Run& run : kNeverDrawn) {
     if (codePoint <= run.last) {
       return codePoint < run.first;
@@ -227,10 +225,9 @@ bool FaceMeasure::GlyphFor(std::uint16_t style, std::uint32_t codePoint, draw::G
     return false;
   }
   const std::size_t own = Own(style);
-  // A lowercase letter in small capitals uses its face's small capital, where
-  // the face has one, and never the fallback's. In a face with no small
-  // capitals at all, the letter's capital is the nearest form to a small
-  // capital there is.
+  // Never use the fallback's small capitals. In a face without small capitals,
+  // use full capitals, because a book may have lowercased a name in order to
+  // show it in small capitals (CSS `text-transform`).
   const auto form = Forms(style).Code(codePoint);
   if (form != codePoint && faces_[own].Find(form, glyph)) {
     return true;
@@ -251,8 +248,8 @@ bool FaceMeasure::HyphenGlyph(std::uint16_t style, draw::Glyph& glyph) const noe
 
 std::size_t FaceMeasure::Join(std::uint16_t style, std::span<const draw::Glyph> glyphs,
                               draw::Glyph& ligature) const noexcept {
-  // Either one face supplied all of them or neither face joins them: the
-  // style's own face or the fallback, each of which joins only its own glyphs.
+  // Each face joins only its own glyphs, so at most one of the two faces can
+  // have a ligature for these glyphs.
   const std::size_t own = Own(style);
   const std::size_t joined = faces_[own].Ligature(glyphs, ligature);
   return joined != 0 ? joined : fallbacks_[own].Ligature(glyphs, ligature);
@@ -260,8 +257,8 @@ std::size_t FaceMeasure::Join(std::uint16_t style, std::span<const draw::Glyph> 
 
 std::uint16_t FaceMeasure::PenStep(std::uint16_t style, const draw::Glyph& glyph,
                                    const draw::Glyph& next) const noexcept {
-  // Either one face supplied both or neither face kerns them: the style's own
-  // face or the fallback, each of which kerns only its own glyphs.
+  // Each face kerns only its own glyphs, so at most one of the two faces can
+  // kern these two.
   const std::size_t own = Own(style);
   std::int8_t kerning = faces_[own].Kern(glyph, next);
   if (kerning == 0) {
@@ -297,9 +294,9 @@ std::uint32_t FaceMeasure::PenAfter(const Pen& pen, std::uint16_t style, const d
 
 std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view text, std::size_t cut,
                                      std::uint16_t style) const noexcept {
-  // Walks the glyphs of the text from the cut onward and those of the
-  // whole after the ligature, advancing whichever is behind, until both have a
-  // glyph that begins at the same byte: from there on they are the same glyphs.
+  // Walk the glyphs of the text from the cut onward (`apart`) and those of the
+  // whole text after the ligature (`rest`), always advancing the one that is
+  // behind. Once both are at the same byte, their remaining glyphs are equal.
   GlyphRun apart(*this, core::Part(text, cut, text.size()), style);
   Pen fresh;
   draw::Glyph glyph;
@@ -311,8 +308,8 @@ std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view 
       break;
     }
     if (glyphs == kMostGlyphsApart) {
-      // Gives up: the text after the cut counts the ligature whole, so it is no
-      // narrower than it will be drawn.
+      // Stop, and count the whole ligature in the text after the cut. The
+      // counted width of that text is then never less than its drawn width.
       return beforeLigature;
     }
     const bool freshBehind = freshAt < rest.At();
@@ -326,7 +323,7 @@ std::uint32_t FaceMeasure::BeforeCut(Pen whole, GlyphRun rest, std::string_view 
       PutNothing(pen, style);
     }
   }
-  // The glyph that follows both, if the text continues.
+  // The next glyph, which is the same for both.
   const bool more = rest.Next(glyph, drawn) && drawn;
   const draw::Glyph* next = more ? &glyph : nullptr;
   const std::uint32_t all = PenAfter(whole, style, next);
@@ -339,9 +336,11 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
                           std::span<std::uint16_t> lineEnds) noexcept {
   bytesMeasured_ += text.size();
   const std::size_t pieces = ends.size() < widths.size() ? ends.size() : widths.size();
-  // The pager gives a lone picture the text style. Its marker has no
-  // ink and cannot be hyphenated. Avoid opening a font or displacing a
-  // whole measurement table for this single missing-glyph advance.
+  // The pager represents a picture that is alone on a line as kPictureByte in
+  // the style of the text, which the face draws as its glyph for a missing
+  // character. Ask Placeholder() for that glyph's advance, because ForText()
+  // could open the TrueType file, or replace a face that the source has
+  // prepared, for this one glyph.
   if (source_ && style < kMostStyles && source_->pixels_[style] != 0 && pieces == 1 && ends.front() == 1 &&
       !text.empty() && text.front() == ChapterPager::kPictureByte) {
     draw::Glyph glyph;
@@ -353,8 +352,6 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
     }
   }
   if (IsPictureStyle(style)) {
-    // Pictures, each as wide as the style states, with nothing kerned or
-    // shown beside them.
     std::size_t from = 0;
     for (std::size_t piece = 0; piece < pieces; ++piece) {
       std::uint32_t count = 0;
@@ -368,8 +365,8 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
     std::ranges::fill(lineEnds, std::uint16_t{0});
     return;
   }
-  // Where piece `piece` ends, and the furthest end of any piece: the measure
-  // looks at nothing past that.
+  // Ignore the text after the last piece, so that it does not affect the
+  // kerning or the ligatures before it.
   const auto cutOf = [&](std::size_t piece) { return ends[piece] < text.size() ? ends[piece] : text.size(); };
   std::size_t furthest = 0;
   for (std::size_t piece = 0; piece < pieces; ++piece) {
@@ -378,8 +375,8 @@ void FaceMeasure::Measure(std::string_view text, std::uint16_t style, std::span<
   const std::string_view stretch = core::Part(text, 0, furthest);
 
   if (pieces != 0 && Shaper()) {
-    // Measure each possible line ending afresh. A cut can change the
-    // preceding glyphs, including their advances and joining forms.
+    // Shape the text before each cut separately, because a line end there can
+    // change the glyphs before it and their advances.
     std::uint32_t given = 0;
     bool complete = true;
     for (std::size_t i = 0; i < pieces; ++i) {
@@ -413,11 +410,10 @@ void FaceMeasure::MeasureStretch(std::string_view stretch, std::uint16_t style, 
   const draw::Glyph* hyphen = kept.hasHyphen ? &kept.hyphen : nullptr;
   const std::uint32_t hyphenStep = hyphen != nullptr ? PenStep(style, *hyphen) : 0;
 
-  // The widths written so far add up to `given` pixels. A piece's width is
-  // `before`, the width of the text before the piece's end, minus `given`; its
-  // hyphen's width is `hyphened`, the width of that text with a hyphen after
-  // it, minus `before`; and its line-end width is `alone`, the width of that
-  // text with nothing after it, minus `before`.
+  // Writes the values of the next piece. `given` is the sum of the widths
+  // written so far. The parameters are widths of the text up to the piece's
+  // end: `before` if more text follows, `hyphened` with a hyphen, and `alone`
+  // if a line ends there without one.
   std::size_t piece = 0;
   std::uint32_t given = 0;
   const auto give = [&](std::uint32_t before, std::uint32_t hyphened, std::uint32_t alone) {
@@ -440,23 +436,20 @@ void FaceMeasure::MeasureStretch(std::string_view stretch, std::uint16_t style, 
     draw::Glyph glyph;
     bool drawn = false;
     const bool more = run.Next(glyph, drawn);
-    // The pen's position with this glyph after the last one, computed once for
-    // the pieces that end here and for continuing.
     const std::uint32_t reached = PenAfter(pen, style, more && drawn ? &glyph : nullptr);
-    // The pieces that end where this glyph begins: the last glyph before
-    // them is kerned with this one where they are on a line together, and
-    // with the hyphen where a line ends between them.
+    // The pieces that end where this glyph begins. The previous glyph is kerned
+    // with this glyph if both are on one line, and with the hyphen if a line
+    // ends between them.
     while (piece < pieces && cutOf(piece) <= begin) {
       give(reached, PenAfter(pen, style, hyphen) + hyphenStep, PenAfter(pen, style, nullptr));
     }
     if (!more) {
       break;
     }
-    // The pieces that end inside this glyph, which is then a ligature. With a
-    // line's end there, its letters before the cut are joined among themselves,
-    // and so are the letters after it. (A cut inside one character leaves bytes
-    // on either side of it that are not characters, and the measure counts them
-    // as they would be drawn.)
+    // The pieces that end inside this glyph, which is then a ligature. If a
+    // line ends there, the letters before the cut and the letters after it form
+    // their own ligatures. (If a cut is inside a character, the measure counts
+    // the bytes on both sides as invalid UTF-8, as they would be drawn.)
     while (piece < pieces && cutOf(piece) < run.At()) {
       const std::size_t cut = cutOf(piece);
       Pen head = pen;
@@ -477,7 +470,6 @@ void FaceMeasure::MeasureStretch(std::string_view stretch, std::uint16_t style, 
       give(BeforeCut(whole, run, stretch, cut, style), PenAfter(head, style, hyphen) + hyphenStep,
            PenAfter(head, style, nullptr));
     }
-    // Past this glyph, or past a character that is not drawn.
     pen.pixels = reached;
     pen.has = drawn;
     if (drawn) {
@@ -541,8 +533,8 @@ bool GlyphRun::Next(draw::Glyph& glyph, bool& drawn) noexcept {
   if (drawn) {
     glyph = glyphs_[0];
     if (((marks_ >> (glyph.index & 63U)) & 1U) != 0) {
-      // This character and those after it, up to one that is not drawn: the
-      // face may draw two or three of them as one glyph.
+      // A ligature cannot include a character that is not drawn, or any
+      // character after it.
       LookAhead(kMostJoined);
       std::size_t together = 1;
       while (together < waiting_ && drawn_[together]) {

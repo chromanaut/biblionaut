@@ -51,8 +51,8 @@ TEST(BodyClass, IsUndeterminedWhileAChapterHasNotBeenImportedAndTheRestHoldTooLi
 
 TEST(BodyClass, IsSettledByEnoughTextInASerifASansAndNoNamedFaceTogether) {
   using bn::layout::kBodyClassCharacters;
-  // TotalsOf() adds a million characters in each of the other classes, which
-  // settle nothing.
+  // TotalsOf() adds a million characters in each of the other classes, which do
+  // not affect the result.
   for (const std::uint32_t notImported : {1U, 500U}) {
     BundleTotals totals = TotalsOf(0, 0, kBodyClassCharacters - 1);
     totals.notImported = notImported;
@@ -63,7 +63,7 @@ TEST(BodyClass, IsSettledByEnoughTextInASerifASansAndNoNamedFaceTogether) {
     totals = TotalsOf(kBodyClassCharacters / 2, kBodyClassCharacters / 2, 0);
     totals.notImported = notImported;
     EXPECT_EQ(BodyClassOf(totals), BodyClass::kSerif);
-    // A title page in the face of the book's headings, and then the text.
+    // A title page in the typeface of the book's headings, and then the text.
     totals = TotalsOf(0, kBodyClassCharacters - 20, 20);
     totals.notImported = notImported;
     EXPECT_EQ(BodyClassOf(totals), BodyClass::kSerif);
@@ -76,8 +76,8 @@ TEST(BodyClass, IsSettledByAsMuchTextAsTheCallerStates) {
   EXPECT_EQ(BodyClassOf(totals, 31), BodyClass::kUndetermined);
   EXPECT_EQ(BodyClassOf(totals, 30), BodyClass::kSans);
   EXPECT_EQ(BodyClassOf(totals, 0), BodyClass::kSans);
-  // With nothing imported and nothing asked for, a book has the class of a
-  // book with no text.
+  // If the caller needs no characters, a book without imported chapters has the
+  // class of a book without text.
   totals = TotalsOf(0, 0, 0);
   totals.notImported = 3;
   EXPECT_EQ(BodyClassOf(totals, 0), BodyClass::kSerif);

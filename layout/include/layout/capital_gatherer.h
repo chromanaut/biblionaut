@@ -10,56 +10,50 @@
 
 namespace bn::layout {
 
-// Gathers the characters of a drop cap that a block's record declares
-// (epub::kBreakDropped), from the front of the block's text as its items
-// arrive. It gathers as many characters as the record states, where a
-// character is a byte and the bytes after it that continue it, three more
-// at the most. The capital stands under the style item that comes before its
-// first character, and a style item after the first character, a picture or
-// the block's end ends it early. A picture that comes before the capital's
-// first character is the capital itself (TakesPicture()), and the caller ends
-// the gathering there.
+// Finds the drop cap at the start of a block whose record declares one
+// (epub::kBreakDropped). The capital is either a picture before the block's
+// first character, or the first characters of the block. The record states the
+// number of characters. The pager (layout/chapter_pager.h) and the page drawer
+// both use this class, so that both find the same capital.
 //
-// The caller reads the block's items and calls the gatherer for each: Begin()
-// for the head, Take() for text, Under() for a style item before the capital
-// has Started(), and End() for a style item after that, for a picture and for
-// the block's end.
+// Call Begin() with the block's head. Then, for each item of the block, while
+// Gathering() is true:
 //
-// The pager gathers a block's capital with this class
-// (layout/chapter_pager.h), and code that reads the block again to draw it
-// can use one to find the same capital.
+// - For text, call Take().
+// - For a style item, call Under() until the capital has Started(), and End()
+//   after that, because the capital has only one style.
+// - For a picture, TakesPicture() returns whether the picture is the capital.
+//   Call End() in either case.
+// - For the end of the block, call End().
 class CapitalGatherer {
  public:
-  // The most bytes a capital has: three characters of four bytes each.
+  // The most bytes of a capital: three characters of four bytes each.
   static constexpr std::size_t kMostBytes = 12;
 
-  // Begins a block whose head is `head`, and starts gathering if its record
-  // states that the block begins with a drop cap.
+  // Forgets the previous block, and starts gathering if the record of `head`
+  // declares a drop cap.
   void Begin(const epub::SegmentBlock& head) noexcept;
-  // Whether it is still reading the capital's characters.
+  // Returns whether the capital may still get characters.
   bool Gathering() const noexcept { return gathering_; }
-  // It has read at least one byte of the capital.
+  // Returns whether it has at least one byte of the capital.
   bool Started() const noexcept { return size_ != 0; }
-  // Whether a picture that arrives now is the capital: the block's record
-  // states a drop cap, and none of the capital's characters has arrived.
+  // Returns whether a picture is the capital if it is the block's next item.
   bool TakesPicture() const noexcept { return gathering_ && size_ == 0; }
-  // Consumes the capital's characters from the front of `text`, and leaves
-  // `text` with what comes after them.
+  // Moves the capital's characters from the front of `text` into this object.
   void Take(std::string_view& text) noexcept;
-  // Records a style item before the capital's first character: the style
-  // that the capital stands under.
+  // Sets the capital's style.
   void Under(const epub::RunStyle& run) noexcept { run_ = run; }
-  // Ends the capital, with as much of it as there is.
+  // Ends the capital, even if it has fewer characters than the record states.
   void End() noexcept { gathering_ = false; }
 
-  // The characters gathered so far, as the capital that they are. They lie in
-  // this object, and Begin() discards them.
+  // Returns the characters so far and their style. The characters stay valid
+  // until the next call of Begin(), and no longer than this object.
   Capital Letters() const noexcept { return {.letters = {bytes_.data(), size_}, .run = run_}; }
 
  private:
   bool gathering_ = false;
-  std::uint8_t wanted_ = 0;  // How many more characters to gather,
-  std::uint8_t goesOn_ = 0;  // and how many more bytes the current character may have.
+  std::uint8_t wanted_ = 0;  // How many characters have not begun yet.
+  std::uint8_t goesOn_ = 0;  // How many more bytes the current character may have.
   std::uint8_t size_ = 0;
   std::array<char, kMostBytes> bytes_{};
   epub::RunStyle run_;

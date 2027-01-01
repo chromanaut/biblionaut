@@ -11,13 +11,11 @@ namespace bn::layout {
 
 namespace {
 
-// Every ISO 639-2 three-letter code that has an ISO 639-1 two-letter code,
-// in both its bibliographic and its terminological forms where it has two
-// (`ger` and `deu`), each followed by that two-letter code: five letters per
-// code, in the order of the three-letter codes, so that a binary search can
-// find a code. The codes come from the list that the Library of Congress
-// publishes as the standard's registration authority, which lists each
-// code's ISO 639-1 code beside it; THIRD_PARTY.md records this.
+// Every ISO 639-2 three-letter code that has an ISO 639-1 two-letter code, each
+// followed by its two-letter code. A language with a bibliographic and a
+// terminological code has both (`ger` and `deu`). The three-letter codes are in
+// alphabetical order for the binary search in CodeOf(). THIRD_PARTY.md names
+// the source of the codes.
 constexpr std::string_view kLanguageCodes =
     "aaraaabkabafrafakaakalbsqamhamaraararganarmhyasmasavaavaveaeaymayazeazbakbabambmbaqeubelbebenbnbisbi"
     "bodbobosbsbrebrbulbgburmycatcacescschachchecechizhchucuchvcvcorkwcoscocrecrcymcyczecsdandadeudedivdv"
@@ -33,7 +31,7 @@ constexpr std::string_view kLanguageCodes =
 constexpr std::size_t kCodeLetters = 5;
 static_assert(kLanguageCodes.size() % kCodeLetters == 0);
 
-// What comes before a tag's first hyphen or underscore.
+// Returns the part of a tag before its first hyphen or underscore.
 std::string_view PrimarySubtag(std::string_view tag) noexcept {
   const std::size_t end = tag.find_first_of("-_");
   if (end != std::string_view::npos) {
@@ -42,8 +40,8 @@ std::string_view PrimarySubtag(std::string_view tag) noexcept {
   return tag;
 }
 
-// A primary subtag, or its two-letter code if it is a three-letter code that
-// has one.
+// Returns the two-letter code for a three-letter code that has one, and any
+// other primary subtag unchanged.
 std::string_view CodeOf(std::string_view primary) noexcept {
   if (primary.size() != 3) {
     return primary;
@@ -102,7 +100,7 @@ ChapterHyphenators::ChapterHyphenators(std::span<Hyphenator> hyphenators, std::s
 
 void ChapterHyphenators::Choose(std::span<Hyphenator> hyphenators, std::string_view fallback, std::string_view book,
                                 std::span<const std::string_view> chapter) noexcept {
-  // The first hyphenator whose table is of the language `tag`, or none.
+  // Returns the first hyphenator with a table for the language `tag`, or null.
   const auto hyphenatorFor = [hyphenators](std::string_view tag) -> Hyphenator* {
     for (Hyphenator& hyphenator : hyphenators) {
       if (hyphenator.Status() == HyphenStatus::kOk && SameLanguage(tag, hyphenator.Language())) {

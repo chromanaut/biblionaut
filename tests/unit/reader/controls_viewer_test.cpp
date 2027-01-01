@@ -27,9 +27,9 @@ using bn::test::FakeDisplay;
 using bn::test::SteppingClock;
 using State = ControlsViewer::State;
 
-// A face of `role` at one size, plain and bold: each printable character a
-// block of ink, and a space.
 constexpr std::uint16_t kFaceSize = 30;
+// Returns a regular and a bold face of `role`. Each printable character is a
+// block of ink, and the space is blank.
 std::vector<bn::test::ImageFace> Faces(std::uint8_t role) {
   std::vector<bn::test::ImageFace> faces;
   for (const std::uint8_t style : {std::uint8_t{0}, bn::draw::kBold}) {
@@ -43,8 +43,8 @@ std::vector<bn::test::ImageFace> Faces(std::uint8_t role) {
   return faces;
 }
 
-// The viewer on a square panel, 600 pixels a side, so that the page is 600 by
-// 600 whichever way the panel is turned.
+// The viewer on a square panel, so that the page has the same size in every
+// orientation.
 struct Fixture {
   static constexpr std::int32_t kSide = 600;
 
@@ -58,8 +58,8 @@ struct Fixture {
     viewer->Start();
   }
 
-  // Runs turns of the loop until the viewer requests nothing more of the panel
-  // and no work is waiting; the panel finishes each request at once.
+  // Calls Tick() until the viewer has no more work. The panel finishes each
+  // request at once.
   void Settle() {
     int quiet = 0;
     for (int turn = 0; turn < 200000; ++turn) {
@@ -80,7 +80,7 @@ struct Fixture {
     viewer->OnInput(InputEvent{.timeUs = clock.now, .button = button, .kind = InputEventKind::kPress});
     viewer->OnInput(InputEvent{.timeUs = clock.now, .button = button, .kind = InputEventKind::kRelease});
   }
-  // A finger's event at `x` across and `y` down, in the page's pixels.
+  // Sends a touch event at (x, y), in pixels of the page.
   void Finger(InputEventKind kind, std::int32_t x, std::int32_t y) {
     viewer->OnInput(InputEvent{.timeUs = clock.now,
                                .button = Button::kConfirm,
@@ -88,7 +88,7 @@ struct Fixture {
                                .across = static_cast<std::uint16_t>((x * 1000) / kSide),
                                .down = static_cast<std::uint16_t>((y * 1000) / kSide)});
   }
-  // The middle of slider `index`'s row, down the page.
+  // Returns the y position of the middle of a slider's row.
   std::int32_t RowMiddle(std::size_t index) const {
     const bn::ui::PartSpots::Row& row = viewer->Spots().rows[index];
     return (row.top + row.bottom) / 2;
@@ -103,7 +103,7 @@ struct Fixture {
     }
     return lines;
   }
-  // The pages shown, each as far as its values: "Light 50, Warmth 5".
+  // Returns the values on each page shown, such as "Light 50, Warmth 5".
   std::vector<std::string> PagesShown() const {
     std::vector<std::string> pages;
     for (const std::string& line : LinesThatBegin("controls: page shown, ")) {
@@ -136,13 +136,12 @@ TEST(ControlsViewer, LogsAButtonAtOnceAndDrawsItsChangeOnlyOnceTheFingerHoldingA
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kReady);
   ASSERT_EQ(fixture.PagesShown(), (std::vector<std::string>{"Light 50, Warmth 5"}));
-  // A finger holds Light where its value already is, halfway along its track.
+  // A finger touches the middle of Light's track, which is the current value.
   const bn::ui::PartSpots::Row& light = fixture.viewer->Spots().rows[0];
   const std::int32_t middle = (light.from + light.to) / 2;
   fixture.Finger(InputEventKind::kTouch, middle, fixture.RowMiddle(0));
   ASSERT_EQ(fixture.viewer->Sliders()[0].value, 50);
-  // Meanwhile, Down marks Warmth and Left lowers it: the viewer logs it at
-  // once, and draws no page while the finger holds Light.
+  // While the finger holds Light, Down marks Warmth, and Left lowers Warmth.
   fixture.Press(Button::kDown);
   fixture.Press(Button::kLeft);
   EXPECT_EQ(fixture.LinesThatBegin("controls: Warmth set to "),
@@ -151,7 +150,6 @@ TEST(ControlsViewer, LogsAButtonAtOnceAndDrawsItsChangeOnlyOnceTheFingerHoldingA
   fixture.Settle();
   EXPECT_EQ(fixture.viewer->Sliders()[0].value, 100);
   EXPECT_EQ(fixture.viewer->Shown(), 1U);
-  // The lift draws one page, with both changes.
   fixture.Finger(InputEventKind::kTouchLift, light.to, fixture.RowMiddle(0));
   fixture.Settle();
   EXPECT_EQ(fixture.LinesThatBegin("controls: Light set to "),
@@ -163,15 +161,13 @@ TEST(ControlsViewer, AbandonsAPageWhoseRefreshHasNotBegunForOneWithTheNewerValue
   Fixture fixture;
   fixture.Settle();
   const std::size_t refreshes = fixture.Refreshes();
-  // Right raises Light, and the viewer begins drawing the page; before the
-  // panel has begun its refresh, Right raises Light again.
+  // The second press arrives before the refresh for the first has begun.
   fixture.Press(Button::kRight);
   fixture.display.busy = false;
   fixture.viewer->Tick();
   ASSERT_EQ(fixture.Refreshes(), refreshes);
   fixture.Press(Button::kRight);
   fixture.Settle();
-  // One page, with the newer value, and one refresh.
   EXPECT_EQ(fixture.PagesShown(), (std::vector<std::string>{"Light 50, Warmth 5", "Light 60, Warmth 5"}));
   EXPECT_EQ(fixture.Refreshes(), refreshes + 1);
   EXPECT_EQ(
@@ -180,8 +176,7 @@ TEST(ControlsViewer, AbandonsAPageWhoseRefreshHasNotBegunForOneWithTheNewerValue
 }
 
 TEST(ControlsViewer, ChangesTheMarkedSliderWithConfirmOnADeviceWithoutARowOfButtons) {
-  // A device such as the Metalio E-Ink 4 Plus has no Left or Right: Confirm
-  // raises the marked slider, and from its most begins again at 0.
+  // Confirm raises the marked slider, and returns to 0 after the highest value.
   Fixture without;
   without.Settle();
   without.Press(Button::kDown);
@@ -191,8 +186,7 @@ TEST(ControlsViewer, ChangesTheMarkedSliderWithConfirmOnADeviceWithoutARowOfButt
   EXPECT_EQ(without.viewer->Sliders()[0].value, 50);
   EXPECT_EQ(without.viewer->Sliders()[1].value, 0);
   EXPECT_EQ(without.LinesThatBegin("controls: Warmth set to ").size(), 6U);
-  // Where Left and Right are below the page, Confirm marks the next slider
-  // and changes none.
+  // With a row of buttons, Confirm marks the next slider instead.
   Fixture with(0, true);
   with.Settle();
   with.Press(Button::kConfirm);
@@ -219,7 +213,7 @@ TEST(ControlsViewer, PutsThePanelToSleepAndThenIgnoresPressesAndFingers) {
 }
 
 TEST(ControlsViewer, SaysWhatTheButtonsDoOnADeviceWithARowOfThemBelowThePage) {
-  // How far down the page its text goes.
+  // Returns the top of the lowest glyph on the page.
   const auto lowest = [](const Fixture& fixture) {
     std::int32_t low = 0;
     for (const bn::ui::GlyphPanel::Placed& glyph : fixture.viewer->Glyphs()) {

@@ -27,7 +27,7 @@ using bn::ui::MenuSession;
 using bn::ui::ScreenPress;
 using bn::ui::Swipe;
 
-// A list of rows of one line, which stays open whatever is chosen.
+// A list of rows with one line. The menu stays open after each choice.
 class Rows final : public bn::ui::MenuSource {
  public:
   std::string MenuTitle(std::uint16_t) const override { return "rows"; }
@@ -43,7 +43,7 @@ class Rows final : public bn::ui::MenuSource {
   }
 
   std::size_t count = 3;
-  std::optional<std::size_t> opens;  // The row of the first list that opens another.
+  std::optional<std::size_t> opens;  // The row of the first list that opens another list.
   std::optional<std::size_t> chosen;
 };
 
@@ -59,8 +59,8 @@ struct Session {
     session.TheMenu().Open(0);
   }
   void Draw() { session.Draw(desk.drawer, desk.panel, 8); }
-  // A tap in the middle of the row `row` of those drawn, or where that row
-  // would be if none is.
+  // Returns a tap in the middle of row `row`, as the drawer last placed it.
+  // Without such a row, the tap is at the top of the page.
   ScreenPress TapOn(std::size_t row) const {
     const auto& at = session.Spots().parts.rows[row];
     return {.touch = true,
@@ -102,7 +102,7 @@ TEST(MenuSession, TurnsAPageAtASwipeAndChoosesNothing) {
   swipe.swipe = Swipe::kUp;
   EXPECT_EQ(at.session.Take(swipe), Menu::Result::kMoved);
   EXPECT_EQ(at.session.TheMenu().Mark(), rows);
-  // The panel still shows the first page, which has none before it.
+  // The panel still shows the first page, which has no previous page.
   swipe.swipe = Swipe::kDown;
   EXPECT_EQ(at.session.Take(swipe), Menu::Result::kNothing);
   at.Draw();
@@ -121,7 +121,7 @@ TEST(MenuSession, ShowsTheMarkAtAPressAndLeavesItToItsScreenToHideItAtATouch) {
   EXPECT_TRUE(at.session.NoteTouch());
   EXPECT_FALSE(at.session.NoteTouch());
   EXPECT_FALSE(at.session.Frame().mark);
-  // Right has no page to turn to, and still shows the mark, once.
+  // The list has one page, so the first press only shows the mark.
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
   EXPECT_TRUE(at.session.Frame().mark);
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
@@ -159,13 +159,13 @@ TEST(MenuSession, GoesFromTabToTabWithTheButtonsThatHaveNoPageToTurn) {
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), 1U);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt) << "a press asks once";
-  // Around the ends.
+  // The tabs wrap around.
   EXPECT_EQ(at.session.Take({.action = Action::kPreviousChapter}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), 2U);
   at.session.UseTabs({.names = kTabs, .shown = 2});
   static_cast<void>(at.session.Take({.action = Action::kNextChapter}));
   EXPECT_EQ(at.session.TakeTab(), 0U);
-  // The mark stays on the rows, and goes around them.
+  // The mark wraps around the rows, and does not move to the tabs.
   EXPECT_EQ(at.session.Take({.action = Action::kPrevious}), Menu::Result::kMoved);
   EXPECT_FALSE(at.session.OnTabs());
   EXPECT_EQ(at.session.TheMenu().Mark(), 2U);
@@ -174,7 +174,7 @@ TEST(MenuSession, GoesFromTabToTabWithTheButtonsThatHaveNoPageToTurn) {
   EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
   EXPECT_FALSE(at.rows.chosen);
 
-  // A tab alone has none to go to.
+  // With a single tab, there is no other tab to request.
   at.session.UseTabs({.names = std::span(kTabs).first(1), .shown = 0});
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
@@ -187,14 +187,14 @@ TEST(MenuSession, StopsOnTheTabsBetweenTheLastRowOfALongListAndTheFirst) {
   at.Draw();
   const std::size_t second = at.session.TheMenu().ShownPage().after;
   ASSERT_GT(second, 0U);
-  // The buttons that turn pages do so while the mark is on a row.
+  // While the mark is on a row, next chapter and previous chapter turn pages.
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
   EXPECT_EQ(at.session.TheMenu().Mark(), second);
   EXPECT_EQ(at.session.Take({.action = Action::kPreviousChapter}), Menu::Result::kMoved);
   EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
 
-  // Up from the first row to the tabs, whose page is the first.
+  // Previous moves the mark from the first row to the tabs.
   EXPECT_EQ(at.session.Take({.action = Action::kPrevious}), Menu::Result::kMoved);
   EXPECT_TRUE(at.session.OnTabs());
   EXPECT_TRUE(at.session.ListFrame().tabs.marked);
@@ -207,7 +207,8 @@ TEST(MenuSession, StopsOnTheTabsBetweenTheLastRowOfALongListAndTheFirst) {
   EXPECT_EQ(at.session.Take({.action = Action::kPreviousChapter}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), 0U);
 
-  // On to the last row, and back through the tabs to the first.
+  // Previous moves the mark from the tabs to the last row, and next moves it
+  // back.
   EXPECT_EQ(at.session.Take({.action = Action::kPrevious}), Menu::Result::kMoved);
   EXPECT_FALSE(at.session.OnTabs());
   EXPECT_EQ(at.session.TheMenu().Mark(), 99U);
@@ -230,7 +231,7 @@ TEST(MenuSession, AsksForTheTabThatATapIsOnUnlessItIsTheOneShown) {
   EXPECT_EQ(at.session.TakeTab(), 2U);
   EXPECT_EQ(tap(500), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
-  // Not once the panel shows something else.
+  // After ForgetDrawn(), the same tap has no effect.
   at.session.ForgetDrawn();
   EXPECT_EQ(tap(900), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
@@ -245,7 +246,7 @@ TEST(MenuSession, TakesTheMarkOffTheTabsAtATouch) {
   ASSERT_TRUE(at.session.OnTabs());
   EXPECT_TRUE(at.session.NoteTouch());
   EXPECT_FALSE(at.session.OnTabs());
-  // The next press shows the mark again, on the first row: here with its page turned.
+  // The next press shows the mark on the rows again, and turns the page.
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
   EXPECT_GT(at.session.TheMenu().Mark(), 0U);
@@ -261,7 +262,7 @@ TEST(MenuSession, HasTabsOnlyOverTheFirstListAndATitleBarOverTheOthers) {
   EXPECT_EQ(at.session.ListFrame().tabs.names.size(), kTabs.size());
   const ScreenPress onTab{.touch = true, .across = 900, .down = 5};
   EXPECT_EQ(at.session.Take(at.TapOn(1)), Menu::Result::kEntered);
-  // The panel still shows the first list, whose tabs do nothing now.
+  // The panel still shows the first list, but a tap on its tabs has no effect.
   EXPECT_EQ(at.session.Take(onTab), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
   EXPECT_TRUE(at.session.ListFrame().title);
@@ -269,7 +270,7 @@ TEST(MenuSession, HasTabsOnlyOverTheFirstListAndATitleBarOverTheOthers) {
   at.Draw();
   EXPECT_TRUE(at.session.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   EXPECT_FALSE(at.session.Spots().parts.Has(bn::ui::PartSpots::Part::kTab));
-  // Nor do the buttons go to a tab.
+  // The buttons do not request a tab either.
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved) << "the mark shows";
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
@@ -288,10 +289,10 @@ TEST(MenuSession, ShowsANoteUnderTheTabsInPlaceOfAListWithoutRows) {
   EXPECT_EQ(at.session.TakeTab(), 1U);
   EXPECT_EQ(at.session.Take({.action = Action::kPreviousChapter}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), 2U);
-  // There is no row to go to.
+  // The list has no row for the mark to move to.
   EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kNothing);
   EXPECT_FALSE(at.session.OnTabs());
-  // A swipe goes back only where the screen has somewhere to go.
+  // A swipe goes back only if the top list has a previous screen.
   const auto swipe = [&at](bool back) {
     at.session.UseFrame({.back = back});
     at.session.DrawNote(at.desk.drawer, {.title = "none", .text = "copy some", .action = "again"}, at.desk.panel, 8);

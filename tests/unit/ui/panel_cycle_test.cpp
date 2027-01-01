@@ -28,13 +28,13 @@ struct Cycle {
     EXPECT_TRUE(desk.ChooseFaces(8));
     cycle.Begin();
   }
-  // Shows a page with grays: a y is gray in the tests' faces.
+  // Shows a page with grays: the letter y is gray in the faces of the tests.
   void Show() {
     desk.drawer.DrawNote("a note", "say", desk.panel, 8);
     cycle.Show(GlyphPanel::Change::kTurn);
   }
-  // Runs turns, with each refresh done at once, until the panel does something
-  // that ends the page, and returns it.
+  // Runs turns until the panel has shown the page or has failed. Each refresh
+  // ends immediately.
   Turn Finish(bool hurry = false) {
     for (int turn = 0; turn < 1000; ++turn) {
       device.display.busy = false;
@@ -68,7 +68,7 @@ TEST(PanelCycle, FollowsAPageUntilThePanelHasShownIt) {
   EXPECT_GT(at.cycle.ShownAt(), 0U);
   EXPECT_LE(at.cycle.ShownAt(), at.device.clock.NowUs());
   EXPECT_TRUE(at.Lines().empty());
-  // The next time that the screen has the desk, a touch can come at once.
+  // When the screen gets the desk again, a touch can act immediately.
   at.cycle.Begin();
   EXPECT_TRUE(at.cycle.ReadyForTouch());
 }
@@ -78,16 +78,16 @@ TEST(PanelCycle, SkipsTheGraysForWhatWaits) {
   at.Show();
   EXPECT_EQ(at.Finish(), Turn::kShown);
   EXPECT_TRUE(at.desk.panel.GrayShown());
-  // What the screen says is due.
+  // `hurry` is set.
   at.Show();
   EXPECT_EQ(at.Finish(true), Turn::kShown);
   EXPECT_FALSE(at.desk.panel.GrayShown());
-  // A press.
+  // A press waits.
   at.Press();
   at.Show();
   EXPECT_EQ(at.Finish(), Turn::kShown);
   EXPECT_FALSE(at.desk.panel.GrayShown());
-  // Sleep, which drops the press.
+  // A request to sleep waits. It discards the press.
   at.Show();
   at.cycle.Sleep(at.input);
   ASSERT_TRUE(at.input.Empty());
@@ -108,7 +108,7 @@ TEST(PanelCycle, DropsThePressesAtAFailureAndStartsAgainAtTheNext) {
   EXPECT_EQ(at.Lines(), std::vector<std::string>{"shelf: the panel failed, press a button to try again"});
 
   EXPECT_FALSE(at.cycle.TryAgain(at.input)) << "nobody has pressed anything";
-  // It may fail again.
+  // The panel fails again.
   at.device.display.present = false;
   at.Press();
   EXPECT_FALSE(at.cycle.TryAgain(at.input));
@@ -139,7 +139,7 @@ TEST(PanelCycle, ShowsABandBeforeItPutsThePanelToSleep) {
   EXPECT_TRUE(at.cycle.Showing());
   EXPECT_FALSE(at.cycle.SleepAsked());
   EXPECT_FALSE(at.cycle.Resting());
-  // Asking once more begins nothing again.
+  // A second request does not start over.
   at.cycle.Sleep(at.input);
   EXPECT_FALSE(at.cycle.SleepAsked());
   EXPECT_EQ(at.Finish(), Turn::kShown);

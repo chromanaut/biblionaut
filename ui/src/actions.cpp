@@ -94,14 +94,14 @@ std::optional<MenuInput> MenuFinger::Read(const core::InputEvent& event, MenuGes
   const int vertical = event.down - start.down;
   const int horizontal = event.across - start.across;
   if (std::abs(vertical) >= kSwipeLength || std::abs(horizontal) >= kSwipeLength) {
-    Cancel();  // One gesture per landing, even at the ends of the list.
+    Cancel();  // At most one gesture for each landing, even at the ends of the list.
     if (gestures.paged && std::abs(vertical) > std::abs(horizontal)) {
       return MenuInput{.event = start, .swipe = vertical < 0 ? Swipe::kUp : Swipe::kDown};
     }
     if (gestures.leftEdge && start.across < kSwipeEdge && horizontal > std::abs(vertical)) {
       return MenuInput{.event = start, .swipe = Swipe::kRight};
     }
-    return std::nullopt;  // A drag in another direction must not select a row.
+    return std::nullopt;  // A drag in another direction must not choose a row.
   }
   if (event.kind == kTouchLift) {
     Cancel();

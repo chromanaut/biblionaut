@@ -24,14 +24,14 @@ namespace bn::reader {
 
 namespace {
 
-// Drawings shown in full, and the time the last one took, from the press (or
-// the start) to the start of its refresh.
+// How many files the viewer has shown, and the time from the press for the last
+// one to the start of its refresh.
 core::Counter drawingsShown{"drawings_shown"};
 core::Gauge drawingMs{"drawing_ms"};
 
-// Whether a file named `name` has this ending, in any case.
+// Returns whether `name` ends with `ending`, in upper or lower case, and has at
+// least one character before it.
 bool EndsWith(std::string_view name, std::string_view ending) noexcept {
-  // A name that is only the ending names no file.
   return name.size() > ending.size() && core::EndsWithButForCase(name, ending);
 }
 
@@ -40,7 +40,7 @@ bool IsJpeg(std::string_view name) noexcept { return EndsWith(name, ".jpg") || E
 bool IsGif(std::string_view name) noexcept { return EndsWith(name, ".gif"); }
 bool IsPicture(std::string_view name) noexcept { return EndsWith(name, ".png") || IsJpeg(name) || IsGif(name); }
 
-// The kind of picture a file is by its name, if it is one.
+// Returns the kind of a file for which IsPicture() is true.
 core::PictureKind PictureKindOf(std::string_view name) noexcept {
   if (IsJpeg(name)) {
     return core::PictureKind::kJpeg;
@@ -48,18 +48,16 @@ core::PictureKind PictureKindOf(std::string_view name) noexcept {
   return IsGif(name) ? core::PictureKind::kGif : core::PictureKind::kPng;
 }
 
-// The buffer a picture's file is read through: a part of the memory a
-// drawing's file is read into.
+// The part of chunk_ that buffers a picture's file.
 constexpr std::size_t kFileBufferBytes = 4096;
 
-// Where pixel (x, y) of a page `pageWidth` by `pageHeight`, in the orientation
-// in which the device is read, lies on the panel: the same rotation back as
-// Unturned().
 struct PanelPixel {
   std::size_t x;
   std::size_t y;
 };
 
+// Returns the panel's pixel for pixel (x, y) of a page in reading orientation.
+// Unturned() is the same rotation as a matrix.
 PanelPixel OnPanel(core::PanelTurn turn, std::size_t pageWidth, std::size_t pageHeight, std::size_t x,
                    std::size_t y) noexcept {
   switch (turn) {
@@ -75,14 +73,15 @@ PanelPixel OnPanel(core::PanelTurn turn, std::size_t pageWidth, std::size_t page
   return {.x = x, .y = y};
 }
 
-// The level of pixel `x` of a kept row of `bits` bits a pixel.
+// Returns the level of pixel `x` in a row from the cache, at `bits` bits per
+// pixel.
 unsigned KeptLevel(std::span<const std::uint8_t> kept, std::size_t x, unsigned bits) noexcept {
   const std::size_t bit = x * bits;
   return (static_cast<unsigned>(kept[bit / 8]) >> (8U - bits - (bit % 8))) & ((1U << bits) - 1U);
 }
 
-// Sets the pixel at (x, y) of the panel, which lies in `strip`, a strip at
-// `rect` whose rows are `rowBytes` each, to `level`, of `bits` bits.
+// Sets the panel's pixel (x, y) to `level`, at `bits` bits per pixel. `strip`
+// covers `rect`, which contains the pixel, in rows of `rowBytes` bytes.
 void SetLevel(std::span<std::uint8_t> strip, const core::PanelRect& rect, std::size_t rowBytes, unsigned bits,
               std::size_t x, std::size_t y, unsigned level) noexcept {
   const std::size_t bit = (x - rect.firstColumn) * bits;
@@ -92,16 +91,15 @@ void SetLevel(std::span<std::uint8_t> strip, const core::PanelRect& rect, std::s
   strip[at] = static_cast<std::uint8_t>((strip[at] & ~mask) | (level << shift));
 }
 
-// From a page drawn in the orientation in which the device is read, `page`
-// across and down, to the panel's rows: the rotation back.
+// Returns the matrix that turns a page in reading orientation to the panel's
+// orientation.
 draw::Matrix Unturned(core::PanelTurn turn, draw::Fixed pageWidth, draw::Fixed pageHeight) noexcept {
   constexpr draw::Coefficient kOne = draw::kCoefficientOne;
   switch (turn) {
     case core::PanelTurn::kNone:
       break;
     case core::PanelTurn::kClockwise:
-      // The panel's picture is turned clockwise to be read: its left edge
-      // is the page's top.
+      // The panel's left edge is the top of the page.
       return {.a = 0, .b = -kOne, .c = kOne, .d = 0, .e = 0, .f = pageWidth};
     case core::PanelTurn::kHalf:
       return {.a = -kOne, .b = 0, .c = 0, .d = -kOne, .e = pageWidth, .f = pageHeight};
@@ -130,17 +128,14 @@ void DrawingViewer::Start() noexcept {
     Fail();
     return;
   }
-  // The memory for drawing, for a panel of this width.
   const core::DisplaySize size = display_.Size();
   const std::size_t width = size.width;
-  // A picture's rows run across the page, which is the panel's height
-  // across when the panel is turned a quarter: the ditherer's memory is for
-  // the longer side.
+  // A row of a picture is as long as the page is wide. On a panel turned a
+  // quarter turn, that is the panel's height.
   const std::size_t widest = std::max<std::size_t>(size.width, size.height);
-  // As many levels as the panel shows, if it is two or four.
   levels_ = display_.Levels() == 4 ? 4 : 2;
   const auto levels = static_cast<std::uint32_t>(levels_);
-  // A strip: a band of the panel's rows, or eight of its columns.
+  // A strip is a band of the panel's rows, or eight of its columns.
   const std::size_t stripBytes = std::max(kBandRows * core::PixelRowBytes(size.width, levels),
                                           std::size_t{size.height} * core::PixelRowBytes(8, levels));
   renderer_.reset(new (std::nothrow) draw::SvgRenderer());
@@ -151,8 +146,8 @@ void DrawingViewer::Start() noexcept {
   stripPixels_.reset(new (std::nothrow) std::uint8_t[stripBytes]);
   definitions_.reset(new (std::nothrow) std::uint8_t[kDefinitionBytes]);
   chunk_.reset(new (std::nothrow) std::uint8_t[kReadBytes]);
-  // A band of a drawing as it lies on the panel, or of a picture's rows
-  // across the page, in those levels.
+  // kBandRows rows of a drawing across the panel, or of a picture across the
+  // page.
   cacheRowsBytes_ = (((widest * draw::PictureCache::BitsFor(static_cast<std::uint32_t>(levels_))) + 7) / 8) * kBandRows;
   cacheRows_.reset(new (std::nothrow) std::uint8_t[cacheRowsBytes_]);
   cacheBuffer_.reset(new (std::nothrow) std::uint8_t[kCacheBufferBytes]);
@@ -163,7 +158,7 @@ void DrawingViewer::Start() noexcept {
     return;
   }
   cache_.GatherIn({cacheBuffer_.get(), kCacheBufferBytes});
-  // The drawings are nobody's but the card's.
+  // The files belong to no book, so they all have the same owner, 0.
   cache_.Use(kCachePath, kMostDrawings, 0);
   renderer_->KeepDefinitionsIn({definitions_.get(), kDefinitionBytes});
   renderer_->SetThinnestStroke(kThinnestStroke);
@@ -175,7 +170,7 @@ void DrawingViewer::Start() noexcept {
   const std::expected<core::DirectoryHandle, core::StorageStatus> opened = storage_.OpenDirectory(folder_);
   directory_ = opened.value_or(core::kNoDirectory);
   if (!opened) {
-    // A card with no drawings folder has nothing to show.
+    // A missing folder is the same as an empty one.
     FinishListing(opened.error() == core::StorageStatus::kNotFound ? core::StorageStatus::kOk : opened.error());
     return;
   }
@@ -233,11 +228,10 @@ void DrawingViewer::FinishListing(core::StorageStatus status) noexcept {
     return;
   }
   std::ranges::sort(names_);
-  // Apply presses to the sorted list, wrapping in either direction.
   const int count = static_cast<int>(names_.size());
   const int first = (moves_ % count + count) % count;
   drawingStartedUs_ = clock_.NowUs();
-  tickStartedUs_ = drawingStartedUs_;  // Exclude the listing from the first drawing's time.
+  tickStartedUs_ = drawingStartedUs_;  // Excludes the listing from the first file's time.
   Begin(static_cast<std::size_t>(first));
 }
 
@@ -253,7 +247,8 @@ void DrawingViewer::OnInput(const core::InputEvent& event) noexcept {
   if (!input.button && !input.restore) {
     return;
   }
-  // Back in the title bar restores the picture with a half refresh.
+  // If the menu closes without a choice, the viewer shows the file again with a
+  // half refresh, as Confirm does.
   const core::Button button = input.button.value_or(core::Button::kConfirm);
   if (input.restore) {
     redrawWanted_ = true;
@@ -279,7 +274,7 @@ void DrawingViewer::OnInput(const core::InputEvent& event) noexcept {
     case core::Button::kConfirm:
     case core::Button::kBack:
       if (count == 0) {
-        return;  // No drawing to redraw yet.
+        return;  // The viewer is still listing the folder.
       }
       redrawWanted_ = true;
       redrawMode_ = button == core::Button::kBack ? core::RefreshMode::kFull : core::RefreshMode::kHalf;
@@ -288,8 +283,8 @@ void DrawingViewer::OnInput(const core::InputEvent& event) noexcept {
       return;
   }
   drawingStartedUs_ = event.timeUs;
-  // Abandon a drawing being drawn that is no longer wanted; TickSome() abandons
-  // one that the panel is showing when its next turn begins.
+  // TickSome() abandons a page that the panel is already refreshing
+  // (kRefreshing).
   if ((phase_ == Phase::kSizing || phase_ == Phase::kRecording || phase_ == Phase::kDrawing ||
        phase_ == Phase::kReplaying || phase_ == Phase::kPicturing || phase_ == Phase::kWriting ||
        phase_ == Phase::kFromCache) &&
@@ -336,7 +331,7 @@ void DrawingViewer::Sleep() noexcept {
       phase_ == Phase::kFromCache) {
     CloseFile();
     static_cast<void>(display_.Abandon());
-    phase_ = Phase::kIdle;  // Sleep() switches the voltages off.
+    phase_ = Phase::kIdle;
   }
 }
 
@@ -357,7 +352,8 @@ void DrawingViewer::TickSome() noexcept {
       return;
     case Phase::kIdle:
       if (display_.Busy()) {
-        // Finishing what the viewer abandoned.
+        // The panel still has to finish a page that the viewer abandoned, or the
+        // menu.
         display_.Tick(now + kSliceUs);
         if (display_.Failed()) {
           Fail();
@@ -365,7 +361,8 @@ void DrawingViewer::TickSome() noexcept {
         return;
       }
       if (sleepAsked_) {
-        // The voltages, if they are on, go off first.
+        // Returns false while the panel is still switching its drive voltages
+        // off.
         if (display_.Sleep()) {
           state_ = State::kAsleep;
         } else if (display_.Failed()) {
@@ -385,8 +382,8 @@ void DrawingViewer::TickSome() noexcept {
         return;
       }
       if (!renderer_->Size().known && renderer_->Status() == draw::SvgStatus::kOk) {
-        // The viewer read all of the file that it could and found no tag, so
-        // there is nothing to read again.
+        // The viewer found no tag in the part of the file that it could read, so
+        // it does not read the file again.
         fileSize_ = 0;
       }
       Place();
@@ -404,8 +401,7 @@ void DrawingViewer::TickSome() noexcept {
       }
       static_cast<void>(renderer_->Finish());
       draw::SpoolStatus kept = spool_->Finish();
-      // The store writes what it has gathered to the card before the bands need
-      // the band of grays.
+      // The store gathers chunks in gray_, which the bands need next.
       if (kept == draw::SpoolStatus::kOk && !spoolStore_.Flush()) {
         kept = draw::SpoolStatus::kStoreFailed;
       }
@@ -418,7 +414,7 @@ void DrawingViewer::TickSome() noexcept {
         }
         return;
       }
-      // The spool did not record it whole: draw each band from the file.
+      // The recording is incomplete, so draw each band from the file.
       spoolFailure_ = draw::SpoolStatusName(kept);
       spoolStore_.Close();
       phase_ = Phase::kDrawing;
@@ -467,7 +463,7 @@ void DrawingViewer::TickSome() noexcept {
         }
         return;
       }
-      // The panel has taken the whole drawing, and begun its refresh.
+      // The panel begins the refresh as soon as it has read the last band.
       if (!refreshBegun_) {
         Fail();
         return;
@@ -477,7 +473,6 @@ void DrawingViewer::TickSome() noexcept {
     }
 
     case Phase::kPicturing:
-      // The viewer passes its strips to the panel as its rows come.
       if (!FeedPicture(now + kSliceUs)) {
         return;
       }
@@ -486,8 +481,7 @@ void DrawingViewer::TickSome() noexcept {
       return;
 
     case Phase::kFromCache: {
-      // The panel receives the strips, which the viewer reads from the cache as
-      // the panel requests them.
+      // The panel calls SheetStrip(), which reads the cache and adds to cacheUs_.
       const std::uint64_t cacheBefore = cacheUs_;
       display_.Tick(now + kSliceUs);
       writingUs_ += (clock_.NowUs() - now) - (cacheUs_ - cacheBefore);
@@ -496,7 +490,7 @@ void DrawingViewer::TickSome() noexcept {
         return;
       }
       if (cacheFailed_) {
-        // The cached copy is damaged: the panel gave it up, so draw it.
+        // SheetStrip() returned no strip, so the panel has abandoned the page.
         DrawInstead(cacheFailure_);
         return;
       }
@@ -508,7 +502,7 @@ void DrawingViewer::TickSome() noexcept {
 
     case Phase::kRefreshing:
       if ((wanted_ != current_ || sleepAsked_) && display_.Holding()) {
-        // Another request waits: do not wait for this one's grays.
+        // Skip the grays, so that the next request does not wait for them.
         static_cast<void>(display_.Abandon());
       }
       display_.Tick(now + kSliceUs);
@@ -524,7 +518,7 @@ void DrawingViewer::TickSome() noexcept {
 }
 
 void DrawingViewer::Finished(std::uint64_t now) noexcept {
-  cache_.Close();  // The grays came from it. The viewer waits with no file open.
+  cache_.Close();  // CacheStrip() may have opened it for a later pass.
   const core::ShowReport& report = display_.LastShow();
   refreshUs_ = report.refreshUs;
   grayShown_ = report.grays;
@@ -590,7 +584,7 @@ void DrawingViewer::Refreshing(std::uint64_t now) noexcept {
   phaseStartedUs_ = now;
 }
 
-// ---- What the panel is given ----
+// ---- The page for the panel ----
 
 bool DrawingViewer::ShowSheet(bool made) noexcept {
   madeFirst_ = made;
@@ -600,7 +594,8 @@ bool DrawingViewer::ShowSheet(bool made) noexcept {
   refreshBegun_ = false;
   sheetNote_ = nullptr;
   cacheFailed_ = false;
-  // The voltages go off as soon as it is shown.
+  // 0: the panel switches its drive voltages off as soon as the page is
+  // complete.
   if (!display_.Show(sheet_, mode_, 0)) {
     Fail();
     return false;
@@ -626,8 +621,8 @@ core::PanelRect DrawingViewer::SheetRect(std::size_t index) const noexcept {
             .firstColumn = 0,
             .columns = size.width};
   }
-  // From the page's top, which on a panel turned half way round or
-  // anticlockwise is the panel's last row or column.
+  // Strips start at the top of the page. In these two orientations, that is the
+  // last row or column of the panel.
   const core::PanelTurn turn = display_.ReadingTurn();
   const bool fromEnd = turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise;
   const std::size_t first = (fromEnd ? SheetStrips() - 1 - index : index) * 8;
@@ -644,8 +639,7 @@ core::PanelRect DrawingViewer::SheetRect(std::size_t index) const noexcept {
 }
 
 bool DrawingViewer::SheetReady(std::size_t index) const noexcept {
-  // A strip that the viewer makes is ready once it is made; the viewer reads a
-  // strip from the cache when the panel requests it.
+  // A strip from the cache is always ready, because SheetStrip() reads it.
   return !madeFirst_ || sheetPasses_ > 1 || index < madeStrips_;
 }
 
@@ -665,7 +659,7 @@ std::span<const std::uint8_t> DrawingViewer::SheetStrip(std::size_t index) noexc
 std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexcept {
   const bool first = sheetPasses_ == 1;
   if (index == 0 && !first) {
-    // Read it from its start once more: for its grays, or to write it again.
+    // A later pass reads the copy from its start again.
     if (!fromCache_ && !cacheKept_) {
       sheetNote_ = "it was not stored in the cache";
       return {};
@@ -682,8 +676,8 @@ std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexc
   const std::size_t rowBytes = core::PixelRowBytes(stripRect_.columns, levels);
   const std::span<std::uint8_t> strip(stripPixels_.get(), std::size_t{stripRect_.rows} * rowBytes);
   std::ranges::fill(strip, KeptWhite(bits, top));
-  // The rows of the cached copy that fall in the strip: rows of the panel for a
-  // drawing, of the page for a picture.
+  // The rows of the copy that are in the strip. They are rows of the panel for a
+  // drawing, and rows of the page for a picture.
   std::size_t from = 0;
   std::size_t to = 0;
   if (picture_) {
@@ -714,8 +708,8 @@ std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexc
     if (first) {
       cacheBytes_ += kept.size();
     }
-    // The pixels a cached byte holds, and such a byte of white pixels, which
-    // the loop skips whole.
+    // The strip is already white, so the loop skips each byte that has only
+    // white pixels.
     const std::size_t each = 8 / bits;
     const std::uint8_t white = KeptWhite(bits, top);
     for (std::size_t row = from; row < to; ++row) {
@@ -747,8 +741,7 @@ std::span<const std::uint8_t> DrawingViewer::CacheStrip(std::size_t index) noexc
 bool DrawingViewer::HandStrip(std::size_t index) noexcept {
   madeStrips_ = index + 1;
   const std::uint64_t started = clock_.NowUs();
-  // A step of the panel's: it accepts the strip, and after the last begins
-  // the refresh.
+  // The panel reads the strip, and begins the refresh after the last one.
   display_.Tick(started);
   writingUs_ += clock_.NowUs() - started;
   return takenStrips_ > index && !display_.Failed();
@@ -760,7 +753,7 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
   wanted_ = index;
   picture_ = IsPicture(names_[index]);
   pictureKind_ = PictureKindOf(names_[index]);
-  // The key the cache would store it under, so far: its file.
+  // Place() or BeginPicture() sets the size in the key later.
   {
     const std::string path = folder_ + "/" + names_[index];
     const std::expected<core::FileInfo, core::StorageStatus> found = storage_.Stat(path);
@@ -833,8 +826,8 @@ void DrawingViewer::Begin(std::size_t index) noexcept {
   spoolStore_.bytesRead = 0;
   phase_ = Phase::kSizing;
   phaseStartedUs_ = clock_.NowUs();
-  // The size first: with nothing to draw into, the renderer reads only as far
-  // as the drawing's first tag before FeedSome() stops it.
+  // Without a filler, this pass only finds the drawing's size, which is in the
+  // first tag.
   static_cast<void>(StartPass(nullptr));
 }
 
@@ -904,8 +897,8 @@ bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
     if (sizing && renderer_->Size().known) {
       return true;
     }
-    // The renderer can still have work to do from the last bytes it consumed,
-    // even at the file's end.
+    // The renderer can have work left from the bytes that it has consumed, even
+    // at the end of the file.
     if (chunkAt_ == chunkSize_ && !renderer_->Pending()) {
       if (fileFailed_ || offset_ >= fileSize_) {
         return true;
@@ -930,9 +923,9 @@ bool DrawingViewer::FeedSome(std::uint64_t until) noexcept {
 }
 
 bool DrawingViewer::DrawOutline() noexcept {
-  // A call halves a curve, draws a line or a dash, or fills the outline. Most
-  // outlines are over in fewer calls than this, and reading the clock after
-  // each call would cost as much as some of the calls do.
+  // Some calls of Continue() take no longer than reading the clock, so this
+  // function makes up to kCalls of them before its caller reads the clock. Most
+  // outlines need fewer calls.
   constexpr std::uint32_t kCalls = 32;
   constexpr std::uint32_t kLines = 32;
   const std::uint32_t before = renderer_->Report().lines;
@@ -952,8 +945,8 @@ bool DrawingViewer::StartRecording() noexcept {
     spoolFailure_ = "the viewer cannot create the spool file on the card";
     return false;
   }
-  // The filler does not need its cells until the viewer has read the file:
-  // meanwhile they hold each band's chunk in progress.
+  // The filler does not need its cells during the recording, so they hold the
+  // unfinished chunk of each band.
   const core::DisplaySize size = display_.Size();
   const std::size_t cells = draw::Filler::CellsFor(size.width, kBandRows);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the cells' memory, as bytes.
@@ -964,8 +957,7 @@ bool DrawingViewer::StartRecording() noexcept {
     spoolStore_.Close();
     return false;
   }
-  // The bands do not need the band of grays either: the store gathers the
-  // recording there, to write it a few kilobytes at a time.
+  // The gray band is free too, so the store gathers whole chunks there.
   const std::size_t grays = std::max<std::size_t>(size.width, size.height) * kBandRows;
   const std::size_t gather =
       std::min(kMostGathered, (grays / draw::SpoolWriter::kChunkBytes) * draw::SpoolWriter::kChunkBytes);
@@ -998,8 +990,8 @@ bool DrawingViewer::Replay(std::uint64_t until) noexcept {
   } while (!over && clock_.NowUs() < until);
   replayingUs_ += (clock_.NowUs() - started) - (spoolStore_.readingUs - readBefore);
   if (over && spool_->Status() != draw::SpoolStatus::kOk) {
-    // The recording could not be read back: draw this band and the rest from
-    // the file.
+    // The viewer cannot read the recording, so it draws this band and the rest
+    // from the file. StartPass() clears the band.
     spoolFailure_ = draw::SpoolStatusName(spool_->Status());
     spooling_ = false;
     spoolStore_.Close();
@@ -1018,7 +1010,7 @@ bool DrawingViewer::CardSpool::Open(std::string_view path) noexcept {
   std::expected<core::FileHandle, core::StorageStatus> opened = storage_.Open(path, core::OpenMode::kCreate);
   const std::size_t slash = path.rfind('/');
   if (!opened && opened.error() == core::StorageStatus::kNotFound && slash != std::string_view::npos && slash > 0) {
-    // The folder that holds the file is missing: create it, and try again.
+    // The folder may be missing, so create it and try again.
     std::string_view folder = path;
     folder.remove_suffix(path.size() - slash);
     const core::StorageStatus made = core::MakeDirectories(storage_, folder);
@@ -1095,20 +1087,20 @@ void DrawingViewer::Place() noexcept {
   const core::DisplaySize size = display_.Size();
   const core::PanelTurn turn = display_.ReadingTurn();
   const bool quarter = core::IsQuarterTurn(turn);
-  // The page, in the orientation in which the device is read.
+  // The size of the page in reading orientation.
   const draw::Fixed pageWidth = static_cast<draw::Fixed>((quarter ? size.height : size.width) * draw::kFixedOne);
   const draw::Fixed pageHeight = static_cast<draw::Fixed>((quarter ? size.width : size.height) * draw::kFixedOne);
   draw::Fixed width = 0;
   draw::Fixed height = 0;
   renderer_->Size().Natural(width, height);
   if (width <= 0 || height <= 0) {
-    // Nothing to fit: the drawing draws nothing, whatever size it is given.
+    // The drawing has no area, so the renderer draws nothing at any size.
     width = pageWidth;
     height = pageHeight;
   }
-  // As large as fits, keeping its shape. A side that comes out shorter than the
-  // least a Fixed holds is that long: a drawing with a side of 0 has no place,
-  // and the renderer would draw it at its own scale from the panel's corner.
+  // Scale the drawing to fit, and keep its proportions. Neither side may become
+  // 0, because the renderer would then draw at the drawing's own scale, from the
+  // corner of the panel.
   constexpr draw::Fixed kLeast = 1;
   if (std::int64_t{width} * pageHeight >= std::int64_t{height} * pageWidth) {
     drawWidth_ = pageWidth;
@@ -1122,8 +1114,8 @@ void DrawingViewer::Place() noexcept {
   const draw::Fixed top = (pageHeight - drawHeight_) / 2;
   const draw::Matrix middle = draw::Translation(left, top);
   renderer_->PlaceOn(draw::Multiply(Unturned(turn, pageWidth, pageHeight), middle, clamped));
-  // The pixels it covers, in part or in full; the renderer draws on no pixel
-  // outside them.
+  // The cache stores only the pixels that the drawing covers, including those
+  // that it covers in part.
   pageWidth_ = quarter ? size.height : size.width;
   pageHeight_ = quarter ? size.width : size.height;
   const auto from = [](draw::Fixed at) { return static_cast<std::size_t>(at / draw::kFixedOne); };
@@ -1147,7 +1139,6 @@ bool DrawingViewer::WriteBand() noexcept {
     if (!ditherer_.Row(grays)) {
       return false;
     }
-    // Each pixel its level, the leftmost in the top bits of the first byte.
     PackLevels(grays, core::BitsPerPixel(levels), levels - 1U,
                std::span(stripPixels_.get() + (row * rowBytes), rowBytes));
   }
@@ -1197,10 +1188,8 @@ void DrawingViewer::SayTimes(std::uint64_t refreshUs) noexcept {
     line.Number(readingUs_ / 1000).Text(" ms; rendering ").Number(renderingUs_ / 1000);
     line.Text(" ms, dithering ").Number(ditheringUs_ / 1000).Text(" ms, writing ").Number(writingUs_ / 1000);
     line.Text(" ms, waiting ").Number(waitingUs_ / 1000);
-    // From the press to the refresh, the time the viewer did not spend on these
-    // went to the loop's other turns.
-    // Of the rest, the line reports what went in the viewer's own turns, and
-    // what went between them.
+    // The line reports the rest of the time until the refresh in two parts: in
+    // the viewer's turns, and between them.
     const std::uint64_t untilRefresh = pressToRefreshUs_;
     const std::uint64_t spent = readingUs_ + renderingUs_ + ditheringUs_ + writingUs_ + waitingUs_ +
                                 spoolStore_.writingUs + spoolStore_.readingUs + replayingUs_ + cacheUs_;
@@ -1209,8 +1198,7 @@ void DrawingViewer::SayTimes(std::uint64_t refreshUs) noexcept {
     line.Text(" ms, between turns ").Number((untilRefresh > inTurns ? untilRefresh - inTurns : 0) / 1000);
     line.Text(" ms, refreshing ").Number(refreshUs / 1000).Text(" ms");
   }
-  // The gray pass: on a picture's line, and on a separate line after a
-  // drawing's, which is long enough already.
+  // A drawing's line is already long, so its gray pass has a separate line.
   core::LogLine grays;
   core::LogLine& gray = picture_ ? line : grays;
   if (!picture_) {
@@ -1252,7 +1240,7 @@ void DrawingViewer::CloseFile() noexcept {
     storage_.Close(file_);
     file_ = core::kNoFile;
   }
-  // No search finds a picture that the cache has not stored in full.
+  // If the viewer was still writing a copy, this discards it.
   cache_.Close();
   caching_ = false;
   spoolStore_.Close();
@@ -1278,29 +1266,25 @@ bool DrawingViewer::PictureMemory() noexcept {
   }
   const core::DisplaySize size = display_.Size();
   const auto widest = static_cast<std::uint32_t>(std::max<std::size_t>(size.width, size.height));
-  // The viewer shows one thing at a time, and begins each with nothing left of
-  // the one before. So what a picture needs only while the viewer reads it lies
-  // in memory that belongs to the drawings and that a picture leaves idle. The
-  // viewer reads the picture's file through the memory that it reads a
-  // drawing's file into. The picture's rows lie in the memory for what a
-  // drawing defines, with the scaler's sums after them where there is room, as
-  // there is for a panel up to 1,024 pixels on its longer side. The viewer
-  // dithers a row in a band's grays.
+  // The viewer shows one file at a time, so a picture uses the buffers of the
+  // drawings: chunk_ for the file, definitions_ for the rows, and gray_ for the
+  // row being dithered. The scaler's sums follow the rows in definitions_ if
+  // they fit there.
   static_assert(kFileBufferBytes <= kReadBytes && kPictureRowBytes <= kDefinitionBytes);
   const std::span<std::uint8_t> fileBuffer(chunk_.get(), kFileBufferBytes);
   const std::span<std::uint8_t> rows(definitions_.get(), kPictureRowBytes);
   const std::size_t sumCount = draw::Scaler::SumsFor(widest);
   std::span<std::uint32_t> sums;
   if (sumCount <= (kDefinitionBytes - kPictureRowBytes) / sizeof(std::uint32_t)) {
-    // An array of bytes from the heap can hold objects of other types, and the
-    // sums begin at an offset that is a whole multiple of their alignment.
+    // An array of bytes from the heap may hold other objects, if they are
+    // aligned.
     static_assert(kPictureRowBytes % alignof(std::uint32_t) == 0);
     sums = {::new (static_cast<void*>(definitions_.get() + kPictureRowBytes)) std::uint32_t[sumCount], sumCount};
   } else {
     sums_.reset(new (std::nothrow) std::uint32_t[sumCount]);
     sums = {sums_.get(), sums_ ? sumCount : 0};
   }
-  // Allocate the largest first, while the heap has the most room in one piece.
+  // Allocate the largest block first, while the heap is least fragmented.
   window_.reset(new (std::nothrow) std::uint8_t[draw::PngReader::kWindowBytes]);
   scaledRow_.reset(new (std::nothrow) std::uint8_t[widest]);
   if (window_ && !sums.empty() && scaledRow_) {
@@ -1316,7 +1300,7 @@ bool DrawingViewer::PictureMemory() noexcept {
     maker_.reset(new (std::nothrow) draw::PictureMaker(memory, &clock_));
   }
   if (!pictureFile_ || !maker_) {
-    // All of it, or none: free what was allocated.
+    // Free everything, so that the viewer tries again at the next picture.
     maker_.reset();
     pictureFile_.reset();
     window_.reset();
@@ -1340,9 +1324,8 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   if (!ReadPictureHeader()) {
     return false;
   }
-  // The picture maker reads a progressive JPEG by every scan, each from its
-  // own place in the file. Without the second handle, it reads the picture's
-  // first scan alone.
+  // For a progressive JPEG, the picture maker needs a file that it can read at
+  // any offset. If the second open fails, it uses only the first scan.
   ClosePictureStore();
   if (maker_->WantsFile()) {
     pictureStoreFile_ = storage_.Open(path, core::OpenMode::kRead).value_or(core::kNoFile);
@@ -1350,8 +1333,7 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
       pictureStore_.emplace(storage_, pictureStoreFile_);
     }
   }
-  // As large as fits on the page in the orientation in which the device is
-  // read, keeping its shape, and centered.
+  // Scale the picture to fit the page, keep its proportions, and center it.
   const core::DisplaySize size = display_.Size();
   const core::PanelTurn turn = display_.ReadingTurn();
   const bool quarter = core::IsQuarterTurn(turn);
@@ -1370,9 +1352,8 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   }
   left_ = (pageWidth_ - shownWidth_) / 2;
   top_ = (pageHeight_ - shownHeight_) / 2;
-  // Check whether the maker can make it that size before looking in the cache:
-  // the viewer neither shows nor stores a picture whose rows need more room
-  // than there is.
+  // Call this before FindInCache(), so that the cache does not begin a copy of a
+  // picture that the picture maker rejects.
   if (!MakePicture()) {
     if (maker_->Status() == draw::PictureMakeStatus::kNoRoom) {
       core::LogLine why;
@@ -1392,8 +1373,8 @@ bool DrawingViewer::BeginPicture(std::size_t index) noexcept {
   bytesRead_ = 0;
   passes_ = 0;
   turnsUs_ = 0;
-  // The cache stores it as it lies on the page, its rows in the order they
-  // come: not turned, whichever way the panel is.
+  // The cache stores a picture in the page's orientation, which is the order in
+  // which its rows arrive.
   key_.width = static_cast<std::uint16_t>(shownWidth_);
   key_.height = static_cast<std::uint16_t>(shownHeight_);
   key_.turn = std::to_underlying(core::PanelTurn::kNone);
@@ -1416,7 +1397,7 @@ bool DrawingViewer::MakePicture() noexcept {
 }
 
 bool DrawingViewer::ReadPictureHeader() noexcept {
-  // The header alone, which states its size: a few steps.
+  // A header needs only a few steps, so this does not check the clock.
   maker_->BeginHeader(*pictureFile_, pictureKind_);
   while (maker_->Step()) {
   }
@@ -1435,7 +1416,6 @@ bool DrawingViewer::ReadPictureHeader() noexcept {
 const char* DrawingViewer::PictureStatusName() const noexcept { return maker_->ReaderStatusName(); }
 
 bool DrawingViewer::StartPictureRead() noexcept {
-  // Read the picture from its start, into the page's strips from the first.
   ResetStrips();
   cachedRows_ = 0;
   if (!MakePicture()) {
@@ -1451,9 +1431,8 @@ bool DrawingViewer::FeedPicture(std::uint64_t until) noexcept {
   do {
     more = maker_->Step();
   } while (more && clock_.NowUs() < until);
-  // The viewer handles the rows that the maker passes out: it sets the panel's
-  // bits, writes their strips and stores them. It counts setting the bits with
-  // the dithering, and the rest separately.
+  // The picture maker does not count the time in TakeRow(), which adds its own
+  // time to packingUs_.
   const draw::PictureMaker::Times& times = maker_->Timing();
   readingUs_ = times.reading;
   scalingUs_ = times.scaling;
@@ -1467,7 +1446,8 @@ void DrawingViewer::TakeRow(std::uint32_t y, std::span<const std::uint8_t> gray)
   CachePictureRow(gray);
   const std::size_t pageRow = top_ + y;
   ReachRow(pageRow);
-  // Rows come in order; skip one whose strip has already gone to the panel.
+  // Skip a row that is below the page, or whose strip the viewer has already
+  // passed to the panel.
   if (pageRow < pageHeight_ && stripOpen_ && StripOf(pageRow) == stripIndex_) {
     const unsigned top = static_cast<unsigned>(levels_) - 1U;
     PutPageRow(pageRow, [gray, top](std::size_t x) { return x < gray.size() ? LevelOf(gray[x], top) : top; });
@@ -1476,7 +1456,8 @@ void DrawingViewer::TakeRow(std::uint32_t y, std::span<const std::uint8_t> gray)
 }
 
 bool DrawingViewer::WritePicture() noexcept {
-  // Do not store a picture that was not read in full: the card may have failed.
+  // Discard the copy of an incomplete picture, because the card may have failed
+  // and may work the next time.
   if (caching_ && !maker_->Finished()) {
     cache_.Close();
     caching_ = false;
@@ -1491,7 +1472,8 @@ bool DrawingViewer::WritePicture() noexcept {
 std::size_t DrawingViewer::StripOf(std::size_t pageRow) const noexcept {
   const core::PanelTurn turn = display_.ReadingTurn();
   const PanelPixel at = OnPanel(turn, pageWidth_, pageHeight_, 0, pageRow);
-  // Turned a quarter, a row of the page is a column of the panel's.
+  // On a panel turned a quarter turn, a row of the page is a column of the
+  // panel.
   const std::size_t onPanel = core::IsQuarterTurn(turn) ? at.x / 8 : at.y / 8;
   const bool fromEnd = turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise;
   return fromEnd ? SheetStrips() - 1 - onPanel : onPanel;
@@ -1500,7 +1482,8 @@ std::size_t DrawingViewer::StripOf(std::size_t pageRow) const noexcept {
 void DrawingViewer::PageRowsOf(std::size_t index, std::size_t& first, std::size_t& end) const noexcept {
   const core::PanelRect rect = SheetRect(index);
   const core::PanelTurn turn = display_.ReadingTurn();
-  // The panel's rows the strip spans, or its columns turned a quarter.
+  // The panel's columns in the strip on a panel turned a quarter turn, and
+  // otherwise its rows.
   const std::size_t from = core::IsQuarterTurn(turn) ? rect.firstColumn : rect.firstRow;
   const std::size_t across = core::IsQuarterTurn(turn) ? rect.columns : rect.rows;
   if (turn == core::PanelTurn::kHalf || turn == core::PanelTurn::kAnticlockwise) {
@@ -1521,7 +1504,7 @@ void DrawingViewer::ResetStrips() noexcept {
 void DrawingViewer::OpenStrip(std::size_t index) noexcept {
   stripIndex_ = index;
   stripRect_ = SheetRect(index);
-  // White, as a picture's page is around it.
+  // The page around the picture is white.
   std::fill_n(
       stripPixels_.get(),
       std::size_t{stripRect_.rows} * core::PixelRowBytes(stripRect_.columns, static_cast<std::uint32_t>(levels_)),
@@ -1561,10 +1544,8 @@ void DrawingViewer::PutPageRow(std::size_t pageRow, LevelAt levelAt) noexcept {
   const std::size_t rowBytes = core::PixelRowBytes(stripRect_.columns, levels);
   const std::span<std::uint8_t> strip(stripPixels_.get(), std::size_t{stripRect_.rows} * rowBytes);
   const core::PanelTurn turn = display_.ReadingTurn();
-  // Along a row of the page, the panel's pixel moves one place per pixel: up or
-  // down a column of the panel when it is turned a quarter, and along a row of
-  // it otherwise. So the loop finds where the row's first pixel falls once, and
-  // the rest from it.
+  // Consecutive pixels of a page row are consecutive in a column or a row of the
+  // panel, so only the first pixel needs OnPanel().
   const PanelPixel first = OnPanel(turn, pageWidth_, pageHeight_, left_, pageRow);
   const bool quarter = core::IsQuarterTurn(turn);
   const bool forward = turn == core::PanelTurn::kNone || turn == core::PanelTurn::kAnticlockwise;
@@ -1572,7 +1553,7 @@ void DrawingViewer::PutPageRow(std::size_t pageRow, LevelAt levelAt) noexcept {
   for (std::size_t x = 0; x < shownWidth_; ++x) {
     const unsigned level = levelAt(x);
     if (level == top) {
-      continue;  // White, as the strip is.
+      continue;  // The strip is already white.
     }
     const std::size_t place = forward ? along + x : along - x;
     SetLevel(strip, stripRect_, rowBytes, bits, quarter ? first.x : place, quarter ? place : first.y, level);
@@ -1595,8 +1576,6 @@ void DrawingViewer::CachePictureRow(std::span<const std::uint8_t> grays) noexcep
   if ((cachedRows_ + 1) * keptBytes > cacheRowsBytes_) {
     FlushCachedRows();
   }
-  // Each pixel its level, BitsFor() bits of it, the leftmost in the top
-  // bits of the first byte.
   PackLevels(grays, draw::PictureCache::BitsFor(key_.levels), key_.levels - 1U,
              std::span(cacheRows_.get() + (cachedRows_ * keptBytes), keptBytes));
   ++cachedRows_;
@@ -1646,7 +1625,7 @@ void DrawingViewer::SayPicture() noexcept {
 // ---- The cache ----
 
 void DrawingViewer::KeyFor(std::size_t left, std::size_t top, std::size_t width, std::size_t height) noexcept {
-  // As it lies on the panel: its corners, turned.
+  // Turn two opposite corners of the rectangle to the panel's orientation.
   const core::PanelTurn turn = display_.ReadingTurn();
   const PanelPixel one = OnPanel(turn, pageWidth_, pageHeight_, left, top);
   const PanelPixel other = OnPanel(turn, pageWidth_, pageHeight_, left + std::max<std::size_t>(width, 1) - 1,
@@ -1674,7 +1653,7 @@ bool DrawingViewer::FindInCache() noexcept {
     static_cast<void>(ShowSheet(false));
     return true;
   }
-  // Not there, or not as it should be: draw it, and store it while drawing it.
+  // Any other status means that the copy is damaged, or the card failed.
   if (found != draw::PictureCacheStatus::kMissing && found != draw::PictureCacheStatus::kOther) {
     cacheNote_ = draw::PictureCacheStatusName(found);
   }
@@ -1735,8 +1714,8 @@ void DrawingViewer::FinishCaching() noexcept {
     return;
   }
   caching_ = false;
-  // Do not store a drawing whose file could not be read in full: the card may
-  // have failed, and next time it may not.
+  // Discard the copy of an incomplete drawing, because the card may work the
+  // next time.
   if (!picture_ && fileFailed_) {
     cache_.Close();
     cacheNote_ = "the viewer could not read the whole file";

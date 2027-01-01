@@ -11,75 +11,78 @@
 
 namespace bn::ui {
 
-// What a screen that shows one page at a time does with the panel, whatever is on
-// the page: it follows a page until the panel has shown it, starts the panel again
-// after a failure, and puts the panel to sleep. The library and the settings each
-// have one. The screen keeps what it draws, and when.
+// Runs the panel for a screen that shows one page at a time: shows a page,
+// starts the panel again after a failure, and puts the panel to sleep. The
+// screen decides what to draw and when (docs/screens.md, Following the panel).
 //
-// At each turn, the screen asks in this order:
+// In each turn, check these in order:
 //
-//   1. Resting(): there is nothing more to do.
-//   2. Down(): the panel failed. TryAgain() starts it again at the next press, and
-//      the screen then draws its page once more.
-//   3. Showing(): the panel is showing a page. Follow() advances it.
-//   4. Awake() is false: the device is to sleep. Once the screen has nothing to finish
-//      and the panel is at rest, SleepStep() draws the band and then puts the
-//      panel to sleep.
+//   1. Resting(): do nothing more.
+//   2. Down(): the panel failed. Call TryAgain(). If it returns true, draw the
+//      page again.
+//   3. Showing(): call Follow().
+//   4. Awake() is false: the device is about to sleep. Finish other work, wait
+//      for the panel to be at rest, and then call SleepStep() in each turn
+//      until Resting().
 //
 // Used by one task.
 class PanelCycle final {
  public:
-  // The most time that Follow() works for before it returns, but for the end of
-  // the strip that it is on.
+  // The longest time that Follow() works. It can take longer, because the panel
+  // finishes the strip that it has begun.
   static constexpr std::uint64_t kTurnUs = 20'000;
 
-  // `who` begins each line that it logs. All four outlast it.
+  // `who` begins each log line. All four must outlast this object.
   PanelCycle(Desk& desk, core::Clock& clock, core::TraceStream& stream, std::string_view who) noexcept
       : desk_(desk), clock_(clock), stream_(stream), who_(who) {}
 
-  // The screen has the desk from now on. Forgets a failure and a request to sleep.
+  // Call when the screen gets the desk. Forgets a failure and a request to
+  // sleep.
   void Begin() noexcept {
     showing_ = false;
     down_ = false;
     stage_ = Stage::kAwake;
   }
 
-  // Shows what the screen has drawn at the desk. The panel must be at rest.
+  // Begins to show the page that the screen has drawn. The panel must be at
+  // rest.
   void Show(GlyphPanel::Change change) noexcept;
-  // Whether the panel has not finished showing it.
+  // Returns whether the panel is still showing the page.
   bool Showing() const noexcept { return showing_; }
-  // Advances the page that the panel is showing, whose refresh a press in `input`,
-  // a request to sleep or `hurry` cuts short. Returns what the panel did: kShown,
-  // once, when it has shown the page; kFailed once Failed() has been called for it;
-  // and kWaiting while it needs nothing, when the screen can do other work.
+  // Advances the page that the panel is showing. Skips its grays if `input` has
+  // a press, a request to sleep is waiting, or `hurry` is set. Returns kShown
+  // once the panel has shown the page, and kWaiting if the screen can do other
+  // work meanwhile. Before it returns kFailed, it calls Failed().
   GlyphPanel::Turn Follow(std::uint64_t now, ScreenInput& input, bool hurry = false) noexcept;
-  // When it finished showing the last page.
+  // Returns the time at which the panel finished showing the last page.
   std::uint64_t ShownAt() const noexcept { return shownAt_; }
-  // Whether the panel has shown a page of the screen, or has failed
-  // (Screen::ReadyForTouch()). Begin() does not reset this.
+  // Returns whether the panel has ever shown a page of the screen, or has
+  // failed (Screen::ReadyForTouch()). Begin() forgets a failure, but not that
+  // the panel has shown a page.
   bool ReadyForTouch() const noexcept { return shown_ || down_; }
 
-  // The panel failed: drops the presses, whose effect nobody would see, and waits
-  // for another.
+  // Call when the panel has failed. Logs that, and discards the presses,
+  // because the reader would not see their effect.
   void Failed(ScreenInput& input) noexcept;
   bool Down() const noexcept { return down_; }
-  // While the panel is down: starts it again if `input` has a press, which it
-  // drops. Returns whether the panel started, and the screen draws its page. A
-  // panel that is down needs nothing before the device sleeps.
+  // Starts the panel again if `input` has a press, and discards the press.
+  // Returns whether the panel started. If a request to sleep is waiting, leaves
+  // the panel as it is, and Resting() becomes true.
   [[nodiscard]] bool TryAgain(ScreenInput& input) noexcept;
 
-  // Asks for sleep, and drops the presses.
+  // Requests sleep, and discards the presses.
   void Sleep(ScreenInput& input) noexcept;
   bool Awake() const noexcept { return stage_ == Stage::kAwake; }
+  // Returns whether sleep is requested and the band is not drawn yet.
   bool SleepAsked() const noexcept { return stage_ == Stage::kAsked; }
-  // The panel is asleep, or there is nothing more to do with it.
+  // Returns whether the panel is asleep, or can do nothing more.
   bool Resting() const noexcept { return stage_ == Stage::kAsleep; }
-  // Takes the next step to sleep: draws `line` in a band across the page's foot, or
-  // puts the panel to sleep once it has shown that.
+  // Does the next step: draws `line` in a band at the foot of the page, and
+  // then puts the panel to sleep. Call only if the panel is at rest.
   void SleepStep(std::string_view line, std::uint16_t margin) noexcept;
-  // Leaves the page as it is, in place of drawing the band.
+  // Makes SleepStep() leave the page as it is, without a band.
   void SkipBand() noexcept { stage_ = Stage::kBand; }
-  // The screen cannot draw.
+  // Call if the screen cannot draw. Resting() then returns true.
   void GiveUp() noexcept { stage_ = Stage::kAsleep; }
 
  private:

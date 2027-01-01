@@ -1,59 +1,81 @@
 # The text of a screen
 
-`ui::ScreenText` (`ui/screen_text.h`) measures and places the text of the reader's own screens, such as a menu's labels and a note's lines, in a [glyph panel](glyph-panel.md).
-A book's text goes through the pager and the page drawer ([The page drawer](page-drawer.md)); a screen's text is a few short strings, or a sample of a book's text, and needs neither.
-Both are laid out by the same face setting and the same line placer ([The face setting](face-setting.md), [The line placer](line-placer.md)).
+`ui::ScreenText` (`ui/screen_text.h`) measures the text of the reader's own screens, such as labels and notes, and places it in a [glyph panel](glyph-panel.md).
+The [menu drawer](menus.md#drawing-a-menu) and the [parts of a page](page-parts.md) use it.
 
-The [menu drawer](menus.md#drawing-a-menu) and the [parts of a page](page-parts.md) that it stacks place their text with it.
+The text of a book goes through the pager and the [page drawer](page-drawer.md), which lay it out in steps.
+A screen has only a few short strings, so `ScreenText` lays out each of them in one call.
+It uses the same [face setting](face-setting.md) and [line placer](line-placer.md) as a book's page.
 
-## What it does
+## Styles
 
-- **It styles a screen's own text** in a weight, regular or bold, and a slant, upright or italic, at the size nearest a number of pixels that the fonts image has (`StyleAt()`).
-  `ScreenText::kInterface` selects the image's dedicated `ui` face when present.
-  Otherwise the screen uses the default sans family, falling back to the reader's typeface if necessary.
-  Where the image has no italic for the text, the text is upright.
-  A style is the number that the face setting gave the text's face, the height of a line, and where the baseline is in it.
-  The setting may give the number to another face later, so a screen asks for its styles each time it is drawn.
-- **It styles the lines above and below a book's page** with `PageChromeStyle()`.
-  They use the smallest interface size when available, otherwise the smallest size of the reader's typeface.
-- **It styles a sample of the book** at the size that the reader chose (`ReadingStyle()`).
-  That text is in the serif or the sans as the reader chose, whatever typeface the open book's body is in.
-  To the face setting, it is in a face that nothing is known about, which is always in the typeface the reader chose.
-  Text that names no face would be in the other typeface in a book whose body is in a sans.
-- **It places a line in a room**, the part of the page from a left edge to a right edge: from the left edge, from the right edge, or centered.
-  It returns where the text went, so that the caller can keep other text away from it.
-- **A line too long for its room** begins at the room's left edge.
-  `Place()` cuts it off where its next glyph would cross the right edge.
-  `PlaceShortened()` cuts it short at a character, leaves out the spaces before the cut, and ends it with an ellipsis; it places nothing where not even the ellipsis fits.
-- **It breaks a text into lines at its spaces** (`PlaceLines()`), with as many words on a line as fit in the room, and as many lines as end above a given row.
-  `CountLines()` returns how many lines that takes, for text that stands on the page's foot.
-  It cuts a word that is too long for a line by itself off at the room's right edge.
-  `LineEnd()` returns where one line ends, for a caller that keeps a long text's lines itself ([Prose](menus.md#prose)).
-- **It lays out a paragraph as a page of a book has it** (`PlaceParagraph()`), for a sample of a book's text, such as the one on the menu's [Text page](book-menu.md#the-text-page).
-  The paragraph setter that lays out the pages breaks its lines and its words ([The paragraph setter](paragraph-setter.md)), and the face setting answers what it answers for a paragraph about which the book says nothing: how its lines are aligned, as the reader chose, how high they are, and what a hyphen costs.
-  Its caller lends the setter: the book viewer's page finder has one, which does nothing while the menu is open (`PageFinder::LendSetter()`).
-  For a family with a runtime range the sample asks the paragraph source for the chosen size, using its line height and baseline when available.
-  A sample outside the source's coverage falls back as a whole to the installed reading face.
-  The labels and controls still use the screen faces.
-  With no setter, as while the viewer has given up the memory that it lays out pages in, the paragraph has plain lines, as `PlaceLines()` places them.
+A style is the face setting's number for a face, the height of a line, and the position of the baseline in the line.
+The face setting can later give that number to another face, so a screen must request its styles each time it draws.
 
-A text's width counts its glyphs' pictures from its first glyph's pen to the end of its last picture, so a text placed from the right edge touches that edge.
+| Function | For | Face |
+|---|---|---|
+| `StyleAt()` | labels and notes, regular or bold, upright or italic | the interface face, or else the default sans, or else the reader's typeface |
+| `PageChromeStyle()` | the header and the footer of a book's page | the smallest size of the interface face, or else of the reader's typeface |
+| `ReadingStyle()` | a sample of a book's text | the typeface and the size that the reader chose |
 
-## Its limits
+`StyleAt()` uses the nearest size in the fonts image, and upright text if the image has no italic.
 
-- **A text to shorten**: `PlaceShortened()` reads at most 160 bytes of a text, and shortens a longer one whether or not it fits.
-  A caller that reads a text out of a book provides one byte more than that (`MenuDrawer::kLinePartRoom`), so that a text that the room cuts short still ends with an ellipsis.
-- **Breaking lines**: except in a paragraph laid out as a page's, it breaks lines only at spaces, with no hyphens.
-  One style covers a whole call.
-- **Work**: each call does its work at once, with no steps.
-  It measures a line again for each word on it, and a text to shorten at most ten times, so it is for a screen's few short texts and not for a book's.
-- **Flash**: about 3.3 KB, as compiled for the device.
+`ReadingStyle()` follows the reader's choice even if the open book sets its body in a sans.
+In such a book, the face setting exchanges the two typefaces for text that names no font.
+`ReadingStyle()` therefore describes its text as text in an unknown font, for which the face setting always uses the reader's typeface.
+
+If the interface face lacks some characters of a label, `ScreenText` places them as separate stretches, for which the reading fonts can supply a face.
+It passes the words of scripts that need shaping, such as Arabic, to the book shaper if the firmware has one ([Fonts](fonts.md)).
+
+## One line
+
+A line goes in a *room*, the horizontal space between a left and a right edge.
+It can begin at the left edge, end at the right edge, or be centered.
+`Place()` and `PlaceShortened()` return where the text went, so that the caller can keep other text away from it.
+
+If a line is too long, it begins at the left edge, even if it is centered or right-aligned:
+
+- `Place()` leaves out each glyph that would cross the right edge.
+- `PlaceShortened()` ends the text with an ellipsis after as many characters as fit, and removes the spaces before the ellipsis.
+  If the ellipsis alone does not fit, it places nothing.
+
+The width of a text ends at the right edge of its last bitmap, and not at the end of the last glyph's advance.
+Right-aligned text therefore touches the edge of its room.
+
+## Several lines
+
+`PlaceLines()` breaks a text at its spaces, puts as many words on each line as fit, and stops at the last line that ends above a given row.
+It does not hyphenate, and it cuts off a word that is too long for a line.
+`CountLines()` returns how many lines a text needs, for text that ends at the bottom of a page.
+`LineEnd()` returns where one line ends, for a caller that stores the lines of a long text itself ([Prose](menus.md#prose)).
+
+## A sample of a book
+
+`PlaceParagraph()` lays out a paragraph as a page of a book would, for the sample on the menu's [Text page](book-menu.md#the-text-page).
+It uses the [paragraph setter](paragraph-setter.md) that lays out pages.
+The sample therefore has the same line breaks, hyphens, line height, and alignment as a paragraph that the book does not style.
+
+The caller provides the setter.
+The book viewer borrows it from its page finder, which is idle while the menu is open (`PageFinder::LendSetter()`).
+If the viewer has freed the memory for laying out pages, there is no setter, and `PlaceParagraph()` places the sample as `PlaceLines()` does.
+
+If the reading fonts can draw the chosen size on demand, the sample uses a face of exactly that size.
+If that face does not cover the whole sample, the sample uses the installed face.
+
+## Limits
+
+- `PlaceShortened()` reads at most `kMostShortenedBytes` of a text, and shortens every longer text, even if it would fit.
+  A caller that copies text out of a book must therefore copy at least one byte more than that (`MenuDrawer::kLinePartRoom`).
+  Otherwise a text that the copy cuts off would have no ellipsis.
+- One call uses one style.
+- Each call does all of its work before it returns.
+  `PlaceLines()` and `CountLines()` measure a line again for each word on it, and `PlaceShortened()` measures a long text at most ten times, so use them only for short texts.
 
 ## Tests
 
-`tests/unit/ui/screen_text_test.cpp` places text in a made-up fonts image and checks where each glyph goes.
-It covers a line from either edge of its room and centered in it, a line and a word too long for their room, a text shortened to the pixel and at a whole character, the lines that end above a row, and each weight at each size.
-It checks the dedicated interface styles and the page chrome's style separately from the reading sample.
-Without an interface face it checks that a screen's own text is in the sans, and a book's text in the typeface that the reader chose, in a book whose body is in a serif, in a sans, or not yet known, and that an image with no sans has all of it in the reader's typeface.
-It lays out paragraphs with a setter, and checks that their lines are aligned as the reader chose, with a paragraph's last line never widened, that a word is broken where the hyphenation table breaks it, that a glyph that reaches past its line is not cut off, and where the lines stop.
-`e2e.DrawnPages` draws the screens that use it and compares their pixels with a baseline ([Drawn pages and screens](drawn-pages.md)).
+```
+./build/host/tests/ui_tests --gtest_filter='ScreenText.*'
+```
+
+`tests/unit/ui/screen_text_test.cpp` places text in a generated fonts image, and checks the position of each glyph.
+`e2e.DrawnPages` compares the pixels of the screens that use `ScreenText` with a baseline ([Drawn pages and screens](drawn-pages.md)).

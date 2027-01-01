@@ -114,8 +114,10 @@ ScreenPress ScreenInput::Pop() noexcept {
 }
 
 void ScreenInput::Shown(Destination where, std::uint64_t shownAtUs) noexcept {
-  // A page turn already in progress may finish before the menu opens.
-  // A list can also replace the returning page if a key opens it first.
+  // While the screen waits for a list, the panel may first show a page from a
+  // page turn that was already in progress. That page does not end the wait.
+  // While the screen waits for a page, a button may open a list instead, which
+  // does end the wait.
   if (pending_ && (*pending_ == where || where == Destination::kList)) {
     tapsFromUs_ = shownAtUs;
     pending_.reset();
@@ -142,8 +144,8 @@ ScreenPress ScreenInput::PopForPage(core::TraceStream& stream, std::string_view 
 }
 
 std::optional<core::InputEvent> ScreenInput::NextInput() noexcept {
-  // A swipe belongs to the previous screen. Never hand it to the next
-  // one as a tap, such as on a book in the library.
+  // The reader made a swipe for the previous screen. As an event, it would
+  // become a tap, which could open a book in the library.
   while (!Empty() && waiting_[at_].swipe != Swipe::kNone) {
     Pop();
   }

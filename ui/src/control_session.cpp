@@ -33,14 +33,14 @@ ControlSession::Done ControlSession::Act(const core::InputEvent& event, Action a
   Done done;
   done.byFinger = core::IsFinger(event.kind);
   const bool landing = event.kind == core::InputEventKind::kTouch;
-  // From before Finger() lets the slider go on a lift.
+  // Finger() releases the slider on a lift, so this comes first.
   const std::optional<std::size_t> held = page_.Held();
   bool released = false;
   if (done.byFinger) {
     const auto [x, y] = menu_.PixelAt(event.across, event.down);
     done.result = page_.Finger(event, x, y, spots_);
     if (tap && landing && page_.Held()) {
-      // A lift where the finger landed changes nothing more.
+      // The lift has the landing's position, so it does not change the value.
       core::InputEvent lift = event;
       lift.kind = core::InputEventKind::kTouchLift;
       static_cast<void>(page_.Finger(lift, x, y, spots_));
@@ -52,8 +52,8 @@ ControlSession::Done ControlSession::Act(const core::InputEvent& event, Action a
     done.result = page_.Act(action);
   }
   done.row = done.byFinger && !landing && held ? *held : page_.Mark();
-  // A tap on minus or plus is over as the finger lands. Only a drag has to wait
-  // for the finger to lift.
+  // A tap on minus or plus is complete when the finger lands. Only a drag waits
+  // for the lift.
   done.settled =
       released || (done.result == ControlPage::Result::kChanged && (!done.byFinger || !page_.Held().has_value()));
   if (done.result == ControlPage::Result::kLeft) {
@@ -73,7 +73,7 @@ ControlSession::Done ControlSession::Take(const ScreenPress& press) noexcept {
     return done;
   }
   done = Act(EventOf(press), press.action, true);
-  // A button's press shows the mark from now on.
+  // The mark is visible after a button's press.
   const bool markCame = !press.touch && menu_.NotePress() && HasMark();
   done.redraw = done.result != ControlPage::Result::kNothing || markCame;
   return done;
@@ -81,7 +81,6 @@ ControlSession::Done ControlSession::Take(const ScreenPress& press) noexcept {
 
 ControlSession::Done ControlSession::TakeEvent(const core::InputEvent& event) noexcept {
   const Action action = ActionOf(event);
-  // A touch hides the mark, and a button's press shows it.
   if (core::IsFinger(event.kind)) {
     const bool markGone = menu_.NoteTouch();
     changed_ = changed_ || (markGone && HasMark());

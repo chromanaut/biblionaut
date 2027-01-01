@@ -98,8 +98,8 @@ void DemandSizes::ChooseBody(std::uint16_t pixels) noexcept {
 }
 
 std::size_t DemandSizes::SavePageSeed(std::span<std::uint8_t> out) const noexcept {
-  // Requests describe the page just resolved. Layout may have measured
-  // other sizes for a previous page or for text beyond the page break.
+  // Only a face on the page shown has hits or misses. Layout may have measured
+  // other sizes for an earlier page, or for text after the end of this one.
   std::span<const std::uint8_t> tables;
   for (const auto& face : faces_) {
     if (face.hits == 0 && face.misses == 0) {
@@ -129,7 +129,7 @@ bool DemandSizes::RestorePageSeed(std::span<const std::uint8_t> seed) noexcept {
   }
   for (const auto pixels : pixels_) {
     if (Seed(pixels, resident)) {
-      // The checksum is no longer needed. The next size may overwrite it.
+      // The next size may overwrite the checksum, which is already verified.
       used_ = resident.size() - 4;
       return true;
     }
@@ -157,8 +157,8 @@ draw::Face DemandSizes::For(std::string_view text, std::uint16_t pixels) const n
       if (!selection_.Covers(text)) {
         return {};
       }
-      // The drawer must see the same fallback as the pager, even if
-      // the decoder becomes available between the two calls.
+      // Record a failed attempt too. If a later call succeeded, the drawer would
+      // draw the text in another face than the pager measured.
       attempted_[i] = true;
       worker_.MeasureSize(face, pixels, storage_.subspan(used_));
       used_ += face.Tables().size();

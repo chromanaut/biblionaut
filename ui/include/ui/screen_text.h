@@ -15,38 +15,17 @@
 
 namespace bn::ui {
 
-// Measures and places the text of the reader's own screens, such as a menu's
-// labels and a note's lines, in a glyph panel (ui/glyph_panel.h). A
-// screen's text is in the faces of the fonts image, laid out by the face
-// setting and the line placer that lay out a book's, with none of a book's
-// styles.
+// Measures the text of the reader's own screens, such as labels and notes, and
+// places it in a glyph panel. docs/screen-text.md explains the faces that it
+// uses, and its limits.
 //
-// The image can supply a separate interface face for menus and page
-// chrome. Without one, labels use the default sans when available and
-// the page chrome follows the reading face. A sample always follows the book.
+// Get a Style each time you draw a screen, and pass it to the other functions.
+// A line that is too long for its room begins at the room's left edge, even if
+// it is centered or right-aligned. The width of a text is from the pen of its
+// first glyph to the right edge of its last bitmap.
 //
-// A line of text goes in a room, from the room's left edge, from its right
-// edge, or centered in it. A line too long for its room begins at the room's
-// left edge, and is cut off where its next glyph would cross the right edge
-// (Place()), or cut short at a character and ended with an ellipsis
-// (PlaceShortened()). Text can also be broken into lines at its spaces, with
-// as many words on a line as fit in the room (PlaceLines()). A word too long
-// for a line by itself is cut off where its next glyph would cross the right
-// edge.
-//
-// A sample of a book's text is laid out as a book's page has it instead
-// (PlaceParagraph()): by the paragraph setter that lays out pages, which breaks
-// words and lines as it does there, and with its lines aligned as the reader
-// chose.
-//
-// How wide a text is counts its glyphs' pictures from its first glyph's pen: a
-// text ends where its last picture does, so that a text placed from the right
-// edge touches it.
-//
-// Each call does its work at once. A call that places a line looks up each
-// of the line's glyphs a fixed number of times; PlaceLines() and CountLines()
-// measure a line again for each word on it; and PlaceShortened() measures a
-// text that does not fit at most ten times.
+// Each call does all of its work before it returns, and measures some of the
+// text several times, so use this class only for short texts.
 //
 // Used by one task.
 class ScreenText final : private layout::GlyphSink, private layout::TextLineSink {
@@ -55,116 +34,112 @@ class ScreenText final : private layout::GlyphSink, private layout::TextLineSink
   enum class Slant : std::uint8_t { kUpright, kItalic };
   enum class Align : std::uint8_t { kLeft, kCenter, kRight };
 
-  // How text looks: the measure's number for its face (layout/face_setting.h),
-  // how high its lines are, and how far the baseline is below a line's top.
-  // It holds until the setting gives the number to another face, so a screen
-  // asks for its styles each time it is drawn.
+  // A face, as its number in the measure (layout/face_setting.h), the height of
+  // a line, and the distance from the top of a line to its baseline. A style is
+  // valid until the setting gives the number to another face.
   struct Style {
     std::uint16_t number = 0;
     std::int32_t lineHeight = 1;
     std::int32_t baseline = 0;
   };
 
-  // The part of the page that a line may take: from `left` up to but not
-  // including `right`, in the page's pixels.
+  // The horizontal space for a line, from `left` up to but not including
+  // `right`, in the page's pixels.
   struct Room {
     std::int32_t left = 0;
     std::int32_t right = 0;
 
-    // The part of this room clear of both rounded corners in the given band.
+    // Returns the part of this room that the panel's rounded corners do not cut
+    // off in the `height` rows from `top` on.
     Room InBand(const GlyphPanel& panel, std::int32_t top, std::int32_t height) const noexcept;
-    // The widest part of this room around the middle of a page `pageWidth`
-    // wide, in which text is centered on the page.
+    // Returns the widest part of this room that has the middle of the page as
+    // its own middle. Text centered in it is centered on the page.
     Room Middle(std::int32_t pageWidth) const noexcept;
   };
 
-  // What lays out a paragraph as a page has it: the setter that lays out pages,
-  // which must have no paragraph under way, and what breaks the words of the
-  // text's language, or null. With no setter, as while the viewer has given up
-  // the memory that it lays out pages in, a paragraph has plain lines.
+  // The tools of PlaceParagraph(): a setter that has no paragraph in progress,
+  // and the hyphenator for the text's language. Either can be null. Without a
+  // setter, PlaceParagraph() works like PlaceLines().
   struct PageSetter {
     layout::ParagraphSetter* setter = nullptr;
     layout::Hyphenator* hyphenator = nullptr;
   };
 
   static constexpr draw::FamilyId kInterface{draw::FaceRole::kUi};
-  // The most bytes of a text that PlaceShortened() reads; it shortens a
-  // longer text whether or not it fits.
+  // The most bytes of a text that PlaceShortened() reads. It shortens every
+  // longer text, even if the text would fit.
   static constexpr std::size_t kMostShortenedBytes = 160;
 
-  // `setting` lays out text as the screen reads it, in the faces that
-  // `measure` measures; both must outlast this object.
+  // `setting` must use the same `measure`. Both must outlast this object.
   ScreenText(layout::FaceSetting& setting, layout::FaceMeasure& measure) noexcept;
 
-  // The style of a screen's own text at the size nearest `size` pixels that the
-  // fonts image has. It is upright where the image has no italic.
+  // Returns the style of a screen's own text, at the size in the fonts image
+  // that is nearest to `size` pixels. It is upright if the image has no italic.
   Style StyleAt(std::uint16_t size, Weight weight, Slant slant = Slant::kUpright) noexcept;
-  // The style of text in the serif or the sans as the reader chose, whatever
-  // typeface the open book's body is in, at the chosen size.
+  // Returns the style of a sample of a book: the typeface and the size that the
+  // reader chose, even if the open book exchanges the typefaces.
   Style ReadingStyle() noexcept { return ReadingStyleAt(setting_.Size()); }
-  // Both lines of a page's chrome use the smallest interface size or the smallest
-  // reading step.
+  // Returns the style of the header and the footer of a book's page.
   Style PageChromeStyle() noexcept;
 
-  // How wide `text` is in `style`, in pixels.
+  // Returns the width of `text` in pixels.
   std::int32_t Width(std::string_view text, const Style& style) noexcept;
 
-  // Places `text` as one line in `room`, with the line's top at `top`, cutting
-  // it off where it does not fit. Returns where the text is across the page:
-  // from its first glyph's pen to the end of its last glyph, even if that one
-  // was cut off.
+  // Places `text` as one line in `room`, with the top of the line at `top`, and
+  // leaves out the glyphs that cross the right edge. Returns the space of the
+  // whole text, with the glyphs that it left out.
   Room Place(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
              Align align = Align::kLeft) noexcept;
-  // The same, but a text that does not fit is cut short at a character, loses
-  // the spaces before the cut, and ends with an ellipsis. Places nothing where
-  // not even the ellipsis fits.
+  // Works like Place(), but ends a text that does not fit with an ellipsis.
+  // Places nothing if the ellipsis alone does not fit.
   Room PlaceShortened(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
                       Align align = Align::kLeft) noexcept;
-  // Places `text` broken into lines, each in `room`, the first line's top at
-  // `top` and each line under the one before: as many lines as end at `bottom`
-  // or above it. Each line fits around the corners. Returns how many it placed.
+  // Breaks `text` into lines at its spaces, and places the lines that end at or
+  // above `bottom`, the first with its top at `top`. Keeps each line clear of
+  // the panel's rounded corners. Returns the number of lines placed.
   std::int32_t PlaceLines(GlyphPanel& panel, std::string_view text, const Style& style, Room room, std::int32_t top,
                           std::int32_t bottom, Align align = Align::kLeft) noexcept;
-  // Places `text` as a page of a book would have it, at the size, in the
-  // typeface and with the alignment that the reader chose, where the book says
-  // nothing of any of them. The setter uses one width inside `room` that
-  // clears the corners for all complete lines between `top` and `bottom`.
+  // Places `text` as a page of a book shows a paragraph that the book does not
+  // style, in the lines that end at or above `bottom`. All lines have the same
+  // width, which is clear of the panel's rounded corners.
   void PlaceParagraph(GlyphPanel& panel, std::string_view text, const PageSetter& page, Room room, std::int32_t top,
                       std::int32_t bottom) noexcept;
-  // How many lines fit the given width, ignoring height and corners.
+  // Returns the number of lines that `text` needs in `room`. Ignores the
+  // panel's rounded corners.
   std::int32_t CountLines(std::string_view text, const Style& style, Room room) noexcept;
 
-  // Where the line of `text` that begins at `at` ends: its first word,
-  // whatever its width, and each word after it that still fits in `width`.
+  // Returns where the line of `text` that begins at `at` ends. The line has at
+  // least one word, and then every word that still fits in `width`.
   std::size_t LineEnd(std::string_view text, std::size_t at, const Style& style, std::int32_t width) noexcept;
 
  private:
+  // Measures or places one line from `pen` on: sets reach_, and places the
+  // glyphs if panel_ is set.
   void Label(std::string_view text, const Style& style, std::int32_t pen) noexcept;
   Style ReadingStyleAt(std::uint16_t size) noexcept;
-  // As much of `text` as fits in `width`: all of it if it fits, and otherwise
-  // its longest start that fits with an ellipsis after it (in cut_). Empty
-  // where not even the ellipsis fits.
+  // Returns `text` if it fits in `width`. Otherwise returns the longest start
+  // of the text that fits with an ellipsis after it, in cut_, or an empty
+  // string if the ellipsis alone does not fit.
   std::string_view Shortened(std::string_view text, const Style& style, std::int32_t width) noexcept;
   void OnGlyph(const draw::Glyph& glyph, std::int32_t pen, std::int32_t rise) noexcept override;
   void OnStep(const layout::GlyphSink::Step& step) noexcept override;
   // A screen's text has no inline pictures.
   void OnPicture(std::int32_t /*pen*/, std::uint16_t /*width*/) noexcept override {}
-  // Places the next line of the paragraph.
+  // Receives each line of the paragraph from the setter, and places it.
   void OnLine(const layout::TextLine& line) noexcept override;
 
   layout::FaceSetting& setting_;
   layout::FaceMeasure& measure_;
   layout::LinePlacer placer_;
-  // How far right the line's glyphs reach, which OnGlyph() works out; and the
-  // panel that it places them in, with the line's baseline and the edge that
-  // no glyph passes, or null while it only measures them.
+  // The right edge of the line's glyphs so far (OnGlyph()).
   std::int32_t reach_ = 0;
+  // Where OnGlyph() places the glyphs, or null if it only measures them. Then
+  // the baseline of the line, and the right edge that no glyph may cross.
   GlyphPanel* panel_ = nullptr;
   std::int32_t baseline_ = 0;
   std::int32_t right_ = 0;
-  // The paragraph that PlaceParagraph() places: its text and style, the room
-  // and the bottom of its lines, the top of the next, and whether they are
-  // justified.
+  // The paragraph that PlaceParagraph() places. paragraphTop_ is the top of the
+  // next line.
   std::string_view paragraph_;
   Style paragraphStyle_;
   Room paragraphRoom_;

@@ -52,13 +52,13 @@ std::optional<Menu::Result> MenuSession::ActOnTabs(Action action) noexcept {
       if (!tabs_.marked && (menu_.Mark() != (forward ? last : 0) || menu_.ShownPage().pages < 2)) {
         return std::nullopt;
       }
-      // The tabs are between the last row and the first.
+      // The tabs come between the last row and the first.
       tabs_.marked = !tabs_.marked;
       menu_.MarkAt(tabs_.marked || forward ? 0 : last);
       return Menu::Result::kMoved;
     }
     case Action::kSelect:
-      // Nothing on the tabs is chosen: the tab marked is the one shown.
+      // The marked tab is the one shown, so select has nothing to do.
       return tabs_.marked ? std::optional(Menu::Result::kNothing) : std::nullopt;
     case Action::kNone:
     case Action::kBack:
@@ -71,8 +71,8 @@ std::optional<Menu::Result> MenuSession::ActOnTabs(Action action) noexcept {
 Menu::Result MenuSession::Take(const ScreenPress& press) noexcept {
   if (press.touch) {
     const MenuTap tap = TapOf(press);
-    // A tab counts only while the menu still shows the list under the tabs. A press
-    // may have opened another that the panel does not show yet.
+    // Ignore a tap on a tab if a press has opened another list that the panel
+    // does not show yet.
     if (tap.kind == MenuTap::Kind::kTab && HasTabs() && tap.index != tabs_.shown) {
       tab_ = tap.index;
     }

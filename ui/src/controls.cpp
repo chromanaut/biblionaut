@@ -89,7 +89,7 @@ ControlPage::Result ControlPage::Finger(const core::InputEvent& event, std::int3
       }
       const auto& track = spots.rows[*row];
       if (track.buttonGap > 0 && (x < track.from - track.buttonGap || x > track.to + track.buttonGap)) {
-        // Only the landing counts. Moves and the lift cannot become a drag.
+        // held_ stays empty, so the finger's moves and its lift change nothing.
         const int delta = x < track.from ? -1 : 1;
         if (Set(*row, controls_[*row].value + delta)) {
           return Result::kChanged;

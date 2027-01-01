@@ -47,13 +47,13 @@ TEST(ScreenInput, OnlyDiscardsTapsThatLandedBeforeTheSwipeDestinationAppeared) {
   using enum ScreenInput::Destination;
   ScreenInput input;
   input.SwipedTo(kList);
-  input.Shown(kPage, 10);  // A turn already in progress.
+  input.Shown(kPage, 10);  // A page turn that was in progress before the swipe.
   ASSERT_TRUE(input.Push({.press = {.atUs = 11}, .touch = true}));
   ASSERT_TRUE(input.Push({.press = {.atUs = 12}, .touch = true, .swipe = Swipe::kUp}));
   ASSERT_TRUE(input.Push({.action = Action::kNext, .press = {.atUs = 13}}));
   ASSERT_TRUE(input.Push({.press = {.atUs = 14}, .touch = true}));
   input.Shown(kList, 14);
-  input.Shown(kList, 20);  // A later redraw does not extend the cutoff.
+  input.Shown(kList, 20);  // A later drawing of the list does not extend the cutoff.
   EXPECT_TRUE(input.DiscardEarlyTap());
   EXPECT_FALSE(input.DiscardEarlyTap());
   EXPECT_EQ(input.Pop().swipe, Swipe::kUp);
@@ -95,7 +95,7 @@ TEST(ScreenInput, RecoversAMissingLiftWithoutSwallowingTheNextTouch) {
   const auto edge = input.FollowEdge(next);
   EXPECT_FALSE(edge.consumed);
   EXPECT_EQ(edge.press.value_or(ScreenPress{}).press.atUs, 12U);
-  // The menu receives the second landing immediately, even at the top.
+  // While the menu is open, a touch on the top edge is a press immediately.
   EXPECT_EQ(input.Read(next, false).value_or(ScreenPress{}).press.atUs, 34U);
 }
 

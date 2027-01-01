@@ -29,17 +29,18 @@ using Change = GlyphPanel::Change;
 using Op = FakeDisplay::Op;
 using Turn = GlyphPanel::Turn;
 
-// A panel 64 pixels wide and 48 high, in three bands, with the given turn and
-// levels (bn::hw::PlanePanel, over a controller that finishes each command as
-// soon as the test lets it). The fixture also has a letter 8 pixels wide and 10
-// high in full ink, which stands on its baseline with its left edge at the pen;
-// a glyph of the same size in one level of ink out of three, which the gray
-// pass turns light gray; and a glyph 7 pixels wide and 9 high with every level
-// of ink in it, which looks different turned or mirrored.
+// A panel of 64 by 48 pixels, which is three bands, with the given turn and
+// levels: a bn::hw::PlanePanel over a controller that stays busy after each
+// refresh until the test clears `display.busy`. Three glyphs have their left
+// edge at the pen and their bottom row on the baseline:
+//   - `letter`, 8 by 10 pixels of black;
+//   - `gray`, 8 by 10 pixels of light gray;
+//   - `mixed`, 7 by 9 pixels with every level of ink, which looks different if it
+//     is turned or mirrored.
 struct Fixture {
   static constexpr std::uint8_t kMixedWidth = 7;
   static constexpr std::uint8_t kMixedHeight = 9;
-  // The ink of a pixel of the glyph with every level in it.
+  // The ink of a pixel of `mixed`.
   static std::uint8_t MixedInk(std::size_t x, std::size_t y) { return static_cast<std::uint8_t>((x + (y / 2)) % 4); }
 
   explicit Fixture(bn::core::PanelTurn turn = bn::core::PanelTurn::kNone, std::uint32_t levels = 4) {
@@ -62,14 +63,13 @@ struct Fixture {
     EXPECT_TRUE(panel.Start());
   }
 
-  // One turn, in which the panel writes a single band if there is one to write.
+  // Runs one turn of the panel, which writes at most one band.
   Turn OneBand() {
     const std::uint64_t now = clock.NowUs();
     return panel.Tick(now, false);
   }
-  // Runs turns of the panel until it shows the page, and finishes each refresh
-  // at once. With `hurried`, each turn tells the panel that something else is
-  // wanted.
+  // Runs turns of the panel until it has nothing more to do, and ends each
+  // refresh immediately. Passes `hurried` to every Tick().
   Turn Finish(bool hurried = false) {
     for (int turn = 0; turn < 1000; ++turn) {
       display.busy = false;
@@ -257,8 +257,7 @@ TEST(GlyphPanel, ProtectsBorrowedInkAcrossListChangesAndReclaimsItOnClear) {
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 2);
-  // Twenty bytes span two 12-byte slots. Adding more text must never
-  // overwrite a picture the existing placements still need.
+  // The 20 bytes take the space of two entries of 12 bytes.
   for (std::size_t i = 1; i < GlyphPanel::kMostGlyphs; ++i) {
     panel.Place(fixture.letter, 25, 20);
   }
@@ -304,7 +303,7 @@ TEST(GlyphPanel, ReservesTheCurrentPlacementBeforeLendingSpaceToItsHandle) {
   EXPECT_EQ(panel.LeftOut(), 1U);
   EXPECT_EQ(*source.value, 123U);
   panel.Clear();
-  // With only one placement left, the loan must fail instead.
+  // With only one entry left, the source must get no bytes.
   for (std::size_t i = 0; i < GlyphPanel::kMostGlyphs - 1; ++i) {
     panel.PlaceInk({.width = 1, .height = 1});
   }
@@ -345,8 +344,8 @@ TEST(GlyphPanel, SpendsIdleRefreshTurnsOnGlyphsAndDropsAbandonedWork) {
   auto& panel = fixture.panel;
   panel.UseGlyphSource(source);
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
-  // Stop as soon as the display starts refreshing. An expired slice
-  // cannot start a write, but pending work must keep the loop awake.
+  // OneBand() leaves no time for a step of the source, but WorkWaiting() must
+  // still be true, so that the loop does not pause.
   for (int i = 0; i < 20 && !fixture.display.busy; ++i) {
     fixture.OneBand();
   }
@@ -385,7 +384,7 @@ TEST(GlyphPanel, OnlyBandsThatReachRoundedCornersNeedAnInset) {
   Fixture square;
   EXPECT_EQ(square.panel.SafeHorizontalInset(0, 48), 0);
 
-  // The A4's physical rows run down the page in reading orientation.
+  // The size and turn of the Eegoread A4's panel.
   FakeDisplay display;
   display.present = true;
   display.turn = bn::core::PanelTurn::kClockwise;
@@ -397,7 +396,7 @@ TEST(GlyphPanel, OnlyBandsThatReachRoundedCornersNeedAnInset) {
   EXPECT_EQ(panel.PageHeight(), 768);
   EXPECT_EQ(panel.SafeHorizontalInset(0, 1), 64);
   EXPECT_EQ(panel.SafeHorizontalInset(767, 1), 64);
-  // Eight pixels from the edge, the arc excludes just over 33 pixels.
+  // Eight pixels from the edge, the corner cuts off just over 33 pixels.
   EXPECT_EQ(panel.SafeHorizontalInset(8, 30), 34);
   EXPECT_EQ(panel.SafeHorizontalInset(730, 30), 34);
   EXPECT_EQ(panel.SafeHorizontalInset(64, 640), 0);
@@ -409,7 +408,7 @@ TEST(GlyphPanel, OnlyBandsThatReachRoundedCornersNeedAnInset) {
   EXPECT_EQ(panel.SafeHorizontalInset(768, 1), 0);
   EXPECT_EQ(panel.SafeHorizontalInset(400, INT32_MAX), 64);
 
-  // The geometry is advisory. A caller can still paint the entire page.
+  // The corners do not limit what a caller can place.
   panel.PlaceInk({.left = 0, .top = 0, .width = 552, .height = 768});
   ASSERT_FALSE(panel.Glyphs().empty());
   EXPECT_EQ(panel.Glyphs().front().x, 0);
@@ -423,13 +422,13 @@ TEST(GlyphPanel, KeepsAGlyphWithAnyPartOnThePageAndNoneThatIsWhollyOffIt) {
   const std::int32_t height = panel.PageHeight();
   ASSERT_EQ(width, 64);
   ASSERT_EQ(height, 48);
-  // Wholly past each edge.
+  // Completely past each edge.
   panel.Place(fixture.letter, width, 20);
   panel.Place(fixture.letter, -8, 20);
   panel.Place(fixture.letter, 5, height + 10);
   panel.Place(fixture.letter, 5, 0);
   EXPECT_TRUE(panel.Glyphs().empty());
-  // With a column or a row of it on the page.
+  // With one column or one row on the page.
   panel.Place(fixture.letter, width - 1, 20);
   panel.Place(fixture.letter, -7, 20);
   panel.Place(fixture.letter, 5, height + 9);
@@ -439,7 +438,6 @@ TEST(GlyphPanel, KeepsAGlyphWithAnyPartOnThePageAndNoneThatIsWhollyOffIt) {
   EXPECT_EQ(panel.Glyphs()[1].x, -7);
   EXPECT_EQ(panel.Glyphs()[2].y, height - 1);
   EXPECT_EQ(panel.Glyphs()[3].y, -9);
-  // The panel shows those, as much of each as is on the page.
   panel.Show(GlyphPanel::Change::kAnew);
   EXPECT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(fixture.display.LevelAt(63, 10), 0);
@@ -484,7 +482,7 @@ TEST(GlyphPanel, WritesNoMoreOfAnAbandonedPageAndShowsItAgainFromTheList) {
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 0U);
   EXPECT_EQ(panel.Glyphs().size(), 1U);
 
-  // When the page is shown again, the panel writes it from its first row.
+  // The panel writes the page again from its first row.
   panel.Show(GlyphPanel::Change::kAnew);
   EXPECT_EQ(fixture.OneBand(), Turn::kWorking);
   ASSERT_EQ(fixture.display.calls.size(), 3U);  // The start, and two writes.
@@ -505,7 +503,7 @@ TEST(GlyphPanel, TimesEachPageSeparately) {
   const std::uint64_t refresh = panel.RefreshUs();
   EXPECT_GT(planes, 0U);
   EXPECT_GT(refresh, 0U);
-  // Showing the same page again takes the same time by this clock.
+  // SteppingClock gives the same page the same time again.
   panel.Show(GlyphPanel::Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.PlanesUs(), planes);
@@ -515,14 +513,14 @@ TEST(GlyphPanel, TimesEachPageSeparately) {
 TEST(GlyphPanel, DrawsABitmapTheWayItDrawsAGlyph) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
-  // A bitmap 4 pixels wide and 2 high, one byte into the memory. Its top row is
-  // in full ink, and so are the first and last pixels of its second row.
+  // A bitmap of 4 by 2 pixels, one byte into the memory. Its first row is
+  // black, and its second row is black only at both ends.
   const std::array<std::uint8_t, 3> bitmaps{0x55, 0xFF, 0xC3};
   panel.UseBitmaps(bitmaps);
   panel.PlaceBitmap(1, 4, 2, 10, 20);
   // The panel does not draw a bitmap that runs past the end of the memory.
   panel.PlaceBitmap(2, 4, 2, 30, 20);
-  // The panel keeps no bitmap with nothing to draw, and none off the page.
+  // The panel ignores a bitmap that is empty or off the page.
   panel.PlaceBitmap(1, 0, 2, 40, 20);
   panel.PlaceBitmap(1, 4, 2, panel.PageWidth(), 20);
   ASSERT_EQ(panel.Glyphs().size(), 2U);
@@ -531,7 +529,6 @@ TEST(GlyphPanel, DrawsABitmapTheWayItDrawsAGlyph) {
   EXPECT_EQ(panel.Glyphs()[0].y, 20);
   EXPECT_EQ(panel.Glyphs()[0].width, 4);
   EXPECT_EQ(panel.Glyphs()[0].height, 2);
-  // Beside a glyph of the fonts image.
   panel.Place(fixture.letter, 50, 30);
   EXPECT_EQ(panel.Glyphs()[2].kind, GlyphPanel::Placed::Kind::kGlyph);
   panel.Show(GlyphPanel::Change::kAnew);
@@ -562,7 +559,6 @@ TEST(GlyphPanel, ShowsATurnedPageWithAFastRefreshAfterWritingOnlyTheNewImagePlan
   EXPECT_STREQ(panel.RefreshName(), "fast refresh");
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, from), 3U);
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kOld, from), 0U);
-  // The previous page is gone, and this one is shown.
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 0);
 }
@@ -579,7 +575,7 @@ TEST(GlyphPanel, WritesAPageAheadSoThatATurnToItStartsTheRefreshAtOnce) {
   ASSERT_TRUE(panel.Prepare());
   EXPECT_TRUE(panel.Prepared());
   EXPECT_EQ(fixture.Finish(), Turn::kIdle);
-  // The panel wrote into the new-image plane and left the glass as it was.
+  // The panel wrote the new-image plane, and still shows the first page.
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 3U);
   EXPECT_EQ(fixture.display.Count(Op::kRefresh), 1U);
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 0);
@@ -589,7 +585,7 @@ TEST(GlyphPanel, WritesAPageAheadSoThatATurnToItStartsTheRefreshAtOnce) {
   panel.Show(Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_FALSE(panel.Prepared());
-  // Its refresh came first, with nothing written before it.
+  // The panel starts the refresh without writing anything first.
   ASSERT_LT(shown, fixture.display.calls.size());
   EXPECT_EQ(fixture.display.calls[shown].op, Op::kRefresh);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
@@ -607,8 +603,8 @@ TEST(GlyphPanel, WritesAPageThatChangedAfterItWasWrittenAheadLikeAnyOtherPage) {
   ASSERT_TRUE(panel.Prepare());
   ASSERT_EQ(fixture.Finish(), Turn::kIdle);
 
-  // Another page in the list, as for Up, so what the panel wrote ahead is not
-  // this page.
+  // The reader turns back, so the list holds a page that the panel did not
+  // write ahead.
   panel.Clear();
   panel.Place(fixture.letter, 45, 20);
   EXPECT_FALSE(panel.Prepared());
@@ -634,9 +630,8 @@ TEST(GlyphPanel, StopsWritingAPageAheadOnceTheListChanges) {
   ASSERT_TRUE(panel.WritingAhead());
   ASSERT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 1U);
 
-  // Another page in the list, as for Up, after the panel has written one band
-  // of three ahead. The panel accepts the new page at once and writes no more
-  // of the other.
+  // The list changes after the panel has written one band of three. The panel
+  // stops writing, and accepts the new page immediately.
   panel.Clear();
   EXPECT_FALSE(panel.WritingAhead());
   EXPECT_FALSE(fixture.planes.Busy());
@@ -654,7 +649,6 @@ TEST(GlyphPanel, FreesItsMemoryOnceAPagesRefreshHasBegunAndAllocatesItAgainToSho
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
-  // The panel writes the page's bands and starts its refresh.
   for (int band = 0; band < 100 && panel.Writing(); ++band) {
     fixture.OneBand();
   }
@@ -663,14 +657,13 @@ TEST(GlyphPanel, FreesItsMemoryOnceAPagesRefreshHasBegunAndAllocatesItAgainToSho
   panel.GiveBackMemory();
   EXPECT_TRUE(panel.Glyphs().empty());
   EXPECT_FALSE(fixture.planes.Holding());
-  // The refresh finishes without the list, and the panel shows the page.
+  // The refresh finishes without the list.
   for (int turn = 0; turn < 100 && fixture.planes.Busy(); ++turn) {
     fixture.display.busy = false;
     fixture.planes.Tick(fixture.clock.NowUs() + 1000);
   }
   EXPECT_FALSE(fixture.planes.Busy());
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 0);
-  // The panel allocates its memory again and shows another page.
   ASSERT_TRUE(panel.TakeMemoryBack());
   fixture.ShowAt(30, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
@@ -687,8 +680,6 @@ TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedBeforeAnyOfItIsWrittenAhead) {
   panel.Place(fixture.letter, 30, 20);
   const std::size_t ahead = fixture.display.calls.size();
   ASSERT_TRUE(panel.Prepare());
-  // The test requests the page before the panel has written any of it, and the
-  // panel writes its three bands once.
   panel.Show(Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, ahead), 3U);
@@ -697,8 +688,7 @@ TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedBeforeAnyOfItIsWrittenAhead) {
 }
 
 TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedPartWayThroughWritingItAhead) {
-  // How long the panel takes to write the page by this clock, with nothing
-  // written ahead.
+  // The time that the panel takes to write a page that it did not write ahead.
   std::uint64_t wholeUs = 0;
   {
     Fixture fixture;
@@ -708,10 +698,9 @@ TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedPartWayThroughWritingItAhead) {
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
     wholeUs = fixture.panel.PlanesUs();
   }
-  // A page turned, requested once the panel has written one or two of its
-  // three bands ahead, or all three before this class has seen the writing
-  // end. The panel writes the rest of the bands, once each, and only into the
-  // new-image plane, and times only the bands it writes after the request.
+  // The request comes after one band, after two, and after all three but before
+  // the glyph panel has seen the writing end. The panel writes only the bands
+  // that are left, and PlanesUs() covers only those.
   for (std::size_t written = 1; written <= 3; ++written) {
     Fixture fixture;
     GlyphPanel& panel = fixture.panel;
@@ -750,8 +739,8 @@ TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedPartWayThroughWritingItAhead) {
 }
 
 TEST(GlyphPanel, WritesAPageOnceWhenItIsRequestedAnewPartWayThroughWritingItAhead) {
-  // A page shown anew has a half refresh, which the new-image plane alone
-  // decides, so the panel continues the writing for it too.
+  // A half refresh needs only the new-image plane, so the panel can continue
+  // the writing for it too.
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
@@ -795,7 +784,7 @@ TEST(GlyphPanel, WritesEveryPageOfTheCadenceAheadTheOneWithAHalfRefreshIncluded)
     panel.Place(fixture.gray, left, 20);
     ASSERT_TRUE(panel.Prepare()) << page;
     ASSERT_EQ(fixture.Finish(), Turn::kIdle) << page;
-    // The refresh comes first, with nothing written before it.
+    // The panel starts the refresh without writing anything first.
     const std::size_t asked = fixture.display.calls.size();
     panel.Show(Change::kTurn);
     ASSERT_LT(asked, fixture.display.calls.size()) << page;
@@ -838,7 +827,6 @@ TEST(GlyphPanel, ShowsTheFirstPageWithAFullRefreshAndEveryFifteenthTurnedPageWit
 }
 
 TEST(GlyphPanel, ShowsTheFirstPageWithAHalfRefreshWhereItsOwnerAsksForIt) {
-  // Whatever the change, also one that would have a fast refresh later.
   for (const Change change : {Change::kTurn, Change::kMore, Change::kAnew}) {
     Fixture fixture;
     GlyphPanel& panel = fixture.panel;
@@ -846,7 +834,7 @@ TEST(GlyphPanel, ShowsTheFirstPageWithAHalfRefreshWhereItsOwnerAsksForIt) {
     fixture.ShowAt(5, fixture.letter, change);
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
     EXPECT_EQ(panel.Mode(), RefreshMode::kHalf);
-    // It counts as a half refresh: the next one is the fifteenth page after it.
+    // The panel counts the next pages from this half refresh.
     for (std::uint32_t page = 1; page <= GlyphPanel::kHalfEvery; ++page) {
       fixture.ShowAt(page % 2 == 0 ? 5 : 30, fixture.letter, Change::kTurn);
       ASSERT_EQ(fixture.Finish(), Turn::kShown);
@@ -863,12 +851,10 @@ TEST(GlyphPanel, ShowsTheFirstPageWithAHalfRefreshWhereItsOwnerAsksForIt) {
 TEST(GlyphPanel, ShowsMoreOnAPageWithAFastRefreshAndCountsOnlyThePagesTurned) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
-  // The first page has a full refresh, whatever it is.
   fixture.ShowAt(5, fixture.letter, Change::kMore);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFull);
-  // Each page is shown twice again with more on it, also the one before the half
-  // refresh and the one that had it.
+  // The test shows each page twice more with something added.
   for (std::uint32_t page = 1; page <= 2 * GlyphPanel::kHalfEvery; ++page) {
     fixture.ShowAt(page % 2 == 0 ? 5 : 30, fixture.letter, Change::kTurn);
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
@@ -893,7 +879,7 @@ TEST(GlyphPanel, CountsFromAHalfRefreshThatShowingMoreNeeded) {
     ASSERT_EQ(panel.Mode(), RefreshMode::kFast);
   }
   // The list changes before the panel has written the old-image plane again, so
-  // that a fast refresh would not be correct.
+  // a fast refresh would not be correct.
   fixture.ShowAt(5, fixture.gray, Change::kTurn);
   const std::size_t grays = fixture.display.Count(Op::kGrayRefresh);
   for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kGrayRefresh) == grays; ++turn) {
@@ -918,7 +904,6 @@ TEST(GlyphPanel, StartsAgainAfterThePanelFailsKeepsTheListAndShowsTheNextPageWit
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
-  // The panel accepts no rows of the next page, and fails.
   fixture.display.failWrites = true;
   fixture.ShowAt(30, fixture.letter, Change::kTurn);
   ASSERT_EQ(panel.Glyphs().size(), 1U);
@@ -926,14 +911,12 @@ TEST(GlyphPanel, StartsAgainAfterThePanelFailsKeepsTheListAndShowsTheNextPageWit
   EXPECT_EQ(fixture.Finish(), Turn::kFailed);
   EXPECT_TRUE(panel.Failed());
   EXPECT_EQ(fixture.display.Count(Op::kStop), 1U);
-  // A panel that does not start leaves it failed.
+  // The panel fails to start.
   fixture.display.failWrites = false;
   fixture.display.present = false;
   EXPECT_FALSE(panel.StartAgain());
   EXPECT_TRUE(panel.Failed());
   EXPECT_EQ(fixture.Finish(), Turn::kFailed);
-  // Once it starts, the list is as it was, and the page is shown with a full
-  // refresh, as the first page of all is; the next turned page with a fast one.
   fixture.display.present = true;
   ASSERT_TRUE(panel.StartAgain());
   EXPECT_FALSE(panel.Failed());
@@ -955,17 +938,17 @@ TEST(GlyphPanel, LeavesNoGrayFromThePreviousPageWhenAFastRefreshTurnsThePage) {
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   ASSERT_TRUE(panel.GrayShown());
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 2);
-  // The gray pass left its marks in the planes, and the panel writes the page
-  // into the old-image plane again.
+  // The gray pass changes both planes, so the panel writes the page into the
+  // old-image plane again.
   EXPECT_TRUE(panel.OldPlaneWritten());
 
-  // A gray where there was white, and white where there was a gray.
+  // Gray to white, and white to gray.
   fixture.ShowAt(30, fixture.gray, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 2);
-  // Black where there was a gray.
+  // Gray to black.
   fixture.ShowAt(30, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
@@ -976,9 +959,10 @@ TEST(GlyphPanel, LeavesNoGrayFromThePreviousPageWhenAFastRefreshTurnsThePage) {
 TEST(GlyphPanel, WritesTheOldImagePlaneAgainAfterTheVoltagesSwitchOffOnAPanelThatSwapsItsPlanes) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
-  // Pages with no gray, so the drive voltages switch off at the end of each
-  // refresh. This panel then moves its planes, so the glyph panel writes the
-  // page into the old-image plane again each time, after a full refresh too.
+  // Without grays, the drive voltages switch off at the end of each refresh.
+  // The driver then treats the contents of this panel's planes as unknown, so
+  // it writes the old-image plane again after every page, also after a full
+  // refresh.
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_TRUE(panel.OldPlaneWritten());
@@ -998,8 +982,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnlyAfterTheGrayPassOnAPanelThatCopi
   Fixture fixture;
   fixture.display.keeping = bn::hw::PlaneKeeping::kCopying;
   GlyphPanel& panel = fixture.panel;
-  // The drive voltages switch off at the end of each fast refresh, and on this
-  // panel that leaves the page in both planes.
+  // On this panel, a refresh without grays leaves the page in both planes.
   fixture.ShowAt(5, fixture.letter, Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   fixture.ShowAt(30, fixture.letter, Change::kTurn);
@@ -1011,7 +994,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneAgainOnlyAfterTheGrayPassOnAPanelThatCopi
   EXPECT_FALSE(panel.OldPlaneWritten());
   EXPECT_EQ(fixture.display.LevelAt(30, 12), 3);
   EXPECT_EQ(fixture.display.LevelAt(50, 12), 0);
-  // The gray pass leaves its marks in the planes on this panel too.
+  // The gray pass changes both planes of this panel too.
   fixture.ShowAt(5, fixture.gray, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   ASSERT_TRUE(panel.GrayShown());
@@ -1028,8 +1011,8 @@ TEST(GlyphPanel, ShowsAPageWithAHalfRefreshWhenTheOldImagePlaneWasNotWrittenAgai
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
-  // Runs turns of the panel until the gray pass is over and the old-image plane
-  // is still to be written.
+  // Runs the panel until the gray pass is over, but not yet the writing of the
+  // old-image plane.
   Turn came = Turn::kWorking;
   for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kGrayRefresh) == 0; ++turn) {
     fixture.display.busy = false;
@@ -1041,12 +1024,10 @@ TEST(GlyphPanel, ShowsAPageWithAHalfRefreshWhenTheOldImagePlaneWasNotWrittenAgai
   ASSERT_EQ(came, Turn::kWorking);
   ASSERT_TRUE(panel.WorkWaiting());
 
-  // The test empties the page before the panel writes the old-image plane.
   const std::size_t from = fixture.display.calls.size();
   fixture.ShowAt(30, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kHalf);
-  // Three bands, into the new-image plane alone.
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, from), 3U);
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kOld, from), 0U);
   EXPECT_EQ(fixture.display.LevelAt(5, 12), 3);
@@ -1054,8 +1035,8 @@ TEST(GlyphPanel, ShowsAPageWithAHalfRefreshWhenTheOldImagePlaneWasNotWrittenAgai
 }
 
 TEST(GlyphPanel, WritesOnlyThePageShownIntoTheOldImagePlaneAgain) {
-  // Each way of changing the list while the panel has yet to write the page
-  // into the old-image plane again.
+  // The test empties the list, or adds to it, before the panel has written the
+  // page into the old-image plane again.
   for (const bool emptied : {true, false}) {
     Fixture fixture;
     GlyphPanel& panel = fixture.panel;
@@ -1072,7 +1053,6 @@ TEST(GlyphPanel, WritesOnlyThePageShownIntoTheOldImagePlaneAgain) {
     } else {
       panel.Place(fixture.letter, 30, 20);
     }
-    // The panel writes nothing more, and a half refresh shows the next page.
     EXPECT_EQ(fixture.OneBand(), Turn::kIdle) << emptied;
     EXPECT_FALSE(panel.WorkWaiting()) << emptied;
     EXPECT_EQ(fixture.display.Count(Op::kWrite), writes) << emptied;
@@ -1093,7 +1073,7 @@ TEST(GlyphPanel, TurnsWithAFastRefreshAfterAPageWhoseGraysItSkipped) {
   fixture.ShowAt(30, fixture.gray, Change::kTurn);
   ASSERT_EQ(fixture.Finish(true), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
-  // Switched off after a fast refresh, which this panel undoes.
+  // This panel swaps its planes back when the voltages switch off.
   EXPECT_TRUE(panel.OldPlaneWritten());
   fixture.ShowAt(50, fixture.letter, Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
@@ -1108,8 +1088,7 @@ TEST(GlyphPanel, WritesTheOldImagePlaneOnlyAfterTheVoltagesAreOff) {
   GlyphPanel& panel = fixture.panel;
   fixture.ShowAt(5, fixture.gray, Change::kAnew);
   ASSERT_EQ(fixture.Finish(true), Turn::kShown);
-  // A page turn whose grays the panel skips for a press. The drive voltages
-  // switch off at once, which takes the panel a moment.
+  // The panel skips the grays, and is busy while the drive voltages switch off.
   fixture.ShowAt(30, fixture.gray, Change::kTurn);
   const std::size_t offs = fixture.display.Count(Op::kPowerOff);
   for (int turn = 0; turn < 1000 && fixture.display.Count(Op::kPowerOff) == offs; ++turn) {
@@ -1137,7 +1116,7 @@ TEST(GlyphPanel, TimesAPageFromTheButtonPressThatRequestedIt) {
   EXPECT_EQ(panel.PressToRefreshUs(), 0U);
   EXPECT_EQ(panel.PressToShownUs(), 0U);
 
-  // A button is pressed 5 ms before the page begins.
+  // The press is 5 ms before the call to Show().
   const std::uint64_t pressed = fixture.clock.NowUs();
   fixture.clock.now += 5000;
   fixture.ShowAt(30, fixture.letter, Change::kTurn, {.atUs = pressed, .button = bn::core::Button::kDown});
@@ -1146,8 +1125,8 @@ TEST(GlyphPanel, TimesAPageFromTheButtonPressThatRequestedIt) {
   EXPECT_GT(panel.PressToShownUs(), panel.PressToRefreshUs());
 }
 
-// Returns pictures' rows whose ink is (x + y + index) % 4, and records each row
-// that the panel requests.
+// Supplies pictures whose ink is (x + y + index) % 4, and records each row that
+// the panel requests.
 class Pictures final : public bn::draw::PictureRows {
  public:
   struct Asked {
@@ -1171,8 +1150,8 @@ class Pictures final : public bn::draw::PictureRows {
   std::uint32_t refused = 0xFFFFFFFF;
 };
 
-// The pixel of the panel that shows a pixel of the page on a panel with the
-// given turn, computed independently of the panel's own code.
+// Returns the pixel of the panel that shows a pixel of the page, computed
+// without the code of the glyph panel.
 std::pair<std::size_t, std::size_t> OnPanel(bn::core::PanelTurn turn, std::size_t pageWidth, std::size_t pageHeight,
                                             std::size_t x, std::size_t y) {
   switch (turn) {
@@ -1188,7 +1167,7 @@ std::pair<std::size_t, std::size_t> OnPanel(bn::core::PanelTurn turn, std::size_
   return {x, y};
 }
 
-// The level a pixel shows with this much ink, on a panel of four levels.
+// Returns the level that a panel of four levels shows for `ink`.
 std::uint8_t LevelFor(std::uint8_t ink) { return static_cast<std::uint8_t>(3 - ink); }
 
 TEST(GlyphPanel, DrawsEachGlyphsInkAndTheDarkerInkWhereTwoOverlapWhicheverWayThePanelIsTurned) {
@@ -1200,8 +1179,7 @@ TEST(GlyphPanel, DrawsEachGlyphsInkAndTheDarkerInkWhereTwoOverlapWhicheverWayThe
       const std::size_t pageWidth = panel.PageWidth();
       const std::size_t pageHeight = panel.PageHeight();
       std::vector<std::uint8_t> ink(pageWidth * pageHeight, 0);
-      // Two glyphs that overlap, across the edge of a band, each standing on
-      // its baseline.
+      // Two glyphs that overlap each other and the edge of a band.
       for (const auto& [pen, baseline] : {std::pair<std::size_t, std::size_t>{10, 20}, {13, 24}}) {
         panel.Place(fixture.mixed, static_cast<std::int32_t>(pen), static_cast<std::int32_t>(baseline));
         for (std::size_t y = 0; y < Fixture::kMixedHeight; ++y) {
@@ -1236,8 +1214,7 @@ TEST(GlyphPanel, DrawsAPicturesRowsWhereItWasPlacedWhicheverWayThePanelIsTurned)
     panel.UsePictureRows(&pictures);
     const std::size_t pageWidth = panel.PageWidth();
     const std::size_t pageHeight = panel.PageHeight();
-    // A picture across the edge of a band and the edge of a byte, and a letter
-    // beside it.
+    // The picture crosses the edges of a band and of a byte.
     ASSERT_TRUE(panel.PlacePicture(5, 3, 13, 11, 22));
     panel.Place(fixture.letter, 20, 12);
     panel.Show(Change::kAnew);
@@ -1264,12 +1241,12 @@ TEST(GlyphPanel, FillsAndInvertsRectanglesWhereTheyWerePlacedWhicheverWayThePane
                                          bn::core::PanelTurn::kClockwise, bn::core::PanelTurn::kAnticlockwise}) {
     Fixture fixture(turn);
     GlyphPanel& panel = fixture.panel;
-    // Rectangles in each level of ink, across the edges of bands and bytes. The
-    // second lies partly over the first, and the last partly off the page.
+    // The rectangles cross the edges of bands and bytes. The second overlaps
+    // the first, and the third is partly off the page.
     panel.PlaceInk({.left = 3, .top = 5, .width = 17, .height = 20}, 2);
     panel.PlaceInk({.left = 10, .top = 15, .width = 21, .height = 4}, 1);
     panel.PlaceInk({.left = -4, .top = 30, .width = 9, .height = 3});
-    // An inverted one, over parts of the first two and over paper.
+    // This one overlaps the first two rectangles and paper.
     panel.Invert({.left = 15, .top = 10, .width = 12, .height = 25});
     panel.Show(Change::kAnew);
     ASSERT_EQ(fixture.Finish(), Turn::kShown) << int{std::to_underlying(turn)};
@@ -1302,13 +1279,12 @@ TEST(GlyphPanel, InvertsWhatWasPlacedBeforeARectangleAndNotWhatIsPlacedAfterItOr
   GlyphPanel& panel = fixture.panel;
   Pictures pictures;
   panel.UsePictureRows(&pictures);
-  // A letter in full ink from 4,10 to 12,20 and one in light ink beside it,
-  // both in an inverted rectangle: paper and dark gray on black.
+  // The inverted rectangle turns the black letter, at 4,10 to 12,20, into
+  // paper, and the light gray glyph beside it into dark gray.
   panel.Place(fixture.letter, 4, 20);
   panel.Place(fixture.gray, 14, 20);
   ASSERT_TRUE(panel.PlacePicture(3, 40, 8, 4, 4));
   panel.Invert({.left = 0, .top = 8, .width = 48, .height = 14});
-  // Ink placed afterward stays ink.
   panel.PlaceInk({.left = 4, .top = 10, .width = 2, .height = 2}, 1);
   panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
@@ -1318,10 +1294,9 @@ TEST(GlyphPanel, InvertsWhatWasPlacedBeforeARectangleAndNotWhatIsPlacedAfterItOr
   EXPECT_EQ(fixture.display.LevelAt(4, 10), LevelFor(1));
   EXPECT_EQ(fixture.display.LevelAt(8, 7), LevelFor(0));
   EXPECT_EQ(fixture.display.LevelAt(50, 15), LevelFor(0));
-  // The picture goes over the inverted rectangle, which is black already, as
-  // the darker ink.
+  // The picture does not lighten the inverted rectangle, which is black there.
   EXPECT_EQ(fixture.display.LevelAt(40, 8), LevelFor(3));
-  // Inverted again, the page is as it was.
+  // A second inversion restores the page.
   panel.Clear();
   panel.Place(fixture.letter, 4, 20);
   panel.Invert({.left = 0, .top = 8, .width = 48, .height = 14});
@@ -1337,7 +1312,7 @@ TEST(GlyphPanel, KeepsARectangleLargerThanAPieceInPiecesThatDoNotOverlap) {
   fixture.display.Resize({.width = 600, .height = 300});
   GlyphPanel panel(fixture.planes, fixture.clock, fixture.fonts);
   ASSERT_TRUE(panel.Start());
-  // Past every edge of the page: the pieces cover the page and no more.
+  // The rectangle extends past every edge of the page.
   panel.Invert({.left = -20, .top = -20, .width = 700, .height = 400});
   ASSERT_EQ(panel.Glyphs().size(), 6U);
   std::size_t pixels = 0;
@@ -1348,7 +1323,7 @@ TEST(GlyphPanel, KeepsARectangleLargerThanAPieceInPiecesThatDoNotOverlap) {
     pixels += std::size_t{piece.width} * piece.height;
   }
   EXPECT_EQ(pixels, 600U * 300U);
-  // Where two pieces overlapped, they would show paper.
+  // If two pieces overlapped, the overlap would be paper.
   panel.Show(Change::kAnew);
   for (int turn = 0; turn < 1000 && !panel.Idle(); ++turn) {
     fixture.display.busy = false;
@@ -1371,7 +1346,7 @@ TEST(GlyphPanel, KeepsNoRectangleWithNothingToDraw) {
   panel.PlaceInk({.left = 64, .top = 5, .width = 4, .height = 4});
   panel.Invert({.left = 5, .top = -4, .width = 4, .height = 4});
   EXPECT_TRUE(panel.Glyphs().empty());
-  // A level past black is black.
+  // PlaceInk() treats a level above kBlack as black.
   panel.PlaceInk({.left = 5, .top = 5, .width = 4, .height = 4}, 9);
   ASSERT_EQ(panel.Glyphs().size(), 1U);
   EXPECT_EQ(panel.Glyphs()[0].ink, GlyphPanel::kBlack);
@@ -1384,15 +1359,13 @@ TEST(GlyphPanel, RequestsAPicturesRowsInTheOrderOfThePagesRowsEachOncePerPass) {
     GlyphPanel& panel = fixture.panel;
     Pictures pictures;
     panel.UsePictureRows(&pictures);
-    // Two pictures, one under the other, the second beginning in the band in
-    // which the first ends.
+    // The second picture begins in the band in which the first ends.
     ASSERT_TRUE(panel.PlacePicture(0, 2, 3, 30, 10));
     ASSERT_TRUE(panel.PlacePicture(1, 2, 13, 30, 7));
     panel.Show(Change::kAnew);
     ASSERT_EQ(fixture.Finish(), Turn::kShown);
-    // In black and white, again for the grays, and again for the old-image
-    // plane after the gray pass, the panel requests each picture's rows in
-    // order from its first, all of the first picture's before the second's.
+    // The panel requests the bands for black and white, for the grays, and for
+    // the old-image plane.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> expected;
     expected.reserve(51);  // Three passes of 10 rows and 7.
     for (int pass = 0; pass < 3; ++pass) {
@@ -1420,10 +1393,10 @@ TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelRotatedAQ
   ASSERT_TRUE(panel.PlacePicture(0, 0, 0, 4, 4));
   panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
-  // The panel is 8 bytes a row, so the glyph panel writes four windows, each
-  // two bytes wide and the panel's height. It writes them to the new-image plane
-  // in black and white, to each plane for the grays, and to the old-image plane
-  // after the gray pass.
+  // A row of the panel is 8 bytes, so the page is four windows, each two bytes
+  // wide and as tall as the panel. The panel writes them into the new-image
+  // plane for black and white, into both planes for the grays, and into the
+  // old-image plane after the gray pass.
   std::size_t windows = 0;
   for (const FakeDisplay::Call& call : fixture.display.calls) {
     if (call.op == Op::kWrite) {
@@ -1433,7 +1406,7 @@ TEST(GlyphPanel, WritesAPageWithAPictureInWindowsOfThePagesRowsOnAPanelRotatedAQ
     }
   }
   EXPECT_EQ(windows, 4U + (4U * 2U) + 4U);
-  // The glyph panel writes a page with no picture in bands of the panel's rows.
+  // A page without a picture.
   fixture.display.calls.clear();
   panel.Clear();
   EXPECT_EQ(panel.Pictures(), 0U);
@@ -1457,14 +1430,12 @@ TEST(GlyphPanel, WritesATurnedPageWithAPictureOnlyIntoTheNewImagePlaneAndShowsIt
   ASSERT_TRUE(panel.PlacePicture(1, 4, 6, 9, 12));
   panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
-  // The page after, with the picture lower down and further across.
   panel.Clear();
   ASSERT_TRUE(panel.PlacePicture(2, 30, 20, 9, 12));
   const std::size_t from = fixture.display.calls.size();
   panel.Show(Change::kTurn);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   EXPECT_EQ(panel.Mode(), RefreshMode::kFast);
-  // Four windows into the new-image plane, because the panel is 8 bytes a row.
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kNew, from), 4U);
   EXPECT_EQ(fixture.WrittenBefore(DisplayPlane::kOld, from), 0U);
   const std::size_t pageWidth = panel.PageWidth();
@@ -1518,21 +1489,20 @@ TEST(GlyphPanel, MakesAPicturesGraysBlackOrWhiteOnAPanelOfTwoLevels) {
 TEST(GlyphPanel, PlacesNoPictureItCannotDrawAndKeepsNoneWhollyOffThePage) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;
-  // Nothing to return its rows.
+  // No object supplies the rows.
   EXPECT_FALSE(panel.PlacePicture(0, 0, 0, 4, 4));
   Pictures pictures;
   panel.UsePictureRows(&pictures);
-  // Of no size, or wider than the page.
+  // Empty, or wider than the page.
   EXPECT_FALSE(panel.PlacePicture(0, 0, 0, 0, 4));
   EXPECT_FALSE(panel.PlacePicture(0, 0, 0, 4, 0));
   EXPECT_FALSE(panel.PlacePicture(0, 0, 0, static_cast<std::uint16_t>(panel.PageWidth() + 1), 4));
-  // Off the page: the panel keeps nothing, and reports no error.
+  // Completely off the page.
   EXPECT_TRUE(panel.PlacePicture(0, panel.PageWidth(), 0, 4, 4));
   EXPECT_TRUE(panel.PlacePicture(0, -4, 0, 4, 4));
   EXPECT_TRUE(panel.PlacePicture(0, 0, panel.PageHeight(), 4, 4));
   EXPECT_TRUE(panel.PlacePicture(0, 0, -4, 4, 4));
   EXPECT_EQ(panel.Pictures(), 0U);
-  // As many as a page may have, and no more.
   for (std::size_t i = 0; i < GlyphPanel::kMostPictures; ++i) {
     EXPECT_TRUE(panel.PlacePicture(static_cast<std::uint32_t>(i), 0, static_cast<std::int32_t>(i * 5), 4, 4));
   }
@@ -1555,20 +1525,18 @@ TEST(GlyphPanel, LeavesOutWhatReachesARowAndBelowAndCutsAPictureShortThere) {
   panel.UsePictureRows(&pictures);
   const std::vector<std::uint8_t> bitmaps(64, 0xFF);
   panel.UseBitmaps(bitmaps);
-  // Bitmaps stand in for glyphs: one wholly above row 20, one that ends on row
-  // 20, and one below it.
+  // One bitmap above row 20, one that reaches row 20, and one below it.
   panel.PlaceBitmap(0, 4, 4, 0, 10);
   panel.PlaceBitmap(0, 4, 6, 10, 15);
   panel.PlaceBitmap(0, 4, 4, 20, 30);
-  // A picture across the row, and one below it.
+  // One picture across row 20, and one below it.
   ASSERT_TRUE(panel.PlacePicture(0, 2, 12, 10, 20));
   ASSERT_TRUE(panel.PlacePicture(1, 2, 25, 10, 5));
   panel.LeaveOutFrom(20);
   ASSERT_EQ(panel.Glyphs().size(), 1U);
   EXPECT_EQ(panel.Glyphs()[0].y, 10);
   EXPECT_EQ(panel.Pictures(), 1U);
-  // The picture across the row is shown to the row before it: its first 8
-  // rows.
+  // Only the first 8 rows of the first picture are above row 20.
   panel.Show(Change::kAnew);
   ASSERT_EQ(fixture.Finish(), Turn::kShown);
   for (const Pictures::Asked& asked : pictures.asked) {
@@ -1598,10 +1566,9 @@ TEST(GlyphPanel, LeavesOutOnlyTheGlyphsLastMarkedAsPassing) {
   place(15);
   panel.LeaveOutPassing();
   EXPECT_EQ(lefts(), (std::vector<int>{0, 15}));
-  // None are marked now.
   panel.LeaveOutPassing();
   EXPECT_EQ(lefts(), (std::vector<int>{0, 15}));
-  // The marks do not outlast the page, or a cut that moves the glyphs along.
+  // Clear() and LeaveOutFrom() drop the marks.
   panel.MarkPassing(0);
   panel.Clear();
   place(0);

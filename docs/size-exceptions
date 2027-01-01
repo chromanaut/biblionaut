@@ -97,16 +97,6 @@ tools/font/sizes.h
 tools/font/small_capitals.h
 
 # Screens and menus:
-docs/menus.md
-docs/screens.md
-trials/include/trials/controls_viewer.h
-trials/include/trials/drawing_viewer.h
-trials/include/trials/pattern_viewer.h
-ui/include/ui/controls.h
-ui/include/ui/glyph_panel.h
-ui/include/ui/menu.h
-ui/include/ui/menu_drawer.h
-ui/include/ui/screen_text.h
 
 # Books:
 docs/book-importer.md

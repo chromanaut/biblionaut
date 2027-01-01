@@ -16,113 +16,47 @@
 
 namespace bn::ui {
 
-// A page as a list of its glyphs, and the code that shows it on the panel: what
-// every screen that draws text in a fonts image's faces uses
-// (docs/glyph-panel.md).
+// Holds one page as a list of glyphs, rectangles, and pictures, and shows it on
+// the e-ink panel. It draws the page from the list in bands of kBandRows rows,
+// each when the panel requests it, so it needs no bitmap of the whole page.
+// docs/glyph-panel.md explains how.
 //
-// This class keeps no picture of the page. The code that lays out a page places
-// its glyphs here, each with the position of its picture on the page. The panel
-// receives the page as a picture with four levels (core::PanelPicture), whose
-// strips this class makes from that list as the panel requests them, kBandRows
-// of the panel's rows at a time, rotated to the orientation in which the device
-// is held for reading (core::Display::ReadingTurn()), with the darker ink where
-// two glyphs overlap. On a page of more than kMostGlyphs glyphs, this class
-// leaves out the rest, and LeftOut() returns how many. If a source borrows
-// spare slots during resolution, later additions must fit below those bytes.
+// Call Start(). For each page, call Clear(), place its content, call Show(),
+// and then call Tick() until it returns kShown. Nothing here waits for the
+// panel.
 //
-// A glyph's pixel has one of four levels of ink, from 0 for paper to 3 for
-// black, and the panel shows it as that level of gray: the panel shows a page
-// of four levels in its own levels (core/display.h). On a panel with four
-// levels, such as the X4's, that is a refresh in black and white and then a
-// gray pass, for which the panel requests the strips again; on a panel with
-// two, a pixel with two or three levels of ink is black.
+// The panel can request each band more than once. Until Tick() returns kShown,
+// keep the faces of the glyphs held (draw::FontImage::Hold()), the memory for
+// bitmaps unchanged, and the pictures' rows available. A call that changes the
+// list before then abandons the page.
 //
-// While no page is being shown, the panel can write a page ahead of showing it
-// (Prepare(), core::Display::Prepare()), so that when the page is shown, its
-// refresh starts at once, whichever refresh the cadence below shows it with. A
-// page shown while the panel is still writing it ahead is not written again:
-// the panel continues from the strip it had reached. The panel treats a page
-// written ahead as the picture it wrote until it shows that page; if the list
-// changes before then, this class passes the list as another picture, which the
-// panel writes like any other.
-//
-// The first page is shown with a full refresh, or with a half one where the owner
-// says that the panel holds a whole picture (StartWithHalfRefresh()). After the
-// panel fails and starts again (StartAgain()), it may hold part of a picture, and
-// the next page has a full refresh. A page turned (Change::kTurn) is
-// shown with a fast refresh, which drives only the pixels that change. Every
-// kHalfEvery-th page turned, and a page shown anew (Change::kAnew: another
-// chapter, another book), is shown with a half refresh instead, which clears
-// the slight ghosting that each fast refresh leaves. A page shown again with more
-// on it (Change::kMore) is not another page turned: this class does not count it,
-// and leaves a half refresh that is due to the next page. Where the panel could not
-// make a fast refresh correctly, it makes a half refresh, and this class counts
-// it as one. This class has the panel switch the drive voltages off as soon as
-// each page is shown.
-//
-// The panel may request the page's strips again after it is shown, to write the
-// page once more so that a fast refresh can follow. So the page is still being
-// shown, and its list must not change, until Tick() reports that it is shown.
-// Changing the list before then (Clear(), or anything that places something)
-// abandons the page: the panel requests nothing more of it, and shows the page
-// after it with a half refresh where a fast one would not be correct.
-//
-// This class reads the glyphs' pictures from the fonts image when it makes a
-// strip, so the faces of a page's glyphs must stay held until the page is shown
-// or abandoned (draw::FontImage::Hold()); a glyph whose face is not held is
-// left out of the strip. A bitmap that is not a glyph of the image, such as a
-// large letter filled from its outline (draw/letter.h), is placed from memory
-// that the caller keeps (UseBitmaps(), PlaceBitmap()), and drawn as a glyph is.
-// That memory too must stay unchanged until the page is shown or abandoned.
-//
-// The list also holds rectangles, which need no picture and no bytes of their
-// owner's: a rectangle filled with one level of ink (PlaceInk()), as a line, a
-// bar and a block are; and a rectangle in which everything placed before it is
-// inverted (Invert()), so that black text on paper becomes paper-colored text
-// on black. What is placed in an inverted rectangle afterward is not inverted,
-// and neither are the pictures below. The list keeps a rectangle in pieces of
-// at most 255 by 255 pixels, each of which takes the room of a glyph.
-//
-// A picture on the page that is not a glyph, such as a book's picture, is
-// placed as a box (PlacePicture()) whose rows its owner supplies as they are
-// needed (draw::PictureRows), with each pixel's ink as a glyph's; this class keeps
-// none of it. It requests the picture's rows in the order of the page's rows,
-// from the first, each once every time the panel requests the page's strips. So
-// it passes a page with a picture in strips of the page's rows, from its top.
-// On a panel rotated a quarter turn, such as the X4's, a strip of kBandRows of
-// those rows is a rectangle of the panel 16 columns wide and the panel's full
-// height, which costs about 0.16 ms more to write than the same bytes as part
-// of whole rows (hw::PlaneController::WriteWindow()). It passes a page with no
-// picture in strips of the panel's rows, as they lie.
-//
-// Nothing here waits. Tick() runs the panel's work until a given time,
-// returns, and reports when the page is shown. Start() allocates the memory for
-// the list and a strip, about 40 KB for the X4's panel, most of it the list,
-// and a row of a picture as wide as the page.
+// A page has four levels of ink, from 0 for paper to 3 for black. If two things
+// overlap, the panel shows the darker ink.
 class GlyphPanel {
  public:
-  // Rows of the panel made at a time.
+  // The number of rows in a band.
   static constexpr std::size_t kBandRows = draw::kPageBandRows;
-  // The most glyphs of a page that this class places.
+  // The most entries in the list: glyphs, bitmaps, and pieces of rectangles.
   static constexpr std::size_t kMostGlyphs = 3072;
-  // The most pictures of a page that this class places.
+  // The most pictures on a page.
   static constexpr std::size_t kMostPictures = draw::kMostPagePictures;
-  // Of the pages turned, the one this many after a half or full refresh is
-  // shown with a half refresh, and the rest with fast ones: LightPoint's
-  // cadence, to be tuned by eye on the panel.
+  // A half refresh shows every kHalfEvery-th page turned since the last half or
+  // full refresh. Fast refreshes show the others. Judge a new value by eye, by
+  // the ghosting on the panel.
   static constexpr std::uint32_t kHalfEvery = 15;
 
-  // How the page to be shown follows the one on the panel.
+  // How the page in the list follows the page on the panel.
   enum class Change : std::uint8_t {
-    kTurn,  // The page after it or the one before: with a fast refresh, as a rule.
-    kMore,  // The same page with more on it, such as covers: with a fast refresh.
-    kAnew,  // Anything else, such as another chapter or book: with a half refresh.
+    kTurn,  // The next or the previous page: a fast refresh, and a half one every kHalfEvery pages.
+    kMore,  // The same page with more on it, such as covers: a fast refresh.
+    kAnew,  // Anything else, such as another chapter or book: a half refresh.
   };
 
-  // What requested a page: the press of a button, with when the button went
-  // down, on the clock this class is given, and which button it was; or, with
-  // `asked`, no button, and when the page was requested, as a tour requests its
-  // pages. With no time, this class records nothing.
+  // What requested a page, for the trace and the times below. `atUs` is when
+  // the button went down, on the clock that the constructor received. If
+  // `asked` is true, no button requested the page (a tour did, for example),
+  // and `atUs` is the time of the request. If `atUs` is 0, this class measures
+  // nothing.
   struct Press {
     std::uint64_t atUs = 0;
     core::Button button = core::Button::kDown;
@@ -140,16 +74,16 @@ class GlyphPanel {
   // The level of ink that is black.
   static constexpr std::uint8_t kBlack = 3;
 
-  // A glyph of the page, a bitmap, or a piece of a rectangle: what it is, where
-  // its top left corner goes, in the page's pixels, and its size. `picture` is
-  // where the pixels of a glyph begin in the fonts image, or those of a bitmap
-  // in the memory for bitmaps. `ink` is the level of a piece of ink.
+  // An entry of the list. `x` and `y` are its top left corner on the page.
+  // `picture` is where its bitmap begins: an offset in the fonts image, in the
+  // caller's memory for bitmaps, or in the list, or a source's handle. `ink` is
+  // the level of a kInk piece.
   struct Placed {
     enum class Kind : std::uint8_t {
       kGlyph,   // A glyph of the fonts image.
-      kStored,  // A glyph supplied by a separate source.
-      kBitmap,  // A bitmap that the caller keeps.
-      kSpare,   // A bitmap in the unused end of this page's placement list.
+      kStored,  // A glyph whose bitmap the GlyphSource supplies.
+      kBitmap,  // A bitmap in the caller's memory (UseBitmaps()).
+      kSpare,   // A bitmap in the unused end of the list (TakeSpare()).
       kInk,     // A piece of a rectangle of ink.
       kInvert,  // A piece of an inverted rectangle.
     };
@@ -163,38 +97,42 @@ class GlyphPanel {
 
     bool operator==(const Placed&) const noexcept = default;
   };
-  // The list is most of the panel's memory.
+  // The list is most of this class's memory.
   static_assert(sizeof(Placed) == 12);
 
-  // Before the first strip of a new page, a source may replace kGlyph
-  // pictures by kStored handles. Leave a glyph alone for the image to
-  // supply it. The source must keep every handle readable until Clear(),
-  // including through preparation, changes to the list and the gray pass.
+  // Supplies the bitmaps of glyphs that are not in the fonts image, each
+  // through a handle that the source chooses. Every bitmap must stay readable
+  // until the panel calls Clear(), even if the list changes.
   class GlyphSource {
    public:
-    // A measured face can share one blank picture among all its glyphs.
-    // Keep a source handle while we still know the face and glyph index.
-    // Return nullopt for the usual image offset. Resolve receives these
-    // handles as kStored and must make their pictures ready before drawing.
+    // Place() calls this for each glyph that has a bitmap. Returns a handle, or
+    // nullopt to draw the bitmap in the fonts image. Only this call receives
+    // the glyph's face and index, which the source needs if a face gives all of
+    // its glyphs the same blank bitmap.
     virtual std::optional<std::uint32_t> Handle(const draw::Glyph&) noexcept { return std::nullopt; }
+    // Makes the bitmaps of all kStored entries of `page` ready. It can also
+    // turn a kGlyph entry into a kStored one. The panel calls this before it
+    // draws the first band of a page or of a changed list.
     virtual void Resolve(const draw::FontImage& fonts, std::span<Placed> page) noexcept = 0;
-    // An unavailable or short picture draws a box at its measured position.
+    // Returns the bitmap of a handle. If it is too short or empty, the panel
+    // draws a hollow box of the glyph's size.
     virtual std::span<const std::uint8_t> Picture(std::uint32_t handle) const noexcept = 0;
 
-    // The panel allows one step per turn while it waits for a refresh.
-    // A prepared page may never be shown. Clear can discard unfinished work.
+    // Work that can wait until the page's refresh has started. Tick() runs one
+    // Step() per call while it waits for the refresh. Clear() can come before
+    // that, because a page written ahead may never be shown.
     virtual bool WorkWaiting() const noexcept { return false; }
     virtual void Step() noexcept {}
     virtual void Clear() noexcept {}
-    // Called after Clear when the viewer needs the page memory back for import.
+    // The panel's GiveBackMemory() calls this after Clear().
     virtual void GiveBackMemory() noexcept {}
 
    protected:
-    // During Handle and Resolve. The panel protects these bytes through
-    // subsequent changes to the list and both passes, until Clear.
+    // The unused end of the list, from which the source can take bytes during
+    // Handle() and Resolve(). The bytes stay in place until Clear().
     draw::PageInk& SpareInk() noexcept { return spare_; }
-    // In Resolve, the prefix placed by the reader before its page chrome
-    // or controls. Other screens have no such prefix.
+    // How many entries at the start of the list are the text of a book's page
+    // (EndPageText()). It is 0 on other screens.
     std::size_t PageTextCount() const noexcept { return textCount_; }
     ~GlyphSource() = default;
 
@@ -203,179 +141,178 @@ class GlyphPanel {
     draw::PageInk spare_;
     std::size_t textCount_ = 0;
   };
-  // Set once before the first page. The source outlives the panel.
+  // Call this at most once, before the first page. `source` must outlast this
+  // object.
   void UseGlyphSource(GlyphSource& source) noexcept { source_ = &source; }
-  // Lends the glyph source the unused end of the placement list, for glyphs'
-  // pictures (GlyphSource::SpareInk()), and keeps room for `reserved` more
-  // placements. A shaper draws all of a word's glyphs before the caller places
-  // the first of them, so it calls this with the most placements that the word
-  // can need. Lends nothing if the list has no room for them. The shaper ends the
-  // loan, by offering SpareInk() nothing, before the caller places the glyphs.
+  // Lends the glyph source the unused end of the list
+  // (GlyphSource::SpareInk()), except for `reserved` entries. Lends nothing if
+  // the list has no room for them. A shaper draws all glyphs of a word before
+  // the caller places the first one, so it reserves the most entries that the
+  // word can need. It must end the loan, with SpareInk().Offer({}), before the
+  // caller places the glyphs.
   void OfferSpare(std::size_t reserved) noexcept;
 
-  // Mark the end of the page content before adding the interface.
+  // Marks the end of the page's text in the list. Call it before you place the
+  // header, the footer, or controls.
   void EndPageText() noexcept {
     if (source_) {
       source_->textCount_ = placedCount_;
     }
   }
 
-  // The result of a turn.
+  // The result of Tick().
   enum class Turn : std::uint8_t {
-    kIdle,     // No page is being shown.
-    kWorking,  // The panel has strips to write or the glyph source has done work.
-    kWaiting,  // The panel is busy with a refresh, or with what came before.
-    kShown,    // The page is on the panel: returned once, and then kIdle.
-    kFailed,   // The panel failed, and this class does nothing more until StartAgain().
+    kIdle,     // There is no page to show.
+    kWorking,  // The panel has bands to write, or the glyph source did a step.
+    kWaiting,  // The panel is busy with a refresh, or with the previous page.
+    kShown,    // The panel has finished with the page. Tick() returns this once, and then kIdle.
+    kFailed,   // The panel failed. This class does nothing until StartAgain() succeeds.
   };
 
-  // `fonts` is the image the placed glyphs come from. All three outlive this.
+  // `fonts` is the image that holds the glyphs. All three must outlast this
+  // object.
   GlyphPanel(core::Display& display, core::Clock& clock, const draw::FontImage& fonts) noexcept;
 
-  // Limit the placement list before Start() on devices with a small heap.
-  // The same limit applies after giving the list up for import.
+  // Limits the list to `count` entries, on a device with a small heap. Has no
+  // effect after Start(), or if `count` is zero or not below the present limit.
   void LimitPlacements(std::size_t count) noexcept {
     if (pageWidth_ == 0 && count > 0 && count < placementLimit_) {
       placementLimit_ = count;
     }
   }
 
-  // Starts the panel and allocates the memory. False if the panel did not start
-  // or there was no memory, and then the caller must use nothing else here.
+  // Starts the panel and allocates the memory. Returns false if the panel did
+  // not start, or if there is too little memory. Do not use this object then.
   [[nodiscard]] bool Start() noexcept;
   // Starts the panel again after it failed (Failed()), and keeps the memory and
-  // the list. The panel may show part of a page, so the first page shown after
-  // it is shown with a full refresh. False if the panel did not start, and then
-  // it stays failed.
+  // the list. The next page has a full refresh, because the panel may show part
+  // of a page. Returns false if the panel did not start. Failed() is then still
+  // true.
   [[nodiscard]] bool StartAgain() noexcept;
-  // Has a half refresh show the first page, in place of a full one. For a run that
-  // finds a whole picture on the panel, as after sleep. Call before the first page.
+  // Makes the first page use a half refresh instead of a full one. Call this
+  // before the first page if the panel shows a complete image, as it does after
+  // sleep.
   void StartWithHalfRefresh() noexcept { firstMode_ = core::RefreshMode::kHalf; }
 
-  // The width and height of a page, in the orientation in which it is read.
+  // The size of a page in pixels, in reading orientation.
   std::uint16_t PageWidth() const noexcept { return pageWidth_; }
   std::uint16_t PageHeight() const noexcept { return pageHeight_; }
 
-  // How many pixels to leave at each side of a band to clear the rounded
-  // corners. The band starts at `top` in reading orientation and spans
-  // `height` rows. Only rows on the page count. This never clips drawing.
+  // Returns how many pixels to leave free on each side of `height` rows from
+  // `top` on, so that rounded corners do not cut off their content. Rows off
+  // the page do not count. This class does not clip what the caller places.
   std::int32_t SafeHorizontalInset(std::int32_t top, std::int32_t height) const noexcept;
 
-  // Empties the list, and abandons a page being shown.
+  // Empties the list. Like every change to the list, this abandons a page that
+  // the panel has not finished with. If the refresh of that page has not
+  // started, the panel does not show it.
   void Clear() noexcept;
-  // GiveBackMemory() frees the list, its bands and a row of a picture. It
-  // empties the list and abandons a page being shown, as Clear() does. The
-  // caller waits until the panel is not writing a page from the list
-  // (Writing()); a page whose refresh has started finishes without it. This
-  // class can place or show nothing until TakeMemoryBack() allocates the memory
-  // again; TakeMemoryBack() returns false if the allocation fails.
-  // GiveBackMemory() also forgets the memory for bitmaps, which the caller
-  // passes again (UseBitmaps()).
+  // GiveBackMemory() calls Clear(), and then frees the list, the band, and the
+  // row of a picture. If Writing() is true, the panel then does not show the
+  // page, so first wait until Writing() is false. A refresh that has started
+  // finishes without the memory.
+  // This also forgets the memory for bitmaps, so call UseBitmaps() again.
+  //
+  // TakeMemoryBack() allocates the memory again, and returns false if that
+  // fails. Until it succeeds, this class cannot show a page.
   void GiveBackMemory() noexcept;
   [[nodiscard]] bool TakeMemoryBack() noexcept;
-  // Abandons a page being written, before its refresh, and keeps the list, from
-  // which the page can be shown again (Show()).
+  // Abandons the page if its refresh has not started. Keeps the list, so Show()
+  // can show the page again.
   void GiveUp() noexcept;
-  // Places `glyph` with the pen `pen` pixels from the page's left edge and its
-  // baseline `baseline` pixels down. Does not keep a glyph with no picture, or
-  // with none of it on the page.
+  // Places `glyph` with the pen `pen` pixels from the left edge of the page and
+  // the baseline `baseline` pixels from the top. Ignores a glyph that has no
+  // ink or is completely off the page.
   void Place(const draw::Glyph& glyph, std::int32_t pen, std::int32_t baseline) noexcept;
-  // The memory that holds the bitmaps for PlaceBitmap(). It must outlive its
-  // use here.
+  // Sets the memory that holds the bitmaps for PlaceBitmap().
   void UseBitmaps(std::span<const std::uint8_t> bitmaps) noexcept { bitmaps_ = bitmaps; }
-  // Places the bitmap that begins `at` bytes into that memory. It has the
-  // format of a glyph's picture, and is `width` by `height` pixels. Its top left
-  // corner goes `left` pixels from the page's left edge and `top` down. Does not
-  // keep a bitmap with nothing to draw, or with none of it on the page.
+  // Places the bitmap of `width` by `height` pixels that begins `at` bytes into
+  // that memory, with its top left corner at `left`, `top`. It has the format
+  // of a glyph's bitmap. Ignores a bitmap that is empty or completely off the
+  // page.
   void PlaceBitmap(std::uint32_t at, std::uint8_t width, std::uint8_t height, std::int32_t left,
                    std::int32_t top) noexcept;
-  // Takes `bytes` for bitmaps from the unused end of the placement list, and
-  // keeps room for `placements` more. The bytes stay taken until Clear(). Returns
-  // an empty span if there is too little room, or no glyph source.
-  // PlaceSpare() places one bitmap from those bytes, as PlaceBitmap() does.
+  // TakeSpare() takes `bytes` for bitmaps from the unused end of the list until
+  // Clear(), and leaves room for `placements` more entries. Returns an empty
+  // span if there is too little room, or no glyph source. PlaceSpare() places a
+  // bitmap in those bytes, as PlaceBitmap() does.
   std::span<std::uint8_t> TakeSpare(std::size_t bytes, std::size_t placements) noexcept;
   void PlaceSpare(std::span<const std::uint8_t> picture, std::uint8_t width, std::uint8_t height, std::int32_t left,
                   std::int32_t top) noexcept;
-  // Fills `area` with `ink`, a level from 1 to kBlack, where what is there is
-  // not darker. Does not keep a part of it that is off the page.
+  // Fills the part of `area` that is on the page with `ink`, a level from 1 to
+  // kBlack.
   void PlaceInk(const Area& area, std::uint8_t ink = kBlack) noexcept;
-  // Inverts `area`: each pixel's ink, as what has been placed so far leaves
-  // it, becomes kBlack less that ink. Inverting the same pixels again restores
-  // them.
+  // Inverts the ink of everything in `area` that the caller has placed so far,
+  // except pictures: ink i becomes kBlack - i.
   void Invert(const Area& area) noexcept;
   std::span<const Placed> Glyphs() const noexcept { return {placed_.get(), placedCount_}; }
 
-  // The object that supplies the pictures' rows. It outlives their use here.
+  // Sets the object that supplies the rows of the pictures.
   void UsePictureRows(draw::PictureRows* rows) noexcept { pictureRows_ = rows; }
-  // Places the picture its owner calls `index`, `width` by `height`, with its
-  // top left corner `left` pixels from the page's left edge and `top` down.
-  // False, keeping nothing, if nothing supplies the pictures' rows, the page
-  // has kMostPictures already, or the picture has no pixels or is wider than
-  // the page; true, keeping nothing, if none of it is on the page.
+  // Places picture `index` of that object, `width` by `height` pixels, with its
+  // top left corner at `left`, `top`. Returns false if there is no such object,
+  // if the page has kMostPictures already, or if the picture is empty or wider
+  // than the page. Returns true but places nothing if the picture is completely
+  // off the page.
   [[nodiscard]] bool PlacePicture(std::uint32_t index, std::int32_t left, std::int32_t top, std::uint16_t width,
                                   std::uint16_t height) noexcept;
-  // How many pictures are placed.
+  // Returns the number of pictures on the page.
   std::size_t Pictures() const noexcept { return pictureCount_; }
-  // Leaves out of the page every glyph that reaches row `top` or below it,
-  // and the rows of each rectangle and each picture from `top` down, so that
-  // only what is placed after this shows from that row down. A rectangle or a
-  // picture that begins at `top` or below it is left out whole.
+  // Clears the page from row `top` down. Removes each glyph that reaches that
+  // row or is below it, and cuts off rectangles and pictures there.
   void LeaveOutFrom(std::int32_t top) noexcept;
-  // Marks the glyphs from number `first` of the list (Glyphs()) to its end as
-  // passing: they show something that stops being true while the page stays on
-  // the panel, such as the battery's charge. LeaveOutPassing() leaves them out
-  // of the page, and does nothing where none are marked. The list remembers the
-  // last glyphs marked, until Clear() or LeaveOutFrom().
+  // MarkPassing() marks the entries from number `first` of the list (Glyphs())
+  // to its end. Mark what may become wrong while the page stays on the panel,
+  // such as the battery's charge. LeaveOutPassing() removes the marked entries.
+  // Only the last call to MarkPassing() counts, and Clear() and LeaveOutFrom()
+  // drop the mark.
   void MarkPassing(std::size_t first) noexcept;
   void LeaveOutPassing() noexcept;
-  // The number of glyphs, and of pieces of rectangles, for which the list had
-  // no room.
+  // Returns how many entries did not fit in the list.
   std::size_t LeftOut() const noexcept { return leftOut_; }
 
-  // Begins showing the page in the list: `change` states how it follows the
-  // page on the panel, and `press` what requested it. For a press, the trace
-  // records the spans from the press to the start of the refresh
-  // (press_to_refresh) and to the page being on the panel in black and white
-  // (press_to_shown); for a page that no button requested, the same spans from
-  // when it was requested (asked_to_refresh, asked_to_shown).
+  // Begins to show the page in the list. `change` is how it follows the page on
+  // the panel, and `press` is what requested it. The trace records the time
+  // from the press to the start of the refresh (press_to_refresh), and to the
+  // moment when the panel shows the page in black and white (press_to_shown).
+  // For a page that no button requested, the spans are asked_to_refresh and
+  // asked_to_shown.
   void Show(Change change, Press press) noexcept;
   void Show(Change change) noexcept { Show(change, Press{}); }
-  // Writes the page in the list into the panel ahead of showing it, so that
-  // Show() of it starts the refresh at once, as a page turned or anew. It does
-  // so only if a page has been shown, none is being shown, and the panel
-  // accepts it. The panel writes its strips in the following turns (Tick(),
-  // WorkWaiting()). A Show() of the page while the panel writes them continues
-  // that writing, and the refresh starts once the last strip is written. True
-  // if the panel accepted it.
+  // Passes the page in the list to the panel, to write ahead of showing it.
+  // Tick() does the writing, and a later Show() starts the refresh as soon as
+  // the panel has written the last band. Returns false before the first page,
+  // while the panel is busy with a page, or if the panel does not accept this
+  // page.
   [[nodiscard]] bool Prepare() noexcept;
-  // Whether the page in the list has been given to the panel to write ahead,
-  // and has not changed or been shown since.
+  // Returns whether the panel has accepted the page from Prepare(), and the
+  // caller has neither changed nor shown the page since.
   bool Prepared() const noexcept { return prepared_; }
-  // Continues showing the page: runs the panel's work until `until`, or until
-  // it has nothing to do but wait. With `hurried`, the panel leaves a page that
-  // it has shown in black and white as it is, and skips its grays, because
-  // something else is wanted.
+  // Runs the panel's work until `until`, or until the panel has to wait. If
+  // `hurried` is true, the panel skips the grays of a page that it has shown in
+  // black and white, so that it is free sooner.
   Turn Tick(std::uint64_t until, bool hurried) noexcept;
-  // A page is on its way to the panel and its refresh has not started: none of
-  // it is shown yet, and it can be abandoned for another (GiveUp(), Clear()).
+  // Returns whether the caller called Show() but the refresh has not started.
+  // The caller can then still abandon the page (GiveUp(), Clear()).
   bool Writing() const noexcept;
   bool Idle() const noexcept { return phase_ == Phase::kIdle; }
-  // The panel is writing a page ahead of showing it, and doing nothing else: it
-  // shows nothing meanwhile, and a change to the list stops the writing.
+  // Returns whether the panel is writing a page ahead. A change to the list
+  // stops the writing.
   bool WritingAhead() const noexcept { return phase_ == Phase::kPreparing; }
-  // The panel or glyph source has work it can do without waiting.
+  // Returns whether the panel or the glyph source has work that it can do
+  // without waiting.
   bool WorkWaiting() const noexcept;
-  // Runs the panel's work until `until`, at least one step, for the work it
-  // has in progress, such as switching off after an abandoned page, and returns
-  // whether it is still busy. A panel that never finishes fails (Failed()).
+  // Runs the panel's work until `until`, and at least one step of it, without a
+  // page to show: for example, to switch the panel off after an abandoned page.
+  // Returns whether the panel is still busy. Check Failed() too.
   bool Busy(std::uint64_t until) noexcept;
   bool Failed() const noexcept { return phase_ == Phase::kFailed; }
 
-  // For the page last shown: the refresh that showed it in black and white, and
-  // its name ("fast refresh", and so on); whether it had its gray pass, and why
-  // not if it had a gray in it and stayed black and white; and how long each
-  // part of showing it took, including writing it again into the old-image
-  // plane afterward (0 if the panel did not).
+  // These describe the last page shown. First the refresh that showed it in
+  // black and white, and the name of that refresh ("fast refresh"). Then
+  // whether the panel showed the page's grays and wrote the old-image plane
+  // again, and why it skipped the grays. Then how long each part took, or 0 if
+  // it did not happen.
   core::RefreshMode Mode() const noexcept { return mode_; }
   const char* RefreshName() const noexcept;
   bool GrayShown() const noexcept { return report_.grays; }
@@ -386,18 +323,18 @@ class GlyphPanel {
   std::uint64_t GrayPlanesUs() const noexcept { return report_.grayWriteUs; }
   std::uint64_t GrayPassUs() const noexcept { return report_.grayPassUs; }
   std::uint64_t OldPlaneUs() const noexcept { return report_.settleUs; }
-  // For a page that a press requested, or that no button requested at a given
-  // time: the time from then to the start of its refresh, and to the page being
-  // on the panel in black and white. 0 without either.
+  // The time from the press or request (Press::atUs) to the start of the
+  // refresh, and to the moment when the panel shows the page in black and
+  // white. 0 if Show() received no time.
   std::uint64_t PressToRefreshUs() const noexcept { return pressToRefreshUs_; }
   std::uint64_t PressToShownUs() const noexcept { return pressToShownUs_; }
 
  private:
   enum class Phase : std::uint8_t {
     kIdle,
-    kAsked,      // Show() was called while the panel was busy with what came before.
+    kAsked,      // The caller called Show(), and the panel is still busy with earlier work.
     kShowing,    // The panel has the page.
-    kPreparing,  // The panel is writing the page ahead of its showing.
+    kPreparing,  // The panel is writing the page ahead.
     kFailed,
   };
 
@@ -416,7 +353,7 @@ class GlyphPanel {
     GlyphPanel& owner_;
   };
 
-  // A picture placed on the page.
+  // A picture on the page.
   struct Box {
     std::uint32_t index = 0;
     std::int32_t left = 0;
@@ -425,8 +362,8 @@ class GlyphPanel {
     std::uint16_t height = 0;
   };
 
-  // A band: the rectangle of the panel it is, and the part of the page it
-  // shows, from x0 to x1 across and y0 to y1 down.
+  // A band: its rectangle on the panel, and the part of the page in it. x1 and
+  // y1 are past the end.
   struct Band {
     core::PanelRect rect;
     std::int32_t x0 = 0;
@@ -435,37 +372,31 @@ class GlyphPanel {
     std::int32_t y1 = 0;
   };
 
-  // Keeps a picture or a piece of a rectangle in the list, if any of it is on
-  // the page.
+  // Adds `placed` to the list, if any of it is on the page.
   void Keep(Placed placed, std::int32_t left, std::int32_t top) noexcept;
-  // Keeps the part of `area` that is on the page, in as many pieces as it
-  // takes, none of which overlap.
+  // Adds the part of `area` that is on the page, in pieces that do not overlap.
   void KeepArea(const Area& area, Placed::Kind kind, std::uint8_t ink) noexcept;
-  // The list is about to change: abandons a page being shown.
+  // Abandons a page that the panel is showing or writing ahead.
   void LetGo() noexcept;
-  // The list changes: abandons a page being shown; and if a page was written
-  // ahead, the list no longer matches it, so this class passes the list as the
-  // other picture.
+  // Call this before the list changes. Abandons the page, and, if the panel
+  // wrote it ahead, switches to the other of the two pages_.
   void Changing() noexcept;
   Page& CurrentPage() noexcept { return pages_[pageAt_]; }
-  // How many bands the panel receives the page in, and band `index` of them.
+  // The number of bands in the page, and band `index` of them.
   std::size_t BandCount() const noexcept;
   Band BandAt(std::size_t index) const noexcept;
-  // Makes `band`: the level of each of its pixels, one row of the band after
-  // another. The band starts as paper, and the page's glyphs, rectangles and
-  // pictures then put their ink in it. A pixel's level is 3 minus its ink.
+  // Draws the part of the page in `band` into band_, as levels: a pixel's level
+  // is 3 minus its ink.
   void MakeBand(const Band& band) noexcept;
-  // Puts the ink inkAt(x) of each of the page's pixels in row `y`, from `x0` up
-  // to but not including `x1`, all of which lie in `band`, over the level that
-  // is there: the pixel's level becomes over(there, ink). Where inkAt() returns
-  // 0, it leaves the pixel as it is. It finds where the first pixel lies in the
-  // band once, and each pixel after it is one step on from the one before.
+  // Draws the pixels of row `y` of the page from `x0` up to but not including
+  // `x1`, all of which must be in `band`. The level of each pixel becomes
+  // over(level, inkAt(x)). If inkAt(x) is 0, the pixel does not change.
   template <typename InkAt, typename Over>
   void PutRow(const Band& band, std::int32_t x0, std::int32_t x1, std::int32_t y, InkAt inkAt, Over over) noexcept;
-  // Passes the page to the panel, if the panel is free, or if `ahead`, the page
-  // is the one the panel is writing ahead, which the panel accepts while busy.
+  // Passes the page to the panel if the panel is free, or if `ahead` is true:
+  // the panel is then writing this page ahead, and accepts it while busy.
   void Hand(bool ahead = false) noexcept;
-  // The page is shown.
+  // Ends the showing of a page, and keeps the panel's report of it.
   Turn Shown() noexcept;
 
   core::Display& display_;
@@ -474,21 +405,22 @@ class GlyphPanel {
   const draw::FontImage& fonts_;
   GlyphSource* source_ = nullptr;
   bool resolved_ = false;
-  // The page as one picture or the other. This class switches to the other once
-  // the list changes after the page was written ahead, since the panel
-  // identifies a page by its picture.
+  // The panel identifies a page that it wrote ahead by its core::PanelPicture
+  // object. If the list changes after that, this class passes the other object,
+  // so that the panel writes the changed page in full.
   std::array<Page, 2> pages_{Page{*this}, Page{*this}};
   std::size_t pageAt_ = 0;
-  bool prepared_ = false;  // The page given to the panel to write ahead, not yet shown.
+  bool prepared_ = false;
 
   Phase phase_ = Phase::kIdle;
   bool refreshStarted_ = false;  // Of the page being shown.
   bool firstRefresh_ = true;
-  core::RefreshMode firstMode_ = core::RefreshMode::kFull;  // The refresh for that first page.
-  core::RefreshMode asked_ = core::RefreshMode::kFull;      // The refresh requested for the page being shown.
-  // How the page being shown follows the one before it.
+  core::RefreshMode firstMode_ = core::RefreshMode::kFull;  // The refresh for the first page.
+  core::RefreshMode asked_ = core::RefreshMode::kFull;      // The refresh that Show() requested.
   Change change_ = Change::kTurn;
   std::uint32_t sinceHalf_ = 0;  // Pages turned with fast refreshes since the last half or full one.
+  // The refresh that the panel made, which is half if a fast one would not have
+  // been correct.
   core::RefreshMode mode_ = core::RefreshMode::kFull;
   core::ShowReport report_;
   Press press_;
@@ -497,7 +429,7 @@ class GlyphPanel {
   std::unique_ptr<Placed[]> placed_;
   std::span<const std::uint8_t> bitmaps_;
   std::size_t placedCount_ = 0;
-  // The glyphs marked as passing, up to but not including passingTo_.
+  // The entries that MarkPassing() marked, up to but not including passingTo_.
   std::size_t passingFrom_ = 0;
   std::size_t passingTo_ = 0;
   std::size_t leftOut_ = 0;
@@ -507,15 +439,14 @@ class GlyphPanel {
   std::size_t pictureCount_ = 0;
   std::unique_ptr<std::uint8_t[]> pictureRow_;  // A row of a picture's ink, as wide as the page.
 
-  // A band's levels, two bits per pixel, one row after another.
-  // The panel's size and turn, as Start() found them.
+  // The panel's size and turn, as Start() read them.
   core::DisplaySize size_{};
   core::PanelTurn turn_ = core::PanelTurn::kNone;
   std::uint16_t pageWidth_ = 0;
   std::uint16_t pageHeight_ = 0;
   std::size_t bandRowBytes_ = 0;  // Of the band being made.
   std::size_t bandBytes_ = 0;
-  std::unique_ptr<std::uint8_t[]> band_;
+  std::unique_ptr<std::uint8_t[]> band_;  // The levels of a band's pixels, two bits each.
 
   std::uint64_t pressToRefreshUs_ = 0;
   std::uint64_t pressToShownUs_ = 0;

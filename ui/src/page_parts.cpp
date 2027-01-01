@@ -16,32 +16,31 @@ namespace {
 using Align = ScreenText::Align;
 using Room = ScreenText::Room;
 
-// The words of a foot.
+// The labels in a foot.
 constexpr std::string_view kEarlierLabel = "\xE2\x80\xB9 Previous";
 constexpr std::string_view kLaterLabel = "Next \xE2\x80\xBA";
 // The mark of a row that opens a list or a page: U+203A.
 constexpr std::string_view kOpensMark = "\xE2\x80\xBA";
 
-// The height of the room for a row's lines of text, and of that with the row's
-// bar.
+// Returns the height of the space for a row's lines of text, and the same
+// height with the row's bar.
 std::int32_t TextHeight(const PageLook& look, const PageRow& row) noexcept { return row.RoomLines() * look.text; }
 std::int32_t BarredHeight(const PageLook& look, const PageRow& row) noexcept {
   return TextHeight(look, row) + (row.bar ? look.aboveBar + look.barHeight : 0);
 }
 
-// The height of everything in a row between the spaces above and below.
+// Returns the height of everything in a row between the spaces above and below.
 std::int32_t ContentHeight(const PageLook& look, const PageRow& row) noexcept {
   return BarredHeight(look, row) + (row.Slider() != nullptr ? look.aboveKnob + look.knobHeight : 0);
 }
 
-// The height of a row, with the line under it.
+// Returns the height of a row, with the line below it.
 std::int32_t RowHeight(const PageLook& look, const PageRow& row) noexcept {
   const std::int32_t height = ContentHeight(look, row) + (2 * look.rowPad) + look.thin;
   return row.touch ? std::max(height, look.touchRow) : height;
 }
 
-// The column `which` of the `count` that a page `pageWidth` wide is divided
-// into.
+// Returns column `which` of a page divided into `count` equal columns.
 Room Column(std::int32_t pageWidth, std::size_t which, std::size_t count) noexcept {
   const auto left = [pageWidth, count](std::size_t column) {
     return static_cast<std::int32_t>((static_cast<std::size_t>(pageWidth) * column) / count);
@@ -49,7 +48,7 @@ Room Column(std::int32_t pageWidth, std::size_t which, std::size_t count) noexce
   return {.left = left(which), .right = left(which + 1)};
 }
 
-// The touch area of `part`, as wide as `across` and from `top` to `bottom`.
+// Returns the touch area of `part`, as wide as `across`.
 PartSpots::Area AreaOf(PartSpots::Part part, std::size_t which, Room across, std::int32_t top,
                        std::int32_t bottom) noexcept {
   return {.part = part,
@@ -64,8 +63,8 @@ GlyphPanel::Area AreaOf(RowPictureSize size, std::int32_t left, std::int32_t top
   return {.left = left, .top = top, .width = size.width, .height = size.height};
 }
 
-// The area of a picture `size` large in the middle of `room`, or all of the room
-// for one that is not ready.
+// Returns the area of a picture of `size` in the middle of `room`, or `room` if
+// the picture is not ready.
 GlyphPanel::Area MiddleOf(const GlyphPanel::Area& room, RowPictureSize size) noexcept {
   return size.Empty()
              ? room
@@ -103,8 +102,8 @@ RowPlaces::RowPlaces(const PageLook& look, const PageRow& row, std::int32_t rowT
       lineTop(bottom - look.thin),
       contentHeight(ContentHeight(look, row)),
       contentTop(top + ((lineTop - top - contentHeight) / 2)),
-      // The row's lines are in the middle of the room for them, and so is the
-      // value.
+      // The text lines and the value are both in the middle of the space for
+      // RoomLines() lines.
       labelTop(contentTop + (((row.RoomLines() - row.TextLines()) * look.text) / 2)),
       secondTop(labelTop + look.text),
       thirdTop(row.second.empty() ? secondTop : secondTop + look.text),
@@ -139,8 +138,8 @@ SliderPlaces::SliderPlaces(const PageLook& look, const Control& control, ScreenT
   const std::int32_t stepTop = middle - (look.stepHeight / 2);
   minus = {.left = across.left, .top = stepTop, .width = look.stepWidth, .height = look.stepHeight};
   plus = {.left = across.right - look.stepWidth, .top = stepTop, .width = look.stepWidth, .height = look.stepHeight};
-  // The knob stays within the track, so its middle stops half its width short
-  // of the track's ends.
+  // The whole knob stays within the track, so its middle stays half the knob's
+  // width away from the ends.
   const std::int32_t beside = hasSteps ? look.stepWidth + look.besideStep : 0;
   const std::int32_t left = across.left + beside;
   const std::int32_t right = across.right - beside;
@@ -155,7 +154,6 @@ SliderPlaces::SliderPlaces(const PageLook& look, const Control& control, ScreenT
 }
 
 FootPlaces::FootPlaces(const PageLook& look, std::int32_t bottom, bool touch) noexcept {
-  // Higher for a finger, which taps it.
   const std::int32_t pad = touch ? look.touchFootPad : look.footPad;
   textTop = bottom - pad - look.text;
   top = textTop - pad - look.thin;
@@ -172,12 +170,12 @@ std::int32_t PageParts::PlaceTabs(const PageTabs& tabs, PartSpots& spots) noexce
     const bool shown = tab == tabs.shown;
     const ScreenText::Style& style = shown ? look_.styles.bold : look_.styles.plain;
     const Room column = Column(look_.width, tab, count);
-    // Every name is on the same baseline.
+    // Put the bold name on the same baseline as the others.
     PlaceInColumn(tabs.names[tab], style,
                   {.left = column.left + look_.besideTab, .right = column.right - look_.besideTab},
                   places.textTop + look_.styles.plain.baseline - style.baseline);
     if (shown && tabs.marked) {
-      // Black for now, and so white once the tab is inverted.
+      // The outline is white after Invert() below.
       const std::int32_t inset = 2 * look_.thick;
       PlaceOutline(panel_,
                    {.left = column.left + inset,
@@ -219,8 +217,8 @@ void PageParts::PlaceTitle(const PageTitle& title, const ScreenText::Style& styl
   if (!detail.text.empty()) {
     const Room across = look_.across.InBand(panel_, places.detailTop, look_.text);
     const Room word = text_.Place(panel_, detail.text, look_.styles.plain, across, places.detailTop, Align::kRight);
-    // A finger acts on it anywhere in the right half, or as far to the left as
-    // a longer one reaches.
+    // The touch area is the right half of the part, or more if the detail is
+    // wider.
     const Room touched{.left = std::min(look_.width / 2, word.left), .right = look_.width};
     if (detail.part != PartSpots::Part::kNothing &&
         spots.Add(AreaOf(detail.part, detail.which, touched, places.top, places.bottom))) {
@@ -247,8 +245,8 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
   const RowPlaces places(look_, row, top);
   PartSpots::Row spot{.top = static_cast<std::int16_t>(places.top), .bottom = static_cast<std::int16_t>(places.bottom)};
   const Room across = look_.across.InBand(panel_, places.contentTop, places.contentHeight);
-  // The mark at the right, the value before it, and the label in the room before
-  // both.
+  // From here on, `room` is the space that is left for the label. The mark and
+  // the value shorten it from the right, and the picture from the left.
   const ScreenText::Style& labelStyle = row.bold ? look_.styles.bold : look_.styles.plain;
   Room room = across;
   room.left += static_cast<std::int32_t>(std::min(row.indent, PageRow::kMostIndent)) * look_.indent;
@@ -257,8 +255,9 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
     room.right = std::max(mark.left - (row.value.empty() ? look_.besideValue : look_.besideOpens), room.left);
   }
   if (!row.value.empty()) {
-    // A value longer than half of the room is cut short where the label would
-    // otherwise be, and leaves the label half of the room at the most.
+    // The value gets the right half of the space. If it is wider, it also gets
+    // the part of the left half that the label does not need. ScreenText
+    // shortens the value if it is still too wide.
     const std::int32_t middle = room.left + ((room.right - room.left) / 2);
     Room valueRoom{.left = middle, .right = room.right};
     if (text_.Width(row.value, look_.styles.plain) > valueRoom.right - valueRoom.left) {
@@ -275,15 +274,15 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
       panel_.PlaceBitmap(row.picture->at, size.width, size.height, picture.picture.left, picture.picture.top);
     }
     if (!row.picture->blank) {
-      // Around a picture too, whose own edges may be as white as the page.
+      // The edges of a picture may be as white as the page.
       PlaceOutline(panel_, picture.picture, look_.thin, PageLook::kFrameInk);
     }
     room.left = std::min(picture.textLeft, room.right);
   }
   text_.PlaceShortened(panel_, row.label, labelStyle, room, places.labelTop);
   if (row.TextLines() > 1) {
-    // Only a row that needs the italic asks for it, so that a menu without one
-    // holds no face for it. Its baseline is where the regular's would be.
+    // StyleAt() makes the fonts image hold another face, so call it only for a
+    // row that needs the italic. Put the italic on the baseline of the regular.
     const ScreenText::Style style =
         row.secondItalic
             ? text_.StyleAt(look_.styles.textSize, ScreenText::Weight::kRegular, ScreenText::Slant::kItalic)
@@ -306,8 +305,8 @@ std::int32_t PageParts::PlaceRow(const PageRow& row, std::int32_t top, bool mark
   }
   PlaceLineAcross(panel_, places.lineTop, look_.thin, PageLook::kRowLineInk);
   if (marked) {
-    // The outline covers the line above the row, as it does the one below it,
-    // so that neither makes it look thicker there.
+    // The outline also covers the lines above and below the row. Otherwise it
+    // would look thicker beside them.
     const std::int32_t above = places.top - look_.thin;
     PlaceOutline(panel_, {.left = 0, .top = above, .width = look_.width, .height = places.bottom - above}, look_.thick);
   }
@@ -341,7 +340,6 @@ std::int32_t PageParts::PlaceFoot(const PageFoot& foot, std::int32_t bottom, Par
     text_.Place(panel_, which.data(), style, room, places.textTop);
     return places.top;
   }
-  // A finger turns the page on the half of the foot that has the word.
   using Part = PartSpots::Part;
   Room between = room;
   if (foot.HasEarlier()) {

@@ -9,14 +9,15 @@
 namespace bn::reader {
 namespace {
 
-// Bounds in thousandths of the upright page, for drawing and tapping.
+// The left edge of Back, and the heights of the title bar and of a row, in
+// thousandths of the page.
 constexpr int kBackLeft = 720;
 constexpr int kTitle = 100;
 constexpr int kRow = 120;
+// The rows of the panel in one strip.
 constexpr std::size_t kRows = 16;
 
-// The test pattern and drawings run even without a fonts partition.
-// These are the columns of the labels' capitals, low bit at the top.
+// The five columns of a letter of the labels. The lowest bit is the top dot.
 using Letter = std::array<std::uint8_t, 5>;
 constexpr Letter Columns(char letter) noexcept {
   switch (letter) {
@@ -94,7 +95,7 @@ ViewerMenu::Input ViewerMenu::Take(const core::InputEvent& input) noexcept {
     edge_.reset();
     if (Open()) {
       if (state_ != State::kOpen) {
-        return {};  // A tap cannot choose an action before its label appears.
+        return {};  // The panel does not show the choices yet.
       }
       if (event.down < kTitle && event.across >= kBackLeft) {
         return {.button = std::nullopt, .restore = Close()};
@@ -130,7 +131,7 @@ bool ViewerMenu::Show(core::Display& display) noexcept {
   turn_ = display.ReadingTurn();
   if (!band_) {
     state_ = State::kClosed;
-    return true;  // Leave the diagnostic image usable if memory is tight.
+    return true;
   }
   state_ = State::kShowing;
   return display.Show(*this, core::RefreshMode::kHalf, 0);
@@ -151,8 +152,6 @@ core::PanelRect ViewerMenu::StripRect(std::size_t index) const noexcept {
           .columns = size_.width};
 }
 
-// Paint a black rectangle, turning page coordinates into panel coordinates
-// before clipping to this strip.
 void ViewerMenu::Box(int x, int y, int width, int height) noexcept {
   if (core::IsQuarterTurn(turn_)) {
     std::swap(x, y);

@@ -18,15 +18,15 @@ namespace bn::reader {
 
 namespace {
 
-// 1 once the panel has been set up, 0 if that or anything after it failed.
+// 1 once Start() has set up the panel, and 0 before that and after a failure.
 core::Gauge panelOk{"panel_ok"};
-// The picture of the test pattern now on the panel.
+// The same as PatternViewer::Picture().
 core::Gauge panelPicture{"panel_picture"};
 core::Counter buttonPresses{"button_presses"};
 
 constexpr int kPictureCount = draw::TestPattern::kStepCount;
 
-// The picture after `picture`, wrapping around from the last to the first.
+// Returns the picture after `picture`. The first follows the last.
 std::uint8_t NextPicture(std::uint8_t picture) noexcept {
   return static_cast<std::uint8_t>((picture % kPictureCount) + 1);
 }
@@ -85,7 +85,7 @@ void PatternViewer::Start() noexcept {
   }
   state_ = State::kReady;
   panelOk.Set(1);
-  // The same as Back on picture 1.
+  // Do the same as a press of Back.
   Act(Request{.waiting = true, .redraw = true, .redrawMode = core::RefreshMode::kFull});
 }
 
@@ -100,13 +100,14 @@ void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
   if (!input.button && !input.restore) {
     return;
   }
-  // Back in the title bar restores the picture with a half refresh.
+  // If the menu closes without a choice, the viewer shows the picture again with
+  // a half refresh, as Confirm does.
   const core::Button button = input.button.value_or(core::Button::kConfirm);
   if (core::IsFinger(event.kind)) {
     buttonPresses.Add();
   }
   if ((input.restore || button == core::Button::kConfirm) && !request_.redraw) {
-    // A pending full refresh does everything a half one would.
+    // This does not replace a full refresh that is already waiting.
     request_.redraw = true;
     request_.redrawMode = core::RefreshMode::kHalf;
   }
@@ -126,7 +127,7 @@ void PatternViewer::OnInput(const core::InputEvent& event) noexcept {
       request_.redrawMode = core::RefreshMode::kFull;
       break;
     case core::Button::kPower:
-      return;  // Not this viewer's to act on.
+      return;  // The application handles it.
   }
   if (!request_.waiting) {
     request_.waiting = true;
@@ -139,7 +140,7 @@ void PatternViewer::Turn() noexcept {
   if (state_ != State::kReady || sleepAsked_ || closeAsked_) {
     return;
   }
-  // The power check can turn the page while the menu is up.
+  // The power check can call this while the menu is open.
   if (menu_.Close() && !request_.redraw) {
     request_.redraw = true;
     request_.redrawMode = core::RefreshMode::kHalf;
@@ -174,7 +175,7 @@ void PatternViewer::Tick() noexcept {
     return;
   }
   if (closeAsked_) {
-    // The screen all black, and then sleep once the panel has shown it.
+    // With sleepAsked_, the panel sleeps after it has shown the black screen.
     closeAsked_ = false;
     sleepAsked_ = true;
     pressedAtUs_ = 0;
@@ -187,7 +188,7 @@ void PatternViewer::Tick() noexcept {
     return;
   }
   if (sleepAsked_) {
-    // The voltages, if they are on, go off first.
+    // Returns false while the panel is still switching its drive voltages off.
     if (display_.Sleep()) {
       state_ = State::kAsleep;
     } else if (display_.Failed()) {
@@ -205,9 +206,9 @@ void PatternViewer::Tick() noexcept {
     }
     return;
   }
-  // Nothing is waiting: have the panel write ahead the picture that Down would
-  // request, while it holds this one, and again once it has finished with it,
-  // since switching the voltages off may have changed the planes.
+  // Write the next picture ahead while the panel holds the current one, and write
+  // it again once the panel has released the current one. In between, switching
+  // the voltages off can exchange the pictures in the controller's two planes.
   const bool holding = display_.Holding();
   bool& prepared = holding ? preparedHolding_ : preparedAtRest_;
   if (!prepared) {
@@ -223,7 +224,7 @@ void PatternViewer::Sleep() noexcept {
 
 bool PatternViewer::Idle() const noexcept {
   if (state_ != State::kReady) {
-    return true;  // Nothing will ever be done.
+    return true;
   }
   if (display_.Busy() || sleepAsked_ || closeAsked_ || request_.waiting) {
     return false;
@@ -235,12 +236,12 @@ bool PatternViewer::Idle() const noexcept {
 }
 
 void PatternViewer::Act(const Request& request) noexcept {
-  // Pictures run from 1 to kPictureCount and wrap around in both directions.
+  // The pictures have the numbers 1 to kPictureCount.
   const int current = picture_ == 0 ? 0 : picture_ - 1;
   const int wrapped = (((current + request.steps) % kPictureCount) + kPictureCount) % kPictureCount;
   const auto target = static_cast<std::uint8_t>(wrapped + 1);
   if (!request.redraw && target == picture_) {
-    return;  // Forward and back again: nothing to show.
+    return;  // The presses cancel out.
   }
   pressedAtUs_ = request.pressedAtUs;
   pressed_ = request.button;
@@ -259,8 +260,7 @@ void PatternViewer::Act(const Request& request) noexcept {
 
 void PatternViewer::RefreshStarted() noexcept {
   if (pressedAtUs_ != 0) {
-    // From the button going down to the start of the refresh. Trace times are
-    // the low half of the clock that timed the press.
+    // A trace time is the low 32 bits of the clock that also timed the press.
     BN_TRACE_TOP_SPAN_SINCE(ui::kSpanPressToRefresh, static_cast<std::uint32_t>(pressedAtUs_),
                             std::uint32_t{std::to_underlying(pressed_)});
     pressedAtUs_ = 0;

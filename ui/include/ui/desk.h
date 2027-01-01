@@ -16,42 +16,37 @@
 
 namespace bn::ui {
 
-// What a screen draws with (docs/screens.md): the faces of the fonts image, the
-// setting that chooses them for a text and the measure that measures it in them,
-// the panel with the glyphs of the page that it shows, and the drawer of the
-// reader's own pages, such as a menu.
+// Holds what a screen draws with: the fonts image, the setting and the measure
+// for its faces, the glyph panel, and the menu drawer. Screens use these
+// members directly.
 //
-// A device without PSRAM has memory for one glyph panel, so the screens that
-// show a book and what surrounds it draw at one desk, one at a time. The screen
-// that draws has the panel's list of glyphs, the faces that the image holds
-// (draw::FontImage::Hold()) and the setting's choices to itself. Before
-// another screen draws, finish or abandon panel work, restore any borrowed
-// panel memory, detach the screen's picture data and release its faces as
-// described in docs/screens.md.
+// A device without PSRAM has memory for only one glyph panel, so several
+// screens share a desk, and only one of them uses it at a time. Before another
+// screen draws, do the steps in docs/screens.md (Passing the desk to another
+// screen), and then call Release().
 //
-// The parts are members that a screen uses directly. They refer to one another,
-// so a desk cannot be copied. Used by one task.
+// The members refer to one another, so a desk cannot be copied. Used by one
+// task.
 struct Desk {
   // `fontBytes` holds the bytes of the fonts image (draw/font.h). All three
-  // outlast the desk.
+  // must outlast the desk.
   Desk(core::Display& panelDisplay, core::Clock& clock, core::ByteMap& fontBytes) noexcept;
   Desk(const Desk&) = delete;
   Desk& operator=(const Desk&) = delete;
   ~Desk() = default;
 
   // Opens the fonts image, and then starts the panel, which allocates the
-  // panel's memory. Returns false, and logs why to `stream` in a line that
-  // begins with `who`, if the image is not a fonts image, the panel did not
-  // start, or its memory could not be allocated. Call once.
+  // memory for a page. If either fails, returns false and logs the reason in a
+  // line that begins with `who`. Call once.
   [[nodiscard]] bool Start(core::TraceStream& stream, std::string_view who) noexcept;
 
-  // Chooses the faces for a screen's own pages, `margin` in from each edge: those
-  // of the serif, or of the sans where the image has no serif. Returns false if it
-  // has neither.
+  // Chooses the faces for a screen's own pages, with a margin of `margin`
+  // pixels: the serif, or the sans if the image has no serif. Returns false if
+  // the image has neither.
   [[nodiscard]] bool ChooseFaces(std::uint16_t margin) noexcept;
 
-  // After the panel stops and the screen discards its layouts, detach its
-  // pictures and forget the faces before another screen draws.
+  // Clears the panel's list, detaches the screen's pictures, and releases all
+  // faces. The panel must be at rest.
   void Release() noexcept;
 
   core::Display& display;
@@ -61,8 +56,9 @@ struct Desk {
   layout::FaceSetting setting;
   GlyphPanel panel;
   MenuDrawer drawer;
-  // What the screens tell the reader while the device sleeps: how to wake it,
-  // or that its battery is empty.
+  // These choose the message that the panel shows while the device sleeps: how
+  // to wake the device, or, if `batteryEmpty` is true, that the battery is
+  // empty.
   core::WakeGesture wake = core::WakeGesture::kHold;
   bool batteryEmpty = false;
 };

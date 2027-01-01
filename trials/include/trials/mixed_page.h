@@ -14,11 +14,15 @@
 
 namespace bn::trials {
 
-// Count what survived clipping and placement limits. Page chrome can
-// borrow reading faces, so the face alone cannot identify book text.
+// Counts the glyphs that the page drawer placed on a page, by the source of
+// their bitmaps: a font file (Placed::Kind::kStored) or the fonts image
+// (Placed::Kind::kGlyph).
 struct PageCoverage {
   using Placed = ui::GlyphPanel::Placed;
 
+  // Counts the glyphs of `page`. The first `textCount` are the text of the book,
+  // and the others belong to the interface. The face does not identify the
+  // interface's glyphs, because the header and the footer can use a reading face.
   void Count(std::span<const Placed> page, std::size_t textCount, const draw::FontImage& fonts) noexcept {
     *this = {};
     for (std::size_t i = 0; i < page.size(); ++i) {
@@ -38,9 +42,6 @@ struct PageCoverage {
         if (!face.Valid()) {
           ++unknown;
         } else if (face.Role() == draw::FaceRole::kFallback || face.Role() == draw::FaceRole::kUi) {
-          // The interface's own glyphs were counted above. A glyph of the
-          // fallback or the interface face here is book text that no font file
-          // drew.
           ++fallback;
         } else {
           ++styles[face.Style()];
@@ -49,17 +50,20 @@ struct PageCoverage {
     }
   }
 
-  unsigned runtime = 0;
-  unsigned installed = 0;
-  unsigned bookRuntime = 0;
-  std::array<unsigned, 4> styles{};
-  unsigned fallback = 0;
-  unsigned unknown = 0;
-  unsigned interface = 0;
+  unsigned runtime = 0;              // From a font file.
+  unsigned installed = 0;            // From the fonts image.
+  unsigned bookRuntime = 0;          // Text of the book from a font file.
+  std::array<unsigned, 4> styles{};  // Text of the book from a reading face of the image, by its style.
+  unsigned fallback = 0;             // Text of the book from the image's fallback or interface face.
+  unsigned unknown = 0;              // Text of the book whose face is not in the image.
+  unsigned interface = 0;            // The interface, from the image.
 };
 
-// The desktop control and X4 have different installed images. Compare
-// positions without image offsets, then compare the pixels at those offsets.
+// Checksums of a page's glyphs, to compare the same page on the desktop and on a
+// device. The two fonts images can hold the same bitmap at different offsets, so
+// `placements` leaves out the offsets, and `pictures` covers the bitmaps.
+// `placements` includes the handles of glyphs from a font file, so compare it
+// only between runs with the same selection of glyphs.
 struct MixedPage {
   using Placed = ui::GlyphPanel::Placed;
 
@@ -91,8 +95,10 @@ struct MixedPage {
     }
   }
 
-  // Read the same rows as the panel, after the last pass so the extra
-  // cache read cannot affect the time to the first refresh.
+  // Returns the checksum of the sample book's illustration, or 0 if the page has
+  // no picture. Returns nothing if the page has any other picture, or if the
+  // cache cannot supply a row. Call it after the panel has finished with the
+  // page, so that reading the cache does not delay the refresh.
   static std::optional<std::uint32_t> Illustration(reader::PagePictures& images) noexcept {
     if (!images.Any()) {
       return 0;
@@ -111,11 +117,11 @@ struct MixedPage {
     return sum;
   }
 
-  unsigned runtime = 0;
-  unsigned installed = 0;
-  unsigned failed = 0;
-  std::uint32_t placements = 0;
-  std::uint32_t pictures = 0;
+  unsigned runtime = 0;          // Glyphs from a font file.
+  unsigned installed = 0;        // Glyphs from the fonts image.
+  unsigned failed = 0;           // Items that are not glyphs, or whose bitmap is missing.
+  std::uint32_t placements = 0;  // The CRC-32 of the glyphs' positions, sizes, and handles.
+  std::uint32_t pictures = 0;    // The CRC-32 of the glyphs' bitmaps.
 };
 
 }  // namespace bn::trials

@@ -5,24 +5,18 @@
 
 #include "core/input.h"
 
-// What the person reading requests from a screen, on whatever device: the next
-// thing and the one before it, the next chapter and the one before it, the
-// menu, select and back. A screen written in terms of actions works on any
-// device whose buttons, or whose keys and touch, are mapped to them.
+// An action is a request from the reader to a screen, such as the next page or
+// the menu. A screen that handles actions works with the buttons of every
+// device. docs/menus.md lists the action of each button.
 //
-// On the X4 and the X3: Down and Up are next and previous, Right and Left
-// the next and previous chapter, Confirm is select (which on a page of a
-// book opens the menu), and Back is back. The T5's two buttons act as Right
-// and Left. The Power button belongs to the application and produces no
-// action for a screen.
-// An action is the press of its button: a release, and a held button,
-// produce no action.
+// A button's press produces its action (ActionOf()). Releasing or holding the
+// button produces none. The application handles the Power button, which has no
+// action.
 //
-// On a touch screen that reports where a finger lands (the T5, PaperS3
-// and Metalio), a touch on a page of a book produces an action by where it lands
-// (PageTouchAction()), and a touch in a menu acts on what it lands on
-// (Menu::Tap()). A finger that lands on the top edge of a page and slides
-// down opens the menu (SwipedDown()).
+// On a device with a touch screen, the position of a tap on a book's page
+// decides the action (PageTouchAction()), and a swipe down from the top edge
+// opens the menu (SwipedDown()). In a menu, a tap acts on the part under the
+// finger (Menu::Tap()).
 
 namespace bn::ui {
 
@@ -32,63 +26,68 @@ enum class Action : std::uint8_t {
   kPrevious,
   kNextChapter,
   kPreviousChapter,
-  kMenu,  // Opens the menu, or closes it: a swipe down from the top of a page produces it, and no button yet.
+  kMenu,  // Opens the menu, or closes it. No button produces it, only a swipe down or the menu key.
   kSelect,
   kBack,
 };
 
-// "none", "next", "previous", "next chapter", "previous chapter", "menu",
-// "select", "back".
+// Returns the action's name for a log, such as "next chapter".
 const char* ActionName(Action action) noexcept;
 
-// The action that an event of the device's buttons produces. A touch
-// produces none.
+// Returns the action of a button's press, and kNone for any other event.
 Action ActionOf(const core::InputEvent& event) noexcept;
 
-// A tap turns back on the left third and forward everywhere else.
-// Across is in thousandths of the page width in reading orientation.
+// Returns the action of a tap on a book's page: kPrevious on the left third,
+// and kNext elsewhere. `across` is in thousandths of the page's width, in
+// reading orientation.
 Action PageTouchAction(std::uint16_t across) noexcept;
 
-// The top edge of a page, in thousandths of the page down from its top: a
-// finger that lands there may be beginning a swipe down.
+// The height of the top edge, where a swipe down can begin, in thousandths of
+// the page's height. Also the width of the left edge, where a swipe back can
+// begin in a menu, in thousandths of the page's width.
 constexpr std::uint16_t kSwipeEdge = 100;
-// How far down a finger slides from where it landed, in thousandths of the
-// page, to be a swipe.
+// How far a finger must slide to make a swipe, in thousandths of the page's
+// width or height.
 constexpr std::uint16_t kSwipeLength = 100;
 
-// Where a swipe down from the top of a page begins, and how long it is.
+// The height of the top edge, and the least length of a swipe down.
 struct SwipeChoices {
   std::uint16_t edge = kSwipeEdge;
   std::uint16_t length = kSwipeLength;
 };
 
-// Whether a finger that lands `down` thousandths of the page from its top
-// lands on the top edge, where it may begin a swipe.
+// Returns whether a finger that lands `down` thousandths below the page's top
+// is on the top edge.
 bool OnSwipeEdge(std::uint16_t down, const SwipeChoices& choices = {}) noexcept;
 
-// Whether a finger that landed at `fromAcross` and `fromDown` and is now at
-// `across` and `down` has swiped down: it has slid at least the swipe's
-// length down, and further down than across.
+// Returns whether a finger that moved from the first position to the second has
+// swiped down: at least the swipe's length down, and farther down than across.
 bool SwipedDown(std::uint16_t fromAcross, std::uint16_t fromDown, std::uint16_t across, std::uint16_t down,
                 const SwipeChoices& choices = {}) noexcept;
 
 enum class Swipe : std::uint8_t { kNone, kUp, kDown, kRight };
 
+// The gestures that a page of the menu accepts.
 struct MenuGestures {
-  bool list = false;  // Even a single page of rows must distinguish taps from drags.
-  bool paged = false;
-  bool leftEdge = false;
+  bool list = false;      // The page has rows, so a tap counts only when the finger lifts.
+  bool paged = false;     // A swipe up or down turns the pages of the list.
+  bool leftEdge = false;  // A swipe to the right from the left edge goes back.
 };
 
-// A press or tap, or the landing and direction of a menu swipe.
+// An event for the menu. For a swipe, and for a tap that counts when the finger
+// lifts, `event` is the landing.
 struct MenuInput {
   core::InputEvent event;
   Swipe swipe = Swipe::kNone;
 };
 
-// List taps resolve on lift. Paged lists also accept vertical swipes. Track rightward swipes from the
-// left edge separately so that the menu can check for a visible Back
-// button. Other touches pass through immediately for live sliders.
+// Recognizes taps and swipes in a menu. docs/menus.md describes the gestures.
+//
+// In a list, Read() returns a tap when the finger lifts. On a page of controls,
+// Read() returns each event immediately, so that a slider can follow the
+// finger. The exception is a finger that lands at the left edge, where a swipe
+// to go back can begin. Read() returns nothing while a gesture is not complete,
+// or if a drag is not a swipe.
 class MenuFinger final {
  public:
   std::optional<MenuInput> Read(const core::InputEvent& event, MenuGestures gestures) noexcept;

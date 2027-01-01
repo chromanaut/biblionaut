@@ -39,7 +39,7 @@ using Result = ControlPage::Result;
 
 constexpr std::uint16_t kPage = 7;
 
-// The list that the page takes the place of, which these tests never show.
+// The menu's list, which the page replaces. These tests never show it.
 class NoList final : public bn::ui::MenuSource {
  public:
   std::string MenuTitle(std::uint16_t) const override { return {}; }
@@ -49,8 +49,8 @@ class NoList final : public bn::ui::MenuSource {
   bn::ui::MenuAfter MenuChoose(std::uint16_t, std::size_t) override { return bn::ui::MenuAfter::kStay; }
 };
 
-// A page of two sliders at 50 of 100, and an option of three choices, or of as
-// many of those as Open() is given.
+// A page with two sliders at 50 of 100 and an option with three choices, or
+// only the first controls of these (Open()).
 struct Session {
   Session() {
     EXPECT_TRUE(desk.Start(device.stream, "controls"));
@@ -64,7 +64,7 @@ struct Session {
                                         Control{.value = 0, .most = 2, .kind = Control::Kind::kOption}};
     controls.Open(kPage, std::span(all).first(count));
   }
-  // Draws the page, and has the panel show it.
+  // Draws the page, and reports that the panel has shown it.
   void Show() {
     const std::array<MenuText, 3> rows = {MenuText{.label = "one"}, MenuText{.label = "two"},
                                           MenuText{.label = "three"}};
@@ -79,7 +79,7 @@ struct Session {
     }
     return values;
   }
-  // An event of a finger on the row `row`, at `x` across in pixels.
+  // Returns a finger's event in row `row`, at the pixel `x`.
   InputEvent Finger(InputEventKind kind, std::size_t row, std::int32_t x) const {
     const PartSpots::Row& at = controls.Spots().rows[row];
     const auto thousandths = [](std::int32_t pixel, std::int32_t size) {
@@ -102,7 +102,7 @@ struct Session {
 TEST(ControlSession, ShowsThePageItOpensAndTakesEventsOnceThePanelHasShownIt) {
   Session at;
   EXPECT_FALSE(at.controls.IsOpen());
-  at.controls.PanelShowed();  // The list, which is not the page.
+  at.controls.PanelShowed();  // The panel shows the list.
   EXPECT_FALSE(at.controls.TakesEvents());
   at.Open();
   EXPECT_TRUE(at.controls.Shows(kPage));
@@ -118,7 +118,7 @@ TEST(ControlSession, ShowsThePageItOpensAndTakesEventsOnceThePanelHasShownIt) {
   EXPECT_FALSE(at.controls.TakesEvents());
   EXPECT_FALSE(at.controls.Shows(kPage));
   EXPECT_FALSE(at.controls.Shows(0)) << "no page is open";
-  // Opened again, it waits for the panel again, with its controls as given.
+  // After Open(), the page waits for the panel again.
   at.Open(1);
   EXPECT_FALSE(at.controls.TakesEvents());
   EXPECT_EQ(at.Values(), std::vector<std::uint16_t>{50});
@@ -180,14 +180,14 @@ TEST(ControlSession, IsDueToBeDrawnOnlyOnceTheFingerLetsTheSliderGo) {
   EXPECT_FALSE(done.redraw);
   EXPECT_EQ(at.controls.ValueAt(1), 100);
 
-  // The lift changes nothing, and still settles the slider.
+  // The lift does not change the value, but it settles the slider.
   done = at.controls.TakeEvent(at.Finger(InputEventKind::kTouchLift, 1, row.to));
   EXPECT_EQ(done.result, Result::kNothing);
   EXPECT_EQ(done.row, 1U);
   EXPECT_TRUE(done.settled);
   EXPECT_TRUE(done.redraw);
   EXPECT_FALSE(at.controls.Held());
-  // Once: the change was reported.
+  // A second lift reports nothing.
   at.Show();
   done = at.controls.TakeEvent(at.Finger(InputEventKind::kTouchLift, 1, row.to));
   EXPECT_FALSE(done.settled);
@@ -229,7 +229,8 @@ TEST(ControlSession, SettlesWhatAButtonChangesWhileAFingerHoldsAnotherSlider) {
   EXPECT_TRUE(done.settled);
   EXPECT_FALSE(done.redraw);
   EXPECT_EQ(at.Values(), (std::vector<std::uint16_t>{50, 0, 1}));
-  // The finger's lift was lost, and it lands on the first slider.
+  // The touch panel did not report the lift, and the next landing is on the
+  // first slider.
   done = at.controls.TakeEvent(at.Finger(InputEventKind::kTouch, 0, row.to));
   EXPECT_EQ(done.row, 0U);
   EXPECT_FALSE(done.settled);
@@ -249,8 +250,7 @@ TEST(ControlSession, LiftsATouchThatWaitedWhereItLanded) {
   EXPECT_TRUE(done.redraw);
   EXPECT_FALSE(at.controls.Held());
   EXPECT_EQ(at.controls.ValueAt(0), 100);
-  // Again at the same place, it changes nothing, and is where the reader left
-  // the slider all the same.
+  // The same tap again does not change the value, but it settles the slider.
   done = at.controls.Take({.touch = true, .across = touch.across, .down = touch.down});
   EXPECT_EQ(done.result, Result::kNothing);
   EXPECT_TRUE(done.settled);
@@ -271,7 +271,8 @@ TEST(ControlSession, LeavesThePageAtBackAndAtASwipeOnlyWhereBackIsDrawn) {
   EXPECT_TRUE(done.redraw);
   EXPECT_FALSE(at.controls.IsOpen());
 
-  // A swipe does so where Back is drawn, and a touch on nothing hides the mark.
+  // Without a row of buttons, the page has Back. A touch outside its parts only
+  // hides the mark.
   at.menu.UseFrame({});
   at.Open();
   at.Show();
@@ -288,7 +289,6 @@ TEST(ControlSession, LeavesThePageAtBackAndAtASwipeOnlyWhereBackIsDrawn) {
   EXPECT_TRUE(done.redraw);
   EXPECT_FALSE(at.controls.IsOpen());
 
-  // And so does a touch on Back, as it comes.
   at.Open();
   at.Show();
   done = at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 990, .down = 10});
@@ -305,14 +305,13 @@ TEST(ControlSession, IsDrawnAgainForTheMarkOnlyOnAPageThatHasOne) {
     at.Show();
     EXPECT_EQ(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw, count > 1);
     EXPECT_FALSE(at.menu.Frame().mark);
-    // The slider is at its end, so that Right only shows the mark.
+    // The slider is at its end, so Right only shows the mark.
     at.controls.Controls()[0].value = 100;
     EXPECT_EQ(at.controls.TakeEvent(Session::PressOf(Button::kRight)).redraw, count > 1);
     EXPECT_TRUE(at.menu.Frame().mark);
     EXPECT_FALSE(at.controls.TakeEvent(Session::PressOf(Button::kRight)).redraw);
-    // A touch hides it again.
     EXPECT_EQ(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw, count > 1);
-    // A press that waited shows it as well.
+    // Take() also shows the mark.
     EXPECT_EQ(at.controls.Take({.action = Action::kNextChapter}).redraw, count > 1);
     EXPECT_FALSE(at.controls.Take({.action = Action::kNextChapter}).redraw);
   }
@@ -321,7 +320,7 @@ TEST(ControlSession, IsDrawnAgainForTheMarkOnlyOnAPageThatHasOne) {
 TEST(ControlSession, HasNoMarkAndNoHintToMoveItOnAPageOfOneControl) {
   Session at;
   at.menu.UseButtonRow(true);
-  // The letters in the lowest line of the page.
+  // Counts the letters in the page's lowest line, the hints.
   const auto letters = [&at] {
     std::int32_t lowest = 0;
     for (const auto& placed : at.desk.panel.Glyphs()) {
@@ -340,7 +339,7 @@ TEST(ControlSession, HasNoMarkAndNoHintToMoveItOnAPageOfOneControl) {
   at.Show();
   EXPECT_EQ(both - letters(), 4) << "Next";
   EXPECT_TRUE(at.menu.Frame().mark) << "the list keeps its mark";
-  // With the list's mark hidden, the page is the same.
+  // The page shows no mark, whether or not the list does.
   const std::vector<bn::ui::GlyphPanel::Placed> shown(at.desk.panel.Glyphs().begin(), at.desk.panel.Glyphs().end());
   at.menu.UseFrame({.hints = true, .mark = false});
   at.Show();

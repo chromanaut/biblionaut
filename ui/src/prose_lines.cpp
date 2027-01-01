@@ -14,8 +14,8 @@ namespace bn::ui {
 
 namespace {
 
-// The lines that the first allocation has room for: a short license has fewer
-// on any device.
+// The number of lines for which the first allocation has room. A short license
+// has fewer lines on every device.
 constexpr std::size_t kFirstRoom = 64;
 
 std::size_t SkipSpaces(std::string_view text, std::size_t at) noexcept {
@@ -25,19 +25,19 @@ std::size_t SkipSpaces(std::string_view text, std::size_t at) noexcept {
   return at;
 }
 
-// The most bytes of a line that the functions below measure at once, several
-// times what a page has room for. The limit bounds the work for a text whose
-// characters take no room, or whose words have no end.
+// The most bytes that the functions below measure at once, several times more
+// than a line can hold. This limits the work for a text with very long words,
+// or with characters that have no width.
 constexpr std::size_t kMostLineBytes = 512;
 
-// Whether a character of UTF-8 begins at `at`, or the text ends there.
+// Returns whether a UTF-8 character begins at `at`, or the text ends there.
 bool Begins(std::string_view text, std::size_t at) noexcept {
   return at >= text.size() || (static_cast<std::uint8_t>(text[at]) & 0xC0U) != 0x80U;
 }
 
-// Where a word that begins at `at`, ends at `end` or later and is too wide for
-// a line is cut: after its last character that still fits, and after its first
-// if none does.
+// Returns where to cut a word that is too wide for a line: after the last
+// character that fits, or after the first if none fits. The word begins at
+// `at`, and ends at `end` or later.
 std::size_t CutWord(std::string_view text, std::size_t at, std::size_t end, ScreenText& screenText,
                     const ScreenText::Style& style, std::int32_t width) noexcept {
   std::size_t cut = at;
@@ -53,13 +53,14 @@ std::size_t CutWord(std::string_view text, std::size_t at, std::size_t end, Scre
   return cut;
 }
 
-// Where the line of `text` that begins at `at` ends: after its first word,
-// which ends at `first`, whatever its width, and after each word that follows
-// and still fits in `width`, as ScreenText::LineEnd() has it. That function
-// measures the line again for each of its words. This one begins `guess` bytes
-// on, which is how long the last full line was, and moves a word at a time
-// from there, so it measures most lines twice: the line that fits, and the same
-// with a word more.
+// Returns the end of the line of `text` that begins at `at`, which is the
+// result of ScreenText::LineEnd(). The line has the first word, which ends at
+// `first`, and each further word that fits in `width`.
+//
+// LineEnd() measures the line again for each of its words. This function starts
+// `guess` bytes after `at`, which is the length of the previous full line, and
+// moves by a word at a time. It therefore measures most lines twice: the line
+// that fits, and the line with one more word.
 std::size_t LineEndNear(std::string_view text, std::size_t at, std::size_t first, std::size_t guess,
                         ScreenText& screenText, const ScreenText::Style& style, std::int32_t width) noexcept {
   const auto fits = [&](std::size_t end) {
@@ -71,13 +72,13 @@ std::size_t LineEndNear(std::string_view text, std::size_t at, std::size_t first
     end = end == std::string_view::npos || end < first ? first : end;
   }
   if (end > first && !fits(end)) {
-    // Back to the last word that fits.
+    // The guess is too long. Move back to the last word that fits.
     do {
       end = text.rfind(' ', end - 1);
     } while (end > first && !fits(end));
     return end;
   }
-  // On to the last word that fits.
+  // Move forward to the last word that fits.
   while (end < text.size()) {
     const std::size_t next = std::min(text.find(' ', end + 1), text.size());
     if (!fits(next)) {
@@ -131,24 +132,26 @@ void ProseLines::Add(std::string_view paragraph, ScreenText& text, const ScreenT
     static_cast<void>(Push({.paragraph = number, .begin = 0, .end = 0}));
     return;
   }
-  // Where the word that `at` is in ends. A word that is cut into several lines
-  // is searched for its end once.
+  // The end of the word that contains `at`. The loop searches for it at most
+  // once for each word, even if the word fills several lines.
   std::size_t wordEnd = 0;
   while (at < paragraph.size()) {
     if (at >= wordEnd) {
       wordEnd = std::min(paragraph.find(' ', at), paragraph.size());
     }
-    // A word longer than any line is cut without being measured whole.
+    // Cut a word with more bytes than a line can hold without measuring all of
+    // it.
     const bool tooLong = wordEnd - at > kMostLineBytes;
     std::size_t end = tooLong ? wordEnd : LineEndNear(paragraph, at, wordEnd, guess_, text, style, width);
     if (end == wordEnd && (tooLong || text.Width(paragraph.substr(at, end - at), style) > width)) {
       end = CutWord(paragraph, at, std::min(end, at + kMostLineBytes), text, style, width);
     } else if (end < paragraph.size()) {
-      // A line that the paragraph ends on says nothing of how much fits.
+      // The paragraph's last line may be short, so it does not show how much
+      // fits.
       guess_ = end - at;
     }
-    // Between two spaces in a row is a word of no characters, which a line may
-    // end with.
+    // The line may end after an empty word between two spaces. Remove its
+    // spaces.
     const std::size_t next = SkipSpaces(paragraph, end);
     while (end > at && paragraph[end - 1] == ' ') {
       --end;

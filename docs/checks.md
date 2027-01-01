@@ -356,15 +356,15 @@ $ GH_TOKEN=$(gh auth token) tools/stop-conflicting-runs.py --dry-run
 
 ## CI's compiler cache
 
-The builds in `ci.yml` use [`ccache`](building.md#reusing-compiled-files) through `.github/actions/build`, if the runner has it.
-The project's Mac keeps one cache for all presets.
-On GitHub's runners, each build restores its newest saved cache, or a related build's cache if it has none.
+The project's Mac shares one [compiler cache](building.md#reusing-compiled-files) across presets.
+GitHub's runners first try the latest `main` build of the preset or board, then the pull request and related builds.
+A board's configurations share 512 MB.
+Each build reports its own cache hits and misses.
 
-Pushes to `main` save each cache at most once a day.
-A pull request from this repository saves a cache only if the build has none.
-Pull requests from forks, and merge groups, save no cache.
-
-The `ccache` section of the job's summary shows how much the build reused, and how long the restore, the build, and the save took.
+Each push to `main` saves a cache once all its configurations compile and link, even if tests fail.
+After CI, `compiler-caches.yml` removes older copies only where it finds a replacement.
+Pull requests from this repository save only missing caches.
+Forks and merge groups save none.
 
 ## CI's downloads
 

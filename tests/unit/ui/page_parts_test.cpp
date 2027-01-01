@@ -46,7 +46,7 @@ class StillClock final : public bn::core::Clock {
   std::uint64_t NowUs() noexcept override { return 0; }
 };
 
-// A page 64 pixels wide and 48 high to place shapes on.
+// A page of 64 by 48 pixels.
 struct Page {
   Page() {
     image = bn::test::FontImageBytes({bn::test::EmptyFace(0, 0, 20)});
@@ -58,7 +58,7 @@ struct Page {
     panel.Clear();
   }
 
-  // The pixels that hold ink of `level`, each as its place across and down.
+  // Returns the pixels in rectangles with ink of `level`.
   std::set<Pixel> Ink(std::uint8_t level = GlyphPanel::kBlack) const {
     std::set<Pixel> pixels;
     for (const GlyphPanel::Placed& piece : panel.Glyphs()) {
@@ -82,8 +82,8 @@ struct Page {
   GlyphPanel panel{planes, clock, fonts};
 };
 
-// The pixels that `drawing` marks with a letter or a sign, a string for each
-// row, the first at `top` and each string's first character at `left`.
+// Returns the pixels for which `drawing` has a character other than '.'. Each
+// string is a row. The first character of the first row is at `left`, `top`.
 std::set<Pixel> Marked(const std::vector<std::string_view>& drawing, std::int32_t left, std::int32_t top) {
   std::set<Pixel> pixels;
   for (std::size_t y = 0; y < drawing.size(); ++y) {
@@ -120,8 +120,8 @@ TEST(Shapes, DrawsAMinusAndAPlusAroundTheirMiddle) {
   EXPECT_EQ(page.Ink(), Marked({"..##..", "..##..", "######", "######", "..##..", "..##.."}, 17, 7));
 }
 
-// The look of a page 400 by 600 pixels with a margin of 10, whose text has
-// lines of `text` pixels and whose title has lines of `title`.
+// Returns the look of a page of 400 by 600 pixels. `text` and `title` are the
+// heights of a line of the page's text and of its title.
 PageLook LookWith(std::int32_t text, std::int32_t title, std::uint16_t margin = 10) {
   const PageLook::Styles styles{.title = {.number = 0, .lineHeight = title, .baseline = title - 6},
                                 .plain = {.number = 1, .lineHeight = text, .baseline = text - 5},
@@ -172,7 +172,7 @@ TEST(PageParts, MakesATitleAsHighWhereverItIsAndAHeadingLowerThanATitleBar) {
   EXPECT_EQ(heading.lineTop, heading.textTop + look.text + look.belowHeading);
   EXPECT_EQ(heading.bottom, heading.lineTop + look.thin);
   EXPECT_EQ(heading.Height(), TitlePlaces::OfHeading(look, 0, false).bottom);
-  // White on black, its text is in the middle of the band above its line.
+  // The text of an inverted heading is in the middle of the black area.
   const TitlePlaces band = TitlePlaces::OfHeading(look, 100, true);
   EXPECT_EQ(band.textTop - band.top, band.lineTop - (band.textTop + look.text));
   EXPECT_LT(band.Height(), heading.Height());
@@ -221,7 +221,7 @@ TEST(PageParts, MakesALowRowHigherForAFingerWithWhatItShowsInTheMiddle) {
   EXPECT_EQ(places.contentTop - places.top, places.lineTop - (places.contentTop + look.text));
   EXPECT_EQ(places.labelTop, places.contentTop);
   EXPECT_EQ(places.valueTop, places.contentTop);
-  // A row that is higher than that already stays as it is.
+  // These rows are already higher than touchRow.
   PageRow two{.label = "a", .second = "b"};
   PageRow slider{.label = "a", .control = Control{}};
   for (PageRow* const row : {&two, &slider}) {
@@ -252,8 +252,7 @@ TEST(PageParts, PutsTheLinesThatARowHasInTheMiddleOfTheRoomForThree) {
   EXPECT_EQ(three.secondTop, top + look.text);
   EXPECT_EQ(three.thirdTop, top + (2 * look.text));
   EXPECT_EQ(three.valueTop, three.secondTop);
-  // Two lines are next to each other, whichever of the two under the label is
-  // there, and leave half a line above and below.
+  // Two lines are next to each other, with half a line free above and below.
   const RowPlaces second(look, {.label = "a", .second = "b", .value = "d", .lines = 3}, 100);
   EXPECT_EQ(second.labelTop, top + (look.text / 2));
   EXPECT_EQ(second.secondTop, second.labelTop + look.text);
@@ -277,7 +276,6 @@ TEST(PageParts, HasABarUnderARowsTextAndASliderUnderTheBar) {
   EXPECT_EQ(places.Height(), RowPlaces(look, plain, 0).Height() + look.aboveBar + look.barHeight);
   EXPECT_EQ(places.barTop, places.contentTop + (3 * look.text) + look.aboveBar);
   EXPECT_EQ(places.barTop + look.barHeight, places.contentTop + places.contentHeight);
-  // The row is as high where the bar's percentage is known.
   barred.percent = 42;
   EXPECT_EQ(RowPlaces(look, barred, 0).Height(), places.Height());
   barred.control = Control{};
@@ -292,11 +290,10 @@ TEST(PageParts, HasRoomForAPictureAsHighAsARowsContentAndTwoThirdsAsWide) {
   const RowPictureSize room = PicturePlaces::RoomIn(look, row);
   EXPECT_EQ(room.height, RowPlaces(look, row, 0).contentHeight);
   EXPECT_EQ(room.width, room.height * 2 / 3);
-  // A picture makes no row higher, and the room does not depend on it.
   row.picture = RowPicture{.at = 0, .size = {.width = 10, .height = 20}};
   EXPECT_EQ(PicturePlaces::RoomIn(look, row), room);
   EXPECT_EQ(RowPlaces(look, row, 0).contentHeight, room.height);
-  // Nor is a picture larger than the panel can place, in a row of large text.
+  // GlyphPanel::PlaceBitmap() accepts at most 255 pixels on a side.
   EXPECT_EQ(PicturePlaces::RoomIn(LookWith(120, 130), row), (RowPictureSize{.width = 170, .height = 255}));
 }
 
@@ -339,7 +336,7 @@ TEST(PageParts, DividesABarAtItsPercentage) {
 TEST(PageParts, LeavesOutASlidersButtonsWhereItsTrackWouldBeTooShort) {
   const PageLook look = LookWith(24, 30);
   const Control control{.value = 5, .most = 10};
-  // Two boxes 32 wide, 12 between each and the track, and a track of 24.
+  // Two boxes of 32 pixels, two gaps of 12, and a track of 24 need 112 pixels.
   const SliderPlaces fits(look, control, {.left = 20, .right = 132}, 50, true);
   ASSERT_TRUE(fits.hasSteps);
   EXPECT_EQ(fits.minus.left, 20);
@@ -353,7 +350,7 @@ TEST(PageParts, LeavesOutASlidersButtonsWhereItsTrackWouldBeTooShort) {
   EXPECT_EQ(narrow.track.left, 20);
   EXPECT_EQ(narrow.track.width, 111);
   EXPECT_EQ(narrow.stepReach, 0);
-  // Nor are there any on a page that asks for none.
+  // `steps` is false.
   EXPECT_FALSE(SliderPlaces(look, control, {.left = 20, .right = 380}, 50, false).hasSteps);
 }
 
@@ -367,13 +364,12 @@ TEST(PageParts, KeepsASlidersKnobWithinItsTrackFromOneEndToTheOther) {
   EXPECT_EQ(most.knob.left + most.knob.width, 380);
   EXPECT_EQ(most.knob.left + look.knobHalf, most.to);
   EXPECT_EQ(most.filled.left + most.filled.width, most.to);
-  // A value past the most is drawn at the most, and a control with no range at
-  // its least.
+  // A value above the largest, and a control without a range.
   EXPECT_EQ(SliderPlaces(look, {.value = 99, .most = 10}, across, 50, false).knob.left, most.knob.left);
   EXPECT_EQ(SliderPlaces(look, {.value = 0, .most = 0}, across, 50, false).knob.left, least.knob.left);
-  // A control with two values has them at the track's two ends.
+  // A control with only two values.
   EXPECT_EQ(SliderPlaces(look, {.value = 1, .most = 1}, across, 50, false).knob.left, most.knob.left);
-  // A room narrower than the knob still has a track with two ends.
+  // A room that is narrower than the knob.
   const SliderPlaces tiny(look, {.value = 1, .most = 1}, {.left = 20, .right = 25}, 50, false);
   EXPECT_EQ(tiny.to, tiny.from + 1);
 }

@@ -13,71 +13,88 @@
 
 namespace bn::ui {
 
-// A press, or a touch and where it landed (core::InputEvent), as the book
-// viewer and the library keep one until they can handle it. A page swipe
-// carries kMenu.
-// A swipe on a paged list carries only its direction.
+// A button's press, a tap, or a swipe that waits in the queue. A tap and a
+// swipe have the position and the time of the finger's landing. A swipe down
+// from the top of a book's page has the action kMenu, and a swipe in a menu has
+// the action kNone.
 struct ScreenPress {
   Action action = Action::kNone;
   GlyphPanel::Press press = {};
   bool touch = false;
   Swipe swipe = Swipe::kNone;
-  bool bezelTap = false;  // Opens the menu without a position on the page.
+  bool bezelTap = false;  // From the menu key, without a position.
   std::uint16_t across = 0;
   std::uint16_t down = 0;
 };
 
-// The event that `press` was read from. A swipe's event is its landing.
+// Returns the event from which Read() made `press`. For a swipe, this is the
+// finger's landing.
 core::InputEvent EventOf(const ScreenPress& press) noexcept;
 
-// Logs where a touch landed, in a line that begins with `who`, the screen's
-// name: `where` (on the page or in the menu), and what
-// it meant there: an action's name, or what it landed on in the menu, with
-// the item's number from 1 if `item` is not zero.
+// Logs a touch, in a line that begins with `who`, the name of the screen.
+// `where` is what the panel showed, such as "on the page". `what` is the
+// action, or the part of the menu under the finger. `item` is the number of the
+// menu's item, from 1, or 0 for no item.
 void LogTouch(core::TraceStream& stream, std::string_view who, const ScreenPress& touch, std::string_view where,
               std::string_view what, std::size_t item = 0) noexcept;
 
-// Input for one reading session, or for the library. Track a possible swipe
-// before routing events to live controls. Keep taps as coordinates until the
-// page or menu that will receive them is known. The library has no page, so it
-// neither calls FollowEdge() nor reads an event as one on a page. See
-// docs/screen-input.md.
+// Recognizes a finger's gestures, and queues presses, taps, and swipes until
+// the screen can act on them. docs/screen-input.md explains the order of the
+// calls.
+//
+// Pass each event to FollowEdge(), and then to FollowMenu(). Pass the event
+// that FollowMenu() returns to a page of controls, if the page takes events, or
+// else to Read(). Push() each press that FollowEdge() and Read() return. A
+// screen without a book's page does not call FollowEdge(), and passes false for
+// `onPage`.
+//
+// Used by one task.
 class ScreenInput final {
  public:
   static constexpr std::size_t kCapacity = 16;
 
-  // A new landing can finish an earlier tap whose lift was lost. In that
-  // case the tap comes first and the new event still needs handling.
+  // If `press` has a value, push it. If `consumed` is false, the caller must
+  // still handle the event, even if `press` has a value. Both occur together if
+  // the touch panel did not report a lift: the next landing then completes the
+  // previous tap.
   struct EdgeResult {
     bool consumed = false;
     std::optional<ScreenPress> press;
   };
   [[nodiscard]] EdgeResult FollowEdge(const core::InputEvent& event) noexcept;
   void CancelEdge() noexcept { edge_ = Edge::kNone; }
-  // Resolve menu gestures before a touch can change a live control.
+  // Recognizes taps and swipes in a menu. Returns nothing while the gesture is
+  // not complete. Call this before a control can act on the event.
   std::optional<MenuInput> FollowMenu(const core::InputEvent& event, MenuGestures gestures) noexcept {
     return menuFinger_.Read(event, gestures);
   }
+  // Returns the press for a button's press or for a landing, and nothing for
+  // other events. `onPage` is whether the panel shows a book's page. Read()
+  // then also returns a press for a tap of the menu key. It returns nothing for
+  // a landing on the top edge, and FollowEdge() follows the finger.
   [[nodiscard]] std::optional<ScreenPress> Read(const core::InputEvent& event, bool onPage,
                                                 Swipe swipe = Swipe::kNone) noexcept;
 
   bool Empty() const noexcept { return count_ == 0; }
   bool TouchNext() const noexcept { return !Empty() && waiting_[at_].touch; }
   [[nodiscard]] bool Push(const ScreenPress& press) noexcept;
-  // Pop requires a waiting press. The menu uses the original coordinates.
+  // Removes the oldest press and returns it. The queue must not be empty.
   ScreenPress Pop() noexcept;
-  // A swipe can arrive as two contacts. Use the time the destination
-  // first appeared to reject a second landing on the old picture.
+  // The touch panel can report one swipe as two contacts. After a swipe that
+  // leads to another list or page, call SwipedTo(). DiscardEarlyTap() then
+  // removes a tap that landed before the panel first showed the destination
+  // (Shown()).
   enum class Destination : std::uint8_t { kList, kPage };
   void SwipedTo(Destination where) noexcept { pending_ = where; }
   bool WaitingForPage() const noexcept { return pending_ == Destination::kPage; }
   void Shown(Destination where, std::uint64_t shownAtUs) noexcept;
   bool DiscardEarlyTap() noexcept;
-  // For a page that a tap turns: a tap becomes the action of where it landed
-  // (PageTouchAction()), and the log says so (LogTouch()).
+  // Removes the oldest press, returns it, and logs it if it is a touch. A tap
+  // gets the action of its position on a book's page (PageTouchAction()).
   ScreenPress PopForPage(core::TraceStream& stream, std::string_view who) noexcept;
   std::optional<core::InputEvent> NextInput() noexcept;
-  // A finger may still lift after a panel failure and request a restart.
+  // Empties the queue, but still follows a finger on the top edge: when it
+  // lifts, it can restart a panel that failed.
   void ClearQueue() noexcept {
     menuFinger_.Cancel();
     pending_.reset();

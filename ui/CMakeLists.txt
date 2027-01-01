@@ -1,14 +1,10 @@
-# ui: what every screen of the reader is made with. It holds the panel that a
-# page is drawn on and the text of a screen; the parts of a page, their look
-# and the drawer that stacks them into lists, pages of controls and notes; the
-# menu, the controls and the steps from a press or a finger to them; the queue
-# of presses that wait for the panel; and what a screen is to the application
-# (screen.h).
+# ui: what every screen is made with, such as the glyph panel, the text of a
+# screen, the parts of a page, menus, controls, and the queue of presses. It also
+# has the interface between a screen and the application (screen.h).
 #
-# It knows no screen, no book and no setting of the reader: those are the
-# reader's, which uses this part. Depends on core, on draw (the fonts image),
-# on layout (the setting and the measure of text, and the line placer) and on
-# epub (the styles that layout's text has).
+# This part must not depend on a screen, a book, or a setting of the reader. It
+# uses core, draw for the fonts image, layout to set and measure text, and epub
+# for the styles of that text.
 add_library(bn_ui STATIC
   src/actions.cpp
   src/control_menu.cpp

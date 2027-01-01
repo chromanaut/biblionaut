@@ -42,9 +42,9 @@ using bn::ui::Swipe;
 using Placed = bn::ui::GlyphPanel::Placed;
 using Result = bn::ui::ControlPage::Result;
 
-// Two pages of controls, and the list that has an item for each of them, after
-// one that does nothing.
-constexpr std::uint16_t kPair = 3;    // A slider at 50 of 100, and an option of three.
+// The numbers of two pages of controls. The list has an item for each of them,
+// after a plain item.
+constexpr std::uint16_t kPair = 3;    // A slider at 50 of 100, and an option with three choices.
 constexpr std::uint16_t kSingle = 5;  // A slider at 20 of 100.
 constexpr std::uint16_t kList = 0;
 enum Item : std::uint8_t { kPlainItem, kPairItem, kSingleItem, kItems };
@@ -101,19 +101,19 @@ struct Fixture {
     menu.Open(kList);
   }
   Menu::Result Press(Action action) { return menu.Take({.action = action}); }
-  // Draws the menu, and has the panel show it.
+  // Draws the menu, and reports that the panel has shown it.
   void Show() {
     menu.Draw(desk.drawer, desk.panel, kMargin);
     menu.PanelShowed();
   }
-  // Chooses the item `index` from the list, and shows the page that it opens.
+  // Chooses item `index` of the list, and shows the page that it opens.
   void OpenPage(Item index) {
     menu.Lists().TheMenu().MarkAt(index);
     EXPECT_EQ(Press(Action::kSelect), Menu::Result::kChosen);
     EXPECT_TRUE(menu.PageOpen());
     Show();
   }
-  // The title, and then each row's label and value.
+  // Returns the title, and then each row's label and value.
   std::vector<std::string> Says() const {
     std::vector<std::string> says = {menu.Title()};
     for (std::size_t row = 0; row < menu.Count(); ++row) {
@@ -123,15 +123,15 @@ struct Fixture {
     return says;
   }
   std::vector<Placed> Drawn() const { return {desk.panel.Glyphs().begin(), desk.panel.Glyphs().end()}; }
-  // An event of a finger on the first slider of the page drawn, at its least or
-  // its most.
+  // Returns a finger's event on the page's first slider, at the value 0 or at
+  // its maximum.
   InputEvent OnSlider(InputEventKind kind, bool most) const {
     const PartSpots::Row& at = menu.Page().Spots().rows[0];
     return {.kind = kind,
             .across = Thousandths(most ? at.to : at.from, desk.panel.PageWidth()),
             .down = Thousandths((at.top + at.bottom) / 2, desk.panel.PageHeight())};
   }
-  // A tap in the middle of the row `row` of the list last drawn.
+  // Returns a tap in the middle of row `row` of the list that was drawn last.
   ScreenPress TapOn(std::size_t row) const {
     const PartSpots::Row& at = menu.Lists().Spots().parts.rows[row];
     return {.touch = true, .across = 500, .down = Thousandths((at.top + at.bottom) / 2, desk.panel.PageHeight())};
@@ -181,7 +181,7 @@ TEST(ControlMenu, TellsItsScreenWhatAPressDidAndOnWhichPage) {
   EXPECT_EQ(at.Press(Action::kNextChapter), Menu::Result::kMoved);
   EXPECT_EQ(at.screen.did, (std::vector<Did>{{kPair, Result::kChanged, 0, true}}));
   EXPECT_EQ(at.menu.Page().ValueAt(0), 55);
-  // The press that closes the page names it too.
+  // PageDid() still receives the number of the page that this press closes.
   EXPECT_EQ(at.Press(Action::kBack), Menu::Result::kLeft);
   ASSERT_EQ(at.screen.did.size(), 2U);
   EXPECT_EQ(at.screen.did[1].page, kPair);
@@ -190,7 +190,7 @@ TEST(ControlMenu, TellsItsScreenWhatAPressDidAndOnWhichPage) {
   at.OpenPage(kSingleItem);
   EXPECT_EQ(at.Press(Action::kPreviousChapter), Menu::Result::kMoved);
   EXPECT_EQ(at.screen.did.back(), (Did{kSingle, Result::kChanged, 0, true}));
-  // At the slider's end, a press changes nothing.
+  // The slider is at its end.
   at.menu.Page().Controls()[0].value = 0;
   EXPECT_EQ(at.Press(Action::kPreviousChapter), Menu::Result::kNothing);
 }
@@ -222,7 +222,7 @@ TEST(ControlMenu, IsDueToBeDrawnForAnEventOnlyOnceNoFingerHoldsASlider) {
   at.menu.TakeEvent(kRight);
   EXPECT_TRUE(at.menu.Changed());
   EXPECT_TRUE(at.menu.RedrawDue());
-  // A finger lands before the panel is free to show that.
+  // A finger lands before the screen has drawn that change.
   at.menu.TakeEvent(at.OnSlider(InputEventKind::kTouch, true));
   EXPECT_EQ(at.menu.Page().ValueAt(0), 100);
   EXPECT_TRUE(at.menu.Changed());
@@ -255,7 +255,7 @@ TEST(ControlMenu, ClosesItsPageWithItselfAndOpensAtItsListAgain) {
   EXPECT_FALSE(at.menu.TakesEvents());
   at.menu.Open(kList);
   at.OpenPage(kPairItem);
-  // Opened again where a page is open.
+  // Open() also closes a page that is still open.
   at.menu.Open(kList);
   EXPECT_FALSE(at.menu.PageOpen());
   EXPECT_EQ(at.menu.Title(), "list");
@@ -282,7 +282,6 @@ TEST(ControlMenu, OffersTheGesturesOfWhatItShows) {
   at.OpenPage(kPairItem);
   EXPECT_FALSE(at.menu.Gestures().list) << "a finger may drag a slider";
   EXPECT_TRUE(at.menu.Gestures().leftEdge);
-  // A swipe from the left edge leaves the page, and any other does nothing.
   EXPECT_EQ(at.menu.Take({.touch = true, .swipe = Swipe::kUp}), Menu::Result::kNothing);
   EXPECT_EQ(at.menu.Take({.touch = true, .swipe = Swipe::kRight}), Menu::Result::kLeft);
   EXPECT_FALSE(at.menu.PageOpen());
@@ -299,7 +298,7 @@ TEST(ControlMenu, DrawsAPageWithItsScreensWordsAndTheSampleItIsGiven) {
   at.OpenPage(kPairItem);
   const std::vector<Placed> page = at.Drawn();
   const std::array rows = {MenuText{.label = "pair 0", .value = "50"}, MenuText{.label = "pair 1", .value = "0"}};
-  // What ControlSession draws of the same words.
+  // Returns what ControlSession draws for the same words.
   const auto drawn = [&at](const ControlSession::Words& words) {
     at.menu.Page().Draw(at.desk.drawer, at.desk.panel, Fixture::kMargin, words);
     return at.Drawn();
@@ -313,7 +312,7 @@ TEST(ControlMenu, DrawsAPageWithItsScreensWordsAndTheSampleItIsGiven) {
   EXPECT_NE(sampled, page);
   EXPECT_EQ(sampled, drawn({.title = "two", .rows = rows, .leave = "leave", .sample = sample}));
 
-  // The list, which has no room for the sample.
+  // A list ignores the sample.
   EXPECT_EQ(at.Press(Action::kBack), Menu::Result::kLeft);
   at.menu.Lists().TheMenu().MarkAt(0);
   at.menu.Draw(at.desk.drawer, at.desk.panel, Fixture::kMargin, sample);

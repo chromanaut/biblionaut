@@ -18,29 +18,29 @@ namespace {
 using Align = ScreenText::Align;
 using Room = ScreenText::Room;
 
-// What Back is called in a title bar, and what the buttons below a list do,
-// besides the list's own verb.
+// The label of Back in a title bar, and the hints that do not come from the
+// screen.
 constexpr std::string_view kBackLabel = "Back";
 constexpr std::string_view kEarlierPage = "\xE2\x80\xB9 Page";
 constexpr std::string_view kLaterPage = "Page \xE2\x80\xBA";
 constexpr std::string_view kEarlierTab = "\xE2\x80\xB9 Tab";
 constexpr std::string_view kLaterTab = "Tab \xE2\x80\xBA";
 
-// The lines of a title that wraps end above the middle of the page, one part of
-// this many, so that a long title leaves the rows their room.
+// A wrapped title ends above the middle of the page, so that the rows have
+// room. This is the divisor of the page's height.
 constexpr std::int32_t kWrappedTitleShare = 2;
 
 bool HasTabs(const MenuDrawer::Frame& frame) noexcept { return !frame.tabs.names.empty(); }
 
-// Where a page's rows begin under a title of one line: below its tabs and its
-// title bar.
+// Returns the top of a page's first row, below the tabs and a title of one
+// line.
 std::int32_t RowsTop(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
   const std::int32_t top = HasTabs(frame) ? TabPlaces(look).bottom : 0;
   return frame.title ? TitlePlaces::OfBar(look, top).bottom : top;
 }
 
-// Places the tabs and the title bar, with Back in place of the title's detail
-// if `back` is set. Returns where they end, which is RowsTop() unless the title
+// Places the tabs and the title bar. If `back` is set, Back replaces the
+// title's detail. Returns where they end, which is RowsTop() unless the title
 // wraps.
 std::int32_t PlaceTop(PageParts& parts, const MenuDrawer::Frame& frame, PageTitle title, bool back,
                       PartSpots& spots) noexcept {
@@ -57,12 +57,12 @@ std::int32_t PlaceTop(PageParts& parts, const MenuDrawer::Frame& frame, PageTitl
   return parts.PlaceTitleBar(title, top, spots);
 }
 
-// Where a page's rows end: at the hints, or at the page's end.
+// Returns where a page's rows end: at the hints, or at the bottom of the page.
 std::int32_t RowsBottom(const PageLook& look, const MenuDrawer::Frame& frame) noexcept {
   return frame.hints ? HintPlaces(look).top : look.height;
 }
 
-// The row of an item, without its text.
+// Returns the row of an item, without its text.
 PageRow RowOf(const MenuItem& item) noexcept {
   return {.label = {},
           .bold = item.kind == MenuItem::Kind::kOption && item.current,
@@ -70,8 +70,8 @@ PageRow RowOf(const MenuItem& item) noexcept {
           .bar = item.bar};
 }
 
-// The room that a list's rows have on a page, where the first begins at `top`.
-// Its headings are white on black if `inverted` is set.
+// Returns the room for a list's rows if the first row begins at `top`.
+// `inverted` is whether the headings are white on black.
 MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame, std::int32_t top, bool inverted) noexcept {
   const std::int32_t bottom = RowsBottom(look, frame);
   const std::int32_t row = RowPlaces(look, {}, 0).Height();
@@ -87,10 +87,9 @@ MenuRoom RoomOn(const PageLook& look, const MenuDrawer::Frame& frame, std::int32
           .proseSpace = 2 * look.rowPad};
 }
 
-// How far below the title bar the lines of a list of prose reach, where the
-// list has `count` of them: to the foot, on pages that have one, and as far as
-// rows go on one page that holds every line and so has no foot. Menu::PageIn()
-// divides the lines the same way.
+// Returns how far below the title bar the `count` lines of a list of prose can
+// reach. This is the top of the foot, or the end of the room for rows if all
+// lines fit on one page only without a foot. It must agree with Menu::PageIn().
 std::int32_t ProseReach(const MenuRoom& room, std::size_t count) noexcept {
   const std::uint64_t height =
       (std::uint64_t{count} * static_cast<std::uint32_t>(room.line)) + static_cast<std::uint32_t>(room.proseSpace);
@@ -98,16 +97,16 @@ std::int32_t ProseReach(const MenuRoom& room, std::size_t count) noexcept {
   return onePage && std::cmp_greater(height, room.footed) ? room.whole : room.footed;
 }
 
-// The room across the page for the lines of a list of prose that reach `reach`
-// pixels below the title bar: between the margins, and clear of the page's
-// corners all the way down, so that every line has the same width.
+// Returns the room across the page for lines of prose that reach `reach` pixels
+// below the title bar. It is clear of the corners over that whole height, so
+// that every line has the same width.
 Room ProseRoom(const PageLook& look, const GlyphPanel& panel, const MenuDrawer::Frame& frame,
                std::int32_t reach) noexcept {
   return look.across.InBand(panel, RowsTop(look, frame), reach);
 }
 
-// Lines of text at the foot of a page, above its margin: the room across the
-// page that is clear of its lower corners, and the first line's top.
+// The place for lines of text at the foot of a page, clear of the lower
+// corners.
 struct FootLines {
   Room room;
   std::int32_t top = 0;
@@ -141,7 +140,6 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
       PlaceTop(parts, frame, {.text = title, .detail = {.text = detail}, .wraps = source.MenuWrapsTitle(list)},
                spots.back, spots.parts);
 
-  // The page of the list, in the room between the title bar and the hints.
   const bool inverted = source.MenuInvertsHeadings(list);
   spots.room = RoomOn(look, frame, top, inverted);
   const Menu::Page page = menu.PageIn(spots.room);
@@ -167,7 +165,7 @@ MenuDrawer::Spots MenuDrawer::Draw(const Menu& menu, GlyphPanel& panel, std::uin
     parts.PlaceFoot({.number = page.number, .pages = page.pages, .touch = frame.ForFinger()}, RowsBottom(look, frame),
                     spots.parts);
   }
-  // Places the heading of the item `index` over the page's next row.
+  // Places the heading of item `index` above the next row.
   const auto placeHeading = [&](std::size_t index) {
     const MenuHeading heading = source.MenuHeadingAt(list, index);
     const PartSpots::Part part =
@@ -224,11 +222,11 @@ void MenuDrawer::BreakProse(std::size_t paragraphs, const std::function<std::str
       lines.Add(paragraphAt(index), text_, look.styles.plain, width);
     }
   };
-  // Pages with a foot have the most room across: their lines end above it,
-  // clear of the lower corners.
+  // First, break the text for pages with a foot. Their lines end above the
+  // lower corners, so these lines have the most room.
   breakAt(widthFor(rows.footed));
-  // A text that fills one page past where its foot would be reaches further
-  // down, where rounded corners leave less room.
+  // If all lines fit on one page only without a foot, they can reach the lower
+  // corners, where the room may be narrower.
   if (ProseReach(rows, lines.Count()) != rows.footed && widthFor(rows.whole) != widthFor(rows.footed)) {
     breakAt(widthFor(rows.whole));
   }
@@ -301,7 +299,8 @@ MenuTap MenuDrawer::Spots::At(std::int32_t x, std::int32_t y) const noexcept {
 
 MenuTap MenuDrawer::Spots::ForSwipe(Swipe swipe) const noexcept {
   MenuTap tap{.list = list, .depth = depth};
-  // Touch navigation stops at the ends, even though physical keys wrap.
+  // Swipes, Previous, and Next stop at the ends of the list. The buttons wrap
+  // around.
   if (swipe == Swipe::kRight && back) {
     tap.kind = MenuTap::Kind::kBack;
   } else if (swipe == Swipe::kUp && after != 0) {
@@ -330,7 +329,8 @@ PartSpots MenuDrawer::DrawNote(const Note& note, GlyphPanel& panel, std::uint16_
     }
     bottom = parts.PlaceHints(hints);
   }
-  // The row's room comes first, so that a long note cannot push it off the page.
+  // Reserve the room for the action's row first, so that a long note leaves it
+  // on the page.
   const bool row = !note.action.empty() && frame.ForFinger();
   const PageRow action = {.label = note.action, .touch = true};
   const std::int32_t rowRoom = row ? look.aboveNoteText + look.thin + RowPlaces(look, action, 0).Height() : 0;
@@ -356,8 +356,8 @@ std::int32_t MenuDrawer::DrawCaption(std::string_view text, GlyphPanel& panel, s
 void MenuDrawer::DrawBand(std::string_view text, GlyphPanel& panel, std::uint16_t margin) noexcept {
   const PageLook look(panel, text_, margin);
   const FootLines lines = LinesAtFoot(look, panel, text_, text, look.styles.bold, margin);
-  // The band stays on the panel while the device sleeps, and the battery's
-  // charge above the page would soon be wrong.
+  // The band stays on the panel while the device sleeps, and the battery level
+  // above the page would soon be wrong.
   panel.LeaveOutPassing();
   panel.LeaveOutFrom(lines.top - look.aboveBandText);
   text_.PlaceLines(panel, text, look.styles.bold, lines.room, lines.top, lines.bottom, Align::kCenter);

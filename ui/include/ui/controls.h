@@ -9,37 +9,12 @@
 #include "ui/actions.h"
 #include "ui/part_spots.h"
 
-// A page of controls, each on a row of its own: sliders, and options that are
-// chosen in place. A screen shows it as it shows a menu's lists
-// (ui/menu.h). The page knows nothing about drawing.
-// MenuDrawer::DrawRows() draws it and returns where it drew each part
-// (ui/part_spots.h), and the page acts on the actions (ui/actions.h) and
-// on a finger's events on what was drawn.
+// A page of controls has sliders and options, which the reader changes directly
+// on the page. ControlPage changes the controls' values and moves the mark.
+// MenuDrawer::DrawRows() draws the page, and returns the positions of its parts
+// (PartSpots), which Finger() needs.
 //
-//   previous, next            mark the control above or below, wrapping around:
-//                             Up and Down on the X4. On a page with one
-//                             control, raise or lower it
-//   next, previous chapter    raise or lower the marked control by its step:
-//                             Right and Left
-//   select                    marks the next control, wrapping around; or, for
-//                             a device with no other button to change a control
-//                             with (Select::kChange), raises the marked one,
-//                             and from its most begins again at 0
-//   back, menu                leave the page
-//
-// A slider stops at its ends. An option goes on from its last choice to its
-// first, and back.
-//
-// A tap on minus or plus adjusts the slider by one, regardless of the
-// physical buttons' step. A finger on the track sets the slider to
-// the value under the finger along its track, as each of the finger's moves
-// does, wherever on the page the finger slides; its lift lets the slider go.
-// So a tap sets a slider where it lands, and a drag follows the finger. A
-// finger that lands on an option's row chooses the option's next choice. One
-// that lands on Back in the title bar leaves the page.
-//
-// The controls belong to the screen, which reads their values after each
-// change; a page holds at most kMostControls of them.
+// docs/controls.md describes what each action and each touch does.
 
 namespace bn::ui {
 
@@ -50,7 +25,7 @@ struct Control {
   };
   std::uint16_t value = 0;
   std::uint16_t most = 100;
-  std::uint16_t step = 1;  // What a button raises or lowers it by.
+  std::uint16_t step = 1;  // How much a button changes the value.
   Kind kind = Kind::kSlider;
 };
 
@@ -58,42 +33,44 @@ class ControlPage {
  public:
   static constexpr std::size_t kMostControls = 8;
 
-  // What the select action does.
+  // The effect of the select action.
   enum class Select : std::uint8_t {
     kNext,    // Marks the next control.
-    kChange,  // Changes the marked one.
+    kChange,  // Raises the marked control, and sets it to 0 after its maximum.
   };
 
-  // What an action or a finger's event did.
+  // The effect of an action or of a finger's event.
   enum class Result : std::uint8_t {
     kNothing,  // Nothing changed.
-    kChanged,  // A control's value changed: the marked one's.
+    kChanged,  // The value of a control changed: the marked one, or the slider that the finger holds.
     kMarked,   // The mark moved to another control.
-    kLeft,     // The page asks to be left.
+    kLeft,     // The reader chose to leave the page.
   };
 
-  // `controls` outlast the page; it uses at most kMostControls of them.
+  // `controls` must outlast the page. The page ignores any after the first
+  // kMostControls.
   explicit ControlPage(std::span<Control> controls, Select select = Select::kNext) noexcept;
 
   Result Act(Action action) noexcept;
-  // Acts on a finger's event (core::IsFinger()) at `x` across and `y` down,
-  // in the page's pixels, on the page that `spots` describes. Any other
-  // event does nothing.
+  // Acts on a finger's event (core::IsFinger()) at the pixel `x`, `y` of the
+  // page that `spots` describes. Ignores any other event.
   Result Finger(const core::InputEvent& event, std::int32_t x, std::int32_t y, const PartSpots& spots) noexcept;
 
-  // The controls, the marked one, and the slider a finger holds, if one does.
+  // The controls, the index of the marked one, and the index of the slider that
+  // a finger holds.
   std::span<Control> Controls() const noexcept { return controls_; }
   std::size_t Mark() const noexcept { return mark_; }
   std::optional<std::size_t> Held() const noexcept { return held_; }
 
  private:
-  // Sets control `index` to `value`, within its ends. True if that changed it.
+  // Sets a control to `value`, limited to its range. Returns whether the value
+  // changed.
   bool Set(std::size_t index, std::int32_t value) noexcept;
-  // Raises the marked control by `by` steps, or lowers it. Past an end, it goes
-  // on from the other if it is an option or `around` is set, and otherwise
-  // stops. True if that changed it.
+  // Changes the marked control by `by` steps. An option, or a slider if
+  // `around` is set, continues from its other end after it reaches an end. Any
+  // other slider stops there. Returns whether the value changed.
   bool Step(std::int32_t by, bool around) noexcept;
-  // Marks the control `by` after the marked one, around the page.
+  // Moves the mark down by `by` controls, wrapping around the page.
   Result MoveMark(std::size_t by) noexcept;
 
   std::span<Control> controls_;

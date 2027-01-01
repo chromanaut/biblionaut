@@ -85,11 +85,12 @@ void ControlsViewer::OnInput(const core::InputEvent& input) noexcept {
       changed_ = true;
       break;
     case ui::ControlPage::Result::kLeft:
-      // There is nothing to go back to: the page stays.
+      // This is the only screen, so the page stays.
       stream_.SendText("controls: back, to nothing");
       break;
   }
-  // The page is drawn again once no finger holds a slider.
+  // A refresh during a drag would show an old value and leave a trace of the
+  // knob.
   if (!page_.Held()) {
     dirty_ = dirty_ || changed_;
     changed_ = false;
@@ -123,7 +124,8 @@ void ControlsViewer::Tick() noexcept {
         return;
       }
       if (sleepAsked_) {
-        // The voltages, if they are on, go off first.
+        // Returns false while the panel is still switching its drive voltages
+        // off.
         if (desk_.display.Sleep()) {
           state_ = State::kAsleep;
         } else if (desk_.display.Failed()) {
@@ -137,8 +139,8 @@ void ControlsViewer::Tick() noexcept {
       return;
 
     case Phase::kShowing:
-      // The sliders changed while the panel writes the page's rows: abandon
-      // the page for one with the newer values.
+      // The refresh has not begun, so replace the page with one that has the
+      // newer values.
       if (desk_.panel.Writing() && dirty_ && !sleepAsked_) {
         DrawPage();
         return;
@@ -176,7 +178,6 @@ void ControlsViewer::DrawPage() noexcept {
   }
   spots_ = desk_.drawer.DrawRows(kTitle, rows, page_.Mark(), desk_.panel, kMargin, {.hints = buttonRow_},
                                  ui::MenuDrawer::kControlHints);
-  // The first page is shown anew; each after it follows from the one before.
   desk_.panel.Show(firstShown_ ? ui::GlyphPanel::Change::kTurn : ui::GlyphPanel::Change::kAnew);
   firstShown_ = true;
   phase_ = Phase::kShowing;
@@ -193,7 +194,7 @@ void ControlsViewer::Finished() noexcept {
   line.Text(": ").Text(desk_.panel.RefreshName()).Text(" ").Number(desk_.panel.RefreshUs() / 1000).Text(" ms");
   stream_.SendText(line.View());
   if (shown_ == 1) {
-    // Where the rows are, for whoever aims a finger at them.
+    // A person or a script that tests the sliders by touch needs the positions.
     core::LogLine rows;
     rows.Text("controls: on a page ").Number(desk_.panel.PageWidth()).Text(" by ").Number(desk_.panel.PageHeight());
     rows.Text(" px, the sliders' rows run down from");

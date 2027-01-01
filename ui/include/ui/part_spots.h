@@ -7,45 +7,44 @@
 
 namespace bn::ui {
 
-// Where the parts of a page (ui/page_parts.h) are that a finger acts on, in
-// the page's pixels. As a page is drawn, each part adds its own areas here,
-// under the names in `Part`, and a finger acts on what it lands on.
+// The touch areas of a page's parts (ui/page_parts.h), in the page's pixels.
+// PageParts adds the areas of each part as it draws the part.
+// docs/page-parts.md (Where a finger acts) lists them.
 //
-// The rows are apart from the other areas: each runs across the whole page, and
-// may have a slider, along which a finger moves.
+// The rows are separate from the other areas, because each row extends across
+// the whole page and can have a slider.
 struct PartSpots {
   // The most rows on a page, and the most tabs.
   static constexpr std::size_t kMostRows = 24;
   static constexpr std::size_t kMostTabs = 4;
-  // The most areas besides the rows: the tabs; Back; Previous and Next; and the
-  // detail of a heading.
+  // The most areas other than rows: the tabs, Back, Previous, Next, and the
+  // detail of one heading.
   static constexpr std::size_t kMostAreas = kMostTabs + 4;
 
-  // What an area is.
+  // The kind of an area, and the meaning of `which` in Area and Hit.
   enum class Part : std::uint8_t {
     kNothing,
-    kRow,      // A row: which of those drawn.
+    kRow,      // A row. `which` is its number on the page.
     kBack,     // Back, in the title bar.
-    kEarlier,  // Previous, in the foot of a long list,
-    kLater,    // and Next.
-    kTab,      // A tab: which of them.
-    kDetail,   // The detail of a heading: which row the heading is above.
+    kEarlier,  // Previous, in the foot of a long list.
+    kLater,    // Next, in the foot of a long list.
+    kTab,      // A tab. `which` is its number.
+    kDetail,   // The detail of a heading. `which` is the row below the heading.
   };
 
-  // A row, from `top` up to but not including `bottom`. A row with a slider has
-  // its track from `from`, where the value is 0, to `to`, where it is the
-  // slider's most.
+  // A row, from `top` up to but not including `bottom`. If the row has a
+  // slider, its value is 0 at `from`, and the slider's largest value at `to`.
   struct Row {
     std::int16_t top = 0;
     std::int16_t bottom = 0;
     std::int16_t from = 0;
     std::int16_t to = 0;
-    // Distance from each endpoint to the start of its button's touch area.
-    // Zero means the slider has no buttons.
+    // The distance from `from` and from `to` at which the touch area of the
+    // minus or the plus begins. 0 if the slider has no buttons.
     std::int16_t buttonGap = 0;
   };
 
-  // Any other area, up to but not including `right` and `bottom`.
+  // An area of any other part. `right` and `bottom` are past its end.
   struct Area {
     Part part = Part::kNothing;
     std::uint8_t which = 0;
@@ -65,17 +64,17 @@ struct PartSpots {
   std::array<Area, kMostAreas> areas{};
   std::size_t areaCount = 0;
 
-  // Adds an area. False, adding nothing, if there are kMostAreas already.
+  // Adds an area. Returns false if there are kMostAreas already.
   bool Add(const Area& area) noexcept;
-  // Whether the page has an area of `part`, other than a row.
+  // Returns whether the page has an area of `part`. Does not look at the rows.
   bool Has(Part part) const noexcept;
-  // What `x` across and `y` down is on. An area comes before a row under it.
+  // Returns the part at `x`, `y`. If an area and a row overlap, returns the
+  // area.
   Hit At(std::int32_t x, std::int32_t y) const noexcept;
-  // The row that holds `y`, if one does.
+  // Returns the row at `y`, or nullopt.
   std::optional<std::size_t> RowAt(std::int32_t y) const noexcept;
-  // The value of the slider in row `row`, whose most is `most`, under `x`
-  // along its track: the nearest whole value, 0 before the track's start and
-  // `most` past its end.
+  // Returns the value at `x` of the slider in row `row`, rounded to a whole
+  // number from 0 to `most`, the slider's largest value.
   std::uint16_t ValueAt(std::size_t row, std::int32_t x, std::uint16_t most) const noexcept;
 };
 
@@ -84,9 +83,10 @@ struct PagePixel {
   std::int32_t x = 0;
   std::int32_t y = 0;
 };
-// The pixel of a page `width` by `height` that a finger is on, `across` and
-// `down` it in thousandths (core::InputEvent). A finger at the page's far edge,
-// at 1000, is on the last pixel.
+// Returns the pixel under a finger, whose position is `across` and `down` in
+// thousandths of a page of `width` by `height` pixels (core::InputEvent). Maps
+// 1000 to the last pixel, because a panel whose coordinates run the other way
+// reports its first pixel as 1000.
 PagePixel PixelUnder(std::uint16_t across, std::uint16_t down, std::int32_t width, std::int32_t height) noexcept;
 
 }  // namespace bn::ui

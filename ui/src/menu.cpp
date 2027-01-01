@@ -85,7 +85,7 @@ Menu::Result Menu::Act(Action action) noexcept {
         level.mark = action == Action::kNext ? (level.mark + 1) % count : (level.mark + count - 1) % count;
         return Result::kMoved;
       }
-      // Prose has no mark to move, so these turn its pages too.
+      // Prose has no mark, so next and previous also turn its pages.
       [[fallthrough]];
     case Action::kNextChapter:
     case Action::kPreviousChapter: {
@@ -158,8 +158,8 @@ Menu::Result Menu::Tap(MenuTap tap) noexcept {
       }
       const std::size_t was = level.mark;
       level.mark = tap.index;
-      // Nothing comes of it only where the item opens a list deeper than
-      // the menu goes, and then the mark has still moved.
+      // ActOnMark() returns kNothing for an item that would open a list deeper
+      // than kMostDepth. The mark has still moved.
       const Result result = ActOnMark();
       return result == Result::kNothing && tap.index != was ? Result::kMoved : result;
     }
@@ -187,8 +187,8 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
   const bool allSecond = source_.MenuAllSecond(list);
   const bool prose = source_.MenuProse(list);
   if (count != 0 && (prose ? room.line > 0 : room.row > 0 && (allSecond || source_.MenuSingleLine(list)))) {
-    // Prose has no rows for a finger to land on, so no limit to how many lines
-    // a page has but its room.
+    // room.most limits the areas for a finger. Prose has none, so only the
+    // height limits its lines.
     const std::int32_t row = prose ? room.line : room.RowHeight({.second = allSecond});
     const std::int32_t space = prose ? room.proseSpace : 0;
     const std::size_t most = prose ? SIZE_MAX : room.most;
@@ -208,8 +208,8 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
     shown.after = shown.number + 1 == shown.pages ? 0 : shown.first + perPage;
     return shown;
   }
-  // A heading goes wherever the row under it does. `group` is the last item
-  // measured that has one.
+  // A heading is on the same page as the row under it. `group` is the last item
+  // with a heading that height() has measured.
   std::optional<std::size_t> group;
   const auto height = [this, list, &room, &group](std::size_t index) {
     const MenuItem item = source_.MenuItemAt(list, index);
@@ -218,7 +218,7 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
     }
     return room.RowHeight(item) + (item.heading ? room.heading : 0);
   };
-  // One page without a foot, where every row fits in it.
+  // First, try to fit every row on one page without a foot.
   std::int64_t all = 0;
   std::size_t fits = 0;
   for (; fits < count && fits < room.most; ++fits) {
@@ -231,7 +231,8 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
     shown.count = count;
     return shown;
   }
-  // Otherwise pages with a foot, each of at least one row.
+  // Otherwise, divide the list into pages with a foot. Each has at least one
+  // row.
   const bool repeats = source_.MenuRepeatsHeadings(list);
   group.reset();
   std::size_t first = 0;
@@ -270,7 +271,7 @@ Menu::Page Menu::PageIn(const MenuRoom& room) const noexcept {
   }
   shown.pages = number;
   if (shown.number == 0) {
-    shown.before = before;  // The last page.
+    shown.before = before;  // Wrap around to the last page.
   }
   return shown;
 }

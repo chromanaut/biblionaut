@@ -14,11 +14,11 @@ struct RowPictureSize {
   bool operator==(const RowPictureSize&) const noexcept = default;
 };
 
-// A picture at the start of a row, such as a book's cover: where its bitmap
-// begins in the glyph panel's memory for bitmaps (GlyphPanel::UseBitmaps()),
-// and its size. With no size, the row has an empty frame in its place, for a
-// picture that is still being made; or, if it is `blank`, only the room for
-// one, so that its text begins where that of the rows with a picture does.
+// A picture at the start of a row, such as a book's cover. `at` is where its
+// bitmap begins in the glyph panel's memory for bitmaps
+// (GlyphPanel::UseBitmaps()). If `size` is empty, the picture is not ready, and
+// the row shows an empty frame. If `blank` is true, the row shows no frame, and
+// only leaves the space, so that its text lines up with the other rows.
 struct RowPicture {
   std::uint32_t at = 0;
   RowPictureSize size = {};

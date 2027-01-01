@@ -22,11 +22,10 @@ namespace {
 using bn::ui::ProseLines;
 using bn::ui::ScreenText;
 
-// A fonts image with one face at size 20. Each printable character is a block
-// of ink 8 pixels wide that advances the pen 10, but "i" is 3 wide and advances
-// 5, and "m" is 13 wide and advances 15. An "é" is as wide as most, and a space
-// advances the pen 5. So a word of n ordinary characters is 10n - 2 pixels
-// wide.
+// A fonts image with one face of size 20. Each printable character is a block
+// of ink 8 pixels wide that advances the pen by 10. The exceptions are "i" (3
+// wide, advance 5) and "m" (13 wide, advance 15). A space advances the pen by
+// 5. A word of n ordinary characters is therefore 10n - 2 pixels wide.
 struct Fixture {
   Fixture() {
     bn::test::ImageFace face = bn::test::EmptyFace(0, 0, 20);
@@ -47,11 +46,12 @@ struct Fixture {
     style = text.StyleAt(20, ScreenText::Weight::kRegular);
   }
 
-  // Adds `paragraph` to `lines`, broken for `width` pixels.
+  // Breaks `paragraph` into lines of at most `width` pixels, and adds them to
+  // `lines`.
   void Add(ProseLines& lines, std::string_view paragraph, std::int32_t width) {
     lines.Add(paragraph, text, style, width);
   }
-  // The lines of `paragraph` alone, as text.
+  // Returns the text of each line of `paragraph`.
   std::vector<std::string> LinesOf(std::string_view paragraph, std::int32_t width) {
     ProseLines lines;
     Add(lines, paragraph, width);
@@ -88,8 +88,8 @@ TEST(ProseLines, BreaksEveryLineWhereTheScreenTextBreaksIt) {
   Fixture fixture;
   std::mt19937 random(20261229);  // NOLINT(bugprone-random-generator-seed): the same paragraphs in every run.
   for (int trial = 0; trial < 300; ++trial) {
-    // Words of narrow, ordinary and wide characters, some longer than a line,
-    // with one space between two of them and now and then two.
+    // Words of narrow, ordinary, and wide characters. Some words are wider than
+    // a line, and some follow two spaces.
     std::string paragraph;
     const std::size_t words = 1 + Draw(random, 40);
     for (std::size_t word = 0; word < words; ++word) {
@@ -108,12 +108,13 @@ TEST(ProseLines, BreaksEveryLineWhereTheScreenTextBreaksIt) {
     for (std::size_t index = 0; index < lines.Count(); ++index) {
       const ProseLines::Line line = lines.At(index);
       ASSERT_EQ(line.begin, at) << paragraph << " at " << width;
-      // Without the spaces that it may end with, where the text has two in a row.
+      // LineEnd() keeps a second space at the end of a line. Remove it.
       std::size_t end = fixture.text.LineEnd(paragraph, at, fixture.style, width);
       end = paragraph.find_last_not_of(' ', end - 1) + 1;
       const std::string_view whole = std::string_view(paragraph).substr(at, end - at);
       if (whole.find(' ') == std::string_view::npos && fixture.text.Width(whole, fixture.style) > width) {
-        // A word too wide for a line: as many of its characters as fit.
+        // The word is too wide for a line, so the line has only the characters
+        // that fit.
         ASSERT_GT(line.end, line.begin);
         ASSERT_LT(line.end, end);
         const std::string_view kept = ProseLines::In(paragraph, line);
@@ -131,11 +132,11 @@ TEST(ProseLines, BreaksEveryLineWhereTheScreenTextBreaksIt) {
 
 TEST(ProseLines, CutsAWordTooWideForALineBetweenTwoCharacters) {
   Fixture fixture;
-  // Ten characters are 98 pixels wide.
-  // What is left of the word shares a line with the words after it.
+  // Ten characters are 98 pixels wide. The rest of the word is on a line with
+  // the next word.
   const std::vector<std::string> cut = {"ab", "0123456789", "0123456789", "01234 cd"};
   EXPECT_EQ(fixture.LinesOf("ab 0123456789012345678901234 cd", 100), cut);
-  // Each "é" is two bytes.
+  // "é" has two bytes.
   std::string accents;
   for (int letter = 0; letter < 25; ++letter) {
     accents += "\xC3\xA9";
@@ -145,7 +146,7 @@ TEST(ProseLines, CutsAWordTooWideForALineBetweenTwoCharacters) {
   EXPECT_EQ(lines[0].size(), 20U);
   EXPECT_EQ(lines[1].size(), 20U);
   EXPECT_EQ(lines[2].size(), 10U);
-  // In a room narrower than a character, a line still has one.
+  // A line has at least one character, even if it is wider than the room.
   const std::vector<std::string> each = {"a", "b", "c"};
   EXPECT_EQ(fixture.LinesOf("abc", 4), each);
   const std::vector<std::string> eachAccent = {"\xC3\xA9", "\xC3\xA9"};
@@ -154,7 +155,6 @@ TEST(ProseLines, CutsAWordTooWideForALineBetweenTwoCharacters) {
 
 TEST(ProseLines, CutsAWordLongerThanItMeasuresIntoLinesThatFit) {
   Fixture fixture;
-  // 5,000 characters with no space, and a word after them.
   const std::string paragraph = std::string(5000, 'a') + " b";
   const std::vector<std::string> lines = fixture.LinesOf(paragraph, 100);
   // Ten characters are 98 pixels wide.
@@ -181,7 +181,7 @@ TEST(ProseLines, KeepsAnEmptyParagraphAsAnEmptyLine) {
     EXPECT_EQ(line.paragraph, from[index]) << index;
     EXPECT_EQ(ProseLines::In(paragraphs[line.paragraph], line), expected[index]) << index;
   }
-  // Past the last line, and for a line that its paragraph does not hold.
+  // There is no line 5, and the second range is longer than the paragraph.
   EXPECT_EQ(lines.At(5).end, 0U);
   EXPECT_EQ(ProseLines::In("ab", {.paragraph = 0, .begin = 1, .end = 3}), "");
 }

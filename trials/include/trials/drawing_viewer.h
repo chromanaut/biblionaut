@@ -30,204 +30,112 @@
 
 namespace bn::reader {
 
-// What the application shows in place of the test pattern when it is given a
-// folder of drawings (ViewDrawings(), app/viewers.h): the SVG, PNG, JPEG
-// and GIF files in it, one at a time. The viewer draws a drawing with the SVG
-// renderer (draw/svg_render.h), and reads, scales and dithers a picture with
-// the picture maker (draw/picture_maker.h), as the book viewer does.
+// Shows the SVG, PNG, JPEG, and GIF files of a folder, one at a time, in place
+// of the test pattern. ViewDrawings() (app/viewers.h) sets it up.
+// docs/drawing-viewer.md explains the design, the buttons, and the log lines.
+// In this class, a drawing is an SVG file, and a picture is any of the others.
 //
-//   at start         the first, with a full refresh
-//   Down or Right    the next, with a half refresh
-//   Up or Left       the previous one, with a half refresh
-//   Confirm, Back    the same one again, with a half or a full refresh
+// The viewer draws on the whole panel, writes two files on the card (kSpoolPath
+// and kCachePath), and logs how long each file took.
 //
-// The viewer takes the first kMostDrawings visible files the card lists with
-// names ending in `.svg`, `.png`, `.jpg`, `.jpeg` or `.gif`. It sorts those
-// names and wraps from the last to the first.
+// Call Start() once, and then Tick() often. Tick() works for about kSliceUs and
+// does not wait for the panel. Start() allocates about 100 KB for the X4's
+// panel, and the first picture about 46 KB more.
 //
-// The viewer fits a drawing to the page in the orientation in which the device
-// is held for reading (core::Display::ReadingTurn()), as large as fits and
-// centered, and turns it into the panel's rows. It draws the drawing one band
-// of kBandRows panel rows at a time, reading the file from its start for each
-// band. It dithers each band to the panel's levels (draw::Ditherer) and passes
-// it to the panel as a strip of what the panel shows (core::PanelPicture),
-// which the panel accepts at once.
-//
-// The viewer fits a picture to the page in the same way, and reads it through
-// once. It reads the picture's rows (draw::PngReader, draw::GifReader or
-// draw::JpegReader), scales them to the size shown (draw::Scaler), dithers them
-// to the panel's levels (draw::Ditherer), and passes them to the panel as they
-// come, a strip at a time. It decodes a JPEG at the smallest size it can while
-// the result is still at least as large as it is shown, and a progressive JPEG
-// from its first scan, at an eighth. A strip is eight of the page's rows: on a
-// panel rotated a quarter turn, that is eight of the panel's columns over the
-// panel's full height, and otherwise eight of its rows. The strips of the page
-// above and below the picture are white. So the viewer keeps no copy of the
-// panel.
-//
-// The viewer dithers a drawing or picture to as many levels as the panel shows
-// (core::Display::Levels()), if that is two or four. It shows each one with a
-// half or full refresh, and the panel may request its strips more than once. On
-// a panel with grays, such as the X4's, the panel shows it in black and white
-// and then with a gray pass, and after that writes it once more so that a fast
-// refresh can follow (core/display.h). The first time, the strips are what the
-// viewer drew; each time after, the viewer reads them back from the cache. A
-// drawing or picture that the viewer could not store in the cache stays without
-// its grays, and the viewer logs a line that states why. The viewer does not
-// show a picture whose rows need more than kPictureRowBytes, an interlaced PNG,
-// a JPEG of a kind that it does not read, or a file that is not a picture, and
-// logs a line that states why. The viewer finds that a GIF is interlaced only
-// when the GIF's rows begin: it then shows the page white, and the GIF's line
-// states why.
-//
-// Nothing here waits. Tick() draws for about kSliceUs and returns, so the
-// buttons and the rest of the application keep working around it, and a drawing
-// of megabytes takes many turns of the loop. The viewer draws an outline a few
-// lines at a time (draw::SvgRenderer::Continue()) and reads the clock in
-// between, so no drawing makes a turn much longer than its slice. A press while
-// the viewer draws one drawing begins the one that the press requests. A press
-// while the panel shows one abandons it (core::Display::Abandon()), and the
-// panel skips its grays if it has not shown them yet. The viewer has the panel
-// switch its drive voltages off as soon as each one is shown: the next one is
-// not shown with a fast refresh, so keeping them on gains nothing. For each
-// drawing, the viewer logs a line that states what it was, how long it took, and
-// what the renderer left out. For each picture, the line states what it was, the
-// size it was shown at, and how long the reading, the scaling, the dithering and
-// passing it to the panel took. For either, a line reports the gray pass.
-//
-// The viewer reads a drawing once and records it on the card (kSpoolPath), and
-// draws each band from the recording. If it cannot record the drawing, it reads
-// the file again for each band, and logs a line that states why.
-//
-// The viewer also stores what it shows in the picture cache on the card
-// (draw::PictureCache, in the file kCachePath), at the size shown and in the panel's
-// levels, two bits per pixel for four levels. It stores a drawing in the
-// panel's orientation, in the order in which it writes the bands, and a picture
-// in the page's orientation, in the order in which its rows come (so the
-// picture's key records no turn). When the viewer shows one again, and its file
-// still has the same size and time, it reads it from the cache a strip at a
-// time and passes it to the panel as it did the first time, and draws nothing.
-// It draws what the cache does not have, or has damaged, as above, and stores
-// it as it passes it to the panel. A line reports what the cache did.
-//
-// Start() allocates the memory for the bands, for the renderer, for what a
-// drawing defines, and for recording which band each recorded chunk belongs to:
-// about 100 KB for the X4's panel, most of it the filler's cells and the
-// definitions. The first time the viewer shows a picture, it allocates what a
-// picture needs in addition: about 46 KB, most of it PNG's window, which also
-// holds the tables the GIF reader decodes with. The viewer allocates nothing
-// for a picture's rows as it reads them, for the sums it scales them with, or
-// for the buffer it reads the file through: these lie in the memory for what a
-// drawing defines and for reading a drawing's file, since the viewer shows one
-// thing at a time.
+// Used by one task.
 class DrawingViewer final : public ui::Screen {
  public:
-  // The folder on storage in which the firmware and the desktop look for
-  // drawings when they run this viewer.
+  // The folder that the firmware and the desktop application show.
   static constexpr std::string_view kFolder = "/drawings";
 
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The panel failed to start, rejected something or never finished, or no memory.
-    kAsleep,  // The application called Sleep(), and the panel is asleep.
+    kFailed,  // The panel failed, or Start() could not allocate the memory.
+    kAsleep,  // The panel is asleep, after Sleep().
   };
 
-  // Rows of the panel drawn at a time.
+  // The rows of the panel in one band of a drawing.
   static constexpr std::size_t kBandRows = 16;
-  // The memory for a picture's rows as the viewer reads them
-  // (draw::PngReader::RowBytesFor(), draw::JpegReader::RowBytesFor(),
-  // draw::GifReader::RowBytesFor()). The viewer does not show a picture that
-  // needs more, as a JPEG does only where it needs more even at an eighth of
-  // its size.
+  // The memory for a picture's rows during decoding
+  // (draw::PictureMaker::Memory::rows). The viewer does not show a picture that
+  // needs more.
   static constexpr std::size_t kPictureRowBytes = 16384;
-  // About how long one Tick() draws for.
+  // About how long one Tick() works, in microseconds.
   static constexpr std::uint64_t kSliceUs = 20'000;
-  // The bytes of a file that the viewer reads at a time (the card reads 4 KB at
-  // a time half again as fast as it reads a kilobyte at a time), and the bytes
-  // for what a drawing defines.
+  // How much of a drawing's file one read requests. The card is faster with
+  // larger reads (docs/drawing-spool.md).
   static constexpr std::size_t kReadBytes = 8192;
+  // The memory for a drawing's definitions, such as its gradients
+  // (draw::SvgRenderer::KeepDefinitionsIn()).
   static constexpr std::size_t kDefinitionBytes = 24576;
-  // The buffer in which the cache gathers a picture's rows, so that it reads
-  // and writes the card this much at a time: whole sectors, starting where a
-  // sector starts.
+  // The buffer in which the cache gathers rows into whole sectors of the card
+  // (draw::PictureCache::GatherIn()).
   static constexpr std::size_t kCacheBufferBytes = 4096;
-  // The most lines that the viewer draws in one reading of a drawing's file, as
-  // many as a page's drawing may have. Once it has drawn this many, the viewer
-  // logs that it stopped, and shows what it had drawn.
+  // The most short straight lines that the viewer draws in one reading of a
+  // drawing's file. After that many, it shows what it has drawn, and logs that it
+  // stopped.
   static constexpr std::uint32_t kMostLines = draw::DrawingMaker::kMostLines;
-  // The thinnest stroke the renderer draws: a pixel, in 4,096ths. A much
-  // thinner stroke would come out as a light gray, which black and white show
-  // as a broken line.
+  // The thinnest stroke that the renderer draws: one pixel
+  // (draw::SvgRenderer::SetThinnestStroke()).
   static constexpr draw::Fixed kThinnestStroke = 4096;
-  // Where the viewer records a drawing that it shows, once it has read the
-  // drawing, to draw it a band at a time (draw/spool.h): a file in Biblionaut's
-  // hidden folder on the card, which the viewer rebuilds for each drawing. And how many
-  // chunks the recording may hold: 2 MB, which is twice what the largest
-  // drawing in the public books records, and 4 KB to record which band each
-  // chunk belongs to.
+  // The file on the card in which the viewer records the current drawing
+  // (draw/spool.h), and the most chunks in the recording.
   static constexpr std::string_view kSpoolPath = kDrawingSpoolPath;
   static constexpr std::size_t kSpoolChunks = 4096;
-  // Where the viewer stores what it shows, to show it again: a file in
-  // Biblionaut's hidden folder on the card.
+  // The file on the card in which the viewer stores the pages that it shows.
   static constexpr std::string_view kCachePath = kDrawingPicturesPath;
-  // The most drawings the viewer shows from the folder, and the longest name.
+  // The most files that the viewer lists, and the longest file name in bytes.
   static constexpr std::size_t kMostDrawings = 256;
   static constexpr std::size_t kLongestName = 255;
 
-  // `folder` is a path on storage. Start storage before Start().
+  // `folder` is a path on `storage`. The other arguments must outlast the
+  // viewer. Start the storage before you call Start().
   DrawingViewer(core::Display& display, core::Clock& clock, core::Storage& storage, core::TraceStream& stream,
                 std::string_view folder);
   ~DrawingViewer() override;
   DrawingViewer(const DrawingViewer&) = delete;
   DrawingViewer& operator=(const DrawingViewer&) = delete;
 
-  // Starts the panel and lists the first batch of files. Tick() continues a
-  // longer listing. With nothing to show, the panel stays white and the
-  // viewer logs the reason.
+  // Starts the panel and begins to list the folder. Tick() continues the
+  // listing. If there is nothing to show, the viewer logs the reason and leaves
+  // the panel as it is.
   void Start() noexcept override;
-  // Handles a button event. Only presses matter.
+  // Handles a button press or a touch, including one in the refresh menu.
   void OnInput(const core::InputEvent& event) noexcept override;
-  // Draws, or moves on, when the panel and the clock allow. Call often.
   void Tick() noexcept override;
-  // Puts the panel to sleep, as PatternViewer::Sleep() does, and abandons the
-  // drawing that the viewer is drawing.
+  // Abandons the listing of the folder, or the file that the viewer is reading or
+  // drawing. Tick() then puts the panel to sleep once any refresh has finished.
   void Sleep() noexcept override;
-  // A folder to list, a file to read, draw or store, a strip the panel can accept,
-  // or another one to begin.
   bool WorkWaiting() const noexcept override;
   bool Resting() const noexcept override { return state_ == State::kAsleep || state_ == State::kFailed; }
 
   State CurrentState() const noexcept { return state_; }
-  // Drawings() returns zero until the listing finishes. Current() counts from
-  // zero and Shown() counts only the drawings shown in full.
+  // The number of files in the list, which is 0 until the listing is complete.
   std::size_t Drawings() const noexcept { return phase_ == Phase::kListing ? 0 : names_.size(); }
+  // The position of the current file in the list, from 0.
   std::size_t Current() const noexcept { return current_; }
+  // How many times the viewer has shown a file.
   std::size_t Shown() const noexcept { return shown_; }
-  // Shows the drawings twice by itself, the second time from the cache, for
-  // timing them with nobody at the buttons. Once one is shown, the viewer
-  // begins the next as if Down had been pressed then; after the last, it begins
-  // the first, or logs a line that states that the tour is over. In the same
-  // way, it skips a file that it cannot show, once it has logged the line that
-  // states why. Call before Start().
+  // Makes the viewer show every file twice without a press, to time them
+  // (docs/drawing-viewer.md, The tour). Call before Start().
   void Tour() noexcept { touring_ = true; }
 
  private:
   enum class Phase : std::uint8_t {
-    kIdle,        // A drawing is on the panel, or there is none.
-    kListing,     // Reading the folder before choosing the first file.
-    kSizing,      // Reading the file's first tag, for its size.
-    kRecording,   // Reading the file once, and recording what it draws for each band.
-    kDrawing,     // Drawing a band from the file, when the viewer could not record it.
-    kReplaying,   // Drawing a band from the recording.
-    kPicturing,   // Reading a picture through, and passing it to the panel a strip at a time.
-    kFromCache,   // The panel accepting strips that the viewer reads from the cache.
-    kWriting,     // A band or a picture is drawn, for the panel to accept.
-    kRefreshing,  // The panel showing what was drawn: its refresh, its grays and what follows.
+    kIdle,        // Waiting for a press, or for the panel to finish.
+    kListing,     // Listing the folder.
+    kSizing,      // Reading a drawing's first tag, for its size.
+    kRecording,   // Reading a drawing once, and recording it in the spool.
+    kDrawing,     // Drawing a band from the file, because the spool failed.
+    kReplaying,   // Drawing a band from the spool.
+    kPicturing,   // Decoding a picture, and passing its strips to the panel.
+    kFromCache,   // Passing strips from the cache to the panel.
+    kWriting,     // Passing a finished band, or the rest of a picture, to the panel.
+    kRefreshing,  // Waiting for the refresh, the grays, and any strips that the panel requests again.
   };
 
-  // Receives a picture's rows, scaled to the size shown and dithered to the
-  // panel's levels, stores them in the cache and passes them to the panel.
+  // Receives the rows of a picture from the picture maker.
   class PictureRows final : public draw::RowSink {
    public:
     explicit PictureRows(DrawingViewer& viewer) noexcept : viewer_(viewer) {}
@@ -237,12 +145,11 @@ class DrawingViewer final : public ui::Screen {
     DrawingViewer& viewer_;
   };
 
-  // What the viewer shows, in the form in which the panel receives it: a
-  // drawing in bands of kBandRows panel rows, a picture in strips of eight of
-  // the page's rows, from the top of the page. The first time the panel
-  // requests the strips, they are what the viewer drew, each ready once it is
-  // drawn, or what the viewer read from the cache; each time after, the viewer
-  // reads them from the cache.
+  // Supplies the page to the panel. A strip of a drawing is a band of kBandRows
+  // panel rows. A strip of a picture is eight rows of the page, from its top.
+  // The panel may request all the strips more than once. In the first pass, the
+  // viewer may have just drawn them. In every later pass, they come from the
+  // cache.
   class Sheet final : public core::PanelPicture {
    public:
     explicit Sheet(DrawingViewer& viewer) noexcept : viewer_(viewer) {}
@@ -257,141 +164,136 @@ class DrawingViewer final : public ui::Screen {
     DrawingViewer& viewer_;
   };
 
-  // Count skipped entries too, so a folder full of unrelated files yields.
+  // The most entries of the folder that one turn reads, including those that
+  // the viewer skips.
   static constexpr std::size_t kListEntries = 16;
   void ListSome(std::uint64_t until) noexcept;
   void FinishListing(core::StorageStatus status) noexcept;
   void CloseDirectory() noexcept;
 
-  // Begins drawing `index`, starting by reading its size.
+  // Begins to show file `index`.
   void Begin(std::size_t index) noexcept;
-  // Once a drawing has been placed, begins its bands, either reading the file
-  // once and recording it or reading it for each band, and passes the panel
-  // what it shows. False if it cannot.
+  // Begins to draw the bands of a drawing that Place() has placed, and gives the
+  // page to the panel. Returns false if it cannot.
   bool StartBands() noexcept;
-  // Once a picture's size is known, begins reading the picture through and
-  // passes the panel what it shows. False if it cannot.
+  // Begins to decode a picture whose size is known, and gives the page to the
+  // panel. Returns false if it cannot.
   bool StartPictureRead() noexcept;
-  // Begins making the picture at the size it is shown, from its file's start.
+  // Makes the picture maker begin the picture, at the size shown.
   bool MakePicture() noexcept;
   // Closes the second handle on a progressive JPEG's file, if it is open.
   void ClosePictureStore() noexcept;
 
-  // Passes the panel what the viewer shows: drawn by the viewer the first time
-  // the panel requests it if `made`, or else read from the cache. False, and
-  // the viewer fails, if the panel rejects it.
+  // Gives the page to the panel. `made` is whether the viewer draws the strips
+  // of the first pass, instead of reading them from the cache. If the panel
+  // rejects the page, the viewer fails, and this returns false.
   bool ShowSheet(bool made) noexcept;
-  // What the panel receives: how many strips, where each lies, whether one is
-  // available now, and its pixels.
+  // These implement Sheet.
   std::size_t SheetStrips() const noexcept;
   core::PanelRect SheetRect(std::size_t index) const noexcept;
   bool SheetReady(std::size_t index) const noexcept;
   std::span<const std::uint8_t> SheetStrip(std::size_t index) noexcept;
-  // Reads strip `index` from the cache: empty if it cannot, with the reason
-  // recorded.
+  // Reads strip `index` from the cache. Returns an empty span if it cannot, and
+  // records the reason.
   std::span<const std::uint8_t> CacheStrip(std::size_t index) noexcept;
-  // The panel has started the refresh that shows it.
   void RefreshStarted() noexcept;
-  // Passes strip `index`, once it is made, to the panel, which accepts it at
-  // once. False if the panel does not accept it.
+  // Makes the panel read strip `index`, which the viewer has just drawn, so that
+  // the viewer can reuse the memory. Returns false if the panel did not read it.
   bool HandStrip(std::size_t index) noexcept;
 
-  // The cache. Sets the key under which the cache stores the current drawing or
-  // picture, and where it lies on the panel, from where it lies on the page in
-  // the orientation in which the device is read.
+  // Sets the drawing's size in the cache's key (key_) and its position on the
+  // panel (cacheX_ and cacheY_), from the rectangle of the page that it covers.
   void KeyFor(std::size_t left, std::size_t top, std::size_t width, std::size_t height) noexcept;
-  // Shows it from the cache if the cache has it, and returns true. If not,
-  // begins storing it in the cache as the viewer draws it.
+  // If the cache has the file, begins to show it from there, and returns true.
+  // Otherwise begins to store it, and returns false.
   bool FindInCache() noexcept;
-  // The refresh has begun: logs the lines, and moves on to its grays.
+  // Completes the copy in the cache and logs the result, once the refresh has
+  // begun.
   void Refreshing(std::uint64_t now) noexcept;
-  // The refresh, and everything the panel does after it, is over: logs the
-  // lines, and moves on to the next.
+  // Logs the times, once the panel has finished with the page.
   void Finished(std::uint64_t now) noexcept;
-  // What the viewer read from the cache is not what was written: draws it
-  // instead, and stores it again.
+  // Draws the file and stores it again, because its copy in the cache is
+  // damaged.
   void DrawInstead(draw::PictureCacheStatus read) noexcept;
-  // Stores in the cache the part of `rows` panel rows from `firstRow` that the
-  // drawing covers. `grays` holds a byte per pixel, each the gray of its level.
+  // Stores the drawing's part of `rows` panel rows, from `firstRow`, in the
+  // cache. `grays` has one byte per pixel, dithered.
   void CacheRows(std::span<const std::uint8_t> grays, std::size_t firstRow, std::size_t rows) noexcept;
   void FinishCaching() noexcept;
   void SayCache() noexcept;
-  // Begin() for a picture: reads its header, fits it to the page, and begins
-  // reading it through. False if the viewer cannot show it.
+  // Begins to show a picture. Returns false, and logs the reason, if the viewer
+  // cannot show it.
   bool BeginPicture(std::size_t index) noexcept;
+  // Allocates the memory for pictures, if the viewer does not have it yet.
   bool PictureMemory() noexcept;
-  // Reads its header, a PNG's, a JPEG's or a GIF's. False, after logging a line
-  // that states why, if the viewer cannot show it.
+  // Returns false, and logs the reason, if the picture maker rejects the file.
   bool ReadPictureHeader() noexcept;
-  // How its reading went: its reader's status.
+  // Returns the status of the picture's decoder.
   const char* PictureStatusName() const noexcept;
-  // Reads on until `until`: true when the picture has been read through, or
-  // reading it failed.
+  // Decodes the picture until `until`. Returns true once the picture maker has
+  // stopped, at the end of the picture or at an error.
   bool FeedPicture(std::uint64_t until) noexcept;
-  // Stores a row of the picture, at the size shown and in its levels, in the
-  // cache, and puts it in its strip.
+  // Stores a dithered row of the picture in the cache, and puts it in its strip.
   void TakeRow(std::uint32_t y, std::span<const std::uint8_t> gray) noexcept;
-  // Passes the rest of the picture's strips to the panel, and stores the rest
-  // of its rows. False if the panel did not accept a strip.
+  // Passes the rest of the page to the panel, and the rest of the rows to the
+  // cache. Returns false if the panel did not read a strip.
   bool WritePicture() noexcept;
 
-  // The strips of a picture, as it is read. The page's row `pageRow` is in
-  // strip StripOf(pageRow); rows of one strip come one after another.
+  // Returns the strip of a picture's page that holds the page's row `pageRow`.
   std::size_t StripOf(std::size_t pageRow) const noexcept;
-  // The page's rows strip `index` holds, from `first` to before `end`.
+  // Sets `first` and `end` to the page rows in strip `index`, without `end`.
   void PageRowsOf(std::size_t index, std::size_t& first, std::size_t& end) const noexcept;
-  // Returns to the page's first row, with nothing passed to the panel.
+  // Starts again at the page's first row.
   void ResetStrips() noexcept;
-  // Puts a row of the picture, whose pixel x has the level levelAt(x), in its
-  // strip, which is open.
+  // Writes a row of the picture into the open strip, which must be the strip of
+  // `pageRow`. Pixel x has the level levelAt(x).
   template <typename LevelAt>
   void PutPageRow(std::size_t pageRow, LevelAt levelAt) noexcept;
-  // Begins every strip up to and including that of `pageRow`, and passes those
-  // before it to the panel.
+  // Passes all the strips above `pageRow` to the panel, and then opens the strip
+  // of `pageRow`.
   void ReachRow(std::size_t pageRow) noexcept;
-  // Begins strip `index`, white.
+  // Begins strip `index`, and makes it white.
   void OpenStrip(std::size_t index) noexcept;
+  // Passes the open strip to the panel, if there is one.
   void FlushStrip() noexcept;
-  // Passes the strips to the page's end to the panel: false if the panel
-  // rejected any of them.
+  // Passes the rest of the page to the panel. Returns false if the panel did not
+  // read one of the page's strips.
   bool FinishStrips() noexcept;
-  // Gathers a row of a picture for the cache; FlushCachedRows() passes the rows
-  // gathered to the cache. The viewer gathers as many rows as cacheRows_ holds,
-  // and the cache gathers what it receives into whole sectors for the card. The
-  // row holds the dithered grays, each the gray of its level.
+  // Gathers a dithered row of a picture in cacheRows_, and calls
+  // FlushCachedRows() when that is full.
   void CachePictureRow(std::span<const std::uint8_t> grays) noexcept;
   void FlushCachedRows() noexcept;
-  // On a tour, once a file has been shown or the viewer has found that it
-  // cannot show it: requests the next, or after the last the first, or logs a
-  // line that states that the tour is over.
+  // On a tour, requests the next file, or logs that the tour is over.
   void TourOn(std::uint64_t now) noexcept;
   void SayPicture() noexcept;
   void SayNotShown(std::string_view why) noexcept;
-  // Passes the file to the renderer until `until`: true once there is no more to
-  // draw, at the end of the file, at an error in it, after kMostLines lines, or
-  // when reading it failed. FeedSome() does the work, and Feed() times it.
+  // Passes the drawing's file to the renderer until `until`. Returns true once
+  // there is no more to draw: at the end of the file, at an error, after
+  // kMostLines lines, or, while sizing, once the size is known. Feed() times
+  // FeedSome(), which does the work.
   bool Feed(std::uint64_t until) noexcept;
   bool FeedSome(std::uint64_t until) noexcept;
-  // Draws a few lines of the outline that the renderer is in, or fills it: true
-  // if there is more of it to draw.
+  // Draws a few lines of the renderer's current outline, or fills it. Returns
+  // true if there is more to draw.
   bool DrawOutline() noexcept;
-  // Tick() times TickSome(), which does the work.
+  // Does the work of Tick(), which times it.
   void TickSome() noexcept;
-  // StartRecording() begins reading the file once into the spool: false, with
-  // the reason in spoolFailure_, if it cannot. StartReplay() and Replay() draw
-  // a band from the spool, Replay() until `until`: true once the band is drawn.
+  // Begins to read the file and record it in the spool. Returns false, and sets
+  // spoolFailure_, if it cannot.
   bool StartRecording() noexcept;
+  // Begins to draw the current band from the spool.
   bool StartReplay() noexcept;
+  // Draws the band until `until`. Returns true once the band is complete. If it
+  // cannot read the spool, it begins to draw the band from the file instead.
   bool Replay(std::uint64_t until) noexcept;
-  // Once the refresh is over, logs a second line for what was shown: where the
-  // time went, including the refresh.
+  // Logs the time of each stage, and of the refresh and the gray pass.
   void SayTimes(std::uint64_t refreshUs) noexcept;
-  // Starts a pass over the file: for its size if `filler` is null.
+  // Begins to read the drawing's file from its start, to draw the current band
+  // with `filler`, or only to find the drawing's size if `filler` is null.
   bool StartPass(draw::Filler* filler) noexcept;
-  // Fits the drawing to the page and puts it into the panel's rows.
+  // Fits the drawing to the page, and turns it to the panel's orientation.
   void Place() noexcept;
-  // Dithers a drawn band to the panel's levels, stores it in the cache, and
-  // passes it to the panel.
+  // Dithers the current band, stores it in the cache, and passes it to the
+  // panel. Returns false if the panel did not read it.
   bool WriteBand() noexcept;
   void Say() noexcept;
   void Fail() noexcept;
@@ -404,74 +306,70 @@ class DrawingViewer final : public ui::Screen {
   core::TraceStream& stream_;
   std::string folder_;
   core::DirectoryHandle directory_ = core::kNoDirectory;
-  int moves_ = 0;  // Net navigation while the number of files is still unknown.
+  int moves_ = 0;  // The steps forward, minus the steps back, that presses requested during the listing.
   std::vector<std::string> names_;
 
   State state_ = State::kNotStarted;
   Phase phase_ = Phase::kIdle;
   std::size_t current_ = 0;
   std::size_t shown_ = 0;
-  std::size_t wanted_ = 0;     // What the buttons request: drawn next if it is not `current_`.
-  bool redrawWanted_ = false;  // The same again,
-  core::RefreshMode redrawMode_ = core::RefreshMode::kHalf;  // with this refresh.
+  std::size_t wanted_ = 0;                                   // The file that the presses have selected.
+  bool redrawWanted_ = false;                                // Whether to show that file even if it is the current one.
+  core::RefreshMode redrawMode_ = core::RefreshMode::kHalf;  // The refresh for redrawWanted_.
   bool firstRefresh_ = true;
-  core::RefreshMode mode_ = core::RefreshMode::kFull;  // The refresh that shows the current one.
+  core::RefreshMode mode_ = core::RefreshMode::kFull;  // The refresh for the current file.
   bool sleepAsked_ = false;
   bool touring_ = false;
   bool secondLap_ = false;
   std::uint64_t phaseStartedUs_ = 0;
   std::uint64_t drawingStartedUs_ = 0;
-  std::uint64_t pressToRefreshUs_ = 0;  // From the press to the refresh's start; a later press restarts it.
+  std::uint64_t pressToRefreshUs_ = 0;  // The time from the last press to the start of the refresh.
 
-  // The file being read.
+  // The drawing's file.
   core::FileHandle file_ = core::kNoFile;
   std::uint32_t fileSize_ = 0;
-  std::uint32_t offset_ = 0;  // Read up to here,
-  std::size_t chunkAt_ = 0;   // and, of the chunk read, passed to the renderer up to here.
-  std::size_t chunkSize_ = 0;
-  bool inOutline_ = false;     // The renderer has more of the current outline to draw.
-  bool fileFailed_ = false;    // A read of it failed, and the viewer reads no more of it for this drawing.
-  bool tooManyLines_ = false;  // The viewer stopped reading it at kMostLines.
+  std::uint32_t offset_ = 0;   // The end of the last read.
+  std::size_t chunkAt_ = 0;    // How much of chunk_ the renderer has consumed.
+  std::size_t chunkSize_ = 0;  // How much of chunk_ the last read filled.
+  bool inOutline_ = false;     // Whether the renderer has more of the current outline to draw.
+  bool fileFailed_ = false;    // Whether a read of the file failed. The viewer then reads no more of it.
+  bool tooManyLines_ = false;  // Whether the viewer stopped at kMostLines.
 
-  // Where the drawing goes: its size, fitted to the page, and the band of
-  // the panel being drawn.
-  draw::Fixed drawWidth_ = 0;
+  draw::Fixed drawWidth_ = 0;  // The drawing's size on the page.
   draw::Fixed drawHeight_ = 0;
-  std::size_t bandTop_ = 0;
-  std::size_t levels_ = 2;  // The panel's, set at Start(): 2, or 4 with a gray pass.
+  std::size_t bandTop_ = 0;  // The panel row at which the current band begins.
+  std::size_t levels_ = 2;   // The levels to which the viewer dithers: 4 if the panel has 4, and otherwise 2.
 
   // The memory that Start() allocates.
   std::unique_ptr<draw::SvgRenderer> renderer_;
-  std::unique_ptr<draw::SvgRenderer::Steps> outlineSteps_;  // What it needs to pause within an outline.
+  std::unique_ptr<draw::SvgRenderer::Steps> outlineSteps_;  // Lets the renderer pause within an outline.
   std::unique_ptr<std::uint8_t[]> gray_;
   std::unique_ptr<std::int16_t[]> cells_;
   std::unique_ptr<std::int16_t[]> errors_;
-  // A strip of what is shown, in the panel's levels: a band of the panel's
-  // rows, or eight of its columns.
+  // The current strip, in the panel's levels.
   std::unique_ptr<std::uint8_t[]> stripPixels_;
   std::unique_ptr<std::uint8_t[]> definitions_;
   std::unique_ptr<std::uint8_t[]> chunk_;
   draw::Filler filler_;
   draw::Ditherer ditherer_;
 
-  // The spool's store: a file on the card, which times its writes and reads.
+  // Stores the spool's chunks in a file on the card, and times the card.
   class CardSpool final : public draw::SpoolStore {
    public:
     CardSpool(core::Storage& storage, core::Clock& clock) noexcept : storage_(storage), clock_(clock) {}
-    // Creates the file at `path`, empty, and the folder that holds it if that
-    // is missing.
+    // Creates an empty file at `path`, and its folder if that is missing.
     [[nodiscard]] bool Open(std::string_view path) noexcept;
     void Close() noexcept;
-    // Gathers what is appended in `buffer`, and writes it when the buffer is
-    // full, or at Flush(): the card writes a few kilobytes at once faster than
-    // it writes them a chunk at a time. With an empty `buffer`, it writes each
-    // chunk as it comes.
+    // Makes Append() gather the chunks in `buffer`, which must stay valid until
+    // the next call, or Close(). The store writes them when the buffer is full,
+    // or at Flush(). If `buffer` is empty, Append() writes each chunk directly.
+    // Any chunks in the previous buffer are lost, so call Flush() first.
     void Gather(std::span<std::uint8_t> buffer) noexcept;
     [[nodiscard]] bool Flush() noexcept;
     [[nodiscard]] bool Append(std::span<const std::uint8_t> bytes) noexcept override;
     [[nodiscard]] bool ReadAt(std::uint32_t offset, std::span<std::uint8_t> bytes) noexcept override;
     std::uint64_t writingUs = 0;
-    std::uint32_t writes = 0;  // Writes to the card.
+    std::uint32_t writes = 0;  // The number of writes to the card.
     std::uint64_t readingUs = 0;
     std::uint64_t bytesWritten = 0;
     std::uint64_t bytesRead = 0;
@@ -479,28 +377,27 @@ class DrawingViewer final : public ui::Screen {
    private:
     core::Storage& storage_;
     core::Clock& clock_;
-    // Writes `bytes` to the card, after what is there, and times it.
+    // Appends `bytes` to the file.
     [[nodiscard]] bool Write(std::span<const std::uint8_t> bytes) noexcept;
     core::FileHandle file_ = core::kNoFile;
-    std::uint32_t size_ = 0;  // Written to the card,
+    std::uint32_t size_ = 0;  // The bytes in the file.
     std::span<std::uint8_t> gather_;
-    std::size_t gathered_ = 0;  // and gathered after it.
+    std::size_t gathered_ = 0;  // The bytes in gather_, which come after those in the file.
   };
-  // The most a write of the spool gathers.
+  // The most bytes that CardSpool gathers for one write.
   static constexpr std::size_t kMostGathered = 8192;
   CardSpool spoolStore_{storage_, clock_};
   std::unique_ptr<draw::SpoolWriter> spool_;
   std::unique_ptr<std::uint8_t[]> chunkBands_;
-  bool spooling_ = false;               // The viewer draws the current drawing from the spool.
-  const char* spoolFailure_ = nullptr;  // Why it does not, if it tried.
+  bool spooling_ = false;               // Whether the viewer draws the bands from the spool.
+  const char* spoolFailure_ = nullptr;  // Why the viewer cannot use the spool, or null.
   std::uint64_t replayingUs_ = 0;
-  // The viewer's own turns: when the current one began, how long they have
-  // taken since the drawing began, and that total when its refresh began.
-  std::uint64_t tickStartedUs_ = 0;
-  std::uint64_t turnsUs_ = 0;
-  std::uint64_t turnsAtRefreshUs_ = 0;
+  std::uint64_t tickStartedUs_ = 0;     // When the current Tick() began.
+  std::uint64_t turnsUs_ = 0;           // The time in Tick() since the viewer began the file.
+  std::uint64_t turnsAtRefreshUs_ = 0;  // turnsUs_ at the start of the refresh.
 
-  // A picture: its kind, and where it goes on the page.
+  // Whether the current file is a picture, and the picture's kind, its size on
+  // the page, the size of the page, and the picture's position on the page.
   bool picture_ = false;
   core::PictureKind pictureKind_ = core::PictureKind::kPng;
   std::uint32_t shownWidth_ = 0;
@@ -509,77 +406,67 @@ class DrawingViewer final : public ui::Screen {
   std::size_t pageHeight_ = 0;
   std::size_t left_ = 0;
   std::size_t top_ = 0;
-  std::size_t passes_ = 0;  // The number of bands the viewer drew a drawing in.
-  // What the panel has received of it: the strips made, the strips the panel
-  // has taken in the current pass, and the passes begun; whether the viewer
-  // drew it the first time, or read it from the cache; whether its refresh has
-  // begun; why the viewer could not supply a pass after the first; and the
-  // result of reading the cache the first time, if that failed.
-  std::size_t madeStrips_ = 0;
-  std::size_t takenStrips_ = 0;
-  std::size_t sheetPasses_ = 0;
-  bool madeFirst_ = true;
+  std::size_t passes_ = 0;  // The number of strips that the viewer has supplied for the first refresh.
+
+  // The state of Sheet, for the current page.
+  std::size_t madeStrips_ = 0;   // The strips that the viewer has drawn.
+  std::size_t takenStrips_ = 0;  // The strips that the panel has read in the current pass.
+  std::size_t sheetPasses_ = 0;  // The passes that the panel has begun.
+  bool madeFirst_ = true;        // Whether the viewer draws the strips of the first pass.
   bool refreshBegun_ = false;
-  const char* sheetNote_ = nullptr;
-  bool cacheFailed_ = false;
+  const char* sheetNote_ = nullptr;  // Why the viewer could not supply a later pass.
+  bool cacheFailed_ = false;         // Whether the cache failed in the first pass.
   draw::PictureCacheStatus cacheFailure_ = draw::PictureCacheStatus::kOk;
-  // Its gray pass, and how long each part took, or why there was none.
+
+  // The refresh and the gray pass of the current file.
   bool grayShown_ = false;
   std::uint64_t refreshUs_ = 0;
   std::uint64_t grayPlanesUs_ = 0;
   std::uint64_t grayPassUs_ = 0;
-  const char* grayNote_ = nullptr;
-  // How long each stage took, over all the bands, a drawing's or a picture's:
-  // reading the file, drawing or scaling what it holds, dithering it to the
-  // panel's levels, writing it to the panel, and waiting for the panel to be
-  // ready for a band. And how much of a drawing's file the viewer read.
+  const char* grayNote_ = nullptr;  // Why the panel did not show the grays.
+
+  // The time of each stage, for the current file.
   std::uint64_t readingUs_ = 0;
   std::uint64_t renderingUs_ = 0;
   std::uint64_t scalingUs_ = 0;
-  std::uint64_t ditheringUs_ = 0;
-  std::uint64_t writingUs_ = 0;
-  std::uint64_t waitingUs_ = 0;
-  std::uint64_t bytesRead_ = 0;
-  // A picture's own share of its dithering: setting the panel's bits.
-  std::uint64_t packingUs_ = 0;
+  std::uint64_t ditheringUs_ = 0;  // For a picture, includes packingUs_.
+  std::uint64_t writingUs_ = 0;    // The panel, reading the strips.
+  std::uint64_t waitingUs_ = 0;    // From the turn that finishes a band to WriteBand().
+  std::uint64_t bytesRead_ = 0;    // From a drawing's file.
+  std::uint64_t packingUs_ = 0;    // Writing a picture's rows into strips.
 
-  // The strips of a picture: the next page row not yet reached, the open strip
-  // and where it lies on the panel, and whether the panel rejected one.
-  std::size_t nextRow_ = 0;
+  // The strips of a picture.
+  std::size_t nextRow_ = 0;  // The first page row that ReachRow() has not reached.
   bool stripOpen_ = false;
   std::size_t stripIndex_ = 0;
   core::PanelRect stripRect_;
-  bool stripFailed_ = false;
-  std::size_t cachedRows_ = 0;  // A picture's rows gathered for the cache.
+  bool stripFailed_ = false;    // Whether the panel did not read a strip.
+  std::size_t cachedRows_ = 0;  // The rows of a picture in cacheRows_.
 
-  // The cache: the key it stores the current one under, where that lies on the
-  // panel, its file's size and time, and what the cache has done with it.
+  // The cache, and the current file's copy in it.
   draw::PictureCache cache_{storage_};
-  std::unique_ptr<std::uint8_t[]> cacheBuffer_;  // What it gathers rows in.
-  std::unique_ptr<std::uint8_t[]> cacheRows_;    // Rows of it: a band of the panel's.
+  std::unique_ptr<std::uint8_t[]> cacheBuffer_;  // See kCacheBufferBytes.
+  std::unique_ptr<std::uint8_t[]> cacheRows_;    // Packed rows on their way to or from the cache.
   std::size_t cacheRowsBytes_ = 0;
   draw::PictureKey key_;
-  std::size_t cacheX_ = 0;
+  std::size_t cacheX_ = 0;  // A drawing's position on the panel.
   std::size_t cacheY_ = 0;
-  bool known_ = false;               // Its file's size and time are known, so the cache can store it.
-  bool fromCache_ = false;           // It is shown from the cache,
-  bool caching_ = false;             // or is being stored as it is drawn,
-  bool cacheKept_ = false;           // and has been stored,
-  const char* cacheNote_ = nullptr;  // or why not, or what was wrong with the cached copy.
-  std::uint64_t cacheUs_ = 0;        // Writing to the cache, or reading from it.
+  bool known_ = false;               // Whether the card returned the file's size and time, which the key needs.
+  bool fromCache_ = false;           // Whether the viewer shows the copy.
+  bool caching_ = false;             // Whether the viewer is writing the copy.
+  bool cacheKept_ = false;           // Whether the copy is complete.
+  const char* cacheNote_ = nullptr;  // Why there is no copy, or what was wrong with the previous one.
+  std::uint64_t cacheUs_ = 0;        // The time that the cache took.
   std::uint64_t cacheBytes_ = 0;
 
-  // The memory the viewer allocates for pictures the first time it shows one. A
-  // picture's rows, as the viewer reads them, lie in definitions_, and the
-  // viewer reads its file through chunk_: memory for drawings, which a picture
-  // otherwise leaves idle. The scaler's sums lie in definitions_ too, and in
-  // sums_ only on a panel too long for that. The viewer dithers a row in gray_.
+  // The memory that PictureMemory() allocates. A picture also uses
+  // definitions_, chunk_, gray_, and errors_.
   std::unique_ptr<std::uint8_t[]> window_;
-  std::unique_ptr<std::uint32_t[]> sums_;
+  std::unique_ptr<std::uint32_t[]> sums_;  // Only if the sums do not fit in definitions_.
   std::unique_ptr<std::uint8_t[]> scaledRow_;
   std::unique_ptr<core::BlockFile> pictureFile_;
   // A second handle on the file of a progressive JPEG, through which the
-  // picture maker reads each of its scans from its own place.
+  // picture maker reads every scan that holds Y.
   core::FileHandle pictureStoreFile_ = core::kNoFile;
   std::optional<core::FileByteStore> pictureStore_;
   std::unique_ptr<draw::PictureMaker> maker_;

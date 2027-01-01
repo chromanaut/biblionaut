@@ -23,7 +23,7 @@ TEST(Actions, MapThePressOfEachX4ButtonToItsAction) {
   EXPECT_EQ(ActionOf(Event(Button::kLeft, InputEventKind::kPress)), Action::kPreviousChapter);
   EXPECT_EQ(ActionOf(Event(Button::kConfirm, InputEventKind::kPress)), Action::kSelect);
   EXPECT_EQ(ActionOf(Event(Button::kBack, InputEventKind::kPress)), Action::kBack);
-  // The Power button belongs to the application.
+  // The application handles the Power button.
   EXPECT_EQ(ActionOf(Event(Button::kPower, InputEventKind::kPress)), Action::kNone);
 }
 
@@ -56,16 +56,15 @@ TEST(Actions, BeginASwipeOnTheTopEdgeAndCountOneThatSlidesDownFarEnoughAndMoreTh
   EXPECT_TRUE(OnSwipeEdge(0));
   EXPECT_TRUE(OnSwipeEdge(kSwipeEdge - 1));
   EXPECT_FALSE(OnSwipeEdge(kSwipeEdge));
-  // Down by the swipe's length, straight or slanting less than halfway.
+  // Straight down by the swipe's length, or also a little less far across.
   EXPECT_TRUE(SwipedDown(500, 20, 500, 20 + kSwipeLength));
   EXPECT_TRUE(SwipedDown(500, 20, 500 + kSwipeLength - 1, 20 + kSwipeLength));
   EXPECT_TRUE(SwipedDown(500, 20, 500 - kSwipeLength + 1, 20 + kSwipeLength));
-  // Short of the length, as far across as down, up, or not at all.
+  // Too short, as far across as down, up, and not moved.
   EXPECT_FALSE(SwipedDown(500, 20, 500, 20 + kSwipeLength - 1));
   EXPECT_FALSE(SwipedDown(500, 20, 500 + kSwipeLength, 20 + kSwipeLength));
   EXPECT_FALSE(SwipedDown(500, 20 + kSwipeLength, 500, 20));
   EXPECT_FALSE(SwipedDown(500, 20, 500, 20));
-  // Other choices move the edge and the length.
   const bn::ui::SwipeChoices longer = {.edge = 50, .length = 300};
   EXPECT_FALSE(OnSwipeEdge(50, longer));
   EXPECT_FALSE(SwipedDown(500, 20, 500, 319, longer));

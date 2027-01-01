@@ -6,62 +6,60 @@
 
 namespace bn::ui {
 
-// Something that has the panel and the buttons in place of the test
-// pattern, such as the drawing viewer (trials/drawing_viewer.h). The
-// application is given one with App::Show(), and calls it only through
-// this interface, so that a build that requests no screen contains none
-// of its code.
+// The interface through which the application runs a screen in place of the
+// test pattern. A screen draws on the panel and handles the input. An entry
+// point passes a screen to App::Show(). The application uses only this
+// interface, so a firmware without screens contains none of their code.
+// docs/screens.md describes the screens for reading books.
 class Screen {
  public:
   virtual ~Screen() = default;
 
-  // Initializes the panel and shows the screen's first picture. Storage, if
-  // there is any, is ready by the time the application calls this.
+  // Starts the panel and begins to show the first page. The application starts
+  // storage before it calls this, but there may be no card.
   virtual void Start() noexcept = 0;
-  // Handles a button or finger event.
+  // Handles an event of a button or a finger.
   virtual void OnInput(const core::InputEvent& event) noexcept = 0;
-  // The application's light shortcut changed the level, in thousandths.
+  // Called after the application's light shortcut. `level` is the new level in
+  // thousandths.
   virtual void LightSwitched(std::uint16_t /*level*/) noexcept {}
-  // Advances its work when the panel and the clock allow. Call often; it
-  // never waits.
+  // Does the next slice of work, and never waits for the panel. Called in every
+  // turn of the loop.
   virtual void Tick() noexcept = 0;
-  // Puts the panel to sleep, so that the device can sleep, once whatever
-  // the screen is doing allows.
+  // Requests that the screen put the panel to sleep. The screen does this over
+  // the next turns, and Resting() then returns true.
   virtual void Sleep() noexcept = 0;
-  // Puts the panel to sleep as Sleep() does, because the battery is empty and
-  // the device is about to switch off. A screen that shows words while the
-  // device sleeps says so, and what the reader can do about it.
+  // Does the same as Sleep() before the device switches off because its battery
+  // is empty. A screen that shows a message during sleep tells the reader to
+  // charge the device.
   virtual void SleepOnEmptyBattery() noexcept { Sleep(); }
-  // Whether the device can sleep now: the panel is asleep, or the screen
-  // can do nothing more with it.
+  // Returns whether the device can sleep now: the panel is asleep, or the
+  // screen can do nothing more with it.
   virtual bool Resting() const noexcept = 0;
-  // Whether the screen has work it can do now, without waiting for the
-  // panel, the clock or a button. If it has, the loop need not pause before
-  // the next turn (App::PauseUs()).
+  // Returns whether the screen has work that does not have to wait for the
+  // panel, the clock, or an event. The loop then continues without a pause
+  // (App::PauseUs()).
   virtual bool WorkWaiting() const noexcept { return false; }
-  // Whether the screen waits for nothing but a press: the panel is at rest,
-  // and the screen has nothing to do now or soon that it must not leave
-  // half done. The device may then sleep lightly between turns (App::Idle()).
-  // A screen that does not say so keeps the device awake while it runs.
+  // Returns whether the screen waits only for a press or a touch: the panel is
+  // at rest, and no work is due or unfinished. The chip can then sleep lightly
+  // between turns (App::Idle()). The default keeps it awake.
   virtual bool Idle() const noexcept { return false; }
-  // Whether the application should ask the device to sleep lightly while
-  // the screen is idle (core::PowerMode::kLightSleep). The application asks
-  // once, before Start(): a port may allocate memory for light sleep, and
-  // gets it before the screen allocates the rest of its own.
+  // Returns whether the chip should sleep lightly while the screen is idle
+  // (core::PowerMode::kLightSleep). The application calls this once, before
+  // Start(), because a port may have to allocate memory for light sleep before
+  // the screen allocates its own.
   virtual bool WantsLightSleep() const noexcept { return false; }
-  // How long after the last press or touch the application should put the
-  // device to sleep by itself, as it does when Power is held, in
-  // microseconds; 0 for never. The application asks at every turn, and
-  // begins to count again once this has returned 0.
+  // Returns the time in microseconds after the last press or touch at which the
+  // application puts the device to sleep, or 0 for never. The application calls
+  // this in every turn, and restarts the count when it returns 0.
   virtual std::uint64_t SleepAfterUs() const noexcept { return 0; }
-  // Whether the panel has shown something for a touch to act on, or has
-  // failed, after which a touch starts it again. The application asks at each
-  // turn until this returns true, and only then has the input report touches
+  // Returns whether a touch can act: the panel has shown a page, or has failed,
+  // and a touch restarts it. Until then the input reports no touches
   // (core::Input::TakeTouches()), so that a hand on the glass as the device
-  // wakes turns no page that nobody has seen.
+  // wakes does not turn a page that the reader has not seen.
   virtual bool ReadyForTouch() const noexcept { return true; }
-  // Consume a request from the screen's Sleep action. The application
-  // checks the power source before it asks the screen to rest.
+  // Returns whether the reader chose Sleep in the screen's menu since the last
+  // call. The application checks the power source, and then calls Sleep().
   virtual bool TakeSleepRequest() noexcept { return false; }
 
  protected:

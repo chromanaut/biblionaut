@@ -66,8 +66,8 @@ void ControlMenu::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t marg
   }
   const std::string title = Title();
   const std::size_t count = Count();
-  // Each row's text is built in its place. A loop that moved the strings of each
-  // into the array would add about 650 bytes of flash.
+  // This list builds each row's text in place. A loop that moves the strings
+  // into the array would need about 650 more bytes of flash.
   const auto text = [this, count](std::size_t row) { return row < count ? TextAt(row) : MenuText{}; };
   const std::array rows = {text(0), text(1), text(2), text(3)};
   static_assert(rows.size() == ControlSession::kMostControls);

@@ -20,9 +20,9 @@ using bn::ui::ControlPage;
 using bn::ui::PartSpots;
 using Result = ControlPage::Result;
 
-// A page 400 pixels wide with Back, its title bar down to 50, and two rows:
-// the first from 50 to 150, the second from 150 to 250, each with a track
-// from 100 to 300.
+// A page 400 pixels wide. It has Back in a title bar that ends at 50, and two
+// rows, from 50 to 150 and from 150 to 250. Each row has a track from 100 to
+// 300.
 PartSpots TwoRows() {
   PartSpots spots;
   EXPECT_TRUE(spots.Add({.part = PartSpots::Part::kBack, .left = 200, .right = 400, .bottom = 50}));
@@ -81,11 +81,11 @@ TEST(PartSpots, KeepsAFingerAtThePagesFarEdgeOnItsLastPixel) {
   const auto middle = bn::ui::PixelUnder(500, 250, 480, 800);
   EXPECT_EQ(middle.x, 240);
   EXPECT_EQ(middle.y, 200);
-  // A panel whose coordinates run the other way reports the far edge as 1000.
+  // A panel whose coordinates run backward reports its first pixel as 1000.
   const auto corner = bn::ui::PixelUnder(1000, 1000, 480, 800);
   EXPECT_EQ(corner.x, 479);
   EXPECT_EQ(corner.y, 799);
-  // Before a page has been drawn, it has no size.
+  // The page has no size before the first drawing.
   const auto none = bn::ui::PixelUnder(1000, 1000, 0, 0);
   EXPECT_EQ(none.x, 0);
   EXPECT_EQ(none.y, 0);
@@ -97,11 +97,12 @@ TEST(PartSpots, ReadsTheNearestValueAlongATrackAndItsEndsBeyondIt) {
   EXPECT_EQ(spots.ValueAt(0, 0, 10), 0);
   EXPECT_EQ(spots.ValueAt(0, 300, 10), 10);
   EXPECT_EQ(spots.ValueAt(0, 399, 10), 10);
-  // A step of 10 is 20 pixels: 109 is nearer 0, 110 nearer 1.
+  // Two values are 20 pixels apart. 109 is nearer to the value 0, and 110, in
+  // the middle, rounds up to 1.
   EXPECT_EQ(spots.ValueAt(0, 109, 10), 0);
   EXPECT_EQ(spots.ValueAt(0, 110, 10), 1);
   EXPECT_EQ(spots.ValueAt(1, 200, 100), 50);
-  // A slider the page did not draw has no track.
+  // The page has no third row.
   EXPECT_EQ(spots.ValueAt(2, 300, 10), 0);
 }
 
@@ -115,7 +116,7 @@ TEST(ControlPage, MarksTheRowAboveOrBelowAndChangesTheMarkedOneByItsStepWithinIt
   EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);  // Left.
   EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);
   EXPECT_EQ(sliders[0].value, 45);
-  // Down, up and select mark another, around the page, and change nothing.
+  // Down, Up, and Confirm move the mark around the page, and change no value.
   EXPECT_EQ(page.Act(Action::kNext), Result::kMarked);
   EXPECT_EQ(page.Mark(), 1U);
   EXPECT_EQ(page.Act(Action::kNext), Result::kMarked);
@@ -126,7 +127,6 @@ TEST(ControlPage, MarksTheRowAboveOrBelowAndChangesTheMarkedOneByItsStepWithinIt
   EXPECT_EQ(page.Mark(), 0U);
   EXPECT_EQ(sliders[0].value, 45);
   EXPECT_EQ(sliders[1].value, 1);
-  // The buttons act on the marked one, up to its ends.
   EXPECT_EQ(page.Act(Action::kSelect), Result::kMarked);
   EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);
   EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kNothing);  // At 0.
@@ -147,11 +147,11 @@ TEST(ControlPage, RaisesAndLowersASingleControlWithUpAndDownToo) {
   EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);  // Up.
   EXPECT_EQ(sliders[0].value, 92);
   EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
-  // A step past an end stops at it.
+  // The step is larger than the distance to the end.
   EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
   EXPECT_EQ(sliders[0].value, 100);
   EXPECT_EQ(page.Act(Action::kPrevious), Result::kNothing);
-  // It has no other to mark.
+  // The page has no other control to mark.
   EXPECT_EQ(page.Act(Action::kSelect), Result::kNothing);
 }
 
@@ -166,8 +166,8 @@ TEST(ControlPage, GoesAroundAnOptionsChoicesAndChoosesTheNextWhereAFingerLands) 
   EXPECT_EQ(controls[1].value, 0);
   EXPECT_EQ(page.Act(Action::kNextChapter), Result::kChanged);
   EXPECT_EQ(controls[1].value, 1);
-  // A finger anywhere on its row goes one on, and its moves and its lift do
-  // nothing more.
+  // A finger that lands anywhere in the option's row selects the next choice.
+  // Its moves and its lift change nothing.
   EXPECT_EQ(page.Act(Action::kPrevious), Result::kMarked);
   const PartSpots spots = TwoRows();
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 20, 200, spots), Result::kChanged);
@@ -178,7 +178,6 @@ TEST(ControlPage, GoesAroundAnOptionsChoicesAndChoosesTheNextWhereAFingerLands) 
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 300, 200, spots), Result::kNothing);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 390, 200, spots), Result::kChanged);
   EXPECT_EQ(controls[1].value, 0);
-  // An option with a single choice has no other.
   controls[1].most = 0;
   EXPECT_EQ(page.Act(Action::kNextChapter), Result::kNothing);
   EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kNothing);
@@ -192,7 +191,8 @@ TEST(ControlPage, ChangesTheMarkedControlAtSelectWhereItIsAskedToAroundItsEnds) 
   EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
   EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
   EXPECT_EQ(controls[0].value, 100);
-  // A slider too begins again, since the device may have no button to lower it.
+  // The slider starts again at 0, because the device may have no button to
+  // lower it.
   EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
   EXPECT_EQ(controls[0].value, 0);
   EXPECT_EQ(page.Mark(), 0U);
@@ -223,7 +223,8 @@ TEST(ControlPage, SliderButtonsStepByOneOncePerTouchAndStopAtTheEnds) {
   EXPECT_EQ(sliders[1].value, 1);
   EXPECT_EQ(sliders[0].value, 50);
 
-  // The track still owns both endpoints and a drag across a button.
+  // At either end of the track, the finger is on the track. It can drag across
+  // a button.
   EXPECT_EQ(tap(90), Result::kChanged);
   EXPECT_TRUE(page.Held());
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 399, 200, spots), Result::kChanged);
@@ -247,24 +248,22 @@ TEST(ControlPage, AFingerSetsTheSliderItLandsOnAndFollowsItUntilItLifts) {
                                  Control{.value = 5, .most = 10, .step = 1}};
   ControlPage page(sliders);
   const PartSpots spots = TwoRows();
-  // It lands on the second row, a quarter of the way along: that slider is
-  // marked, held and set there.
+  // The finger lands a quarter of the way along the second slider's track.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 150, 200, spots), Result::kChanged);
   EXPECT_EQ(page.Mark(), 1U);
   EXPECT_EQ(page.Held(), std::optional<std::size_t>(1));
   EXPECT_EQ(sliders[1].value, 3);
-  // It slides off the row, and past the track's end: the slider follows.
+  // The finger leaves the row, and passes the end of the track.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchMove), 250, 100, spots), Result::kChanged);
   EXPECT_EQ(sliders[1].value, 8);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchMove), 390, 400, spots), Result::kChanged);
   EXPECT_EQ(sliders[1].value, 10);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchMove), 395, 400, spots), Result::kNothing);
   EXPECT_EQ(sliders[0].value, 0);
-  // It lifts where it slid back to.
+  // The finger has moved back, and lifts there.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 270, 0, spots), Result::kChanged);
   EXPECT_EQ(sliders[1].value, 10 - 1);
   EXPECT_EQ(page.Held(), std::nullopt);
-  // A move with no finger holding a slider moves nothing.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchMove), 100, 100, spots), Result::kNothing);
   EXPECT_EQ(sliders[0].value, 0);
 }
@@ -285,16 +284,15 @@ TEST(ControlPage, AFingerOnBackLeavesThePageAndOneElsewhereDoesNothing) {
   PartSpots spots = TwoRows();
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 300, 20, spots), Result::kLeft);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouchLift), 300, 20, spots), Result::kNothing);
-  // The left half of the bar, and below the rows.
+  // The left half of the title bar, and below the rows.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 100, 20, spots), Result::kNothing);
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 300, 300, spots), Result::kNothing);
-  // The second row, which has no slider on this page.
+  // The second row, for which the page has no control.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 300, 200, spots), Result::kNothing);
   EXPECT_EQ(page.Held(), std::nullopt);
-  // Without Back, the bar is nothing.
+  // A title bar without Back.
   spots.areaCount = 0;
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 300, 20, spots), Result::kNothing);
-  // A button's event is not a finger's.
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kPress), 300, 100, spots), Result::kNothing);
   EXPECT_EQ(sliders[0].value, 5);
 }

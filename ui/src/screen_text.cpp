@@ -18,7 +18,7 @@ namespace bn::ui {
 
 namespace {
 
-// Where the first character at or after `at` that is not a space is.
+// Returns the position of the first character from `at` on that is not a space.
 std::size_t SkipSpaces(std::string_view text, std::size_t at) noexcept {
   while (at < text.size() && text[at] == ' ') {
     ++at;
@@ -66,7 +66,8 @@ ScreenText::Style ScreenText::PageChromeStyle() noexcept {
 }
 
 ScreenText::Style ScreenText::ReadingStyleAt(std::uint16_t size) noexcept {
-  // An unstyled paragraph, whose size is stated as a share of the reader's.
+  // A paragraph without styles. Its size is in thousandths of the reader's
+  // size.
   epub::SegmentBlock head;
   if (const std::uint32_t reading = setting_.Size(); reading != 0) {
     head.style.size = static_cast<std::uint16_t>(
@@ -74,10 +75,9 @@ ScreenText::Style ScreenText::ReadingStyleAt(std::uint16_t size) noexcept {
   }
   layout::BlockMeasures measures;
   setting_.MeasureBlock(head, measures);
-  // The text is in a face that nothing is known about, which the setting lays
-  // out in the serif or the sans as the reader chose. Text that names no face
-  // would be in the other of the two in a book whose body is sans
-  // (layout::FaceSetting).
+  // Describe the font as unknown, because the setting then always uses the
+  // typeface that the reader chose. If the text named no font, the setting
+  // would use the other typeface in a book whose body is in a sans.
   epub::RunStyle run;
   run.familyClass = std::to_underlying(epub::CssFamilyClass::kOther);
   layout::RunMeasures of;
@@ -95,6 +95,9 @@ void ScreenText::Label(std::string_view text, const Style& style, std::int32_t p
     placer_.Add(run, style.number);
     pen = placer_.End(false);
   };
+  // The line placer chooses the face of a run by its first character. Split the
+  // run where the interface face starts or stops having the characters, so that
+  // the other stretches get a reading face (FaceMeasure::ForText()).
   const auto plain = [&](std::string_view run) {
     const auto face = measure_.FaceOf(style.number);
     if (!measure_.RunFaces() || face.Role() != draw::FaceRole::kUi || measure_.FallbackOf(style.number).Valid()) {
@@ -122,8 +125,8 @@ void ScreenText::Label(std::string_view text, const Style& style, std::int32_t p
     plain(text);
     return;
   }
-  // Keep Barlow for ordinary text, spaces, digits and the ellipsis.
-  // Use the same visual order and advances for measuring and drawing.
+  // Shape only the words that need it, and keep the interface face for the
+  // rest. The parts are in visual order, both for measuring and for drawing.
   const auto size = measure_.FaceOf(style.number).Size();
   for (const auto& part : parts) {
     if (part.style != 0) {
@@ -197,8 +200,8 @@ void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const 
   } else {
     style = ReadingStyle();
   }
-  // The setter wraps and justifies to one width. Ignore any space below
-  // the last complete line when finding the narrowest part of the preview.
+  // The setter uses one width for all lines, so find the narrowest place among
+  // them. Leave out the space below the last complete line.
   const std::int32_t lines = (bottom - top) / style.lineHeight;
   if (lines <= 0) {
     return;
@@ -221,11 +224,11 @@ void ScreenText::PlaceParagraph(GlyphPanel& panel, std::string_view text, const 
   paragraphBottom_ = bottom;
   paragraphJustified_ = setting_.PlaceOf(block).align == layout::LineAlign::kJustified;
   panel_ = &panel;
-  // A line fits by its glyphs' widths, and the picture of its last may reach a
-  // little further, as it may on a page: nothing is cut off at the room's edge.
+  // The setter fits a line by the advances of its glyphs, so the bitmap of the
+  // last glyph may extend past the room, as it may on a book's page. Do not
+  // leave that glyph out.
   right_ = panel.PageWidth();
-  // The preview has the whole sample before line breaking starts. Let
-  // the reader measure its letters together, as it does on a book page.
+  // Let the font source measure the letters of the sample together.
   setting_.Prefetch(text, style.number);
   page.setter->UseHyphenator(page.hyphenator);
   for (std::string_view rest = text; !rest.empty();) {
@@ -240,8 +243,8 @@ void ScreenText::OnLine(const layout::TextLine& line) noexcept {
   if (paragraphTop_ + paragraphStyle_.lineHeight > paragraphBottom_) {
     return;
   }
-  // As the page drawer places a line (reader/page_drawer.h): the space left over
-  // goes between the words of a justified line, except the paragraph's last.
+  // Justify as the page drawer does: the leftover space goes between the words,
+  // except on the last line of the paragraph.
   const auto width = static_cast<std::int32_t>(line.width / layout::FaceMeasure::kUnitsToAPixel);
   const std::int32_t over = std::max<std::int32_t>(paragraphRoom_.right - paragraphRoom_.left - width, 0);
   const bool spread = paragraphJustified_ && !line.last && !line.overfull && line.spaces > 0;
@@ -281,9 +284,8 @@ std::string_view ScreenText::Shortened(std::string_view text, const Style& style
   if (text.size() <= kMostShortenedBytes && Width(text, style) <= width) {
     return text;
   }
-  // Where each character begins, within the first kMostShortenedBytes; and
-  // where the last whole character there ends. A longer text is cut short
-  // whether or not it fits.
+  // `starts` has where each character begins in the first kMostShortenedBytes,
+  // and `end` is where the last complete character among them ends.
   std::array<std::uint8_t, kMostShortenedBytes> starts{};
   std::size_t count = 0;
   for (std::size_t at = 0; at < text.size() && at < kMostShortenedBytes; ++at) {
@@ -293,11 +295,10 @@ std::string_view ScreenText::Shortened(std::string_view text, const Style& style
   }
   std::size_t end = text.size();
   if (end > kMostShortenedBytes) {
-    // The last character that begins in the first kMostShortenedBytes may end
-    // past them.
+    // Drop the last character, which may end past kMostShortenedBytes.
     end = count > 0 ? starts[--count] : 0;
   }
-  // The start of `chars` characters, without its spaces at the end, and the
+  // Returns the first `chars` characters without trailing spaces, and the
   // ellipsis.
   const auto cut = [&](std::size_t chars) {
     std::size_t bytes = chars < count ? starts[chars] : end;
@@ -308,8 +309,8 @@ std::string_view ScreenText::Shortened(std::string_view text, const Style& style
     std::ranges::copy(kEllipsis, cut_.data() + bytes);
     return std::string_view(cut_.data(), bytes + kEllipsis.size());
   };
-  // The most characters whose start fits with the ellipsis: the width grows
-  // with the characters, so a binary search finds it.
+  // A binary search for the most characters that fit with the ellipsis, because
+  // the width grows with the number of characters.
   std::size_t low = 0;
   std::size_t high = count;
   if (Width(cut(0), style) > width) {

@@ -19,7 +19,7 @@ using bn::test::DeskFixture;
 using bn::ui::Desk;
 using bn::ui::GlyphPanel;
 
-// The lines of text that the fixture's stream carried.
+// Returns the log lines in the fixture's stream.
 std::vector<std::string> Lines(const DeskFixture& fixture) { return bn::test::TextLines(fixture.sink.received); }
 
 TEST(Desk, OpensTheFontsAndStartsThePanelSoThatAScreenCanDraw) {

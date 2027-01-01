@@ -16,92 +16,89 @@
 
 namespace bn::ui {
 
-// The screen that a menu with pages of controls is for: what its lists hold
-// (MenuSource), what its pages say, and what the reader's changes there do. A
-// page is a number that the screen assigns, and is not 0.
+// The screen that owns a ControlMenu. It supplies the lists (MenuSource) and
+// the texts of the pages of controls, and applies what the reader changes
+// there. The screen assigns each page a number other than 0.
 class ControlMenuSource : public MenuSource {
  public:
   virtual std::string PageTitle(std::uint16_t page) const = 0;
-  // The text of the row of a control. Its value is what the control is set to
-  // (ControlMenu::Page()).
+  // Returns the text of a control's row. The control's value comes from
+  // ControlMenu::Page().
   virtual MenuText PageTextAt(std::uint16_t page, std::size_t row) const = 0;
-  // What Back does on the page, for the hint over its button.
+  // Returns what Back does on the page, for the hint over the Back button.
   virtual std::string_view PageLeave(std::uint16_t /*page*/) const { return MenuDrawer::kControlHints[0]; }
-  // A press or a finger's event did `done` on `page`, which is closed by now
-  // where that is what it did.
+  // Receives the effect of a press or of a finger's event on `page`. If the
+  // result is ControlPage::Result::kLeft, the page has closed.
   virtual void PageDid(std::uint16_t page, const ControlSession::Done& done) = 0;
 
  protected:
   ~ControlMenuSource() = default;  // Never destroyed through the interface.
 };
 
-// A menu some of whose items open a page of controls in place of its list, as a
-// screen shows and uses it: the lists (ui/menu_session.h), the page
-// (ui/control_session.h), and which of the two a press goes to and is drawn.
+// A menu in which an item can open a page of controls in place of the list. It
+// has a MenuSession for the lists and a ControlSession for the page, and passes
+// each press to the list or the page, whichever is open. docs/controls.md
+// explains the design.
 //
-// The screen opens a page from MenuSource::MenuChoose(), with Page().Open(), and
-// returns MenuAfter::kStay. Back on the page returns to the list.
+// To open a page, the screen's MenuChoose() calls Page().Open() and returns
+// MenuAfter::kStay. Back on the page returns to the list.
 //
-// A press that waited for the panel goes to Take(), and the screen draws the
-// menu again where that changed it. Once the panel has shown a page of controls
-// (PanelShowed()), the screen passes each event as it comes to TakeEvent()
-// instead, so that a press counts and a slider follows a finger while the panel
-// refreshes. Such an event changes the menu between two drawings, so the menu
-// keeps whether it has changed since (Changed()) and whether it is due to be
-// drawn (RedrawDue()), which waits until no finger holds a slider.
+// The screen passes presses from its queue to Take(), and draws the menu again
+// if the result is not kNothing. If TakesEvents() is true, it passes each event
+// to TakeEvent() immediately, and draws the menu again once RedrawDue() is
+// true. After the panel has shown the menu, the screen calls PanelShowed().
 class ControlMenu final {
  public:
-  // `source` outlasts the menu.
+  // `source` must outlast the menu.
   explicit ControlMenu(ControlMenuSource& source) noexcept : source_(source), session_(source) {}
-  // Its page refers to its own lists, so it cannot be copied.
+  // page_ refers to session_, so the menu cannot be copied.
   ControlMenu(const ControlMenu&) = delete;
   ControlMenu& operator=(const ControlMenu&) = delete;
   ~ControlMenu() = default;
 
-  // Opens the menu at the list `top`. A touch acts on nothing until the menu is
-  // drawn.
+  // Opens the menu at the list `top`. Ignores touches until Draw().
   void Open(std::uint16_t top) noexcept;
-  // Closes the menu, and the page of controls that it shows.
+  // Closes the menu and its page of controls.
   void Close() noexcept;
   bool IsOpen() const noexcept { return session_.TheMenu().IsOpen(); }
-  // Whether a page of controls is open in place of the list.
+  // Returns whether a page of controls is open in place of the list.
   bool PageOpen() const noexcept { return page_.IsOpen(); }
 
-  // The lists, and the page of controls.
   MenuSession& Lists() noexcept { return session_; }
   const MenuSession& Lists() const noexcept { return session_; }
   ControlSession& Page() noexcept { return page_; }
   const ControlSession& Page() const noexcept { return page_; }
 
-  // Acts on a press that waited for the panel, on the page or the list that is
-  // open. Returns what the menu did. On a page of controls, that is kLeft where
-  // the page closed, and kMoved for any other change that is to be drawn.
+  // Acts on a press from the screen's queue. On a page of controls, returns
+  // kLeft if the page closed, and kMoved if the page must be drawn again for
+  // another reason.
   Menu::Result Take(const ScreenPress& press) noexcept;
-  // Whether the menu takes each event as it comes: a page of controls is open,
-  // and the panel has shown it.
+  // Returns whether to pass each event to TakeEvent(): a page of controls is
+  // open, and the panel has shown it.
   bool TakesEvents() const noexcept { return page_.TakesEvents(); }
-  // Acts on an event as it comes. Does nothing where no page is open.
+  // Acts on an event immediately. Does nothing if no page is open.
   void TakeEvent(const core::InputEvent& event) noexcept;
-  // The gestures that a finger can make on what was last drawn.
+  // The gestures that the last drawn page or list accepts.
   MenuGestures Gestures() const noexcept;
 
-  // Draws the page or the list that is open into `panel` with `drawer`, `margin`
-  // in from each edge. `sample` goes below the rows of a page of controls. The
-  // menu must be open.
+  // Draws the open page or list. `sample` is a paragraph below the rows of a
+  // page of controls. The menu must be open.
   void Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin, const TextSample& sample = {}) noexcept;
-  // The panel has shown what Draw() drew.
+  // Call this when the panel has shown what Draw() drew.
   void PanelShowed() noexcept { page_.PanelShowed(); }
 
-  // Records that what the menu says has changed, other than by Take().
+  // Call this if a text in the menu changed for another reason than Take() or
+  // TakeEvent(), such as a key that sets the front light.
   void NoteChange() noexcept { changed_ = true; }
-  // Whether an event (TakeEvent()) or NoteChange() has changed the menu since
-  // Draw(), and whether such a change is due to be drawn. A change that Take()
-  // returns does not count: the screen draws that itself.
+  // Changed() returns whether TakeEvent() or NoteChange() has changed the menu
+  // since Draw(). A drag counts when the finger lifts. RedrawDue() returns the
+  // same, except that it returns false while a finger holds a slider. Neither
+  // reports a change that Take() returned.
   bool Changed() const noexcept { return changed_; }
   bool RedrawDue() const noexcept { return changed_ && !page_.Held(); }
 
-  // The page or the list that is open: its title, how many rows it has, the text
-  // of each, and which is marked. The menu must be open.
+  // The title, the number of rows, the text of a row, and the index of the
+  // marked row, of the open page or list. The menu must be open.
   std::string Title() const;
   std::size_t Count() const;
   MenuText TextAt(std::size_t row) const;
@@ -111,7 +108,7 @@ class ControlMenu final {
   ControlMenuSource& source_;
   MenuSession session_;
   ControlSession page_{session_};
-  // The menu has changed since Draw().
+  // Whether TakeEvent() or NoteChange() has changed the menu since Draw().
   bool changed_ = false;
 };
 

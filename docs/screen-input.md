@@ -1,56 +1,66 @@
 # Screen input
 
-`ui::ScreenInput` (`ui/screen_input.h`) tracks gestures on reading pages and menus and queues up to sixteen presses, taps, or swipes in arrival order.
-The [book viewer](book-viewer.md) decides when to take them and which page a press requests.
-The [menu](book-menu.md) interprets a touch using the controls it has shown.
-A screen names itself as it logs a touch (`ui::LogTouch()`), so each line says which screen took it.
-The [library](screens.md#the-library) has a `ScreenInput` of its own, in which its presses, taps, and swipes wait for the panel.
-It has no page to turn, so it uses neither `FollowEdge()` nor the taps of a reading page.
+The reader can press a button or touch the page while the panel is still refreshing.
+`ui::ScreenInput` (`ui/screen_input.h`) recognizes the gestures of a finger, and queues presses, taps, and swipes in order until a screen can act on them.
+The queue holds at most `kCapacity` entries.
+A full queue rejects a new press and keeps the older entries.
 
-## Following a finger
+The [book viewer](book-viewer.md), the [library](screens.md#the-library), and the [settings beside it](screens.md#the-settings-beside-the-library) each have a `ScreenInput`.
+The screen decides when to take a press from the queue, and what the press does.
+A queued tap keeps its position instead of an action.
+Its meaning depends on what the panel shows when the screen takes it from the queue, such as a page of the book or the menu.
+The book viewer logs touches with `ui::LogTouch()`, in lines that begin with `book` or `footnote`.
 
-The viewer calls `FollowEdge()` before passing an event to live controls.
-A finger that starts a swipe on a page still belongs to that gesture when the menu opens.
-The swipe keeps the place and time of the first touch.
-Later moves and the lift produce no further press.
-If a second touch arrives before the first finger has swiped or lifted, the first landing becomes a tap and the second touch still needs handling.
+## From an event to a press
 
-A `kTouchCancel` event discards a pending edge tap and ends a drag at its last accepted value.
-The [A4 and A4 Lite](eegoreada4.md#touch) use it when the controller can no longer follow one finger unambiguously.
-A `kBezelTap` opens the menu from a book page on either model, the [T5](t5.md#the-buttons-and-touch) and the [Metalio](metalio4plus.md#the-keys-and-the-touch-panel).
-The T5 face button and the Metalio Menu button share the same tap and hold logic (`hw/menu_light_key.h`).
-The application handles their `kBezelHold` as a light shortcut.
-A second bezel tap cannot select a menu item.
+The book viewer passes each event through these steps, and stops at the first step that uses the event:
 
-The viewer sends events directly to an active control page when the queue is empty and the panel is working.
-Otherwise `Read()` turns a button press or a landing into a `ScreenPress`.
-On a reading page, only a landing on the top edge waits for a possible swipe.
-`FollowMenu()` checks for a [Back gesture](menus.md) before a touch can select an item or adjust a control.
-Menu and library lists wait for lift before selecting a row, even when all rows fit on one page.
-A drag of at least one tenth of the width or height cancels the tap, even if the finger moves back.
-A live slider still follows the finger immediately outside the left edge.
-On paged lists, `MenuFinger` also checks for vertical swipes anywhere on the list.
-The viewer queues the direction so a swipe that arrives during a refresh can turn the next page of the list.
-A queued swipe cannot select a book when the library opens.
-A tap on a failed panel asks the viewer to restart it immediately.
+1. **`FollowEdge()`** follows a finger that landed on the top edge of a book's page, where a swipe down opens the menu.
+   If the finger swipes, `FollowEdge()` returns a swipe with the position and the time of the landing, and ignores the finger until it lifts.
+   If the finger lifts without a swipe, `FollowEdge()` returns a tap.
+   If a second landing arrives first, the touch panel did not report the lift.
+   `FollowEdge()` then returns the first landing as a tap, and the viewer still has to handle the second.
+2. **`FollowMenu()`** recognizes taps and swipes in a menu ([Gestures in a menu](menus.md#gestures-in-a-menu)).
+   This step comes before the next step, so that a swipe to go back does not also move a slider.
+3. **A page of controls** takes the event directly if the panel has shown the page and the queue is empty.
+   A slider can then follow the finger while the panel refreshes ([Controls](controls.md#a-page-of-controls-on-a-screen)).
+4. **`Read()`** converts a button's press or a finger's landing into a `ScreenPress`, which the viewer adds to the queue.
+   On a book's page, `Read()` instead keeps a landing on the top edge for `FollowEdge()`.
 
-## Waiting for the panel
+The library and its settings have no book page, so they omit the first step.
+The library also has no page of controls.
 
-A full queue keeps its oldest presses and rejects the new one.
-A queued tap retains its coordinates until the viewer takes it for a page, passes it to the menu, or hands it to the library.
-When a menu choice changes the items on the screen, the next tap waits for the new items to be shown.
+Two events need an explanation:
 
-A swipe can reach the application as two contacts if tracking briefly breaks.
-When a swipe opens the menu, changes the list, or goes Back, `ScreenInput` ignores a tap that landed before the new picture appeared.
-It compares the original landing time with `shownAtUs` from the first refresh, even if the finger lifted later.
-A tap at that instant or during the gray pass counts.
-Button presses and additional swipes still queue.
-The same rule applies when a swipe turns a page of the library.
-It also applies when a press finds [the end of the book](book-viewer.md#the-end-of-the-book), so that a second tap for the next page cannot choose a row there.
+- **`kTouchCancel`** means that the touch driver has lost the finger, for example because a second finger touched an [A4](eegoreada4.md#touch).
+  `ScreenInput` then discards an incomplete tap, and a slider keeps its last value.
+- **`kBezelTap`** comes from a key that opens the menu, such as the [T5's face button](t5.md#the-buttons-and-touch) or the Menu button of the [Metalio E-Ink 4 Plus](metalio4plus.md#the-keys-and-the-touch-panel).
+  The key opens the menu from a book's page or from the end of the book, and does nothing in an open menu or in the library.
+  If the reader holds the key, the event is `kBezelHold`, and the application switches the front light.
 
-Clearing queued presses after a panel failure leaves a finger already on the edge free to request a restart when it lifts.
+## Taps that came too early
+
+The reader aims a tap at what the panel shows when the finger lands.
+After a press that changes the menu, the screen therefore leaves the next tap in the queue until the panel shows the change.
+
+A swipe needs one more rule, because the touch panel can report one swipe as two contacts if it loses the finger for a moment.
+The second contact then looks like a tap on the new page or list.
+The screen therefore calls `SwipedTo()` when a swipe opens the menu, changes the menu, or goes back.
+`DiscardEarlyTap()` then discards taps that landed before the panel first showed the result, even if the finger lifted later.
+Taps count again as soon as the panel shows the result in black and white, before it adds the grays.
+`DiscardEarlyTap()` never discards a button's press or a swipe.
+
+The book viewer applies the same rule at [the end of the book](book-viewer.md#the-end-of-the-book).
+A reader who taps twice to turn two pages there means the second tap for a page, not for a row of the list that appears.
+
+If a screen closes, the next screen receives the presses and taps that are still in the queue (`NextInput()`), but not the swipes.
+
+## When the panel fails
+
+The screen empties the queue with `ClearQueue()`, and the next press or tap restarts the panel.
+`ClearQueue()` does not forget a finger on the top edge, so that finger can also restart the panel when it lifts.
 
 ## Tests
 
-`tests/unit/ui/screen_input_test.cpp` covers wraparound, overflow, a swipe that ends in the menu, a missing lift, and a finger still down during a panel failure.
-The viewer, library, and screen switcher tests check the resulting page, menu, and library actions.
+`tests/unit/ui/screen_input_test.cpp` tests the class without a screen.
+The tests of the viewer, the library, and the screen switcher check what each screen does with the presses.

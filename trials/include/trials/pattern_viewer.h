@@ -13,92 +13,74 @@
 
 namespace bn::reader {
 
-// Until the application has pages to show, this is what it does with the panel
-// and the buttons: it shows the test pattern, and the buttons step through the
-// pattern's four pictures the way they will turn pages.
+// Shows the four pictures of the test pattern, and changes them with the buttons
+// or with taps. The application uses it if no other screen is set up.
+// docs/panel-and-buttons.md (The test pattern) lists the buttons.
 //
-//   at start         picture 1, with a full refresh
-//   Down or Right    the next picture, with a fast refresh
-//   Up or Left       the previous picture, with a fast refresh
-//   Confirm          the same picture again, with a half refresh
-//   Back             the same picture again, with a full refresh
+// This is the smallest piece of code between a button and the panel. Its trace
+// (ui::kSpanPressToRefresh) therefore shows the time from a press to the start of
+// the refresh without the work of a real page. To keep that time short, the
+// viewer makes the panel write the next picture ahead
+// (core::Display::Prepare()), and leaves the drive voltages on for
+// kPowerOffAfterUs after a refresh.
 //
-// The Power button belongs to the application, which uses it to sleep, and
-// calls Sleep() to put the panel to sleep.
+// The viewer adds up the presses that arrive while the panel is busy, and then
+// shows only the final picture. The Power button belongs to the application,
+// which calls Sleep().
 //
-// Code can also turn to the next picture, as Down does (Turn()), and end
-// with a screen all black (Close()); the power check does both
-// (checks/power_check.h).
-//
-// This viewer is the smallest piece of code that goes all the way from a
-// button to the panel, so its trace is the first measure of how long that
-// takes: the trace records each press that leads to a refresh, from the moment
-// the button went down to the moment the refresh started, and the panel's own
-// time follows.
-//
-// The viewer records a press made while the panel is busy, and acts on it
-// when the panel is free; it adds several such presses up and acts on them
-// together. The panel keeps its drive voltages on for two seconds after a
-// refresh, for the next press. Once a picture is showing, the viewer has the
-// panel write the one after it ahead (core::Display::Prepare()), so that Down
-// has only to start the refresh. Nothing here waits: Tick() runs the panel for
-// a slice of time and returns.
+// Call Start() once, and then Tick() often. Tick() does not wait for the panel.
+// Used by one task.
 class PatternViewer {
  public:
   enum class State : std::uint8_t {
     kNotStarted,
     kReady,
-    kFailed,  // The panel failed to start, rejected something, or never finished what it was doing.
-    kAsleep,  // The application called Sleep(), and the panel is asleep.
+    kFailed,  // The panel failed, its rows are too long for the band, or there was not enough memory.
+    kAsleep,  // The panel is asleep, after Sleep() or Close().
   };
 
   PatternViewer(core::Display& display, core::Clock& clock) noexcept : display_(display), clock_(clock) {}
 
-  // Sets the panel up and shows the first picture.
+  // Starts the panel and shows the first picture.
   void Start() noexcept;
-  // Handles button presses and touch events, including the refresh menu.
+  // Handles a button press or a touch, including one in the refresh menu.
   void OnInput(const core::InputEvent& event) noexcept;
-  // Turns to the next picture, as a press of Down does. It counts as no
-  // press, and the trace records no time from a press to the refresh.
+  // Shows the next picture, as Down does, for code such as the power check
+  // (checks/power_check.h). It does not count as a press, and leaves no
+  // press-to-refresh span in the trace.
   void Turn() noexcept;
-  // Ends with a screen all black: once the refresh in progress, if there
-  // is one, is over, Tick() shows the screen with a full refresh and then
-  // puts the panel to sleep, as Sleep() does. The viewer drops the presses
-  // it has not acted on yet, and accepts none from then on. Does nothing
-  // unless the viewer is ready.
+  // Shows a black screen with a full refresh, and then puts the panel to sleep,
+  // in later calls to Tick(). The viewer drops the waiting presses, and ignores
+  // new ones. Does nothing unless the viewer is ready.
   void Close() noexcept;
-  // Moves on when the panel and the clock allow. Call often.
   void Tick() noexcept;
-  // Puts the panel to sleep, so that the device can sleep. Once the refresh in
-  // progress, if there is one, is over, Tick() puts the panel to sleep
-  // (core::Display::Sleep()), and the state becomes kAsleep. The picture stays
-  // on the panel. The viewer drops the presses it has not acted on yet, and
-  // accepts none from then on.
+  // Puts the panel to sleep in a later call to Tick(), once any refresh has
+  // finished. The picture stays on the panel. The viewer drops the waiting
+  // presses, and ignores new ones.
   void Sleep() noexcept;
 
   State CurrentState() const noexcept { return state_; }
-  // The picture most recently sent to the panel, 1 to 4: 0 before the first.
-  // The screen all black that Close() shows is not counted as one.
+  // The last picture that the viewer passed to the panel, from 1 to 4, or 0
+  // before the first. The black screen does not change it.
   std::uint8_t Picture() const noexcept { return picture_; }
 
-  // Whether Tick() has nothing to do: the panel is not busy, no press is
-  // waiting, and the next picture has been written ahead where the panel can
-  // accept it. The panel may still be waiting for the clock to switch its
-  // voltages off; a Tick() every few tens of milliseconds is enough for that.
+  // Returns false while the viewer has work to do, or the panel is busy. While
+  // this is true, still call Tick() every few tens of milliseconds, so that the
+  // panel can switch its drive voltages off in time.
   bool Idle() const noexcept;
 
-  // How many refreshes have finished, and how long the last of them took, from
-  // the request for it to the Tick() that found the picture on the panel.
+  // The number of pictures that the panel has shown, and the time for the last
+  // one, from the request to the Tick() that found it on the panel.
   std::uint32_t Refreshes() const noexcept { return refreshes_; }
   std::uint64_t LastRefreshUs() const noexcept { return lastRefreshUs_; }
 
   // How long the panel's drive voltages stay on after a refresh.
   static constexpr std::uint64_t kPowerOffAfterUs = 2'000'000;
-  // How long the panel is given to work in each Tick().
+  // How long the panel may work in one Tick().
   static constexpr std::uint64_t kTickUs = 20'000;
 
  private:
-  // One of the pattern's pictures, passed to the panel in bands of its rows.
+  // Supplies a picture of the pattern to the panel, in bands of rows.
   class TestPicture final : public core::PanelPicture {
    public:
     std::uint32_t Levels() const noexcept override { return 2; }
@@ -111,25 +93,26 @@ class PatternViewer {
     std::uint8_t number = 0;  // 1 to 4, or kClosingPicture.
   };
 
-  // The number of the screen all black that Close() shows.
+  // The TestPicture::number of the black screen that Close() shows.
   static constexpr std::uint8_t kClosingPicture = 0;
 
-  // What the buttons have requested that the viewer has not done yet.
+  // The sum of the presses that the viewer has not acted on.
   struct Request {
     bool waiting = false;
-    int steps = 0;        // Pictures forward, minus pictures back.
-    bool redraw = false;  // Show the picture again with `redrawMode`, whether or not it changed.
+    int steps = 0;        // The steps forward, minus the steps back.
+    bool redraw = false;  // Whether to refresh with `redrawMode`, even if the picture is the same.
     core::RefreshMode redrawMode = core::RefreshMode::kHalf;
-    std::uint64_t pressedAtUs = 0;              // When the first of the presses was made,
-    core::Button button = core::Button::kBack;  // and which button it was.
+    std::uint64_t pressedAtUs = 0;              // The time of the first press.
+    core::Button button = core::Button::kBack;  // The button of the first press.
   };
 
   void Act(const Request& request) noexcept;
-  // The refresh of the requested picture has started.
+  // Records the time from the press in the trace.
   void RefreshStarted() noexcept;
   void Fail() noexcept;
 
-  // One band of the picture: 80 rows of the widest panel supported.
+  // The size of one band: kBandRows rows, or fewer on a panel over 800 pixels
+  // wide.
   static constexpr std::size_t kBandBytes = 8000;
   static constexpr std::size_t kBandRows = 80;
 
@@ -138,33 +121,30 @@ class PatternViewer {
   core::Clock& clock_;
 
   State state_ = State::kNotStarted;
-  std::uint8_t picture_ = 0;  // On the panel, or on its way there.
+  std::uint8_t picture_ = 0;
   bool sleepAsked_ = false;
-  bool closeAsked_ = false;  // Close() was called, and the screen all black has not been asked of the panel.
+  bool closeAsked_ = false;  // Whether the viewer still has to show the black screen.
   Request request_;
-  // The press that requested the picture on its way, until its refresh has
-  // started.
+  // The press that requested the current picture. The time is 0 once the refresh
+  // has started, or if no press requested the picture.
   std::uint64_t pressedAtUs_ = 0;
   core::Button pressed_ = core::Button::kBack;
-  // The picture on its way was requested at this time, and has not been
-  // found on the panel yet.
-  bool showing_ = false;
-  std::uint64_t showAskedUs_ = 0;
+  bool showing_ = false;           // Whether the viewer waits for the panel to show the picture.
+  std::uint64_t showAskedUs_ = 0;  // When the viewer requested it.
   std::uint32_t refreshes_ = 0;
   std::uint64_t lastRefreshUs_ = 0;
-  // The picture after this one has been written ahead: while the panel still
-  // holds this one, and once it has finished with it.
+  // Whether the viewer has called Prepare() for the next picture while the panel
+  // held the current one (core::Display::Holding()), and again after that.
   bool preparedHolding_ = false;
   bool preparedAtRest_ = false;
 
   std::array<TestPicture, 4> pictures_{};
   TestPicture closing_;
-  // Rows of a band, and how many bands make up a picture.
+  // The rows in a band, and the bands in a picture.
   std::size_t bandRows_ = 0;
   std::size_t bandCount_ = 0;
-  // The band the pictures are drawn into: kBandBytes that Start() allocates
-  // from the heap. A viewer that is never started, because something else
-  // drives the panel, holds none.
+  // kBandBytes bytes, which Start() allocates, because the application contains
+  // this viewer even if it shows another screen.
   std::unique_ptr<std::uint8_t[]> band_;
 };
 

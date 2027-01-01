@@ -1,7 +1,7 @@
-# trials: the screens that try the hardware and the drawing code: the test
-# pattern, the viewer of drawings, and the viewer of controls, with their menu.
+# trials: the screens that show the work of the hardware and the drawing code:
+# the test pattern, the drawing viewer, and the controls viewer.
 #
-# It links neither the library nor the reader, and neither links it.
+# bn_trials, bn_library, and bn_reader do not link each other.
 add_library(bn_trials STATIC
   src/controls_viewer.cpp
   src/drawing_viewer.cpp
@@ -12,8 +12,8 @@ target_link_libraries(bn_trials
   PUBLIC bn_settings bn_books bn_core bn_draw bn_layout bn_epub bn_ui
   PRIVATE bn_options)
 
-# Only the font comparisons require FreeType. Keep the viewer screens
-# independent of it, including in ordinary reader builds.
+# The font comparisons are a separate library because they need FreeType, which
+# the viewers and the ordinary reader builds must not link through bn_trials.
 if((BN_FONT_TOOL AND NOT BN_FUZZ) OR BN_GLYPH_TRIAL)
   add_library(bn_font_trials STATIC src/font_sizes.cpp)
   target_include_directories(bn_font_trials PUBLIC include)

@@ -33,17 +33,18 @@ using Style = ScreenText::Style;
 using Slant = ScreenText::Slant;
 using Weight = ScreenText::Weight;
 
-// The height of a character's picture, which tells its face: a sans's are a
-// pixel taller than a serif's, a bold's two pixels taller than a regular's, and
-// an italic's four.
+// Returns the height of a character's bitmap, which identifies its face: the
+// sans is one pixel taller than the serif, and the bold and the italic are two
+// and four pixels taller than the regular.
 constexpr int HeightIn(std::uint8_t role, std::uint8_t style, int size) { return (size / 2) + role + (2 * style); }
 constexpr std::uint8_t kSerif = 0;
 constexpr std::uint8_t kSans = 1;
 
-// A page 1000 by 600 pixels, and a fonts image with a serif and a sans, regular,
-// bold and italic, at 20 and 30. At 20, each printable character is a block of ink 8
-// pixels wide that advances the pen 10, a space advances it 5, and the
-// ellipsis is 12 wide. A line is 24 pixels high. The reader reads at 20.
+// A page of 1000 by 600 pixels, and a fonts image with a serif and a sans in
+// regular, bold, and italic, at the sizes 20 and 30. At 20, each printable
+// character is a block 8 pixels wide with an advance of 10, a space has an
+// advance of 5, the ellipsis is 12 wide, and a line is 24 high. The reader's
+// size is 20.
 struct Fixture {
   explicit Fixture(bn::layout::BodyClass body = bn::layout::BodyClass::kUndetermined,
                    bn::draw::FaceRole kind = bn::draw::FaceRole::kSerif,
@@ -82,13 +83,13 @@ struct Fixture {
     regular = text.StyleAt(20, Weight::kRegular);
   }
 
-  // Has the reader's lines aligned so.
+  // Sets the alignment that the reader chose.
   void Align(bn::layout::Justification justification) {
     choices.justification = justification;
     EXPECT_TRUE(setting.Choose(choices));
   }
-  // The left edges of the glyphs whose pictures stand on the baseline of a line
-  // in `style` whose top is `top`, in the order they were placed.
+  // Returns the left edges of the glyphs on the line in `style` whose top is
+  // `top`, in the order in which the code placed them.
   std::vector<int> LeftsOn(const Style& style, std::int32_t top) const {
     std::vector<int> lefts;
     for (const Placed& glyph : panel.Glyphs()) {
@@ -109,7 +110,7 @@ struct Fixture {
   bn::hw::PlanePanel planes{display, clock};
   bn::ui::GlyphPanel panel{planes, clock, fonts};
   ScreenText text{setting, measure};
-  Style regular;  // A screen's own, at 20.
+  Style regular;  // The style of a screen's own text, at 20.
 };
 
 TEST(ScreenText, KeepsTheInterfaceOutOfTheBookAndTheReadingFamilies) {
@@ -152,14 +153,14 @@ TEST(ScreenText, InterfaceAndReadingTextCanUseDifferentSansFamilies) {
 }
 
 TEST(ScreenText, FindsTheWidestRoomAroundThePagesMiddle) {
-  // As far to each side of the middle, 200, as the nearer edge is.
+  // The middle of the page is 200.
   const ScreenText::Room left = ScreenText::Room{.left = 150, .right = 390}.Middle(400);
   EXPECT_EQ(left.left, 150);
   EXPECT_EQ(left.right, 250);
   const ScreenText::Room right = ScreenText::Room{.left = 10, .right = 230}.Middle(400);
   EXPECT_EQ(right.left, 170);
   EXPECT_EQ(right.right, 230);
-  // None, where the room does not reach the middle.
+  // This room does not reach the middle.
   const ScreenText::Room none = ScreenText::Room{.left = 210, .right = 390}.Middle(400);
   EXPECT_EQ(none.left, none.right);
 }
@@ -167,8 +168,7 @@ TEST(ScreenText, FindsTheWidestRoomAroundThePagesMiddle) {
 TEST(ScreenText, PlacesALineFromEitherEdgeOfItsRoomOrCenteredInIt) {
   Fixture fixture;
   ScreenText& text = fixture.text;
-  // Three letters reach 28 pixels from the first one's pen, and the room is 101
-  // wide, so 73 are left over.
+  // The text is 28 pixels wide and the room 101, so 73 are left over.
   EXPECT_EQ(text.Width("abc", fixture.regular), 28);
   EXPECT_EQ(text.Width("", fixture.regular), 0);
   const Room room{.left = 50, .right = 151};
@@ -189,9 +189,8 @@ TEST(ScreenText, PlacesALineFromEitherEdgeOfItsRoomOrCenteredInIt) {
 TEST(ScreenText, CutsALineOffWhereItsNextGlyphWouldCrossTheRoomsRightEdge) {
   for (const Align align : {Align::kLeft, Align::kCenter, Align::kRight}) {
     Fixture fixture;
-    // Five letters reach 48 pixels. The third ends at 78, inside a room that
-    // ends there, and the fourth at 88. A line too long for its room begins at
-    // its left edge however it is aligned.
+    // The third letter ends at 78, where the room ends, and the fourth at 88.
+    // All five letters are 48 pixels wide.
     const Room at = fixture.text.Place(fixture.panel, "abcde", fixture.regular, {.left = 50, .right = 78}, 100, align);
     EXPECT_EQ(fixture.LeftsOn(fixture.regular, 100), (std::vector<int>{50, 60, 70}));
     EXPECT_EQ(at.left, 50);
@@ -202,17 +201,17 @@ TEST(ScreenText, CutsALineOffWhereItsNextGlyphWouldCrossTheRoomsRightEdge) {
 TEST(ScreenText, EndsATextTooLongForItsRoomWithAnEllipsis) {
   Fixture fixture;
   ScreenText& text = fixture.text;
-  // "ab cd" reaches 43 pixels: it fits in 43. In 42, "ab c" and the ellipsis
-  // would reach 47, so the text is cut after "ab", without the space.
+  // "ab cd" is 43 pixels wide. In 42 pixels, "ab c" and the ellipsis would be
+  // 47 wide, so the text ends after "ab", without the space.
   text.PlaceShortened(fixture.panel, "ab cd", fixture.regular, {.left = 100, .right = 143}, 100);
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 100), (std::vector<int>{100, 110, 125, 135}));
   text.PlaceShortened(fixture.panel, "ab cd", fixture.regular, {.left = 100, .right = 142}, 200);
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 200), (std::vector<int>{100, 110, 120}));
   EXPECT_EQ(fixture.panel.Glyphs().back().width, 12);
-  // What is left, 32 wide, is aligned in its room.
+  // The shortened text is 32 pixels wide.
   text.PlaceShortened(fixture.panel, "ab cd", fixture.regular, {.left = 100, .right = 142}, 300, Align::kRight);
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 300), (std::vector<int>{110, 120, 130}));
-  // The ellipsis alone is 12 wide, and nothing fits in less.
+  // The ellipsis alone is 12 pixels wide.
   text.PlaceShortened(fixture.panel, "ab cd", fixture.regular, {.left = 100, .right = 112}, 400);
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 400), (std::vector<int>{100}));
   text.PlaceShortened(fixture.panel, "ab cd", fixture.regular, {.left = 100, .right = 111}, 500);
@@ -221,16 +220,16 @@ TEST(ScreenText, EndsATextTooLongForItsRoomWithAnEllipsis) {
 
 TEST(ScreenText, ShortensATextLongerThanItReadsAtAWholeCharacter) {
   Fixture fixture;
-  // As many bytes as PlaceShortened() reads, in characters of two bytes, after
-  // one of one byte: the last character it begins to read ends past them.
+  // One character of one byte, and then characters of two bytes, so that the
+  // last character that begins in the first kMostShortenedBytes ends past them.
   std::string text = "a";
   while (text.size() <= ScreenText::kMostShortenedBytes) {
     text += "\xC3\xA9";
   }
   ASSERT_EQ(text.size(), ScreenText::kMostShortenedBytes + 1);
   fixture.text.PlaceShortened(fixture.panel, text, fixture.regular, {.left = 0, .right = 1000}, 100);
-  // The first character, the 79 of two bytes that end within those bytes, and
-  // the ellipsis, although the whole text would fit.
+  // The first character, 79 characters of two bytes, and the ellipsis. The
+  // whole text would fit in the room.
   EXPECT_EQ(fixture.text.Width(text, fixture.regular), 808);
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 100).size(), 81U);
   EXPECT_EQ(fixture.panel.Glyphs().back().width, 12);
@@ -239,8 +238,7 @@ TEST(ScreenText, ShortensATextLongerThanItReadsAtAWholeCharacter) {
 TEST(ScreenText, BreaksATextIntoAsManyLinesAsEndAboveTheBottom) {
   Fixture fixture;
   ScreenText& text = fixture.text;
-  // Words of three letters reach 28 pixels, and two of them 63, so two fit in a
-  // room of 63 and one in a room of 62. Spaces at a line's ends go with it.
+  // One word is 28 pixels wide, and two are 63.
   const std::string_view words = "  abc abc  abc abc abc ";
   const Room room{.left = 10, .right = 73};
   EXPECT_EQ(text.CountLines(words, fixture.regular, room), 3);
@@ -249,7 +247,7 @@ TEST(ScreenText, BreaksATextIntoAsManyLinesAsEndAboveTheBottom) {
   EXPECT_EQ(text.PlaceLines(fixture.panel, words, fixture.regular, room, 100, 172), 3);
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 100), (std::vector<int>{10, 20, 30, 45, 55, 65}));
   EXPECT_EQ(fixture.LeftsOn(fixture.regular, 148), (std::vector<int>{10, 20, 30}));
-  // A pixel less, and the third line would end below the bottom.
+  // The third line would end one pixel below the bottom.
   fixture.panel.Clear();
   EXPECT_EQ(text.PlaceLines(fixture.panel, words, fixture.regular, room, 100, 171), 2);
   EXPECT_TRUE(fixture.LeftsOn(fixture.regular, 148).empty());
@@ -317,9 +315,9 @@ TEST(ScreenText, IsInTheReadersTypefaceWhereTheImageHasNoSans) {
   EXPECT_EQ(fixture.panel.Glyphs()[0].height, HeightIn(kSerif, 0, 20));
 }
 
-// ---- A paragraph as a page has it ----
+// ---- PlaceParagraph() ----
 
-// A setter, and the memory that it works in.
+// A paragraph setter and its memory.
 struct Setter {
   std::vector<bn::layout::LineBreaker::Node> nodes =
       std::vector<bn::layout::LineBreaker::Node>(bn::layout::LineBreaker::kUsualNodes);
@@ -328,8 +326,6 @@ struct Setter {
   bn::layout::ParagraphSetter setter{nodes, records};
 };
 
-// Letters are 8 wide and 10 apart, and a space moves the pen 5, so "aaaa aaaa"
-// is 85 wide by its glyphs' advances.
 TEST(ScreenText, PlacesAParagraphWithItsLinesAlignedAsTheReaderChose) {
   using bn::layout::Justification;
   for (const Justification chosen : {Justification::kRagged, Justification::kAsTheBook, Justification::kJustified}) {
@@ -337,15 +333,15 @@ TEST(ScreenText, PlacesAParagraphWithItsLinesAlignedAsTheReaderChose) {
     Setter page;
     fixture.Align(chosen);
     const Style style = fixture.text.ReadingStyle();
-    // Two words to a line, with 15 pixels left over, and two short ones on the
-    // last.
+    // Two words of four letters have advances of 85 pixels, so each of the
+    // first two lines has 15 left over.
     fixture.text.PlaceParagraph(fixture.panel, "aaaa aaaa aaaa aaaa aa aa", {.setter = &page.setter},
                                 {.left = 50, .right = 150}, 100, 600);
     const std::int32_t second = chosen == Justification::kJustified ? 110 : 95;
     const std::vector<int> line = {50, 60, 70, 80, second, second + 10, second + 20, second + 30};
     EXPECT_EQ(fixture.LeftsOn(style, 100), line);
     EXPECT_EQ(fixture.LeftsOn(style, 124), line);
-    // Nothing widens the last line.
+    // The setter does not justify the last line.
     EXPECT_EQ(fixture.LeftsOn(style, 148), (std::vector<int>{50, 60, 75, 85}));
     EXPECT_EQ(fixture.panel.Glyphs().size(), 20U);
   }
@@ -357,12 +353,11 @@ TEST(ScreenText, BreaksAParagraphsWordsAsAPageDoes) {
   bn::layout::Hyphenator hyphenator;
   ASSERT_EQ(hyphenator.Open(bn::hyphenation::BuiltIn().front().table), bn::layout::HyphenStatus::kOk);
   const Style style = fixture.text.ReadingStyle();
-  // "hyphenation" is 110 wide: too wide for the room that "a " leaves it, and
-  // for a line of 100.
+  // "hyphenation" is 110 wide, which is too wide for a line.
   const Room room{.left = 50, .right = 150};
   fixture.text.PlaceParagraph(fixture.panel, "a hyphenation", {.setter = &page.setter, .hyphenator = &hyphenator}, room,
                               100, 600);
-  // "a hyphen-" and "ation": each of the two words' letters, and the hyphen.
+  // "a hyphen-" and "ation".
   EXPECT_EQ(fixture.LeftsOn(style, 100).size(), 1U + 6U + 1U);
   EXPECT_EQ(fixture.LeftsOn(style, 124).size(), 5U);
 }
@@ -371,9 +366,9 @@ TEST(ScreenText, PlacesAParagraphsLinesAsFarAsTheBottomAndCutsNoneOffAtTheRoomsE
   Fixture fixture;
   Setter page;
   const Style style = fixture.text.ReadingStyle();
-  // The ellipsis is 12 wide and moves the pen 10, so a line that ends with it is
-  // as wide as the room by its advances, and its picture reaches 2 pixels past
-  // the edge, as it does on a page.
+  // The ellipsis is 12 pixels wide but has an advance of 10. By its advances, a
+  // line that ends with it is exactly as wide as the room, and its bitmap
+  // extends 2 pixels past the edge.
   const std::string line = "aaaa\xE2\x80\xA6";
   fixture.text.PlaceParagraph(fixture.panel, line + " " + line + " " + line, {.setter = &page.setter},
                               {.left = 50, .right = 100}, 100, 147);
@@ -390,9 +385,8 @@ TEST(ScreenText, FitsThePreviewToTheLastCompleteLineAboveTheLowerCorners) {
   Fixture fixture(bn::layout::BodyClass::kUndetermined, bn::draw::FaceRole::kSerif, {kSerif, kSans}, 64);
   Setter page;
   const Style style = fixture.text.ReadingStyle();
-  // Two 24-pixel lines fit, ending at 592. At that height each corner
-  // needs 34 pixels. Two four-letter words need 85 pixels together and
-  // must wrap in the 66 left between the corner and the right margin.
+  // Two lines fit, and the second ends at 592, where the corner needs an inset
+  // of 34 pixels. That leaves 66 pixels for a line, and two words need 85.
   fixture.text.PlaceParagraph(fixture.panel, "aaaa aaaa", {.setter = &page.setter}, {.left = 10, .right = 100}, 544,
                               598);
   EXPECT_EQ(fixture.LeftsOn(style, 544), (std::vector<int>{34, 44, 54, 64}));

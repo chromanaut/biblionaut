@@ -919,8 +919,10 @@ It rejects an image for a different font or a different sequence of font glyph n
 For `n` glyphs, including glyph zero, `WorkBytes(n)` gives the required buffer size of `n * (n + 2)` bytes.
 The trial caps the selection at 64 glyphs to bound the pair matrix and the work of comparing its rows and columns.
 At that limit the buffer occupies 4,224 bytes.
-The reader uses two bytes per glyph for the column lookup, then reuses them for the two class numbers.
-It scales the selected adjustments into a square matrix and compacts the distinct rows and columns in place.
+The buffer holds two class numbers for each glyph, and then a matrix of adjustments.
+The matrix has one row and one column for each class of the image that the selection uses.
+Many glyphs share a class, so the reader looks up far fewer pairs than if each glyph had its own row and column.
+It scales the adjustments to the size, merges the rows and columns that are then identical, and compacts the matrix in place.
 The host copies the resulting classes and table into the layout image before reusing the buffer.
 This bound covers only kerning.
 FreeType, the remaining plan, and the layout builder use other memory.

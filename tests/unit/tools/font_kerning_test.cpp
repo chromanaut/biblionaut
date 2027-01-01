@@ -4,6 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <numeric>
+#include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -730,6 +733,21 @@ TEST(KerningIndex, MatchesTheFullPairListAsGlyphsArriveInADifferentOrder) {
   EXPECT_EQ(KerningIndex{}.ClassesFor(glyphs, 25, 1000).pairs, 0U);
 }
 
+// Compares `actual`, which a KerningTable prepared, with the classes that the
+// image builder makes from the pairs of `font`.
+void ExpectTheBuildersClasses(const KerningTable::Classes& actual, const FontKerning& font,
+                              std::span<const std::uint32_t> glyphs, std::uint16_t size) {
+  const auto expected = MakeKerningClasses(glyphs.size(), bn::font_tool::FacePairsOf(font, glyphs, size, 1000));
+  EXPECT_TRUE(std::ranges::equal(actual.firstOf, expected.firstOf));
+  EXPECT_TRUE(std::ranges::equal(actual.secondOf, expected.secondOf));
+  EXPECT_EQ(actual.firsts, expected.firsts);
+  EXPECT_EQ(actual.seconds, expected.seconds);
+  ASSERT_EQ(actual.table.size(), expected.table.size());
+  for (std::size_t i = 0; i < actual.table.size(); ++i) {
+    EXPECT_EQ(static_cast<std::int8_t>(actual.table[i]), expected.table[i]);
+  }
+}
+
 TEST(KerningTable, MatchesTheBuilderAcrossSizesIncludingAliasesRoundingAndClipping) {
   const auto font = SharedClasses();
   const std::vector<std::uint32_t> glyphs = {0, 30, 11, 11, 40, 50, 12, 20, 10, 30};
@@ -740,16 +758,8 @@ TEST(KerningTable, MatchesTheBuilderAcrossSizesIncludingAliasesRoundingAndClippi
   KerningTable::Classes result;
   for (std::uint16_t size = 1; size <= KerningTable::kLargestSize; ++size) {
     SCOPED_TRACE(size);
-    const auto expected = MakeKerningClasses(glyphs.size(), bn::font_tool::FacePairsOf(font, glyphs, size, 1000));
     ASSERT_TRUE(table.Prepare(glyphs, size, work, result));
-    EXPECT_TRUE(std::ranges::equal(result.firstOf, expected.firstOf));
-    EXPECT_TRUE(std::ranges::equal(result.secondOf, expected.secondOf));
-    EXPECT_EQ(result.firsts, expected.firsts);
-    EXPECT_EQ(result.seconds, expected.seconds);
-    ASSERT_EQ(result.table.size(), expected.table.size());
-    for (std::size_t i = 0; i < result.table.size(); ++i) {
-      EXPECT_EQ(static_cast<std::int8_t>(result.table[i]), expected.table[i]);
-    }
+    ExpectTheBuildersClasses(result, font, glyphs, size);
   }
   const auto before = work;
   EXPECT_FALSE(table.Prepare(glyphs, 31, std::span(work).first(work.size() - 1), result));
@@ -757,6 +767,63 @@ TEST(KerningTable, MatchesTheBuilderAcrossSizesIncludingAliasesRoundingAndClippi
   EXPECT_FALSE(table.Prepare(glyphs, 0, work, result));
   EXPECT_FALSE(table.Prepare(glyphs, 97, work, result));
   EXPECT_EQ(before, work);
+}
+
+TEST(KerningTable, MatchesTheBuilderForAnySelectionOfGlyphsThatKernInGroups) {
+  // Divide glyphs 1 to 120 into groups of five or six. Group 0 does not kern.
+  // Groups 1 and 2, 3 and 4, and so on have the same adjustments, but each has
+  // one unit more against every fifth group of the other side. That unit often
+  // rounds away, so Prepare() merges groups in most selections.
+  const auto rowOf = [](std::uint32_t glyph) { return glyph > 120 ? 0 : (glyph * 7) % 25; };
+  const auto columnOf = [](std::uint32_t glyph) { return glyph > 120 ? 0 : (glyph * 11) % 21; };
+  FontKerning font;
+  for (std::uint16_t first = 1; first <= 120; ++first) {
+    for (std::uint16_t second = 1; second <= 120; ++second) {
+      const auto row = rowOf(first);
+      const auto column = columnOf(second);
+      const auto rows = (row + 1) / 2;
+      const auto columns = (column + 1) / 2;
+      const auto extra = (row + column) % 5 == 0 ? 1 : 0;
+      const auto units = static_cast<std::int32_t>((rows * 5 + columns * 3) % 23 * 4) - 60 + extra;
+      if (row != 0 && column != 0 && (rows + columns) % 3 != 0 && units != 0) {
+        font.pairs.push_back({first, second, units});
+      }
+    }
+  }
+  std::vector<std::uint32_t> face(131);
+  std::ranges::iota(face, 0U);
+  const auto image = KerningIndex(font).Image(5, face, 1000);
+  KerningTable table;
+  ASSERT_TRUE(table.Open(image, 5, face));
+  std::mt19937 random(7);  // NOLINT(bugprone-random-generator-seed)
+  const auto below = [&random](std::size_t end) { return static_cast<std::size_t>(random()) % end; };
+  std::vector<std::uint8_t> work(KerningTable::WorkBytes(KerningTable::kMostGlyphs));
+  int sharedRows = 0;
+  int sharedColumns = 0;
+  for (int turn = 0; turn < 60; ++turn) {
+    SCOPED_TRACE(turn);
+    std::vector<std::uint32_t> glyphs(1 + below(KerningTable::kMostGlyphs));
+    for (std::size_t i = 1; i < glyphs.size(); ++i) {
+      glyphs[i] = static_cast<std::uint32_t>(below(face.size()));
+    }
+    const auto size = static_cast<std::uint16_t>(1 + below(KerningTable::kLargestSize));
+    KerningTable::Classes result;
+    ASSERT_TRUE(table.Prepare(glyphs, size, work, result));
+    ExpectTheBuildersClasses(result, font, glyphs, size);
+    const auto groups = [&glyphs](const auto& groupOf) {
+      std::set<std::uint32_t> found;
+      for (const auto glyph : glyphs) {
+        found.insert(groupOf(glyph));
+      }
+      found.erase(0);
+      return found.size();
+    };
+    sharedRows += groups(rowOf) > result.firsts ? 1 : 0;
+    sharedColumns += groups(columnOf) > result.seconds ? 1 : 0;
+  }
+  // Check that Prepare() merged groups in most selections.
+  EXPECT_GT(sharedRows, 30);
+  EXPECT_GT(sharedColumns, 30);
 }
 
 TEST(KerningTable, UsesTheFullFacesLimitEvenWhenOnlyOnePairIsNeeded) {

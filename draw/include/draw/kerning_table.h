@@ -26,9 +26,11 @@ class KerningTable {
                           std::span<const std::uint32_t> glyphs) noexcept;
   bool IsOpen() const noexcept { return !sizes_.empty(); }
 
-  // A class number is one-based. Zero means no adjustment. The table holds
-  // signed quarter pixels as bytes, in row order, without a row or column
-  // for class zero. All three spans borrow the workspace.
+  // Glyphs with the same adjustments share a class. Prepare() numbers classes
+  // from 1, in the order in which the selection first uses them. Class 0 has no
+  // adjustments. The table holds signed quarter pixels as bytes, in row order,
+  // and has no row or column for class 0. All three spans point into the
+  // workspace.
   struct Classes {
     std::span<const std::uint8_t> firstOf;
     std::span<const std::uint8_t> secondOf;

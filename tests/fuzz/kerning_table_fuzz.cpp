@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <span>
 #include <vector>
 
@@ -56,6 +57,29 @@ std::int64_t Expected(Bytes image, std::uint16_t size, std::uint32_t first, std:
   }
   return 0;
 }
+
+void CheckOrder(Bytes classOf, std::size_t classes) {
+  std::size_t last = 0;
+  for (const std::size_t number : classOf) {
+    BN_FUZZ_CHECK(number <= last + 1, "class numbers follow the order of the glyphs");
+    last = std::max(last, number);
+  }
+  BN_FUZZ_CHECK(last == classes, "every class has a glyph");
+}
+
+// Checks that no row or column of a class table is all zeros or duplicates
+// another. Row or column `i` begins at `i * apart`, and its values are `step`
+// bytes apart.
+void CheckDistinct(Bytes table, std::size_t lines, std::size_t length, std::size_t apart, std::size_t step) {
+  std::set<std::vector<std::uint8_t>> seen{std::vector<std::uint8_t>(length)};
+  for (std::size_t line = 0; line < lines; ++line) {
+    std::vector<std::uint8_t> values(length);
+    for (std::size_t i = 0; i < length; ++i) {
+      values[i] = table[line * apart + i * step];
+    }
+    BN_FUZZ_CHECK(seen.insert(values).second, "no class is all zeros or duplicates another");
+  }
+}
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -95,5 +119,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(got == wanted, "the class table agrees with each pair");
     }
   }
+  CheckOrder(result.firstOf, result.firsts);
+  CheckOrder(result.secondOf, result.seconds);
+  CheckDistinct(result.table, result.firsts, result.seconds, result.seconds, 1);
+  CheckDistinct(result.table, result.seconds, result.firsts, 1, result.seconds);
   return 0;
 }

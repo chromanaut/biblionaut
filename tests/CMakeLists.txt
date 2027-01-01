@@ -213,6 +213,7 @@ bn_add_unit_test(layout_tests
   SOURCES
     unit/layout/american_english_test.cpp
     unit/layout/chapter_hyphenators_test.cpp
+    unit/layout/block_cursor_test.cpp
     unit/layout/block_setting_test.cpp
     unit/layout/capital_gatherer_test.cpp
     unit/layout/chapter_pager_test.cpp

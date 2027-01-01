@@ -11,6 +11,7 @@
 #include "layout/block_setting.h"
 #include "layout/capital_gatherer.h"
 #include "layout/chapter_lines.h"
+#include "layout/known_blocks.h"
 #include "layout/page_chooser.h"
 #include "layout/paragraph_setter.h"
 #include "layout/table_columns.h"
@@ -280,9 +281,9 @@ class ChapterPager final : private TextLineSink {
   // The fewest records for lines that it works with.
   static constexpr std::size_t kMinLines = 8;
   // For how many blocks it remembers what the next block needs, and how many
-  // blocks' locations it keeps (BlockCursor).
-  static constexpr std::size_t kBlocksRemembered = BlockCursor::kBlocksRemembered;
-  static constexpr std::size_t kPlacesKept = BlockCursor::kPlacesKept;
+  // blocks' locations it keeps (KnownBlocks).
+  static constexpr std::size_t kBlocksRemembered = KnownBlocks::kBlocksRemembered;
+  static constexpr std::size_t kPlacesKept = KnownBlocks::kPlacesKept;
   // For how many rows of tables it remembers their extent and how it laid
   // them out, and for how many tables' first rows it remembers how many
   // columns they reach.
@@ -441,8 +442,8 @@ class ChapterPager final : private TextLineSink {
   };
   // What a block passes to the next block, and where a block is in the
   // chapter's segment.
-  using Remembered = BlockCursor::Remembered;
-  using Kept = BlockCursor::Kept;
+  using Remembered = KnownBlocks::Remembered;
+  using Kept = KnownBlocks::Kept;
 
   // A row of a table: its blocks, and how the pager lays it out.
   struct Row {
@@ -646,6 +647,7 @@ class ChapterPager final : private TextLineSink {
 
   // Reading: where the segment reader is, and how the pager goes to a block;
   // and what the pager does once it is there.
+  KnownBlocks known_;
   BlockCursor cursor_;
   Feed then_ = Feed::kIdle;
 

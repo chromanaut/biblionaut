@@ -221,7 +221,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
 
 - The pager finds a block through the chapter's index and reads it from its head, and reads on from there to the next block.
   It reaches a block past the last one that the index lists by reading on from that last one.
-  A `BlockCursor` (`layout/block_cursor.h`) does this for the pager, one call of the segment reader at a time, and keeps the locations and what each block passes to the next (below).
+  A `BlockCursor` (`layout/block_cursor.h`) does this for the pager and for [the page drawer](page-drawer.md), one call of the segment reader at a time.
 - A caller can supply a `ParagraphSource` to choose a measure for a whole paragraph before the setter receives any text.
   For a paragraph that begins with text and has no preceding continuation, the pager [gathers adjacent text items](segment.md) in the reader's existing buffer, one item per step.
   It offers the text and style only if the paragraph fits in 4,088 bytes and ends without a continuation.
@@ -236,7 +236,7 @@ A place in a chapter is a block and a count of characters into it, counted as th
   Reading the directory displaces the text in the reader's buffer, so remembering the entries saves both reads when an icon appears again.
   Each occurrence still takes its own declared size and fits its own line.
   `Forget()` clears the entries when the chapter changes.
-- **The pager keeps the location of 64 blocks**, so that it can return to a block without the index.
+- **The pager keeps the location of 64 blocks** (`layout/known_blocks.h`), so that its cursor can return to a block without the index.
   It keeps the location of each block whose head it reads, and, at each lookup in the index, of the block after the one it looks up and of the sixty-two blocks before that one that the same index page lists.
   To fill a page up, the pager goes to a block and then to the one before it, over and over.
   Without the kept locations, it would look in the index for each block, and the index page and the block's page would take turns in the file's one buffer.
@@ -313,6 +313,8 @@ A place in a chapter is a block and a count of characters into it, counted as th
   Lines that the pager passed to a sink before the work failed come from a block whose checksum was never confirmed.
 
 ## Tests
+
+`tests/unit/layout/block_cursor_test.cpp` tests the cursor by itself, also in a chapter with more blocks than its index lists.
 
 The tests write chapters into a bundle with `SegmentWriter`, and compare what the pager returns with a second implementation that shares none of its code (`tests/support/pager_reference.h`).
 That implementation passes the setter each block's whole text, with the line ends around each picture that stands on a line of its own, reports to it where the paragraph continues in the next block, and reads the block's lines from it.

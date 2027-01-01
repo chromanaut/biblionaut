@@ -18,6 +18,7 @@ When it returns from a [nested note](footnotes.md), it draws the parent page aga
 - **The drawer draws a page by reading the chapter again.**
   The pager records which lines are on a page, but not their text.
   So the drawer reads the blocks that the lines belong to again: the first by the chapter's index, and the rest in order after it.
+  It goes to them with a cursor like the pager's ([How a chapter is read](chapter-pager.md#how-a-chapter-is-read)), but not with the block locations that the pager keeps: the viewer saves the page's place with the first block's position in the source document, which only the index records.
   It queries the face setting for each block's record and then for its runs, in the same order as the pager, so that each run receives the face the pager laid it out in.
   With an optional paragraph face the drawer [gathers adjacent text items](segment.md) one per step, using the same buffer limit and end check as the pager before placing any glyphs.
   It checks the entire paragraph even when the page starts halfway through it, so a missing character on an earlier line still determines the face.

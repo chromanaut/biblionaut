@@ -129,10 +129,10 @@ void ChapterPager::StartRow(std::uint32_t first, std::uint16_t columns, bool inH
   // and what the block before passes to it, in case it must lay out the row
   // in order: laying out the row may push them out of what the pager
   // remembers.
-  const Kept* place = cursor_.PlaceOf(block_);
+  const Kept* place = known_.PlaceOf(block_);
   hasFromPlace_ = place != nullptr;
   fromPlace_ = place != nullptr ? *place : Kept{};
-  const Remembered* before = block_ != 0 ? cursor_.Recall(block_ - 1) : nullptr;
+  const Remembered* before = block_ != 0 ? known_.Recall(block_ - 1) : nullptr;
   hasFromBefore_ = before != nullptr;
   fromBefore_ = before != nullptr ? *before : Remembered{};
   inRow_ = true;
@@ -270,10 +270,10 @@ void ChapterPager::RowInOrder() noexcept {
   // Lay out the block as any other block, now that the row is known,
   // starting from where the pager was before.
   if (hasFromPlace_) {
-    cursor_.Keep(fromPlace_.block, fromPlace_.offset, fromPlace_.charactersBefore);
+    known_.Keep(fromPlace_.block, fromPlace_.offset, fromPlace_.charactersBefore);
   }
   if (hasFromBefore_) {
-    cursor_.Remember(fromBefore_.block, fromBefore_.keepWithNext, fromBefore_.spaceAfter);
+    known_.Remember(fromBefore_.block, fromBefore_.keepWithNext, fromBefore_.spaceAfter);
   }
   StartBlock(rowFrom_);
 }
@@ -394,7 +394,7 @@ void ChapterPager::GoOnAfterRow() noexcept {
   // row ends. Where it remembers what the row's last block passes to that
   // block, it begins the block from the held head without reading it again.
   const std::uint32_t next = row_.last + 1;
-  const Remembered* before = cursor_.Recall(row_.last);
+  const Remembered* before = known_.Recall(row_.last);
   if (!headAfterRow_ || head_.index != next || before == nullptr) {
     StartBlock(next);
     return;

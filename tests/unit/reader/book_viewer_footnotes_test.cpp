@@ -147,8 +147,7 @@ TEST(BookViewer, FollowsNestedFootnotesAndRestoresEachPage) {
   ASSERT_EQ(fixture.viewer->ShownMenuCount(), 2U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(0), "Footnote a");
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(1), "Footnote b");
-  fixture.TouchBack();
-  fixture.Settle();
+  fixture.Go(Button::kBack);
   EXPECT_EQ(fixture.display.shownLevels, parent);
   for (const auto* label : {"Footnote a", "Footnote b"}) {
     ASSERT_TRUE(fixture.Choose({label}));

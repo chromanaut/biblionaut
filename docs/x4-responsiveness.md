@@ -84,7 +84,7 @@ The trial therefore leaves out the debouncing of a button and the sampling of th
 In `switch` and `reflow`, the delay applies to the first press.
 The firmware sends each later press when the screen is idle.
 In `switch`, it chooses Library in the menu.
-The menu of a touch screen has no row for the library, so there the firmware closes the menu with Back, and presses Back again on the page.
+The firmware treats every board as a device with a row of buttons, because only on such a device does a button choose an item of the menu ([The mark](menus.md#the-mark)).
 
 ## Queued page turns
 

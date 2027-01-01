@@ -166,14 +166,9 @@ class BookMenu final : private ui::ControlMenuSource {
   // when the finger lands, as on a page of the book.
   ui::MenuGestures Gestures() const noexcept;
 
-  // Records that a finger has touched the panel. This hides the mark until the
-  // reader presses a button.
-  void NoteTouch() noexcept { static_cast<void>(menu_.Lists().NoteTouch()); }
-
   // Sets whether the device has a row of four buttons below the page. If it
   // does, the menu labels them. If not, Draw() draws the menu for a finger, and
-  // the select action changes the marked control, because such a device may
-  // have no Left and Right buttons.
+  // a button turns a list's page or changes the marked control.
   void UseButtonRow(bool has) noexcept { menu_.Lists().UseButtonRow(has); }
   bool ButtonRow() const noexcept { return menu_.Lists().Frame().hints; }
 

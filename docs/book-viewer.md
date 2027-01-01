@@ -44,6 +44,8 @@ In the [desktop window](panel-and-buttons.md#a-window-on-the-desktop), use the a
 
 The navigation buttons act when you press them, and do not repeat while you hold them.
 The T5's two side buttons act as Right and Left.
+The A4 models and the Metalio devices have Up and Down instead.
+On all of these devices, no button selects an item of the menu, so each of these buttons turns the pages of a long list ([The mark](menus.md#the-mark)).
 If you press Back several times to close the menu, the extra presses do not open the library: the viewer ignores Back until the panel shows the page again.
 
 ### Touch controls

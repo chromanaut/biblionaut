@@ -331,20 +331,22 @@ void DrawOpened(const Drawing& drawing, bool daily, Open open) {
   reader::BookMenu menu(owner, device.settings, drawing.desk.Stream());
   menu.UseButtonRow(drawing.source.buttonRow);
   open(menu);
-  if (!drawing.source.buttonRow) {
-    menu.NoteTouch();  // Hides the mark, which the actions above show.
-  }
   SampleSetter setter(drawing.source.hyphenator);
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin, setter.Page());
 }
 
-// Opens the book viewer's menu, passes it `actions` in order, and draws it.
+// Opens the book viewer's menu, passes it `actions` in order, and draws it. Only
+// a row of buttons lets an action move the mark of a list, so the menu has that
+// row, and its Library item, except during each select.
 void DrawMenu(const Drawing& drawing, std::span<const Action> actions, bool daily = false) {
   DrawOpened(drawing, daily, [actions](reader::BookMenu& menu) {
     menu.Open();
+    const bool buttonRow = menu.ButtonRow();
     for (const Action action : actions) {
+      menu.UseButtonRow(buttonRow || action != Action::kSelect);
       static_cast<void>(menu.Take({.action = action}));
     }
+    menu.UseButtonRow(buttonRow);
   });
 }
 
@@ -355,7 +357,8 @@ void DrawSettingsList(const Drawing& drawing, std::string_view label, std::size_
                       bool last = false) {
   SampleDevice device(drawing);
   reader::SettingsMenu menu(device.settings, AboutDeviceOf(drawing), drawing.desk.Stream());
-  menu.Open(drawing.source.buttonRow);
+  // The actions move the mark only on a device with a row of buttons.
+  menu.Open(true);
   const auto press = [&menu](Action action) { static_cast<void>(menu.Take({.action = action})); };
   const auto draw = [&drawing, &menu] { menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin); };
   for (std::size_t row = 0; row < menu.Shown().Count() && menu.Shown().TextAt(menu.Shown().Mark()).label != label;
@@ -369,14 +372,12 @@ void DrawSettingsList(const Drawing& drawing, std::string_view label, std::size_
   if (license) {
     press(Action::kSelect);
   }
+  menu.Shown().Lists().UseButtonRow(drawing.source.buttonRow);
   if (last) {
     // The menu cannot turn the pages of a text until it has drawn the text once.
     draw();
     drawing.desk.Glyphs().Clear();
     press(Action::kPrevious);  // Going back from the first page wraps to the last.
-  }
-  if (!drawing.source.buttonRow) {
-    static_cast<void>(menu.Shown().Lists().NoteTouch());  // The presses above made the menu show the mark.
   }
   draw();
 }
@@ -400,27 +401,25 @@ void DrawClock(const Drawing& drawing) { DrawSettingsList(drawing, "Date and tim
 
 // Returns the actions that open the last list of reading statistics in the top
 // list, followed by `then`. They go back from the first item, which wraps to the
-// last. Only Library can be below that list here, on a device with a row of
-// buttons.
-std::vector<Action> OpenStatistics(const Drawing& drawing, std::initializer_list<Action> then = {}) {
-  std::vector<Action> actions(drawing.source.buttonRow ? 2U : 1U, Action::kPrevious);
-  actions.push_back(Action::kSelect);
+// last item, Library, and then to that list.
+std::vector<Action> OpenStatistics(std::initializer_list<Action> then = {}) {
+  std::vector<Action> actions = {Action::kPrevious, Action::kPrevious, Action::kSelect};
   actions.insert(actions.end(), then);
   return actions;
 }
 
 // Reading statistics is the last of these lists when the menu has no Daily
 // reading.
-void DrawStatistics(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing)); }
+void DrawStatistics(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics()); }
 
 // In the next three screens, going back from a list's first item marks its last
 // item, which is on the list's last page.
-void DrawLifetime(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing, {Action::kPrevious})); }
+void DrawLifetime(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics({Action::kPrevious})); }
 
-void DrawStreaks(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing, {Action::kPrevious}), true); }
+void DrawStreaks(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics({Action::kPrevious}), true); }
 
 void DrawReset(const Drawing& drawing) {
-  DrawMenu(drawing, OpenStatistics(drawing, {Action::kPrevious, Action::kSelect, Action::kNext, Action::kSelect}));
+  DrawMenu(drawing, OpenStatistics({Action::kPrevious, Action::kSelect, Action::kNext, Action::kSelect}));
 }
 
 void DrawAbout(const Drawing& drawing) { DrawSettingsList(drawing, "About"); }
@@ -434,16 +433,15 @@ void DrawLicense(const Drawing& drawing, bool last) {
 }
 
 // Daily reading is below Reading statistics.
-void DrawDaily(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(drawing), true); }
+void DrawDaily(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics(), true); }
 
-void DrawHistory(const Drawing& drawing) {
-  DrawMenu(drawing, OpenStatistics(drawing, {Action::kNext, Action::kSelect}), true);
-}
+void DrawHistory(const Drawing& drawing) { DrawMenu(drawing, OpenStatistics({Action::kNext, Action::kSelect}), true); }
 
-// Text is the second item of the top list. The third action marks Size.
+// Text is the second item of the top list. The third action marks Size, if the
+// device has a row of buttons.
 void DrawText(const Drawing& drawing) {
   constexpr std::array<Action, 3> kActions = {Action::kNext, Action::kSelect, Action::kNext};
-  DrawMenu(drawing, kActions);
+  DrawMenu(drawing, std::span(kActions).first(drawing.source.buttonRow ? 3 : 2));
 }
 
 // Returns the bitmap of a sample cover, in the format of a glyph's bitmap: a

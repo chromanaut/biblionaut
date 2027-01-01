@@ -196,6 +196,7 @@ TEST(ControlSession, IsDueToBeDrawnOnlyOnceTheFingerLetsTheSliderGo) {
 
 TEST(ControlSession, NamesTheSliderThatAFingerHoldsWhereAButtonMarksAnother) {
   Session at;
+  at.menu.UseButtonRow(true);
   at.Open();
   at.Show();
   const PartSpots::Row row = at.controls.Spots().rows[1];
@@ -217,6 +218,7 @@ TEST(ControlSession, NamesTheSliderThatAFingerHoldsWhereAButtonMarksAnother) {
 
 TEST(ControlSession, SettlesWhatAButtonChangesWhileAFingerHoldsAnotherSlider) {
   Session at;
+  at.menu.UseButtonRow(true);
   at.Open();
   at.Show();
   const PartSpots::Row row = at.controls.Spots().rows[1];
@@ -255,7 +257,6 @@ TEST(ControlSession, LiftsATouchThatWaitedWhereItLanded) {
   EXPECT_EQ(done.result, Result::kNothing);
   EXPECT_TRUE(done.settled);
   EXPECT_FALSE(done.redraw);
-  EXPECT_FALSE(at.menu.Frame().mark) << "only a button shows the mark";
 }
 
 TEST(ControlSession, LeavesThePageAtBackAndAtASwipeOnlyWhereBackIsDrawn) {
@@ -297,18 +298,17 @@ TEST(ControlSession, LeavesThePageAtBackAndAtASwipeOnlyWhereBackIsDrawn) {
   EXPECT_FALSE(at.controls.IsOpen());
 }
 
-TEST(ControlSession, IsDrawnAgainForTheMarkOnlyOnAPageThatHasOne) {
+TEST(ControlSession, ShowsTheMarkAfterAPressAndHidesItAfterATouchOnAPageOfSeveralControls) {
   Session at;
+  at.menu.UseButtonRow(false);
   for (const std::size_t count : {std::size_t{1}, std::size_t{3}}) {
-    at.menu.UseFrame({});
     at.Open(count);
     at.Show();
-    EXPECT_EQ(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw, count > 1);
-    EXPECT_FALSE(at.menu.Frame().mark);
+    EXPECT_FALSE(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw)
+        << "the mark is already hidden";
     // The slider is at its end, so Right only shows the mark.
     at.controls.Controls()[0].value = 100;
     EXPECT_EQ(at.controls.TakeEvent(Session::PressOf(Button::kRight)).redraw, count > 1);
-    EXPECT_TRUE(at.menu.Frame().mark);
     EXPECT_FALSE(at.controls.TakeEvent(Session::PressOf(Button::kRight)).redraw);
     EXPECT_EQ(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw, count > 1);
     // Take() also shows the mark.

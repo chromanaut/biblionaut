@@ -514,10 +514,11 @@ TEST(SettingsScreen, GoesBackFromAListToTheSettingsAndHasBackThereForAFinger) {
   at.Tap(500, at.RowAt(2));
   EXPECT_EQ(at.screen.Menu().Title(), "Vibration");
   ASSERT_TRUE(at.Lists().Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
-  // In this list, the buttons that change tabs only show the mark.
-  at.Go(Button::kLeft);
-  at.Go(Button::kLeft);
-  EXPECT_FALSE(at.screen.Done());
+  // The buttons that change tabs have no effect in this list.
+  for (const Button button : {Button::kLeft, Button::kRight, Button::kUp, Button::kDown}) {
+    at.Go(button);
+    EXPECT_FALSE(at.screen.Done());
+  }
   EXPECT_EQ(at.screen.Menu().Title(), "Vibration");
   at.Tap(5, 5);
   EXPECT_FALSE(at.screen.Done());
@@ -531,16 +532,12 @@ TEST(SettingsScreen, GoesBackFromAListToTheSettingsAndHasBackThereForAFinger) {
   EXPECT_EQ(at.OnCard()->vibration, false);
 }
 
-TEST(SettingsScreen, TakesTheMarkAwayAtATouchThatDoesNothingElse) {
+TEST(SettingsScreen, DrawsNothingAfterATouchThatHasNoEffect) {
   Settings at;
-  at.Enter();
+  at.Enter(false);
   const std::size_t refreshes = at.device.display.Count(Op::kRefresh);
-  EXPECT_TRUE(at.Lists().ListFrame().mark);
   at.Tap(500, 5);
-  EXPECT_FALSE(at.Lists().ListFrame().mark);
-  EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
-  at.Tap(500, 5);
-  EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
+  EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes);
   EXPECT_FALSE(at.screen.Done());
 }
 

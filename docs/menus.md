@@ -120,19 +120,17 @@ Before the first `Draw()`, and after `ForgetDrawn()`, a tap has no effect.
 The screen decides when to pass a press to the session and when to draw, and acts on each result.
 
 A screen without a previous screen, such as the library when it has no book to return to, turns off `MenuDrawer::Frame::back`.
-Back and menu then only show the mark.
+Back and menu then have no effect.
 
 `MenuSession` also supplies what a page of controls needs in place of the list ([A page of controls on a screen](controls.md#a-page-of-controls-on-a-screen)).
 
 ### The mark
 
 A reader needs the mark to use the buttons, but not to tap a row.
-On a device without a row of buttons below the page, the session hides the mark until the reader presses a button (`UseButtonRow()`).
-That press shows the mark and also performs its action.
-If it has no other effect, `Take()` still reports a change, so that the screen draws the list again with the mark.
-
-`NoteTouch()` hides the mark again.
-`Take()` does not call it, because the screens hide the mark at different times: the book viewer when the finger lands, and the library when it acts on the touch.
+Only the X4 and the X3 have a button that chooses the marked row: Confirm, in the row of buttons below the page.
+On every other device, a list shows no mark (`UseButtonRow()`).
+Next and previous then have the effect of next chapter and previous chapter, so every button turns the pages of a long list.
+For example, Down on an Eegoread A4 shows the next page of a list, and also the next page of a book.
 
 ### Tabs over a list
 
@@ -148,6 +146,8 @@ The buttons must both turn the pages of the list and change the tab, so their ef
 | One page | Request the next or previous tab | Mark the next or previous row |
 | Several pages, with the mark on a row | Turn the page | Mark the next or previous row. The tabs come between the last row and the first |
 | Several pages, with the mark on the tabs | Request the next or previous tab | Mark the first or the last row |
+
+On a device without a row of buttons, next and previous also have the effect in the second column, and the mark is never on the tabs.
 
 The tabs wrap around.
 While the mark is on the tabs, select does nothing.
@@ -173,7 +173,7 @@ From the top of the page down, a list has these parts:
   A row has a label, and can have a second and a third line, a value at its right, a picture, and a bar that shows a percentage.
   If the item opens a list or a page, the row ends with `›`.
   If the item toggles a setting, the row ends with a [switch](page-parts.md#rows) that shows whether the setting is on.
-  The marked row has an outline, and the label of the current option is bold.
+  The label of the current option is bold, and the marked row has an outline if the list shows [the mark](#the-mark).
   The drawer indents a nested item by at most `kMostIndent` levels, so that the item still has room for its text.
 - **Headings**, each over the first row of a group (`MenuItem::heading`).
   A list can repeat a group's heading on each page that continues the group (`MenuRepeatsHeadings()`), if the page has room for the heading and a row.

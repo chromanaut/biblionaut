@@ -33,10 +33,10 @@ class ControlPage {
  public:
   static constexpr std::size_t kMostControls = 8;
 
-  // The effect of the select action.
-  enum class Select : std::uint8_t {
-    kNext,    // Marks the next control.
-    kChange,  // Raises the marked control, and sets it to 0 after its maximum.
+  // The input that moves the mark to another control.
+  enum class MarkedBy : std::uint8_t {
+    kButtons,  // Previous, next, and select. A finger also moves the mark.
+    kFinger,   // Only a finger. Every button changes the marked control.
   };
 
   // The effect of an action or of a finger's event.
@@ -49,7 +49,7 @@ class ControlPage {
 
   // `controls` must outlast the page. The page ignores any after the first
   // kMostControls.
-  explicit ControlPage(std::span<Control> controls, Select select = Select::kNext) noexcept;
+  explicit ControlPage(std::span<Control> controls, MarkedBy markedBy = MarkedBy::kButtons) noexcept;
 
   Result Act(Action action) noexcept;
   // Acts on a finger's event (core::IsFinger()) at the pixel `x`, `y` of the
@@ -74,7 +74,7 @@ class ControlPage {
   Result MoveMark(std::size_t by) noexcept;
 
   std::span<Control> controls_;
-  Select select_;
+  MarkedBy markedBy_;
   std::size_t mark_ = 0;
   std::optional<std::size_t> held_;
 };

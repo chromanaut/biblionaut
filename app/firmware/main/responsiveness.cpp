@@ -395,14 +395,12 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
       if (sequence_.empty()) {
         // Only the switch scenario gets here, with the book's menu open. Find the
         // Library row from the end of the menu, because a Sleep row may follow it.
-        // The menu of a touch screen has no Library row: close that menu, and then
-        // leave the page with Back.
         if (!book.MenuOpen() || book.ShownMenuMark() != 0) {
           return fail();
         }
         const auto count = book.ShownMenuCount();
-        std::size_t up = book.ButtonRow() ? 1 : 0;
-        while (up > 0 && up <= 3 && up <= count && book.ShownMenuLabel(count - up) != "Library") {
+        std::size_t up = 1;
+        while (up <= 3 && up <= count && book.ShownMenuLabel(count - up) != "Library") {
           ++up;
         }
         if (up > 3 || up > count) {
@@ -411,7 +409,7 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         core::LogLine line;
         line.Text("response: books up=").Number(up);
         app.Stream().SendText(line.View());
-        sequence_ = up == 0 ? std::string_view{"BBDC"} : std::string_view{"UUUCDC"}.substr(3 - up);
+        sequence_ = std::string_view{"UUUCDC"}.substr(3 - up);
       }
       break;
     case Phase::kResult: {

@@ -410,9 +410,7 @@ struct Fixture {
       switcher->OpenFirstIfMissing();
     }
     viewer->UseSizeDensity(pixelsPerInch);
-    if (buttonRow) {
-      viewer->UseButtonRow(*buttonRow);
-    }
+    viewer->UseButtonRow(buttonRow);
     if (runFaces != nullptr) {
       viewer->UseRunFaces(*runFaces, runPictureBytes);
     }
@@ -481,7 +479,8 @@ struct Fixture {
   // Taps Library in the title bar of the book's menu.
   void TouchLibrary() { TouchAt(viewer->PageWidth() - 1, 1); }
   // Opens the menu if it is closed, and taps the switch in the Light row.
-  // Returns false if the menu has no switch.
+  // Returns false if the menu has no switch that a finger can tap, as on a
+  // device with a row of buttons.
   bool TouchLightSwitch() {
     if (!viewer->MenuOpen()) {
       Go(Button::kConfirm);
@@ -505,49 +504,54 @@ struct Fixture {
     Touch(across, down);
     Touch(across, down, InputEventKind::kTouchLift);
   }
-  // Opens the menu. In each list, moves the mark down to the item whose text
-  // begins with the next string of `path`, and chooses the item. On a device
-  // without a row of buttons, taps "Library" in the title bar instead. Then
-  // closes the menu if it is still open, unless `leaveOpen`. Returns false if an
-  // item was not found.
+  // Chooses item `index` of the open list, in the library or the menu. Moves the
+  // mark there with Down, and presses Confirm. On a device without a row of
+  // buttons, turns to the item's page with Down, and taps the item.
+  void ChooseItem(std::size_t index) {
+    const auto* const library = switcher->Library();
+    const bn::ui::MenuDrawer::Spots& spots = library ? library->Spots() : viewer->ShownMenuSpots();
+    const auto reached = [&] {
+      const std::size_t mark = library ? library->List().Mark() : viewer->ShownMenuMark();
+      return buttonRow ? mark == index : index >= spots.first && index < spots.first + spots.parts.count;
+    };
+    const std::size_t items = library ? library->Books().MenuCount(0) : viewer->ShownMenuCount();
+    for (std::size_t tries = 0; tries < items && !reached(); ++tries) {
+      Go(Button::kDown);
+    }
+    if (buttonRow) {
+      Go(Button::kConfirm);
+    } else {
+      TouchItem(index);
+      Settle();
+    }
+  }
+  // Opens the menu. In each list, chooses the item whose text begins with the
+  // next string of `path`. On a device without a row of buttons, taps "Library"
+  // in the title bar instead. Then closes the menu if it is still open, unless
+  // `leaveOpen`. Returns false if an item was not found.
   bool Choose(const std::vector<std::string>& path, bool leaveOpen = false) {
     Go(Button::kConfirm);
     for (const std::string& wanted : path) {
-      if (const auto* library = switcher->Library()) {
-        // The row shows the book's title, but the test names its file.
-        const auto& list = library->List();
-        const std::size_t books = library->Books().MenuCount(0);
-        std::size_t tries = 0;
-        while (tries < books && !library->Books().NameAt(list.Mark()).starts_with(wanted)) {
-          Go(Button::kDown);
-          ++tries;
-        }
-        if (tries == books) {
-          return false;
-        }
-        Go(Button::kConfirm);
-        continue;
-      }
-      if (!viewer->MenuOpen()) {
+      const auto* const library = switcher->Library();
+      if (!library && !viewer->MenuOpen()) {
         return false;
       }
-      if (wanted == "Library" && !viewer->ButtonRow() && viewer->ShownMenuTitle() == "Menu") {
+      if (wanted == "Library" && !buttonRow && viewer->MenuOpen() && viewer->ShownMenuTitle() == "Menu") {
         TouchLibrary();
         Settle();
         continue;
       }
-      bool found = false;
-      for (std::size_t tries = 0; tries < viewer->ShownMenuCount(); ++tries) {
-        if (viewer->ShownMenuLabel(viewer->ShownMenuMark()).starts_with(wanted)) {
-          found = true;
-          break;
-        }
-        Go(Button::kDown);
+      const std::size_t items = library ? library->Books().MenuCount(0) : viewer->ShownMenuCount();
+      std::size_t index = 0;
+      // A row of the library shows the book's title, but the test names its file.
+      while (index < items && !(library ? std::string(library->Books().NameAt(index)) : viewer->ShownMenuLabel(index))
+                                   .starts_with(wanted)) {
+        ++index;
       }
-      if (!found) {
+      if (index == items) {
         return false;
       }
-      Go(Button::kConfirm);
+      ChooseItem(index);
     }
     while (!leaveOpen && viewer->MenuOpen()) {
       Go(Button::kBack);
@@ -696,7 +700,7 @@ struct Fixture {
   bool giveUpMemory = false;
   std::optional<bn::epub::MemoryBudget> budget;  // The importer's budget. By default, the budget without PSRAM.
   bool openFirst = true;                         // Whether the switcher opens the first book if it finds no saved one.
-  std::optional<bool> buttonRow;                 // The argument of UseButtonRow(), if a test sets it.
+  bool buttonRow = true;                         // The argument of UseButtonRow(). False for a touch screen.
   bool drawAhead = false;
   BookViewer::LayoutReady layoutDuringRefresh = nullptr;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;

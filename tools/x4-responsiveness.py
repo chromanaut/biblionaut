@@ -175,10 +175,8 @@ def buttons(case, device, events=()):
     if case == "switch":
         menu = [e["name"] for e in events if e["name"].startswith("response: books up=")]
         if menu:
-            require(len(menu) == 1 and re.fullmatch(r"response: books up=[0-3]", menu[0]), "bad Library position")
-            up = int(menu[0][-1])
-            # Without a Library row, Back closes the menu and then leaves the book.
-            return [1] + ([4] * up + [1] if up else [0, 0]) + [5, 1]
+            require(len(menu) == 1 and re.fullmatch(r"response: books up=[1-3]", menu[0]), "bad Library position")
+            return [1] + [4] * int(menu[0][-1]) + [1, 5, 1]
         # Older recordings do not log the position of Library. Their menus have no
         # statistics or About rows.
         return [1] + [5] * {"a4": 5, "t5": 5, "metalio4": 4}.get(device, 3) + [1, 5, 1]

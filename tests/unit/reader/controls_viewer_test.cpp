@@ -132,7 +132,7 @@ struct Fixture {
 };
 
 TEST(ControlsViewer, LogsAButtonAtOnceAndDrawsItsChangeOnlyOnceTheFingerHoldingASliderLifts) {
-  Fixture fixture;
+  Fixture fixture(0, true);
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->CurrentState(), State::kReady);
   ASSERT_EQ(fixture.PagesShown(), (std::vector<std::string>{"Light 50, Warmth 5"}));
@@ -175,17 +175,26 @@ TEST(ControlsViewer, AbandonsAPageWhoseRefreshHasNotBegunForOneWithTheNewerValue
       (std::vector<std::string>{"controls: Light set to 55 by a button", "controls: Light set to 60 by a button"}));
 }
 
-TEST(ControlsViewer, ChangesTheMarkedSliderWithConfirmOnADeviceWithoutARowOfButtons) {
-  // Confirm raises the marked slider, and returns to 0 after the highest value.
+TEST(ControlsViewer, ChangesTheSliderLastTouchedWithEveryButtonOnADeviceWithoutARowOfButtons) {
+  // Up and Confirm raise the marked slider, and Down lowers it. Confirm returns
+  // to 0 after the highest value. Only a finger marks the other slider.
   Fixture without;
   without.Settle();
+  without.Press(Button::kUp);
+  EXPECT_EQ(without.viewer->Sliders()[0].value, 55);
   without.Press(Button::kDown);
-  for (int press = 0; press < 6; ++press) {
-    without.Press(Button::kConfirm);
-  }
-  EXPECT_EQ(without.viewer->Sliders()[0].value, 50);
+  without.Press(Button::kDown);
+  EXPECT_EQ(without.viewer->Sliders()[0].value, 45);
+  const std::int32_t most = without.viewer->Spots().rows[1].to;
+  without.Finger(InputEventKind::kTouch, most, without.RowMiddle(1));
+  without.Finger(InputEventKind::kTouchLift, most, without.RowMiddle(1));
+  EXPECT_EQ(without.viewer->Sliders()[1].value, 10);
+  without.Press(Button::kDown);
+  EXPECT_EQ(without.viewer->Sliders()[1].value, 9);
+  without.Press(Button::kConfirm);
+  without.Press(Button::kConfirm);
   EXPECT_EQ(without.viewer->Sliders()[1].value, 0);
-  EXPECT_EQ(without.LinesThatBegin("controls: Warmth set to ").size(), 6U);
+  EXPECT_EQ(without.viewer->Sliders()[0].value, 45);
   // With a row of buttons, Confirm marks the next slider instead.
   Fixture with(0, true);
   with.Settle();

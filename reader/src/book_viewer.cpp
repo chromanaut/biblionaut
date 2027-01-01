@@ -303,7 +303,6 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   if (!gesture) {
     if (event.kind == core::InputEventKind::kTouch) {
       restSinceUs_ = clock_.NowUs();
-      menu_.NoteTouch();
     }
     return;
   }
@@ -322,9 +321,6 @@ void BookViewer::OnInput(const core::InputEvent& event) noexcept {
   // From the end of the book, a swipe down or a tap on the bezel opens the
   // menu, as from a page.
   const bool onPage = !menu_.IsOpen() || menu_.AtEnd();
-  if (touch || (event.kind == core::InputEventKind::kBezelTap && onPage)) {
-    menu_.NoteTouch();
-  }
   // If FollowMenu() has already resolved the touch, Read() must not wait for a
   // swipe from the same landing.
   const bool landing = onPage && !recovery_.Down() && gesture->event.kind == event.kind;

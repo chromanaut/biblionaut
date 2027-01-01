@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "core/input.h"
 #include "ui/actions.h"
@@ -58,8 +59,8 @@ class ControlSession final {
   ~ControlSession() = default;
 
   // Opens page `page` with a copy of the first kMostControls of `controls`. On
-  // a device without a row of buttons, select changes the marked control,
-  // because such a device may have no Left or Right button.
+  // a device without a row of buttons, only a finger moves the mark, and every
+  // button changes the marked control (ControlPage::MarkedBy).
   void Open(std::uint16_t page, std::span<const Control> controls) noexcept;
   void Close() noexcept { open_ = 0; }
   bool IsOpen() const noexcept { return open_ != 0; }
@@ -111,11 +112,16 @@ class ControlSession final {
   // place.
   Done Act(const core::InputEvent& event, Action action, bool tap) noexcept;
   bool HasMark() const noexcept { return Controls().size() > 1; }
+  // Shows or hides the mark. Returns whether this changes the page. A page with
+  // one control has no mark.
+  bool ShowMark(bool show) noexcept { return std::exchange(markShows_, show) != show && HasMark(); }
 
   MenuSession& menu_;
   std::uint16_t open_ = 0;
   // Whether the panel has shown the page since Open().
   bool shown_ = false;
+  // Whether the marked control has its outline.
+  bool markShows_ = true;
   // Whether the page has changed since TakeEvent() last set `redraw`.
   bool changed_ = false;
   std::array<Control, kMostControls> controls_{};

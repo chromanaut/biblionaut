@@ -608,6 +608,7 @@ void FingerAt(Fixture& fixture, std::int32_t x, std::int32_t y, InputEventKind k
 
 TEST(BookViewer, TouchAdjustsAllFourMarginsWithoutMovingTheControls) {
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.Book("book", {Short(50)});
   fixture.Start();
   fixture.Settle();
@@ -657,11 +658,12 @@ TEST(BookViewer, HasNoLightInItsMenuOnADeviceWithoutOne) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 3U);
-  for (std::size_t item = 0; item < 3; ++item) {
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
+  for (std::size_t item = 0; item < 4; ++item) {
     EXPECT_FALSE(fixture.viewer->ShownMenuLabel(item).starts_with("Light"));
   }
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
+  EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Library");
 }
 
 TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
@@ -673,7 +675,7 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
   fixture.Start();
   fixture.Settle();
   fixture.Go(Button::kConfirm);
-  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 4U);
+  ASSERT_EQ(fixture.viewer->ShownMenuCount(), 5U);
   EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Light");
   EXPECT_EQ(fixture.viewer->ShownMenuText(2).value, "50");
   EXPECT_EQ(fixture.viewer->ShownMenuText(2).switchOn, true);
@@ -715,6 +717,7 @@ TEST(BookViewer, StepsTheLightWithTheButtonsOnItsPageAndGoesBackToTheMenu) {
 TEST(BookViewer, StepsThroughTheDimmestPositionsAndRestoresTheExactChoice) {
   bn::test::FakeLight light;
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.light = &light;
   fixture.Book("book", {Short(12)});
   fixture.Start();
@@ -778,6 +781,7 @@ TEST(BookViewer, ReturnsToThePageWithOneRefreshWhenTheReaderTogglesTheLightInThe
   bn::test::FakeLight light;
   light.Set(bn::core::LightAt(60));
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.light = &light;
   fixture.Book("book", {Short(12)});
   fixture.Start();
@@ -798,6 +802,7 @@ TEST(BookViewer, ReturnsToThePageWithOneRefreshWhenTheReaderTogglesTheLightInThe
 TEST(BookViewer, SetsTheLightAtEachMoveOfAFingerAndDrawsItsPageOnlyWhenTheFingerLifts) {
   bn::test::FakeLight light;
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.light = &light;
   fixture.Book("book", {Short(12)});
   fixture.Start();
@@ -844,6 +849,7 @@ TEST(BookViewer, SetsTheLightAtEachMoveOfAFingerAndDrawsItsPageOnlyWhenTheFinger
 TEST(BookViewer, OpensTheLightsPageFromATouchOnItsItemInTheMenu) {
   bn::test::FakeLight light;
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.light = &light;
   fixture.Book("book", {Short(12)});
   fixture.Start();
@@ -851,13 +857,7 @@ TEST(BookViewer, OpensTheLightsPageFromATouchOnItsItemInTheMenu) {
   fixture.SwipeDown();
   fixture.Settle();
   ASSERT_TRUE(fixture.viewer->MenuOpen());
-  // The test's panel shows fewer items than the menu has, so move the mark to
-  // show the page of the menu with Light.
-  for (int item = 0; item < 2; ++item) {
-    fixture.Go(Button::kDown);
-  }
-  fixture.TouchItem(2);
-  fixture.Settle();
+  fixture.ChooseItem(2);
   EXPECT_TRUE(fixture.viewer->LightOpen()) << fixture.AllLines();
   EXPECT_TRUE(fixture.viewer->ShownPageSpots().Has(bn::ui::PartSpots::Part::kBack));
 }
@@ -866,6 +866,7 @@ TEST(BookViewer, SwipingBackAcrossBrightnessDoesNotPressMinusOrDragTheSlider) {
   bn::test::FakeLight light;
   light.level = bn::core::LightAt(40);
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.light = &light;
   fixture.Book("book", {Short(12)});
   fixture.Start();
@@ -937,6 +938,7 @@ TEST(BookViewer, LeavesTheLightOffWhereTheReaderSwitchedItOffAndTurnsItOnAgainAt
   bn::test::FakeLight light;
   light.level = bn::core::LightAt(50);
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.light = &light;
   fixture.Book("book", {Short(12)});
   fixture.Start();
@@ -1046,7 +1048,7 @@ TEST(BookViewer, AFailedWarmthChangeDoesNotSwitchOffTheSavedLight) {
   fixture.Book("book", {Short(12)});
   fixture.Start();
   fixture.Settle();
-  ASSERT_TRUE(fixture.TouchLightSwitch());
+  fixture.switcher->LightSwitched(light.Toggle());
   const auto level = light.Level();
   ASSERT_GT(level, 0);
   OpenLight(fixture);

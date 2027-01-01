@@ -219,7 +219,7 @@ TEST(BookViewer, HasNoContentsInTheMenuOfABookWithoutThem) {
   fixture.Settle();
   EXPECT_FALSE(fixture.Choose({"Contents"}, true));
   EXPECT_TRUE(fixture.viewer->MenuOpen());
-  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+  EXPECT_EQ(fixture.viewer->ShownMenuCount(), 4U);
 }
 
 TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {
@@ -242,6 +242,7 @@ TEST(BookViewer, GoesToAnEntryOfTheContentsAtATap) {
 TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
   using enum bn::core::InputEventKind;
   Fixture fixture;
+  fixture.buttonRow = false;
   std::vector<BookContentsEntry> contents;
   contents.reserve(40);
   for (int i = 0; i < 40; ++i) {

@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/byte_map.h"
 #include "desk_fixture.h"
@@ -111,20 +112,54 @@ TEST(MenuSession, TurnsAPageAtASwipeAndChoosesNothing) {
   EXPECT_FALSE(at.rows.chosen);
 }
 
-TEST(MenuSession, ShowsTheMarkAtAPressAndLeavesItToItsScreenToHideItAtATouch) {
+TEST(MenuSession, TurnsPagesWithEveryButtonAndShowsNoMarkWithoutARowOfButtons) {
   Session at;
+  at.session.UseButtonRow(false);
+  at.rows.count = 100;
   at.Draw();
-  EXPECT_TRUE(at.session.Frame().mark);
-  EXPECT_EQ(at.session.Take(at.TapOn(1)), Menu::Result::kChosen);
-  EXPECT_TRUE(at.session.Frame().mark);
+  const std::size_t second = at.session.TheMenu().ShownPage().after;
+  ASSERT_GT(second, 1U);
+  for (const auto& [forward, back] :
+       {std::pair(Action::kNext, Action::kPrevious), std::pair(Action::kNextChapter, Action::kPreviousChapter)}) {
+    EXPECT_EQ(at.session.Take({.action = forward}), Menu::Result::kMoved);
+    EXPECT_EQ(at.session.TheMenu().Mark(), second);
+    EXPECT_EQ(at.session.Take({.action = back}), Menu::Result::kMoved);
+    EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
+  }
+  EXPECT_FALSE(at.session.ListFrame().mark);
+  // In a list that fits on one page, the buttons have no effect.
+  at.rows.count = 3;
+  at.Draw();
+  for (const Action action : {Action::kNext, Action::kPrevious, Action::kNextChapter, Action::kPreviousChapter}) {
+    EXPECT_EQ(at.session.Take({.action = action}), Menu::Result::kNothing);
+    EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
+  }
+  // With a row of buttons, Down moves the mark.
+  at.session.UseButtonRow(true);
+  EXPECT_TRUE(at.session.ListFrame().mark);
+  EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 1U);
+}
 
-  EXPECT_TRUE(at.session.NoteTouch());
-  EXPECT_FALSE(at.session.NoteTouch());
-  EXPECT_FALSE(at.session.Frame().mark);
-  // The list has one page, so the first press only shows the mark.
-  EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
-  EXPECT_TRUE(at.session.Frame().mark);
-  EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
+TEST(MenuSession, ChangesTheTabOrTurnsPagesWithEveryButtonWithoutARowOfButtons) {
+  Session at;
+  at.session.UseButtonRow(false);
+  at.session.UseTabs({.names = kTabs, .shown = 0});
+  at.Draw();
+  EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kNothing);
+  EXPECT_EQ(at.session.TakeTab(), 1U);
+  EXPECT_EQ(at.session.Take({.action = Action::kPrevious}), Menu::Result::kNothing);
+  EXPECT_EQ(at.session.TakeTab(), 2U);
+  // A list of several pages wraps around without moving the mark to the tabs.
+  at.rows.count = 100;
+  at.Draw();
+  EXPECT_EQ(at.session.Take({.action = Action::kPrevious}), Menu::Result::kMoved);
+  EXPECT_FALSE(at.session.OnTabs());
+  const std::size_t last = at.session.TheMenu().Mark();
+  EXPECT_GT(last, 0U);
+  EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
+  EXPECT_EQ(at.session.TakeTab(), std::nullopt);
 }
 
 TEST(MenuSession, DrawsForAFingerBeforeTheFirstTouchOnADeviceWithoutARowOfButtons) {
@@ -144,7 +179,6 @@ TEST(MenuSession, DrawsForAFingerBeforeTheFirstTouchOnADeviceWithoutARowOfButton
 TEST(MenuSession, StaysOpenAtBackWhereThereIsNoScreenToGoBackTo) {
   Session at;
   at.session.UseFrame({.mark = false, .back = false});
-  EXPECT_EQ(at.session.Take({.action = Action::kBack}), Menu::Result::kMoved) << "the mark shows";
   EXPECT_EQ(at.session.Take({.action = Action::kBack}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.Take({.action = Action::kMenu}), Menu::Result::kNothing);
   EXPECT_TRUE(at.session.TheMenu().IsOpen());
@@ -154,6 +188,7 @@ TEST(MenuSession, StaysOpenAtBackWhereThereIsNoScreenToGoBackTo) {
 
 TEST(MenuSession, GoesFromTabToTabWithTheButtonsThatHaveNoPageToTurn) {
   Session at;
+  at.session.UseButtonRow(true);
   at.session.UseTabs({.names = kTabs, .shown = 0});
   at.Draw();
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
@@ -182,6 +217,7 @@ TEST(MenuSession, GoesFromTabToTabWithTheButtonsThatHaveNoPageToTurn) {
 
 TEST(MenuSession, StopsOnTheTabsBetweenTheLastRowOfALongListAndTheFirst) {
   Session at;
+  at.session.UseButtonRow(true);
   at.rows.count = 100;
   at.session.UseTabs({.names = kTabs, .shown = 1});
   at.Draw();
@@ -237,21 +273,6 @@ TEST(MenuSession, AsksForTheTabThatATapIsOnUnlessItIsTheOneShown) {
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
 }
 
-TEST(MenuSession, TakesTheMarkOffTheTabsAtATouch) {
-  Session at;
-  at.rows.count = 100;
-  at.session.UseTabs({.names = kTabs});
-  at.Draw();
-  EXPECT_EQ(at.session.Take({.action = Action::kPrevious}), Menu::Result::kMoved);
-  ASSERT_TRUE(at.session.OnTabs());
-  EXPECT_TRUE(at.session.NoteTouch());
-  EXPECT_FALSE(at.session.OnTabs());
-  // The next press shows the mark on the rows again, and turns the page.
-  EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
-  EXPECT_EQ(at.session.TakeTab(), std::nullopt);
-  EXPECT_GT(at.session.TheMenu().Mark(), 0U);
-}
-
 TEST(MenuSession, HasTabsOnlyOverTheFirstListAndATitleBarOverTheOthers) {
   Session at;
   at.rows.opens = 1;
@@ -271,7 +292,6 @@ TEST(MenuSession, HasTabsOnlyOverTheFirstListAndATitleBarOverTheOthers) {
   EXPECT_TRUE(at.session.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   EXPECT_FALSE(at.session.Spots().parts.Has(bn::ui::PartSpots::Part::kTab));
   // The buttons do not request a tab either.
-  EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved) << "the mark shows";
   EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
   EXPECT_EQ(at.session.TakeTab(), std::nullopt);
   EXPECT_EQ(at.session.Take({.action = Action::kBack}), Menu::Result::kLeft);

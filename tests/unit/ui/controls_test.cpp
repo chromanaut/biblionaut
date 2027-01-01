@@ -184,19 +184,35 @@ TEST(ControlPage, GoesAroundAnOptionsChoicesAndChoosesTheNextWhereAFingerLands) 
   EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 390, 200, spots), Result::kNothing);
 }
 
-TEST(ControlPage, ChangesTheMarkedControlAtSelectWhereItIsAskedToAroundItsEnds) {
+TEST(ControlPage, ChangesTheMarkedControlWithEveryButtonIfOnlyAFingerMovesTheMark) {
   std::array<Control, 2> controls{Control{.value = 92, .most = 100, .step = 5},
                                   Control{.value = 2, .most = 2, .kind = Control::Kind::kOption}};
-  ControlPage page(controls, ControlPage::Select::kChange);
-  EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
-  EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
+  ControlPage page(controls, ControlPage::MarkedBy::kFinger);
+  EXPECT_EQ(page.Act(Action::kNext), Result::kChanged);
+  EXPECT_EQ(controls[0].value, 87);
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
+  EXPECT_EQ(controls[0].value, 92);
+  EXPECT_EQ(page.Act(Action::kPreviousChapter), Result::kChanged);
+  EXPECT_EQ(controls[0].value, 87);
+  EXPECT_EQ(page.Act(Action::kNextChapter), Result::kChanged);
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
   EXPECT_EQ(controls[0].value, 100);
-  // The slider starts again at 0, because the device may have no button to
-  // lower it.
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kNothing) << "a slider stops at its end";
+  // Select sets the slider to 0 after its maximum, because the device may have
+  // no button to lower it.
   EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
   EXPECT_EQ(controls[0].value, 0);
   EXPECT_EQ(page.Mark(), 0U);
-  EXPECT_EQ(page.Act(Action::kNext), Result::kMarked);
+  // A finger marks the other control.
+  EXPECT_EQ(page.Finger(Finger(InputEventKind::kTouch), 200, 200, TwoRows()), Result::kChanged);
+  EXPECT_EQ(page.Mark(), 1U);
+  EXPECT_EQ(controls[1].value, 0);
+  EXPECT_EQ(page.Act(Action::kPrevious), Result::kChanged);
+  EXPECT_EQ(controls[1].value, 1);
+  EXPECT_EQ(page.Act(Action::kNext), Result::kChanged);
+  EXPECT_EQ(page.Act(Action::kNext), Result::kChanged);
+  EXPECT_EQ(controls[1].value, 2) << "an option wraps around";
   EXPECT_EQ(page.Act(Action::kSelect), Result::kChanged);
   EXPECT_EQ(controls[1].value, 0);
 }

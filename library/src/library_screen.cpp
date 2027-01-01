@@ -709,9 +709,6 @@ void LibraryScreen::Tick() noexcept {
 }
 
 void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
-  // A touch hides the mark, so draw the list again even if the touch does
-  // nothing else.
-  const bool markGone = press.touch && menu_.NoteTouch();
   const ui::Menu::Result result = menu_.Take(press);
   if (const auto tab = menu_.TakeTab()) {
     tabAsked_ = static_cast<LibraryTab>(*tab);
@@ -738,8 +735,8 @@ void LibraryScreen::Take(const ui::ScreenPress& press) noexcept {
     index_.Release();
     shelf_.ForgetListed();
     done_ = true;
-  } else if (markGone || result != ui::Menu::Result::kNothing) {
-    if (press.swipe != ui::Swipe::kNone && result != ui::Menu::Result::kNothing) {
+  } else if (result != ui::Menu::Result::kNothing) {
+    if (press.swipe != ui::Swipe::kNone) {
       input_.SwipedTo(ui::ScreenInput::Destination::kList);
     }
     if (noBooks) {

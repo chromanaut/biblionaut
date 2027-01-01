@@ -13,6 +13,9 @@ namespace bn::draw {
 void SvgSize::Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept {
   constexpr Fixed kUsualWidth = 300 * kFixedOne;
   constexpr Fixed kUsualHeight = 150 * kFixedOne;
+  // The minimum for a side computed from the view box. A very flat or narrow
+  // box can produce a side that rounds to zero, which callers treat as "no size".
+  constexpr Fixed kLeastSide = 1;
   bool clamped = false;
   const bool wide = hasWidth && width.unit != SvgUnit::kPercent;
   const bool high = hasHeight && height.unit != SvgUnit::kPercent;
@@ -28,9 +31,11 @@ void SvgSize::Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept 
     across = boxed ? box.width : kUsualWidth;
     down = boxed ? box.height : kUsualHeight;
   } else if (!wide) {
-    across = boxed ? Clamp32((std::int64_t{down} * box.width) / box.height, clamped) : kUsualWidth;
+    across =
+        boxed ? std::max(Clamp32((std::int64_t{down} * box.width) / box.height, clamped), kLeastSide) : kUsualWidth;
   } else if (!high) {
-    down = boxed ? Clamp32((std::int64_t{across} * box.height) / box.width, clamped) : kUsualHeight;
+    down =
+        boxed ? std::max(Clamp32((std::int64_t{across} * box.height) / box.width, clamped), kLeastSide) : kUsualHeight;
   }
   naturalWidth = across;
   naturalHeight = down;

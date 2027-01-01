@@ -21,12 +21,12 @@ struct SvgSize {
   SvgLength height;
   SvgBox box;
 
-  // The drawing's size in pixels when nothing else determines it: its `width`
-  // and `height` if it has them, in a unit other than a percentage. A missing
-  // one is computed from the other and the view box's aspect ratio, and with
-  // neither, both are the view box's. A drawing that specifies nothing at all
-  // is 300 by 150, as in a browser. Both are zero if a size it specifies is
-  // zero or less.
+  // Computes the drawing's size in pixels from its `width` and `height`, and
+  // treats a percentage as missing. Computes a missing side from the other side
+  // and the view box's aspect ratio. If both are missing, uses the view box's
+  // size. Without a view box of positive size, a missing width is 300 and a
+  // missing height is 150, as in a browser. Sets both sides to zero if the
+  // drawing specifies a side of zero or less; otherwise, both are positive.
   void Natural(Fixed& naturalWidth, Fixed& naturalHeight) const noexcept;
 };
 

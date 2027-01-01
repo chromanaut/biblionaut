@@ -1,36 +1,31 @@
 name: Fuzz
 
-# This workflow runs the fuzz targets with the fuzzing engine (tools/fuzz.py;
-# docs/fuzzing.md describes them). CI only runs them over the inputs kept for
-# them, which finds nothing new. This workflow looks for new inputs:
+# Looks for new inputs with the fuzzing engine (tools/fuzz.py,
+# docs/fuzzing.md). CI (ci.yml) only runs the targets over the inputs in the
+# repository. This workflow runs each target in two builds:
 #
-#   - for a pull request that changes anything a target is built from, five
-#     minutes for each target in each of its two builds;
-#   - for main, every night, half an hour;
-#   - started by hand, for as long as requested, on the named targets:
+#   - for five minutes each, for a pull request that changes anything that a
+#     target is built from;
+#   - for half an hour each, every night, on main;
+#   - for a chosen time, on the named targets, if someone starts it:
 #       gh workflow run fuzz.yml -f seconds=3600 -f targets='svg png'
 #
-# The rules for main do not require this workflow, so a pull request can
-# merge before its run finishes, or after its run fails. Closing or merging
-# a pull request cancels its run if that run is still in progress, and the
-# nightly run for main fuzzes the merged code. When a run finds an input
-# that makes a target fail, the run reports the input, uploads it as an
-# artifact, and fails.
+# If an input makes a target fail, the run fails and uploads the input as an
+# artifact. The rules for main do not require this workflow, so a pull request
+# can merge before its run finishes, or after its run fails.
 
 on:
   pull_request:
-    # GitHub's default activity types for a pull request, and closed (see
-    # concurrency).
+    # GitHub's default activity types, and `closed` (see concurrency).
     types: [opened, synchronize, reopened, closed]
     paths:
       - "core/**"
       - "epub/**"
       - "draw/**"
       - "layout/**"
-      # The code of books and settings that a target tests (settings_file,
-      # page_index and library_index), and no more of it, because most changes
-      # to these parts change nothing that a target tests. e2e.FuzzFilter
-      # compares these paths with the files that the targets include.
+      # The files of books/ and settings/ that the targets are built from. Most
+      # changes to these parts do not affect a target. e2e.FuzzFilter compares
+      # these paths with the files that the targets include.
       - "books/include/books/book_progress.h"
       - "books/include/books/card_paths.h"
       - "books/include/books/epub_cover.h"
@@ -66,7 +61,7 @@ on:
       - "tools/llvm-version"
       - ".github/workflows/fuzz.yml"
   schedule:
-    # Every night, at 08:17 by the clock GitHub keeps (UTC).
+    # Every day at 08:17 UTC.
     - cron: "17 8 * * *"
   workflow_dispatch:
     inputs:
@@ -77,11 +72,9 @@ on:
         description: The targets to run, with spaces between them (all of them, if none is named)
         default: ""
 
-# A new run cancels any run in its group that is still in progress. The
-# runs for a pull request share a group keyed by its number, so a push to a
-# pull request cancels the run for its previous push. Closing or merging a
-# pull request starts a run in which GitHub skips every job, so that run
-# only cancels the run in progress.
+# A new run cancels the run in progress in its group. The runs for a pull
+# request share a group. Closing or merging a pull request starts a run whose
+# jobs GitHub skips, so that run only cancels the run in progress.
 concurrency:
   group: fuzz-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -90,13 +83,10 @@ permissions:
   contents: read
 
 jobs:
-  # The targets are whatever tools/fuzz.py lists, so this workflow fuzzes a
-  # new target without naming it. tools/fuzz.py --groups divides them into
-  # groups of four, and a job fuzzes the targets of one group. A group has
-  # the same number whichever of its targets a run names, and that number is
-  # in the key under which the fuzz job keeps the group's inputs.
-  # GitHub skips this job, and the fuzz jobs that need it, in the run that
-  # closing a pull request starts.
+  # tools/fuzz.py --groups lists every target in groups of four, and each job
+  # fuzzes one group, so a new target needs no change here. A group keeps its
+  # number even if a run names only some of its targets, because the number is
+  # part of the key of the group's saved inputs.
   plan:
     name: Which targets, and for how long
     if: github.event.action != 'closed'
@@ -118,8 +108,7 @@ jobs:
           python3 - >> "$GITHUB_OUTPUT" <<'PLAN'
           import json, os, subprocess, sys
 
-          # The script refuses a target that it does not have, and says which
-          # there are.
+          # The script rejects an unknown target, and lists the known ones.
           asked = os.environ.get("ASKED_TARGETS", "").split()
           jobs = json.loads(
               subprocess.run([sys.executable, "tools/fuzz.py", "--groups", *asked], stdout=subprocess.PIPE, check=True).stdout
@@ -138,25 +127,24 @@ jobs:
     name: Fuzz ${{ matrix.targets }}
     needs: plan
     runs-on: ubuntu-26.04
-    # A job may run for six hours, which allows two and a quarter hours for
-    # each target, and an hour for the merge at the end.
+    # Just under GitHub's limit of six hours. This limit allows two and a
+    # quarter hours for each target, and an hour for the merge.
     timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     env:
-      # Nobody else uses a runner, so there is nothing to take turns with
-      # and nothing to stay out of the way of.
+      # A runner runs only this job, so the script need not wait for a turn in
+      # tools/queued or run at a low priority.
       BN_QUEUE_OFF: 1
       SECONDS_EACH: ${{ needs.plan.outputs.seconds }}
       TARGETS: ${{ matrix.targets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Restores the files that the build downloads (cmake/BnDownload.cmake)
-      # from the newest run that saved them. Configuring the build downloads
-      # whatever is missing.
+      # Restores the build's downloads (cmake/BnDownload.cmake) from the newest
+      # run that saved them. The configure step downloads any that are missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -165,10 +153,9 @@ jobs:
           key: downloads-${{ runner.os }}
           restore-keys: downloads-${{ runner.os }}-
 
-      # LLVM of the version that the other checks use, from the same source
-      # as the firmware job's clang-tidy, with the fuzzing engine and the
-      # sanitizers' libraries. The step also installs GCC 15, the compiler of
-      # the Linux builds, for its standard library.
+      # Installs the LLVM version that the other checks use, with the fuzzing
+      # engine and the sanitizers' libraries. Installs GCC 15 for its standard
+      # library.
       - name: Install LLVM and the build tools
         run: |
           version="$(cat tools/llvm-version)"
@@ -178,15 +165,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build g++-15 zlib1g-dev \
             "clang-$version" "libclang-rt-$version-dev" "llvm-$version"
-          # A sanitizer's report shows functions and lines instead of
-          # addresses if it finds llvm-symbolizer under that name.
+          # A sanitizer's report names functions and lines only if it finds a
+          # program named llvm-symbolizer.
           sudo ln -sf "/usr/bin/llvm-symbolizer-$version" /usr/local/bin/llvm-symbolizer
 
-      # The inputs the engine kept the last time a run fuzzed this group of
-      # targets on main, all of the group's, whichever of them this job
-      # fuzzes. This run continues from them, and so gets further. No saved
-      # cache has this key, so the step restores the newest cache whose key
-      # begins like it.
+      # Restores the inputs that the engine kept when a run last fuzzed this
+      # group outside a pull request, so that this run continues from them. No
+      # saved cache has exactly this key, so the step restores the newest cache
+      # whose key has the same prefix.
       - name: Bring back what the engine has kept
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -194,11 +180,10 @@ jobs:
           key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: fuzz-kept-${{ matrix.number }}-
 
-      # tools/fuzz.py exits with 3 where a target's time was over before it
-      # had replayed the inputs kept for it. In a pull request's run, that
-      # replay tests the changed code on every input that main has kept, so
-      # the job gives a warning and passes. A run for main fails, because it
-      # looked for nothing new in code that has replayed those inputs before.
+      # tools/fuzz.py exits with 3 if a target only replayed its kept inputs,
+      # and tried no new one. For a pull request, the replay still tests the
+      # changed code, so the job passes with a warning. Any other run fails,
+      # because earlier runs already replayed those inputs.
       - name: Fuzz
         run: |
           set -o pipefail
@@ -211,13 +196,11 @@ jobs:
           fi
           exit "$code"
 
-      # A run replays every kept input before it tries a new one, and every
-      # run adds to them. So a run that saves them first reduces those of the
-      # targets it fuzzed to a set that reaches the same code. Where a merge
-      # fails, or takes more than its 50 minutes, tools/fuzz.py leaves that
-      # target's inputs as they were. A failed merge is no finding, so it
-      # does not fail the job: it gives the run a warning, and the summary
-      # names the target.
+      # Reduces the kept inputs of each target to a set that reaches the same
+      # code, because every later run replays them all before it tries a new
+      # one. If a merge fails or reaches its time limit, tools/fuzz.py leaves
+      # that target's inputs unchanged. The job then passes with a warning,
+      # because a failed merge is not a finding.
       - name: Merge what the engine has kept
         id: merge
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
@@ -249,11 +232,9 @@ jobs:
             echo "::warning::The inputs kept for some of $TARGETS were not merged, and all of them are kept: see the summary."
           fi
 
-      # A run for main saves what the engine has kept, for the next run: the
-      # whole group's inputs as the job brought them back, with what it added
-      # for the targets it fuzzed, merged. A pull request's run continues from
-      # main's and saves nothing. GitHub does not replace a cache, so the key
-      # has the attempt in it: a job that someone runs again saves its own.
+      # Saves the whole group's inputs for the next run, except in a pull
+      # request's run. GitHub does not replace a saved cache, so the key
+      # includes the attempt, and a job that someone runs again saves its own.
       - name: Keep what the engine has kept
         if: always() && github.event_name != 'pull_request'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -261,8 +242,8 @@ jobs:
           path: .fuzz/corpus
           key: fuzz-kept-${{ matrix.number }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Saved for later runs if this one downloaded anything (the key is the
-      # files' own hash), whether or not the job passed.
+      # Saves the downloads if this run added any, even if the job failed. The
+      # key is a hash of the files.
       - name: Cache downloads
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
@@ -272,8 +253,8 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
-      # An input that made a target fail, and what each run printed: download
-      # them from the run's page, or with `gh run download`.
+      # Uploads each input that made a target fail, and the log of each run.
+      # Download them from the run's page, or with `gh run download`.
       - name: Keep what was found
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

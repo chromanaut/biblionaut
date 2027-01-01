@@ -25,12 +25,13 @@ runs:
           exit 0
         fi
         if [[ $RUNNER_KIND == self-hosted ]]; then
-          # The Mac runs one job at a time. All presets can use the same
-          # directory, outside the checkout that gets cleaned between jobs.
+          # The Mac runs one job at a time, so all presets can share this
+          # directory. It is outside the checkout, which each job cleans.
           echo "dir=$HOME/Library/Caches/biblionaut/ccache" >> "$GITHUB_OUTPUT"
         else
-          # A distinct key lets parallel jobs save independently. Related
-          # builds must use the same path too, part of Actions' cache version.
+          # Each variant has its own key, so that parallel jobs can all save
+          # their caches. Related builds must use the same path, because the cache
+          # action finds a cache by its path as well as its key.
           case "$VARIANT" in
             host|window) group=debug ;;
             host-release|threads) group=$VARIANT ;;
@@ -87,8 +88,8 @@ runs:
         if [[ -n $CCACHE_DIR ]]; then
           echo "end=$(date +%s)" >> "$GITHUB_OUTPUT"
           ccache --show-stats > "$RUNNER_TEMP/ccache-stats"
-          # A restored archive can still yield no usable compiler calls,
-          # for instance when a new toolchain introduces an unsupported flag.
+          # Warn if ccache could cache no compilation, as happens if a new
+          # toolchain adds a flag that ccache does not support.
           if ! ccache --print-stats | awk '$1 ~ /^(direct_cache_hit|preprocessed_cache_hit|cache_miss)$/ { n += $2 } END { exit !n }'; then
             echo "::warning::No cacheable compilations for this build"
             ccache --show-stats --verbose
@@ -97,8 +98,9 @@ runs:
 
     - name: Save compiler cache
       id: save
-      # Main refreshes each variant daily. Before a matching snapshot
-      # exists, a same-repository PR can seed its own reruns.
+      # A push to main saves each variant at most once a day. A pull request
+      # from this repository saves a cache for its own later runs only if the
+      # job restored no cache of the same variant.
       if: >-
         steps.cache.outputs.key && steps.restore.outputs.cache-hit != 'true' &&
         (github.event_name == 'push' ||

@@ -3,8 +3,8 @@
 #   cmake -DIN=table.bnhy -DOUT=table_bytes.inc -P bytes.cmake
 file(READ "${IN}" hex HEX)
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1, " bytes "${hex}")
-# CMake's regular expressions have no repetition count, so the script
-# writes out the pattern for one byte sixteen times.
+# CMake's regular expressions have no repetition count, so this line repeats
+# the pattern for one byte sixteen times.
 string(REPEAT "0x[0-9a-f][0-9a-f], " 16 line)
 string(REGEX REPLACE "(${line})" "\\1\n" bytes "${bytes}")
 string(REPLACE " \n" "\n" bytes "${bytes}")

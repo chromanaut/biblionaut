@@ -4,16 +4,12 @@
 
 namespace bn::reader {
 
-// A test that a build switch makes the firmware run on its device, to find
-// out how the device behaves. The storage check and the book check are two
-// of them. The application is given a check with App::Add(). It begins the
-// check when it starts, and again at each press of the Power button, and
-// the check does a little of its work each time the application gives it
-// a turn.
+// A test of the device that a build switch adds to the firmware, such as the
+// storage check. Pass it to App::Add(). The application begins it at the start
+// and at each press of Power, and then calls Tick() in each turn of the loop.
 //
-// The application begins, runs and destroys its checks only through this
-// interface, so that a firmware built without a check's switch does not
-// contain the check's code.
+// The application uses a check only through this interface, so a firmware
+// contains the code of a check only if its switch is on.
 class DeviceCheck {
  public:
   DeviceCheck() noexcept = default;
@@ -21,32 +17,29 @@ class DeviceCheck {
   DeviceCheck& operator=(const DeviceCheck&) = delete;
   virtual ~DeviceCheck() = default;
 
-  // Starts a run from the beginning, unless one is under way.
+  // Starts a run, unless one is in progress.
   virtual void Begin() noexcept = 0;
 
-  // Does the next piece of a run, if one is under way.
+  // Does the next part of the run, if one is in progress. To keep the buttons
+  // and the panel working, returns after about 20 ms.
   virtual void Tick() noexcept = 0;
 
-  // Whether the check has pending work that the next Tick() would continue.
-  // While any check has such work, the application's loop keeps the pauses
-  // between its turns short, and the device does not sleep.
+  // Returns whether the check needs the device awake, as it usually does
+  // during a run. The application is then not idle (App::Idle()), so the
+  // device does not sleep between two turns.
   virtual bool Working() const noexcept = 0;
 
-  // Whether the next Tick() has work that it can do at once. While a check
-  // has, the application's loop runs its turns one after another, with a
-  // pause only now and then (App::PauseUs()). A check returns false while it
-  // waits for something, even where Working() is true: for the clock, or for
-  // the serial line to send the lines that the check has just logged.
-  // Otherwise the loop would run turns that do nothing, or the check would
-  // log lines faster than the serial line sends them, and lose some.
+  // Returns whether the next Tick() has work that it can do now. The loop then
+  // runs without its usual pauses (App::PauseUs()). Return false while the
+  // check waits for the clock, or for the serial line to send the lines that
+  // the check has logged. Otherwise the check can log faster than the serial
+  // line sends, and lose some of its lines.
   virtual bool WorkWaiting() const noexcept { return false; }
 
-  // Whether the application begins the check at start even where storage
-  // is not ready, as it does for a check that still has something to
-  // report without a card. A press of Power begins every check, whatever
-  // storage answers.
+  // Returns whether the application should begin the check at the start even if
+  // storage is not ready. A press of Power begins every check in any case.
   virtual bool BeginsWithoutStorage() const noexcept { return false; }
-  // Receives every button event that the application receives.
+  // Receives every input event that the application receives.
   virtual void OnInput(const core::InputEvent& /*event*/) noexcept {}
 };
 

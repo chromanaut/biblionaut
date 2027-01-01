@@ -6,25 +6,19 @@ on:
   merge_group:
     types: [checks_requested]
   pull_request:
-    # GitHub's default activity types for a pull request, and closed (see
-    # concurrency).
+    # GitHub's default activity types, and `closed` (see concurrency).
     types: [opened, synchronize, reopened, closed]
 
-# The runs for a pull request share a group keyed by its number, and a new
-# run cancels the group's run in progress, so a push to a pull request
-# cancels the run for its previous push. Closing or merging a pull request
-# starts a run in which GitHub skips every job, so that run only cancels the
-# run in progress. So the project's Mac does not run jobs for a pull request
-# that has already merged (docs/checks.md).
+# The runs for a pull request share a group, and a new run cancels the run in
+# progress. Closing or merging a pull request starts a run whose jobs GitHub
+# skips, so that run only cancels the run in progress.
 #
-# A push to main does not cancel main's run in progress, so that every run
-# that starts on main ends in a result. The new run waits for it. GitHub
-# keeps at most one run waiting in a group, and cancels a waiting run when a
-# newer one arrives, before it starts: the run that waits is always for
-# main's newest commit.
+# A push to main waits for main's run in progress, so that every run that
+# starts on main produces a result. GitHub keeps one run waiting in a group,
+# and replaces it when a newer run arrives.
 #
-# Each merge group tests its own commit. A new group for the same pull
-# request must not wait for the previous commit's run.
+# Each merge group has its own group of runs, because a new merge group for
+# the same pull request must not wait for the previous commit's run.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -32,17 +26,16 @@ concurrency:
 permissions:
   contents: read
 
-# Every job has a limit (timeout-minutes), several times as long as the job
-# takes: a job that hangs ends at its limit, where GitHub's own limit is six
-# hours, and on the project's Mac, which runs one job at a time, a hung job
-# would hold up every job behind it.
+# Give every job a limit (timeout-minutes), several times as long as the job
+# takes. GitHub's default is six hours, and a job that hangs on the project's
+# Mac, which runs one job at a time, delays every later job.
 jobs:
-  # Builds and tests do not read Markdown files, PNGs under docs/images/, or
-  # docs/size-exceptions.
-  # A pull request limited to those files runs just the documentation checks.
-  # A push to main or a merge group runs every job.
-  # A renamed file counts under both its names. GitHub skips this job, and
-  # every job that needs it, in the run that closing a pull request starts.
+  # A pull request that changes only Markdown files, PNGs under docs/images/,
+  # or docs/size-exceptions runs only the documentation checks. Builds do not
+  # read those files. Two tests read THIRD_PARTY.md (about_test.cpp and
+  # e2e.FirmwareNotices), and do not run for such a pull request. A renamed
+  # file counts under both names. A push to main or a merge group runs every
+  # job.
   changes:
     name: What changed
     if: github.event.action != 'closed'
@@ -74,14 +67,14 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "Builds and tests: $([ "$code" = true ] && echo run || echo skipped, only documentation changed)"
 
-      # Reserve the project's Mac for pull requests from this repository.
-      # Pushes to main use GitHub-hosted Macs so they leave the runner free
-      # for the next pull request. Forks and merge groups stay on GitHub's
-      # runners because they may contain code from outside the repository.
+      # Only a pull request from this repository uses the project's Mac.
+      # Pushes to main use GitHub's Macs, to leave the project's Mac free for
+      # the next pull request. Forks and merge groups use them because they
+      # can contain code from outside the repository.
       #
-      # A pull request can change this workflow. The repository requires
-      # approval for workflows from all outside contributors. Review workflow
-      # changes before approving a run (docs/checks.md, CI's Macs).
+      # A pull request can change this workflow, so the repository requires
+      # approval before a workflow runs for an outside contributor. Review the
+      # workflow changes before you approve a run (docs/checks.md, CI's Macs).
       - name: Where the Mac jobs run
         id: mac
         env:
@@ -112,11 +105,9 @@ jobs:
     name: Format, banned constructs, clang-tidy
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # macOS so the tools and standard library match what developers run
-    # locally: clang-tidy's findings depend on both.
+    # clang-tidy's findings depend on its version and on the standard library.
+    # This job runs on macOS to report the same findings as a developer's Mac.
     runs-on: ${{ needs.changes.outputs.mac }}
-    # The job takes about five minutes on the project's Mac. It starts from a
-    # clean checkout, so clang-tidy examines every file each time.
     timeout-minutes: 60
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -124,9 +115,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Restores the files that the build downloads (cmake/BnDownload.cmake)
-      # from the newest run that saved them. Configuring the build downloads
-      # whatever is missing.
+      # Restores the build's downloads (cmake/BnDownload.cmake) from the newest
+      # run that saved them. The configure step downloads any that are missing.
+      # The host and firmware jobs restore and save the downloads in the same
+      # way.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -135,9 +127,8 @@ jobs:
           key: downloads-${{ runner.os }}
           restore-keys: downloads-${{ runner.os }}-
 
-      # Whoever maintains the project's own Mac installs its tools, and a job
-      # there cannot install them: it runs as an account that cannot change
-      # Homebrew. Looking up a formula only reads.
+      # A job on the project's Mac runs as an account that cannot change
+      # Homebrew. That Mac's maintainer installs its tools.
       - name: Install LLVM and Ninja
         if: runner.environment == 'github-hosted'
         run: brew install "llvm@$(cat tools/llvm-version)" ninja
@@ -164,8 +155,8 @@ jobs:
       - name: clang-tidy
         run: tools/check-tidy.sh -DBN_CLANG_TIDY_EXE="$LLVM_BIN/clang-tidy"
 
-      # Saved for later runs if this one downloaded anything (the key is the
-      # files' own hash), whether or not the job passed.
+      # Saves the downloads if this run added any, even if the job failed. The
+      # key is a hash of the files.
       - name: Cache downloads
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
@@ -175,15 +166,13 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
-  # Each build is a separate job, so that all five run at once. The
-  # project's own Mac runs one job at a time, so the two macOS jobs take
-  # turns there. Those two run where the job What changed decides.
+  # Each build is a separate job, so that the builds run in parallel. The
+  # `changes` job selects the runner of the macOS builds.
   host:
     name: Host build and tests (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os == 'macos-latest' && needs.changes.outputs.mac || matrix.os }}
-    # The slowest of the five, Linux with sanitizers, takes 20 to 40 minutes.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -193,20 +182,18 @@ jobs:
           - name: macOS, Apple Clang, sanitizers
             os: macos-latest
             preset: host
-          # The same tests in the optimized build without sanitizers, which
-          # is closer to how the firmware is compiled. Code that behaves
-          # differently with a sanitizer and without one shows up here: the
-          # heap inside a block (core/region_heap.h) has a different layout
-          # in the two builds.
-          # Exercise the two sets of shaping limits in the normal CTest jobs.
+          # The same tests, optimized and without sanitizers, as the firmware
+          # is compiled. Some code differs between the two builds. For example,
+          # the heap inside a block (core/region_heap.h) has a different
+          # layout. Two jobs build the shaping check, each with one of its two
+          # sets of limits.
           - name: macOS, Apple Clang, optimised
             os: macos-latest
             preset: host-release
             shaping: -DBN_SHAPING_CHECK=ON -DBN_COMPACT_BOOK_FONTS=OFF
             window: true
-          # GCC 15, because it is the major version of the firmware's compiler
-          # too. Ubuntu 24.04, which the other Linux jobs run on, packages
-          # none newer than GCC 14.
+          # The firmware's compiler is GCC 15 too. The other Linux jobs run on
+          # Ubuntu 24.04, which has no package of a GCC newer than 14.
           - name: Linux, GCC 15, sanitizers
             os: ubuntu-26.04
             preset: host
@@ -219,11 +206,10 @@ jobs:
             window: true
             cc: gcc-15
             cxx: g++-15
-          # Windows, with Visual Studio's compiler: this job covers what is
-          # specific to Windows, the compiler, its C library and its files.
-          # MSVC has AddressSanitizer but no undefined-behavior sanitizer, so
-          # the other two systems run the debug build with sanitizers. The
-          # window's build here has AddressSanitizer, as theirs do.
+          # This job tests the compiler, the C library, and the files of
+          # Windows. MSVC has no undefined-behavior sanitizer, so only macOS and
+          # Linux run the whole debug build with sanitizers. The window's build
+          # has AddressSanitizer here too.
           - name: Windows, MSVC, optimised
             os: windows-latest
             preset: host-release
@@ -234,9 +220,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Restores the files that the build downloads (cmake/BnDownload.cmake)
-      # from the newest run that saved them. Configuring the build downloads
-      # whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -245,7 +228,7 @@ jobs:
           key: downloads-${{ runner.os }}
           restore-keys: downloads-${{ runner.os }}-
 
-      # Not on the project's own Mac, which has them already (as in lint).
+      # The project's Mac already has these tools (see the lint job).
       - name: Install build tools (macOS)
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: brew install ninja ccache
@@ -254,14 +237,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          # The tests check the inflater against zlib, and zip makes some
-          # of the files that the tests pass to the ZIP reader.
+          # The tests compare the inflater with zlib, and use zip to make some
+          # of the ZIP reader's files.
           sudo apt-get install -y ninja-build ccache ${{ matrix.cxx }} zip zlib1g-dev
           echo "CC=${{ matrix.cc }}" >> "$GITHUB_ENV"
           echo "CXX=${{ matrix.cxx }}" >> "$GITHUB_ENV"
 
-      # Sets up Visual Studio's compiler, and the CMake and Ninja that come
-      # with it, for the steps after this one, as its developer prompt would.
+      # Gives the later steps the environment of Visual Studio's developer
+      # prompt: its compiler, CMake, and Ninja.
       - name: Visual Studio's environment (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -287,8 +270,8 @@ jobs:
           Expand-Archive $zip -DestinationPath $env:RUNNER_TEMP
           Join-Path $env:RUNNER_TEMP $name | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
-      # The packages SDL builds its X11 and Wayland drivers from: the list in
-      # docs/panel-and-buttons.md, which this step checks.
+      # SDL builds its X11 and Wayland drivers from these packages.
+      # docs/panel-and-buttons.md has the same list: change both together.
       - name: Install what the window needs (Linux)
         if: runner.os == 'Linux' && matrix.window
         run: |
@@ -303,12 +286,10 @@ jobs:
         with:
           preset: ${{ matrix.preset }}
 
-      # Restores CTest's record of how long each test took, from the newest
-      # run of this build that saved it. A clean checkout lacks the record.
-      # With it, CTest starts the tests that take longest first. Without it,
-      # CTest starts them in the order they are declared, so the end-to-end
-      # tests start after every unit test, and the longest of them run alone
-      # at the end of the run.
+      # Restores CTest's record of each test's duration from the newest run of
+      # this build. With the record, CTest starts the longest tests first.
+      # Without it, CTest starts the tests in the order of their declaration,
+      # and the longest end-to-end tests run alone at the end.
       - name: Restore test times from cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -316,17 +297,16 @@ jobs:
           key: test-times-${{ runner.os }}-${{ matrix.preset }}
           restore-keys: test-times-${{ runner.os }}-${{ matrix.preset }}-
 
-      # One test per core. Each test is a separate program, and under the
-      # sanitizers on macOS starting one takes about a tenth of a second. If
-      # they ran one at a time, the tests would spend most of the run
-      # starting. Windows reports its number of cores in its environment.
+      # Runs one test per core, because each test starts a program, and a
+      # program with sanitizers starts slowly on macOS. Windows gives its
+      # number of cores in the environment.
       - name: Test
         id: test
         shell: bash
         run: ctest --preset ${{ matrix.preset }} --parallel "${NUMBER_OF_PROCESSORS:-$(getconf _NPROCESSORS_ONLN)}"
 
-      # The drawn pages that differ from the baseline, each with its image
-      # (docs/drawn-pages.md): download them from the run's page, or with
+      # Uploads each drawn page that differs from the baseline, with its image
+      # (docs/drawn-pages.md). Download them from the run's page, or with
       # `gh run download`.
       - name: Keep the pages drawn otherwise
         if: failure() && steps.test.outcome == 'failure'
@@ -336,8 +316,8 @@ jobs:
           path: build/${{ matrix.preset }}/tests/drawn_pages/differing
           if-no-files-found: ignore
 
-      # Saved for later runs, with this run's times included, whether or not
-      # the tests passed: the tests that failed start first next time.
+      # Saves this run's durations even if tests failed. CTest starts the tests
+      # that failed first in the next run.
       - name: Keep test times
         if: >-
           !cancelled() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure')
@@ -346,12 +326,10 @@ jobs:
           path: build/${{ matrix.preset }}/Testing/Temporary/CTestCostData.txt
           key: test-times-${{ runner.os }}-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # The desktop application with its window; this build downloads and
-      # builds SDL. Its test needs no screen: it uses SDL's dummy video
-      # driver. It runs on macOS and Windows, where SDL needs nothing more
-      # installed, and on Linux, with the packages above. This is a debug
-      # build with sanitizers, but it runs in the job with the optimized
-      # tests, the shorter of each system's jobs.
+      # Builds the desktop application with its window, and SDL. The test uses
+      # SDL's dummy video driver, so it needs no screen. This debug build has
+      # sanitizers, but runs in the job with the optimized tests, because that
+      # job is the shorter one on each system.
       - name: Configure window
         if: matrix.window
         run: cmake --preset window
@@ -366,8 +344,6 @@ jobs:
         if: matrix.window
         run: ctest --preset window
 
-      # Saved for later runs if this one downloaded anything (the key is the
-      # files' own hash), whether or not the job passed.
       - name: Cache downloads
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
@@ -377,11 +353,8 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
-  # The tests that start threads, built with ThreadSanitizer, which reports
-  # an access to memory that two threads share and that nothing orders,
-  # whether or not the test's own checks fail (docs/checks.md). It needs its
-  # own build, since it cannot share one with the other sanitizers. It runs
-  # where the job What changed sends the other Mac jobs.
+  # Runs the tests that start threads with ThreadSanitizer, which cannot share
+  # a build with the other sanitizers (docs/checks.md, Two tasks at once).
   threads:
     name: Threads, with ThreadSanitizer
     needs: changes
@@ -394,7 +367,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # As in the host jobs, which save them for later runs.
+      # The host jobs save these downloads.
       - name: Restore downloads from cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -417,18 +390,13 @@ jobs:
       - name: Test
         run: ctest --preset threads
 
-  # Each board's firmware with no build switch, and with the book viewer, the
-  # firmware for reading books on that device. Each entry is named for what it
-  # builds. The book viewer is a build switch, and so are the display drivers
-  # of the T5, the PaperS3 and the Metalio E-Ink 4 Plus: without the driver's
-  # switch, the firmware leaves the panel off. Only a build with a switch
-  # compiles and links what the switch adds. Each build gets the checks and
-  # the report of its size. Another switch needs another entry.
-  # The firmwares of the T5, the PaperS3, the Metalio E-Ink 4 Plus, the
-  # Eegoread A4 and the Metalio E-Ink 4 are built for their own chips, each
-  # in its own directory (tools/idf --board t5, --board papers3, --board
-  # metalio4plus, --board eegoreada4, --board metalio4), and each step
-  # receives the board and the directory.
+  # Builds each board's firmware with no build switch, and with the book
+  # viewer, the firmware for reading books. The T5, the PaperS3, and the
+  # Metalio E-Ink 4 Plus leave their panels off unless the build also has the
+  # panel's switch. Only a build with a switch compiles the code that the
+  # switch adds, so add an entry here for each switch that CI must build.
+  # Each board except the X4 and X3 has its own build directory (tools/idf
+  # --board NAME).
   firmware:
     name: Firmware build (${{ matrix.name }})
     needs: changes
@@ -436,10 +404,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # clang-tidy examines the portable parts in one build for each chip:
-        # the X4 and X3's ESP32-C3, the T5's ESP32-S3 and the Metalio E-Ink
-        # 4 Plus's ESP32-S31. Both builds with worker clients also get a
-        # full pass. Each viewer checks the font sources used for reading.
+        # clang-tidy examines the portable parts in one build for each chip
+        # (ESP32-C3, ESP32-S3, and ESP32-S31), and in the two builds with jobs.
+        # In the other builds (--device-only), it examines only the device code
+        # and, in a viewer, the font code.
         include:
           - name: X4 and X3
             options: ""
@@ -500,8 +468,6 @@ jobs:
             board: metalio4
             tidy: --device-only
     runs-on: ubuntu-24.04
-    # A build takes 6 to 20 minutes, and longer when no run has saved ESP-IDF
-    # for it.
     timeout-minutes: 60
     env:
       BOARD_OPTIONS: ${{ matrix.board && format('--board {0}', matrix.board) || '' }}
@@ -509,9 +475,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Restores the files that the build downloads (cmake/BnDownload.cmake)
-      # from the newest run that saved them. Configuring the build downloads
-      # whatever is missing.
       - name: Restore downloads from cache
         id: downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -526,9 +489,8 @@ jobs:
           sudo apt-get install -y git wget patch flex bison gperf python3 python3-pip python3-venv \
             cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
 
-      # ESP-IDF and its toolchain, installed into .esp/ by the same script
-      # developers use. The pinned version lives in that script, so the cache
-      # is replaced whenever the script changes.
+      # tools/setup-idf.sh installs ESP-IDF and its toolchains in .esp/. The
+      # script pins their version, so the key of the cache includes its hash.
       - name: Cache ESP-IDF
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -558,9 +520,9 @@ jobs:
       - name: Check portable code for throws and reader firmware for linked font libraries
         run: tools/check-firmware-symbols.sh "$BUILD"
 
-      # clang-tidy for our code as this build compiles it: the device code,
-      # which the lint job's host build never sees, and the portable parts
-      # for the device's processor. The version is the one the lint job uses.
+      # The lint job examines only the code that a host build compiles. This job
+      # runs the same version of clang-tidy on the device code, and on the
+      # portable parts as this build compiles them for the device.
       - name: Install clang-tidy
         run: |
           version="$(cat tools/llvm-version)"
@@ -585,24 +547,18 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # The app image and the RAM it uses, against the limits for this build
-      # in app/firmware/size-limits. A pull request that takes the firmware
-      # past a limit raises that limit there, so that reviewers see the
-      # growth. The check identifies a build by its switches, which it reads
-      # from the build's CMakeCache.txt. Every build in the matrix has limits,
-      # and --require-limits fails the job if the check finds none for this
-      # one, as after a change to a switch's name or to a setting's default.
+      # Compares the image and its RAM with this build's limits in
+      # app/firmware/size-limits (docs/checks.md, The firmware's size). The
+      # check finds the limits by the build's switches. --require-limits fails
+      # the job if it finds none, for example after a switch's name changes.
       - name: Size within its limits
         run: tools/check-firmware-size.py --require-limits "$BUILD"
 
-      # The tool that measures a class or a file's code with the firmware's
-      # compiler. Its own test uses stand-ins for the compiler; this runs it
-      # with the real one, for each board's processor.
+      # Runs tools/measure-size.py with the firmware's compiler for this board.
+      # The tool's own test uses a fake compiler.
       - name: Sizes measured with this compiler
         run: tools/measure-size.py --build "$BUILD" layout::ChapterPager layout/src/chapter_pager.cpp
 
-      # Saved for later runs if this one downloaded anything (the key is the
-      # files' own hash), whether or not the job passed.
       - name: Cache downloads
         if: >-
           !cancelled() && hashFiles('.downloads/**') != '' &&
@@ -612,15 +568,14 @@ jobs:
           path: .downloads
           key: downloads-${{ runner.os }}-${{ hashFiles('.downloads/**') }}
 
-  # The one check a pull request needs before it can be merged: the rules
-  # for main require it and nothing else, so a job can be added, renamed or
-  # skipped without changing them. It waits for every job above, and a new
-  # job goes in its needs, or nothing waits for it. It fails if any of them
-  # failed, was canceled, or was skipped for any reason other than a pull
-  # request that changed only documents. It runs whatever the other jobs'
-  # results are (always()), because GitHub counts a skipped required check as
-  # passed. GitHub skips it only in the run that closing a pull request
-  # starts.
+  # The only check that the rules for main require, so that a change to the
+  # other jobs needs no change to those rules. Add each new job to `needs`, or
+  # nothing waits for it.
+  #
+  # This job fails if another job failed or was canceled. It also fails if
+  # another job was skipped, unless a pull request changes only documents.
+  # always() makes this job run even if another job failed, because GitHub
+  # counts a skipped required check as passed.
   passed:
     name: CI passed
     if: always() && github.event.action != 'closed'

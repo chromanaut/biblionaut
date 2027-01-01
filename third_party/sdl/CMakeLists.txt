@@ -1,15 +1,14 @@
 # SDL (https://libsdl.org), for the desktop application's window
-# (hw/include/hw/desktop.h). Only a build configured with
-# BN_DESKTOP_WINDOW adds this directory, and none of SDL is in the firmware.
+# (hw/include/hw/desktop.h). Only a build with BN_DESKTOP_WINDOW adds this
+# directory. The firmware contains no part of SDL.
 #
-# None of SDL is in this repository. When the build is configured, it
-# downloads the release named below (cmake/BnDownload.cmake), checks it
-# against the hash, and builds it with SDL's own CMake files: the library
-# alone, static, with only the parts that a window needs, which are video,
-# drawing and the events that come with them.
+# SDL is not in this repository. At configure time, the build downloads the
+# release named below and checks it against its SHA-256
+# (cmake/BnDownload.cmake). SDL's own CMake files then build a static library
+# with only the parts that a window needs: video, drawing, and events.
 #
-# To move to another release: change the version and the hash together.
-# The hash is the SHA-256 of the .tar.gz on SDL's releases page.
+# To use another release, change the version and the hash together. The hash
+# is the SHA-256 of the .tar.gz on SDL's releases page.
 include(BnDownload)
 include(FetchContent)
 set(bn_sdl_version 3.4.22)
@@ -20,8 +19,7 @@ FetchContent_Declare(
   sdl
   URL "${bn_sdl_archive}"
   URL_HASH SHA256=${bn_sdl_hash}
-  # Targets that use it include its headers as system headers, so that the
-  # compiler reports no warnings from them.
+  # Suppresses warnings about its headers in the targets that include them.
   SYSTEM)
 
 set(SDL_SHARED OFF)
@@ -35,10 +33,8 @@ foreach(subsystem AUDIO GPU CAMERA JOYSTICK HAPTIC HIDAPI POWER SENSOR DIALOG TR
   set(SDL_${subsystem}_DEFAULT OFF)
 endforeach()
 
-# This builds SDL as its maintainers build it, not as Biblionaut builds its
-# own code: without the sanitizers, which would end the program at anything
-# they found in SDL, and without clang-tidy, whose findings in SDL are its
-# maintainers' business.
+# Builds SDL without Biblionaut's own options: without the sanitizers, which
+# would stop the program at a finding in SDL, and without clang-tidy.
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "")
 set_property(DIRECTORY PROPERTY LINK_OPTIONS "")
 set(CMAKE_C_CLANG_TIDY "")

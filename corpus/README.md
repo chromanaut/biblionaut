@@ -1,6 +1,7 @@
 # Books for testing
 
-This folder holds twenty-eight real EPUB files, so that the tests have books that nobody on this project made: 16 from Project Gutenberg, 7 from Standard Ebooks, and 5 of the International Digital Publishing Forum's EPUB 3 samples.
+This folder has twenty-eight real EPUB files, so that the tests can read books that nobody on this project made.
+Sixteen are from Project Gutenberg, seven are from Standard Ebooks, and five are EPUB 3 samples of the International Digital Publishing Forum (IDPF).
 `tools/check-books.py corpus` runs the book tools over them and compares each tool's output with Python's reading of the same file.
 CTest runs it as `e2e.Corpus`.
 
@@ -14,9 +15,9 @@ Each book is here on one of two grounds:
   The books from Project Gutenberg and Standard Ebooks are in the public domain in the United States.
   This project chose them so that everyone who wrote, translated, or illustrated them died more than seventy years ago, which puts them in the public domain in most other countries as well.
 - **Its file states a license that allows unchanged copies to be redistributed.**
-  The IDPF samples do: they are recent works, under Creative Commons licenses and the GNU Free Documentation License.
+  The IDPF samples state such licenses: they are recent works, under Creative Commons licenses and the GNU Free Documentation License.
 
-No file here carries a font that may not be redistributed, whatever the terms of the file's text.
+Every font inside these files may also be redistributed.
 
 ## From Project Gutenberg
 
@@ -26,10 +27,10 @@ No file here carries a font that may not be redistributed, whatever the terms of
 
 That notice is in each of these files, with the full Project Gutenberg License, which is also at <https://www.gutenberg.org/license>.
 The files are in `gutenberg/`.
-This project fetched them on 2026-11-13 from Project Gutenberg's mirror (`gutenberg.pglaf.org`) by rsync, which is how Project Gutenberg asks programs to fetch its files.
+This project downloaded them on 2026-11-13 from Project Gutenberg's mirror (`gutenberg.pglaf.org`) with rsync, the method that Project Gutenberg requests for programs.
 `pgN-images-3.epub` is book N as EPUB 3, and `pgN-images.epub` is book N as EPUB 2.
 The page of book N is `https://www.gutenberg.org/ebooks/N`.
-Project Gutenberg rebuilds its files from time to time, so the file of the same name there today may differ from the one here.
+Project Gutenberg rebuilds its files from time to time, so its current file of the same name may differ from the file here.
 
 | File | Work | Language | Why it is here |
 |---|---|---|---|
@@ -52,11 +53,14 @@ Project Gutenberg rebuilds its files from time to time, so the file of the same 
 
 ## From Standard Ebooks
 
-Each of these files has a page headed "Uncopyright", which states that the writing and artwork in it are believed to be in the public domain in the United States, that they may still be in copyright in other countries, and that the people who made the ebook dedicate their own work on it to the public domain with the [CC0 1.0 Universal Public Domain Dedication](https://creativecommons.org/publicdomain/zero/1.0/).
+Each of these files has a page headed "Uncopyright".
+The page states that the writing and artwork in the ebook are believed to be in the public domain in the United States, and that they may still be in copyright in other countries.
+It also states that the people who made the ebook dedicate their own work on it to the public domain with the [CC0 1.0 Universal Public Domain Dedication](https://creativecommons.org/publicdomain/zero/1.0/).
 
 The files are in `standard-ebooks/`.
 This project downloaded each one on 2026-11-13 from the book's page, whose address is `https://standardebooks.org/ebooks/` followed by the path in the table.
-Standard Ebooks offers each book in more than one form: these are the "compatible epub", and for one book the "advanced epub" as well.
+Standard Ebooks offers each book in more than one form.
+These files are the "compatible epub" of each book, and also the "advanced epub" of one book.
 
 | File | Work | Its page | Why it is here |
 |---|---|---|---|
@@ -66,14 +70,14 @@ Standard Ebooks offers each book in more than one form: these are the "compatibl
 | `anton-chekhov_three-sisters_julius-west.epub` | Anton Chekhov, *Three Sisters*, translated by Julius West | `anton-chekhov/three-sisters/julius-west` | A play in prose |
 | `edwin-a-abbott_flatland.epub` | Edwin A. Abbott, *Flatland* | `edwin-a-abbott/flatland` | Diagrams within the text |
 | `adam-smith_the-wealth-of-nations.epub` | Adam Smith, *The Wealth of Nations* | `adam-smith/the-wealth-of-nations` | 1,647 notes, 3,762 links within the book, and 12 tables |
-| `herman-melville_moby-dick.epub` | Herman Melville, *Moby Dick* | `herman-melville/moby-dick` | 145 documents; the text of Gutenberg's 2701, made into a book by other hands |
+| `herman-melville_moby-dick.epub` | Herman Melville, *Moby Dick* | `herman-melville/moby-dick` | 145 documents; the text of Gutenberg's 2701, in a different edition |
 
 ## From IDPF's EPUB 3 samples
 
 The International Digital Publishing Forum collected these sample books to show what EPUB 3 can do.
 The files are in `idpf-epub3-samples/`.
 This project downloaded them on 2026-11-13 from release `20230704` of <https://github.com/IDPF/epub3-samples>, whose own description states: "Unless specified otherwise in the sample table, all samples are licensed under CC-BY-SA 3.0".
-Each of these five also states its license in the file, and the table below lists each license as the file states it.
+Each of these five files also states its own license, which the table below lists.
 
 | File | Work | Its license, as the file states it | Why it is here |
 |---|---|---|---|
@@ -83,14 +87,16 @@ Each of these five also states its license in the file, and the table below list
 | `moby-dick.epub` | Herman Melville, *Moby-Dick*, from the text of Project Gutenberg's book 2701, whose notice (above) is in the file | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) | Its own fonts, documents out of the reading order, and a nav with no NCX, in 144 documents |
 | `linear-algebra.epub` | Robert A. Beezer, *A First Course in Linear Algebra*. © 2004 by Robert A. Beezer | [GNU Free Documentation License, Version 1.2](https://www.gnu.org/licenses/old-licenses/fdl-1.2.html), which is in the file in full | 10,281 formulas in MathML, and 505 tables |
 
-The fonts in two of them are redistributed with the files, under the fonts' own terms: DejaVu Sans in `israelsailing.epub`, under the DejaVu Fonts License, and the STIX fonts in `moby-dick.epub`, under the STIX Font License, which follows the SIL Open Font License.
-`israelsailing.epub` also lists a 720-byte file, `OEBPS/Fonts/pdheb.ttf`, as a font in its manifest.
-The file holds no font that a reader can use: it has no TrueType or OpenType header, and the book has no `META-INF/encryption.xml` that would mark it as obfuscated.
+Two of these files contain fonts, which this folder redistributes with them under the fonts' own terms.
+`israelsailing.epub` has DejaVu Sans, under the DejaVu Fonts License, and `moby-dick.epub` has the STIX fonts, under the STIX Font License, which follows the SIL Open Font License.
+The manifest of `israelsailing.epub` also lists a 720-byte file, `OEBPS/Fonts/pdheb.ttf`, as a font.
+That file contains no usable font: it has no TrueType or OpenType header, and the book has no `META-INF/encryption.xml` that would mark it as obfuscated.
 
 ## The files
 
-`SHA256SUMS` holds the SHA-256 of each file as it was fetched, in the format that `shasum -a 256 -c SHA256SUMS` reads.
-`tools/check-books.py` also checks the files against it, and checks that every EPUB here has a line in it.
+`SHA256SUMS` has the SHA-256 of each file as this project downloaded it, in the format that `shasum -a 256 -c SHA256SUMS` reads.
+`tools/check-books.py` also checks the files against it, and fails if an EPUB here has no line in it.
 
-`NOT-COMPARED` states, for each book, how much of what Python finds in it is not in its imported chapters, and how much the script does not compare ([Real books](../docs/real-books.md)).
-The script fails when a book's counts differ from the ones that the file states, so a change that moves one also changes its line here.
+`NOT-COMPARED` states, for each book, how much of the content that Python finds in the book is missing from its imported chapters, and how much content the script does not compare ([Real books](../docs/real-books.md)).
+The script fails if a book's counts differ from that file.
+If your change moves a count, update the count's line in the same change.

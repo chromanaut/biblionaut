@@ -1,17 +1,12 @@
-# FreeType (https://freetype.org), which draws the glyphs of a font file for
-# bn-font (tools/font), the program that makes the fonts image. FreeType
-# runs on the computer that does the build, and none of it is in the
-# firmware: the image holds the glyphs that FreeType drew, not its code.
+# FreeType (https://freetype.org) for the host build, where bn-font
+# (tools/font) and the tests draw the glyphs of font files with it.
+# device.cmake compiles the same release for the firmware.
 #
-# None of FreeType is in this repository. When the build is configured, it
-# downloads the release named below (cmake/BnDownload.cmake), checks it
-# against the hash, and builds it with FreeType's own CMake files: the
-# library alone, static, with none of the other libraries it can use (zlib,
-# bzip2, libpng, HarfBuzz, Brotli), which the kinds of fonts that bn-font
-# reads do not need.
-#
-# version.cmake names the release, for this file and for device.cmake, which
-# compiles FreeType for a device's render check.
+# FreeType is not in this repository. At configure time, the build downloads
+# the release that version.cmake names and checks it against its SHA-256
+# (cmake/BnDownload.cmake). FreeType's own CMake files then build a static
+# library, without the optional libraries (zlib, bzip2, libpng, HarfBuzz, and
+# Brotli), because the fonts that bn-font reads do not need them.
 include(BnDownload)
 include(FetchContent)
 include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
@@ -21,8 +16,7 @@ FetchContent_Declare(
   freetype
   URL "${bn_freetype_archive}"
   URL_HASH SHA256=${bn_freetype_hash}
-  # Targets that use it include its headers as system headers, so that the
-  # compiler reports no warnings from them.
+  # Suppresses warnings about its headers in the targets that include them.
   SYSTEM
   EXCLUDE_FROM_ALL)
 
@@ -35,10 +29,9 @@ set(FT_DISABLE_HVF ON)
 set(SKIP_INSTALL_ALL ON)
 set(BUILD_SHARED_LIBS OFF)
 
-# This builds FreeType as its maintainers build it, not as Biblionaut builds
-# its own code: without the sanitizers, which would end the program at
-# anything they found in FreeType, without warnings, and without clang-tidy,
-# whose findings in FreeType are its maintainers' business.
+# Builds FreeType without Biblionaut's own options: without the sanitizers,
+# which would stop the program at a finding in FreeType, and without warnings
+# or clang-tidy.
 set_property(DIRECTORY PROPERTY COMPILE_OPTIONS "")
 set_property(DIRECTORY PROPERTY LINK_OPTIONS "")
 set(CMAKE_C_CLANG_TIDY "")

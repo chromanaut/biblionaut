@@ -1,11 +1,10 @@
-# Dependabot keeps the actions that the workflows use up to date. The
-# workflows pin each action to a commit, with its version in a comment after
-# it, and Dependabot updates both. It opens at most one pull request a week
-# for all of them together, and CI runs that pull request on the project's
-# own Mac, as it does any other. CMake files pin the libraries that the
-# builds download, and Dependabot does not read those files:
-# tools/check-deps.py, which .github/workflows/deps.yml runs daily, watches
-# those libraries (docs/checks.md, Dependencies).
+# Dependabot updates the actions that the workflows use, in at most one pull
+# request a week. The workflows pin each action to a commit, and name its
+# version in a comment. Dependabot updates both.
+#
+# Dependabot does not read the CMake files that pin the downloaded libraries.
+# tools/check-deps.py checks those, and .github/workflows/deps.yml runs it
+# every day (docs/checks.md, Dependencies).
 version: 2
 updates:
   - package-ecosystem: github-actions

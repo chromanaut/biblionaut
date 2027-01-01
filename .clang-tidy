@@ -1,29 +1,26 @@
-# Static analysis for Biblionaut's own code. Run with:
+# Static analysis for Biblionaut's own code (docs/checks.md). Run it with
+# tools/check-tidy.sh, which waits for its turn and builds the tidy preset.
 #
-#   cmake --preset tidy && cmake --build --preset tidy
+# Every finding is an error, so this file enables only checks that find
+# mistakes or enforce one of the project's rules. clang-format handles style.
 #
-# Every finding is an error, so the list deliberately includes only checks
-# that find mistakes or enforce a rule the project relies on. Style is
-# clang-format's job.
-#
-# Whole groups: bugprone, clang-analyzer, misc, performance, portability.
-# From cppcoreguidelines, modernize and readability, only the checks named.
-#
-# The checks this file turns off within the whole groups, and why:
-#   bugprone-easily-swappable-parameters   fires on most functions taking two sizes
+# The file enables all of the bugprone, clang-analyzer, misc, performance, and
+# portability groups, and named checks from cppcoreguidelines, modernize, and
+# readability. It turns off these checks of the whole groups:
+#   bugprone-easily-swappable-parameters   reports most functions that take two sizes
 #   misc-non-private-member-variables-in-classes   plain structs are fine
 #   portability-avoid-pragma-once          '#pragma once' is the project convention
 #
-# misc-include-cleaner reports only an include that its file does not use
-# (MissingIncludes is off, below): its other half demands a direct include for
-# every name of the standard library. It examines the file being compiled, not
-# the headers that file includes: tools/check-header-includes.py gives each
-# header the same check. An include that a file needs although it names
-# nothing from it is marked `// IWYU pragma: keep`, with the reason.
-# The firmware's run turns it off for device code (tools/check-firmware-tidy.py).
+# misc-include-cleaner reports only the includes that a file does not use.
+# MissingIncludes is off (below) because it demands a direct include for every
+# name of the standard library. The check examines the file being compiled but
+# not its headers, so tools/check-header-includes.py runs it on each header.
+# If a file needs an include but names nothing from it, mark the include
+# `// IWYU pragma: keep`, with the reason. tools/check-firmware-tidy.py turns
+# the check off for device code.
 #
-# cppcoreguidelines-no-malloc is on so that malloc and free stay inside the
-# operator new / delete replacements, the one file that may call them.
+# cppcoreguidelines-no-malloc keeps malloc and free inside the file that
+# replaces operator new and operator delete.
 #
 # readability-identifier-naming enforces the naming convention:
 #   namespaces                         snake_case
@@ -86,15 +83,15 @@ Checks: >
 WarningsAsErrors: '*'
 HeaderFilterRegex: '.*/(core|hw|epub|draw|layout|ui|books|settings|library|reader|trials|checks|app|tools|tests)/.*'
 CheckOptions:
-  # Interfaces declare a protected destructor and nothing else.
+  # Interfaces declare only a protected destructor.
   cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
   # Deleting the copy operations already makes a type immovable.
   cppcoreguidelines-special-member-functions.AllowMissingMoveFunctionsWhenCopyIsDeleted: true
   # The code deliberately leaves arena storage uninitialized.
   cppcoreguidelines-pro-type-member-init.IgnoreArrays: true
-  # Report an include that a file does not use, and not one that it lacks.
+  # Report the includes that a file does not use, not those that it lacks.
   misc-include-cleaner.MissingIncludes: false
-  # Flag variables that could be const, but not every pointer whose pointee could be.
+  # Report variables that could be const, but not pointers whose data could be.
   misc-const-correctness.WarnPointersAsPointers: false
   # 'if (pointer)' is the project idiom for a null test.
   readability-implicit-bool-conversion.AllowPointerConditions: true
@@ -109,13 +106,13 @@ CheckOptions:
   readability-identifier-naming.ConceptCase: CamelCase
   readability-identifier-naming.FunctionCase: CamelCase
   readability-identifier-naming.MethodCase: CamelCase
-  # Entry points whose names are fixed by the platform.
+  # The platform fixes the names of these entry points.
   readability-identifier-naming.FunctionIgnoredRegexp: '^(main|app_main)$'
   readability-identifier-naming.VariableCase: camelBack
   readability-identifier-naming.ParameterCase: camelBack
   readability-identifier-naming.MemberCase: camelBack
-  # Private and protected members need their own case entries: once a suffix
-  # is set for them, they no longer inherit MemberCase.
+  # Private and protected members need their own case entries, because a kind
+  # of member with its own suffix does not inherit MemberCase.
   readability-identifier-naming.PrivateMemberCase: camelBack
   readability-identifier-naming.PrivateMemberSuffix: '_'
   readability-identifier-naming.ProtectedMemberCase: camelBack

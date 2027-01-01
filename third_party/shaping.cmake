@@ -1,5 +1,7 @@
-# The standalone check and book viewer share these libraries. Use the same
-# Unicode data, OpenType shapers and allocation hooks on host and device.
+# HarfBuzz and SheenBidi, for the book viewer and the standalone shaping
+# check. The host and firmware builds both use this file, so both have the
+# same Unicode data, OpenType shapers, and allocation hooks
+# (fonts/src/shaped_line.cpp).
 include(BnDownload)
 include(FetchContent)
 
@@ -36,8 +38,9 @@ bn_download_to("${bn_script_fonts}/NotoNaskhArabic/unhinted/ttf/NotoNaskhArabic-
 bn_download_to("${bn_script_fonts}/NotoSansDevanagari/unhinted/ttf/NotoSansDevanagari-Regular.ttf"
                9c7d935139ea6a1e6ad9dbac4f6d27ece1e04bca8123c8888d00a0f9df4724cd "${CMAKE_BINARY_DIR}/indic.bin")
 
-# The diagnostic must run without mounting a card. Use the corpus book's
-# actual stylesheet and embedded face. Never write to the reader font pack.
+# The shaping check must run without a card, and must never write to the
+# reader's fonts partition. The build therefore extracts the style sheet and
+# an embedded font from a book in corpus/, and the check includes them.
 set(bn_hebrew_book "${BN_ROOT}/corpus/idpf-epub3-samples/israelsailing.epub")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${bn_hebrew_book}")
 file(ARCHIVE_EXTRACT INPUT "${bn_hebrew_book}" DESTINATION "${CMAKE_BINARY_DIR}/shaping"

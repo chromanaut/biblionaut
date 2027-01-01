@@ -1,25 +1,21 @@
-# Every file the build downloads comes through here: the releases of the
-# libraries it compiles (third_party/ and GoogleTest), the font files of the
-# presets, Courier Prime and the hyphenation patterns. The build keeps each
-# downloaded file in one folder that every build of the checkout shares, in
-# a subfolder named for the file's SHA-256, and checks the file against that
-# hash each time it uses it. So the checkout downloads a file once for all
-# of its builds, and a fresh build downloads nothing that another build
-# already has.
+# Every file that a build downloads comes through bn_download, such as the
+# releases of libraries, the presets' fonts, and the hyphenation patterns. All
+# builds of a checkout share one folder of downloads, which has a subfolder
+# for each file, named after the file's SHA-256. bn_download checks a file
+# against that hash before each use, and downloads it only if it is missing or
+# wrong.
 #
-# The folder is .downloads/ at the top of the checkout, which git ignores,
-# or the folder that BN_DOWNLOADS names on CMake's command line or in the
-# environment, so that several checkouts can share one. CI keeps the folder
-# from one run to the next (docs/checks.md).
+# The folder is .downloads/ at the top of the checkout, which git ignores.
+# Set BN_DOWNLOADS, on CMake's command line or in the environment, to share
+# another folder among checkouts. CI restores the folder in each run
+# (docs/checks.md, CI's downloads).
 #
-# bn_download makes up to five attempts at a download, and waits a little
-# longer before each retry (30 s in all), whatever made the attempt fail.
-# Now and then a server answers with an error or cuts a transfer short, and
-# when FetchContent downloads a release itself, it gives up at once on
-# either.
+# bn_download retries a failed download several times, and waits longer before
+# each retry. FetchContent would stop at the first error from a server or the
+# first interrupted transfer.
 #
-# A script that runs with `cmake -P` can include this file too, as the
-# fonts' fetch.cmake does, with the folder in BN_DOWNLOADS.
+# A script that runs with `cmake -P` can also include this file, as
+# third_party/fonts/fetch.cmake does. Pass it the folder in BN_DOWNLOADS.
 include_guard(GLOBAL)
 
 get_filename_component(bn_download_checkout "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
@@ -37,9 +33,9 @@ else()
       "Where downloaded files are kept, for every build of the checkout (cmake/BnDownload.cmake)")
 endif()
 
-# Sets `var` to the path, in the downloads folder, of the file at `url`
-# whose SHA-256 is `hash`. Downloads the file first unless it is already
-# there.
+# Sets `var` to the path, in the downloads folder, of the file at `url` with
+# the SHA-256 `hash`. Downloads the file first if the folder lacks it. Stops
+# CMake with an error if every attempt fails.
 function(bn_download url hash var)
   string(TOLOWER "${hash}" hash)
   get_filename_component(name "${url}" NAME)
@@ -55,9 +51,9 @@ function(bn_download url hash var)
   endif()
 
   file(MAKE_DIRECTORY "${folder}")
-  # Download to a temporary name that no other build uses, and rename the
-  # file once it is complete and checked, so that builds that download the
-  # same file at the same moment never see each other's partial files.
+  # Two builds can download the same file at the same time. Each build uses its
+  # own temporary name, and renames the file after the check, so that neither
+  # build sees the other's partial file.
   string(RANDOM LENGTH 12 tag)
   set(part "${path}.${tag}.part")
   set(why "")
@@ -68,8 +64,7 @@ function(bn_download url hash var)
       message(STATUS "Downloading ${name} failed (${why}); trying again in ${wait} s")
       execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep ${wait})
     endif()
-    # A transfer that stalls for a minute counts as a failure, rather than
-    # holding up the build forever.
+    # The timeout, in seconds, turns a stalled transfer into a failed attempt.
     file(DOWNLOAD "${url}" "${part}" STATUS status INACTIVITY_TIMEOUT 60)
     list(GET status 0 code)
     if(code EQUAL 0)
@@ -77,8 +72,8 @@ function(bn_download url hash var)
       if(have STREQUAL hash)
         file(RENAME "${part}" "${path}" RESULT renamed)
         if(NOT renamed EQUAL 0)
-          # Another build put the same file there first, and may be reading
-          # it (Windows will not replace a file that is open).
+          # Another build may have renamed its copy first. Windows does not
+          # replace a file that a program has open.
           file(REMOVE "${part}")
           if(NOT EXISTS "${path}")
             message(FATAL_ERROR "Could not keep ${name} in ${folder}: ${renamed}")
@@ -96,9 +91,9 @@ function(bn_download url hash var)
   message(FATAL_ERROR "Could not download ${url}: ${why}")
 endfunction()
 
-# Makes `path` a copy, from the downloads folder, of the file at `url` whose
-# SHA-256 is `hash`, unless `path` already is that file. This is for code
-# that needs the file under a name and in a folder of its own choosing.
+# Copies the file at `url` with the SHA-256 `hash` from the downloads folder
+# to `path`, unless `path` already is that file. Use it if the file needs a
+# particular name or folder.
 function(bn_download_to url hash path)
   string(TOLOWER "${hash}" hash)
   if(EXISTS "${path}")

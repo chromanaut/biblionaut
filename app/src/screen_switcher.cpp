@@ -24,15 +24,16 @@ namespace bn::reader {
 
 namespace {
 
-// A caller that supplies a larger import budget needs separate allocations.
+// Returns whether an import with `budget` fits in the workspace. If not, the
+// viewer allocates each piece of memory separately.
 bool FitsWorkspace(const epub::MemoryBudget& budget) noexcept {
   constexpr auto kSmall = epub::kBudgetWithoutPsram;
   return budget.xmlBytes <= kSmall.xmlBytes && budget.rulesBytes <= kSmall.rulesBytes &&
          budget.packageBytes <= kSmall.packageBytes;
 }
 
-// The settings can hold as much of the title of a part of a book as a row of the
-// library shows, so the last book's row is the same after a sleep.
+// The settings must hold as much of a part's title as a row of the library, so
+// that the last book's row looks the same after a sleep.
 static_assert(ReaderSettings::kMostPartBytes == kLibraryPartBytes);
 
 }  // namespace
@@ -158,11 +159,11 @@ void ScreenSwitcher::TellLibraryOpenBook() noexcept {
   if (shelf_.Name().empty() || !bundle.IsOpen()) {
     return;
   }
-  // The index needs the title and the author from the bundle, whatever the card
-  // failed before.
+  // Clears an earlier failure of the card, after which the bundle would not
+  // return the title and the author.
   shelf_.MendFile();
-  // Room for one more character than a record holds, so that the index cuts a
-  // longer text and not this room.
+  // Each buffer holds one character more than a record of the index, so that the
+  // index shortens a long text, and not the buffer.
   std::array<std::uint8_t, kLibraryTitleBytes + core::kMostCharacterBytes> titleRoom{};
   std::array<std::uint8_t, kLibraryAuthorBytes + core::kMostCharacterBytes> authorRoom{};
   const std::expected<std::string_view, epub::BundleStatus> title =
@@ -239,9 +240,9 @@ bool ScreenSwitcher::CountSaveDue() const noexcept {
 
 void ScreenSwitcher::Sleep() noexcept {
   if (view_ == View::kLibrary) {
-    // The viewer does not save the settings while the library shows, so the
-    // switcher saves them, except on a card that the library shows its warning
-    // about.
+    // The viewer saves no settings while the library has the panel. If the
+    // library shows its warning about the card, the firmware cannot use the
+    // card until the device restarts.
     if (!library_.CardWarning()) {
       SaveAsleepInLibrary();
     }
@@ -265,7 +266,7 @@ void ScreenSwitcher::SleepOnEmptyBattery() noexcept {
 
 void ScreenSwitcher::SaveAsleepInLibrary() noexcept {
   if (shelf_.Name().empty()) {
-    // No book has opened since the start, so the saved part is still the last book's.
+    // No book has opened since the start, so the saved part is still right.
     settings_.SaveAsleepInLibrary(settings_.SavedPart());
   } else {
     settings_.SaveAsleepInLibrary(book_.ShownPart());
@@ -295,8 +296,8 @@ void ScreenSwitcher::Tick() noexcept {
     return;
   }
   if (view_ == View::kLibrary || view_ == View::kSettings) {
-    // Give the screen its presses and drawing first. Finish the old book's
-    // save before the screen puts the panel to sleep.
+    // CountSaveDue() waits until the screen is idle, so the save delays no press.
+    // The save must finish before the screen puts the panel to sleep.
     if (CountSaveDue()) {
       book_.SaveCountStep();
     } else if (view_ == View::kLibrary) {
@@ -333,7 +334,7 @@ void ScreenSwitcher::LibraryTurn() noexcept {
   } else {
     std::optional<std::string_view> chosen = library_.Chosen();
     if (!chosen && !lastBook_.name.empty()) {
-      chosen = lastBook_.name;  // Back leads to the last book, which is not open yet.
+      chosen = lastBook_.name;  // Back returns to the last book, which is not open yet.
     }
     lastBook_ = {};
     book_.Resume(chosen, library_.LastInput());
@@ -341,7 +342,8 @@ void ScreenSwitcher::LibraryTurn() noexcept {
   while (const auto event = library_.NextInput()) {
     book_.OnInput(*event);
   }
-  // The card may have been put back, with other settings.
+  // The card can have other settings, so choose the first screen again, as at a
+  // start.
   if (again && book_.CurrentState() == BookViewer::State::kReady) {
     Begin();
   }
@@ -352,8 +354,8 @@ void ScreenSwitcher::SettingsTurn() noexcept {
   if (!settingsScreen_->Done()) {
     return;
   }
-  // The screen's block goes before the library allocates its own memory, so that
-  // it leaves no gap among that. The presses that wait outlive the screen.
+  // Frees the screen before the library allocates its memory, so that the screen
+  // leaves no gap in the heap. The waiting presses must outlive the screen.
   const auto tab = settingsScreen_->TabAsked();
   std::array<core::InputEvent, ui::ScreenInput::kCapacity> presses{};
   std::size_t count = 0;

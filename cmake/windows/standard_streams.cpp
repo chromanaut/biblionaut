@@ -1,11 +1,9 @@
-// Compiled into every program Biblionaut builds on Windows
-// (cmake/BnWindows.cmake).
+// Puts standard output and standard error in binary mode, in every program
+// that Biblionaut builds on Windows (cmake/BnWindows.cmake).
 //
-// It puts standard output and standard error in binary mode, so that they
-// carry exactly the bytes the program writes, as on every other system.
-// Windows opens them in text mode, which writes each "\n" as "\r\n", so a
-// tool that writes a file's bytes, or lines that another program compares,
-// would output bytes it did not write.
+// Windows opens both streams in text mode, which writes each "\n" as "\r\n".
+// That would change the bytes of a file that a tool writes to its output, and
+// the lines that a test compares.
 
 #include <fcntl.h>
 #include <io.h>
@@ -19,8 +17,8 @@ bool MakeStandardStreamsBinary() {
   bool binary = true;
   for (std::FILE* stream : {stdout, stderr}) {
     const int descriptor = _fileno(stream);
-    // A program started without a destination for a stream has no
-    // descriptor for that stream.
+    // _fileno() returns a negative number for a stream that Windows did not
+    // connect to anything.
     if (descriptor >= 0) {
       binary = _setmode(descriptor, _O_BINARY) != -1 && binary;
     }

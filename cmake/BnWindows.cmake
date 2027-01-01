@@ -1,17 +1,15 @@
-# On Windows, two files make every program this build makes behave as it
-# does on the other systems, which it would not do by default:
+# Two files make the programs behave on Windows as they do on other systems:
 #
-#   windows/program.manifest     its code page is UTF-8, so that its
-#                                arguments, its environment and the names
-#                                of files are UTF-8, not the "ANSI" code
-#                                page Windows would otherwise use;
-#   windows/standard_streams.cpp its standard output and error are binary,
-#                                so that "\n" goes out as written and not as
-#                                "\r\n".
+#   windows/program.manifest      selects UTF-8 as the code page of arguments,
+#                                 environment variables, and file names, in
+#                                 place of the system's "ANSI" code page
+#   windows/standard_streams.cpp  puts standard output and standard error in
+#                                 binary mode, so that Windows does not write
+#                                 "\n" as "\r\n"
 #
-# bn_windows_programs(directory) adds both files to every executable defined
-# in the directory and in its subdirectories. The root CMakeLists.txt calls
-# it last, once every program has been defined.
+# bn_windows_programs(directory) adds both files to every executable of the
+# directory and its subdirectories. The root CMakeLists.txt calls it last,
+# after it has defined every program.
 function(bn_windows_programs directory)
   get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
   foreach(target IN LISTS targets)

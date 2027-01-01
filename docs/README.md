@@ -1,7 +1,7 @@
 # Biblionaut documentation
 
 New to Biblionaut?
-[Try the reader on your desktop](../README.md#try-it-on-your-desktop), [install it on an X4 or X3](building.md#install-the-reader-on-an-x4-or-x3), or learn [its controls](book-viewer.md#controls).
+[Try Biblionaut on your desktop](../README.md#try-it-on-your-desktop), [install it on an X4 or X3](building.md#install-the-reader-on-an-x4-or-x3), or learn [its controls](book-viewer.md#controls).
 To change the code, start with the [architecture](architecture.md) and the [local checks](checks.md#run-checks-locally).
 
 Each guide covers one part of Biblionaut: what it does, what it cannot do and why, and how to run its tool or check.
@@ -11,9 +11,9 @@ The example output in a guide comes from one run, so your timings, counts, and c
 
 <img src="images/brand/reader.svg" width="112" align="right" alt="An astronaut reading on a stack of books">
 
-How to use the reader, and how it lays out, draws, and turns pages.
+How to read books with Biblionaut, and how it lays out, draws, and turns pages.
 
-### Using the reader
+### Using the book viewer
 
 - [Opening books, controls, and troubleshooting](book-viewer.md)
 - [Contents, text settings, lighting, and sleep options](book-menu.md)
@@ -26,7 +26,7 @@ How to use the reader, and how it lays out, draws, and turns pages.
 
 - [Fonts, presets, and the fonts partition](fonts.md)
 - [Drawing glyphs from font files on a device](render-check.md)
-- [The glyph store, drawn glyphs kept in flash](glyph-store.md)
+- [The glyph store, which keeps drawn glyphs in flash](glyph-store.md)
 - [Choosing a typeface for each run of text](face-setting.md)
 - [The size, margin, and typeface that the reader chose](text-choices.md)
 - [Hyphenation](hyphenation.md)
@@ -55,12 +55,12 @@ How to use the reader, and how it lays out, draws, and turns pages.
 - [Footnotes over a page](footnotes.md)
 - [Page history](page-history.md)
 - [Tracking the displayed page](displayed-page.md)
-- [The words of the notes](book-notes.md)
+- [The text of the book viewer's notes](book-notes.md)
 - [Saving reading progress](reading-progress.md)
 - [Book progress](book-progress.md)
 - [Recovery from panel failures](panel-recovery.md)
-- [Putting the reader to sleep](viewer-sleep.md)
-- [The tour of the books](book-tour.md)
+- [Putting the device to sleep](viewer-sleep.md)
+- [The book tour, which turns pages by itself](book-tour.md)
 
 ### Drawing pages, text, and illustrations
 
@@ -77,7 +77,7 @@ How to use the reader, and how it lays out, draws, and turns pages.
 
 <img src="images/brand/among-the-books.svg" width="112" align="right" alt="An astronaut standing among books on a shelf">
 
-How the library lists the books on the card, and how the reader prepares an EPUB for reading.
+How the library lists the books on the card, and how Biblionaut prepares an EPUB for reading.
 
 ### The library screen
 

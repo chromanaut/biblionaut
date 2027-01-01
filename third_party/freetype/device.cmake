@@ -1,31 +1,41 @@
-# FreeType for the book viewer and the render checks. Compile the same
-# release that bn-font uses, with only the modules needed on the device.
+# FreeType for the firmwares that draw glyphs from font files, such as the
+# book viewer and the render check. This file compiles the release that
+# bn-font uses (version.cmake), with only the modules that a device needs.
 #
-# None of FreeType is in this repository. This file downloads the release
-# that version.cmake names, and compiles FreeType's own files with two
-# settings files in place of FreeType's:
+# FreeType is not in this repository. This file downloads it, and compiles
+# its sources with two settings files in place of FreeType's own:
 #
-#   - device/freetype/config/ftmodule.h, Biblionaut's own list of the modules
-#     to build: the TrueType and CFF readers, the hinter and the rasterizer;
-#   - ftoption.h, which this file writes into the build directory: FreeType's
-#     own file with the options below switched off. Each is a kind of font or
-#     a feature that the check does not use, and switching it off removes its
-#     code from the firmware. The hinter's CJK and Indic parts stay on
-#     (AF_CONFIG_OPTION_CJK, AF_CONFIG_OPTION_INDIC): the hinter hints the
-#     glyphs that it assigns to no script, such as small capitals and
-#     ligatures, as CJK glyphs, and without that part it leaves them
-#     unhinted, so a device would not draw them as bn-font does.
-#     FT_CONFIG_OPTION_POSTSCRIPT_NAMES stays on too: the
-#     CFF reader does not open a font without the module it builds. So does
-#     TT_CONFIG_OPTION_POSTSCRIPT_NAMES, which that module's code refers to.
-#     BN_FREETYPE_RENDER_POOL, if set, replaces FT_RENDER_POOL_SIZE, the
-#     bytes of stack that the rasterizer works in: 16,384 in FreeType's own
-#     file, and at least 2,048. For a glyph that needs more, the rasterizer
-#     allocates its working memory instead, and frees it after the glyph.
+#   - device/freetype/config/ftmodule.h is Biblionaut's list of the modules to
+#     build: the TrueType and CFF readers, the hinter, the rasterizer, and
+#     what they need.
+#   - ftoption.h is a copy of FreeType's own file with the options below
+#     switched off, which this file writes into the build directory. Each of
+#     those options supports a kind of font or a feature that the firmware
+#     does not use, and would add code to the firmware.
 #
-# The build leaves out FreeType's ftsystem.c, which reads files and allocates
-# with the C library: the check gives FreeType its fonts in memory and its
-# own memory functions (tools/font/render_check.cpp).
+# Some options must stay on:
+#
+#   - AF_CONFIG_OPTION_CJK. The hinter hints every glyph that it assigns to no
+#     script, such as a small capital or a ligature, as a CJK glyph. Without
+#     this option, it would leave those glyphs unhinted, and the device would
+#     draw them differently from bn-font.
+#   - AF_CONFIG_OPTION_INDIC. It gives four scripts, such as Tibetan, their own
+#     hinting. Without it, the hinter would hint them as CJK glyphs, and not
+#     as bn-font does.
+#   - FT_CONFIG_OPTION_POSTSCRIPT_NAMES. It builds the contents of the psnames
+#     module, and the CFF reader rejects a font without CIDs if that module is
+#     missing.
+#   - TT_CONFIG_OPTION_POSTSCRIPT_NAMES. Code that the previous option enables
+#     calls a function that this one compiles (tt_face_get_ps_name()).
+#
+# BN_FREETYPE_RENDER_POOL, if set, replaces FT_RENDER_POOL_SIZE, the bytes of
+# stack that the rasterizer works in. For a glyph that needs more, the
+# rasterizer allocates its working memory instead, and frees it after the
+# glyph.
+#
+# The build leaves out ftsystem.c, which reads files and allocates memory
+# with the C library. The firmware instead passes FreeType its own memory
+# functions (FT_New_Library()), and the fonts in memory or as a stream.
 include(BnDownload)
 include(FetchContent)
 include("${CMAKE_CURRENT_LIST_DIR}/version.cmake")
@@ -35,8 +45,8 @@ FetchContent_Declare(
   freetype
   URL "${bn_freetype_archive}"
   URL_HASH SHA256=${bn_freetype_hash}
-  # This build does not use FreeType's own build. Naming a directory that
-  # does not exist keeps FetchContent from running it.
+  # A directory that does not exist stops FetchContent from running
+  # FreeType's own build.
   SOURCE_SUBDIR not-built-by-its-own-cmake)
 FetchContent_MakeAvailable(freetype)
 
@@ -95,13 +105,15 @@ set(bn_freetype_sources
   "${freetype_SOURCE_DIR}/src/sfnt/sfnt.c"
   "${freetype_SOURCE_DIR}/src/smooth/smooth.c"
   "${freetype_SOURCE_DIR}/src/truetype/truetype.c")
-# The files named in BN_RENDER_CHECK_FREETYPE_IN_RAM are compiled into the
-# firmware's main component instead, where a linker fragment places them in
-# RAM (app/firmware/main/CMakeLists.txt): ESP-IDF applies fragments only to
-# its components' libraries. The two libraries then refer to each other,
-# which CMake allows for static libraries.
-# A file that has a function named in BN_RENDER_CHECK_FUNCTIONS_IN_RAM goes
-# there too, and the fragment places only those functions in RAM.
+# The render check can run parts of FreeType from RAM. ESP-IDF applies linker
+# fragments only to the libraries of its components. This file therefore
+# compiles the source files that BN_RENDER_CHECK_FREETYPE_IN_RAM names into the
+# firmware's main component, and a fragment places them in RAM
+# (app/firmware/main/CMakeLists.txt). The two libraries then refer to each
+# other, which CMake allows for static libraries.
+# The main component also gets each file with a function that
+# BN_RENDER_CHECK_FUNCTIONS_IN_RAM names. The fragment places only those
+# functions in RAM.
 set(bn_freetype_in_ram "")
 set(bn_freetype_parts_in_main ${BN_RENDER_CHECK_FREETYPE_IN_RAM})
 foreach(bn_freetype_function IN LISTS BN_RENDER_CHECK_FUNCTIONS_IN_RAM)
@@ -133,14 +145,14 @@ if(bn_freetype_in_ram)
                                          SKIP_LINTING ON)
   target_link_libraries(bn_freetype_device PRIVATE ${bn_freetype_main})
 endif()
-# The two settings files come before FreeType's own. Targets that use the
-# library include its headers as system headers, so that the compiler reports
-# no warnings from them.
+# The directories of the two settings files must come before FreeType's own.
+# SYSTEM suppresses warnings about the headers in the targets that include
+# them.
 target_include_directories(bn_freetype_device SYSTEM PUBLIC
   "${bn_freetype_settings}"
   "${CMAKE_CURRENT_LIST_DIR}/device"
   "${freetype_SOURCE_DIR}/include")
 target_compile_definitions(bn_freetype_device PRIVATE FT2_BUILD_LIBRARY)
-# It is not our code to tidy: its warnings are its maintainers' business.
+# Third-party code: this build reports no warnings and runs no clang-tidy.
 target_compile_options(bn_freetype_device PRIVATE -w)
 set_target_properties(bn_freetype_device PROPERTIES C_CLANG_TIDY "")

@@ -9,21 +9,13 @@
 
 namespace bn::app {
 
-// The services of the hardware layer that this build links (hw/platform.h),
-// in the form that the application takes them (reader::Services), with
-// `input` for the buttons and `startCause` for why the run began.
+// Returns the services of the hardware layer that this build links
+// (hw/platform.h), for the application. Only an entry point may call this,
+// because the application itself does not link a hardware layer.
 //
-// The entry points call this, because they are the code that links both the
-// reader and a hardware layer: the firmware's app_main() and the desktop's
-// main(). The reader links no hardware layer, so its code reaches the
-// hardware only through the interfaces that an entry point or a test passes
-// it.
-//
-// The desktop passes its window's buttons, and begins each run after a
-// sleep as a device's wake from deep sleep. It calls this for every run,
-// rather than copying the first run's services field by field, so that this
-// function is the only code that lists them and no run can be left without
-// one.
+// The desktop calls this for each run. Its `input` reads the window's buttons if
+// there is a window. It passes StartCause::kDeepSleep for a run that follows a
+// sleep.
 inline reader::Services DefaultServices(core::Input& input, core::StartCause startCause,
                                         core::ByteMap& fonts = hw::SystemFonts()) noexcept {
   return reader::Services{.clock = hw::SystemClock(),
@@ -55,8 +47,7 @@ inline reader::Services DefaultServices(core::Input& input, core::StartCause sta
                           .pixelsPerInch = hw::PanelDensity()};
 }
 
-// The services of the hardware layer, with its own buttons and the cause
-// that it reports for the start.
+// Returns the same with the hardware layer's own input and start cause.
 inline reader::Services DefaultServices() noexcept { return DefaultServices(hw::SystemInput(), hw::WhyStarted()); }
 
 }  // namespace bn::app

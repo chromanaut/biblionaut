@@ -8,7 +8,6 @@
 #include <esp_timer.h>
 #include <ff.h>
 #include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 #include <sd_protocol_defs.h>
 #include <sdmmc_cmd.h>
 
@@ -30,6 +29,7 @@
 #include "esp32/card_bus.h"
 #include "esp32/card_compatibility.h"
 #include "esp32/card_writes.h"
+#include "esp32/mutex.h"
 #include "hw/platform.h"
 #include "hw/trace_ids.h"
 
@@ -404,29 +404,15 @@ class FatPath {
   std::array<char, core::Storage::kMaxPath + 3> text_{};
 };
 
-// Holds the storage's lock for one call.
-class Locked {
- public:
-  explicit Locked(SemaphoreHandle_t lock) noexcept : lock_(lock) { xSemaphoreTake(lock_, portMAX_DELAY); }
-  ~Locked() { xSemaphoreGive(lock_); }
-  Locked(const Locked&) = delete;
-  Locked& operator=(const Locked&) = delete;
-
- private:
-  SemaphoreHandle_t lock_;
-};
-
 // The card's storage. One lock covers the whole of each call, because any
 // call that names a path or uses an open file may have to start the card
 // again, and no other task may be inside FatFS then.
 class SdCardStorage final : public core::Storage {
  public:
-  SdCardStorage() noexcept : lock_(xSemaphoreCreateMutexStatic(&lockStorage_)) {}
-
   bool Blocked() const noexcept override { return cardGuard.Blocked(); }
 
   [[nodiscard]] StorageStatus Start() noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (Blocked()) {
       return StorageStatus::kFailed;
     }
@@ -453,7 +439,7 @@ class SdCardStorage final : public core::Storage {
 
   [[nodiscard]] std::expected<core::FileHandle, StorageStatus> Open(std::string_view path,
                                                                     core::OpenMode mode) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
       return std::unexpected(status);
     }
@@ -492,7 +478,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   void Close(core::FileHandle file) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (file < 0 || static_cast<std::size_t>(file) >= open_.size()) {
       return;
     }
@@ -511,7 +497,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   [[nodiscard]] std::expected<std::uint32_t, StorageStatus> Size(core::FileHandle file) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     OpenFile* found = Find(file);
     if (found == nullptr) {
       return std::unexpected(StorageStatus::kFailed);
@@ -521,7 +507,7 @@ class SdCardStorage final : public core::Storage {
 
   [[nodiscard]] std::expected<std::size_t, StorageStatus> ReadAt(core::FileHandle file, std::uint32_t offset,
                                                                  std::span<std::uint8_t> dst) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     OpenFile* found = Find(file);
     if (found == nullptr) {
       return std::unexpected(StorageStatus::kFailed);
@@ -561,7 +547,7 @@ class SdCardStorage final : public core::Storage {
 
   [[nodiscard]] StorageStatus WriteAt(core::FileHandle file, std::uint32_t offset,
                                       std::span<const std::uint8_t> src) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     OpenFile* found = Find(file);
     // No gaps: seeking past the end of a file being written would extend it.
     if (found == nullptr || !found->writable || offset > f_size(&found->file)) {
@@ -592,7 +578,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   [[nodiscard]] StorageStatus Sync(core::FileHandle file) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     OpenFile* found = Find(file);
     if (found == nullptr) {
       return StorageStatus::kFailed;
@@ -604,7 +590,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   [[nodiscard]] std::expected<core::FileInfo, StorageStatus> Stat(std::string_view path) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
       return std::unexpected(status);
     }
@@ -625,7 +611,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   [[nodiscard]] StorageStatus Remove(std::string_view path) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
       return status;
     }
@@ -637,7 +623,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   [[nodiscard]] StorageStatus Rename(std::string_view from, std::string_view to) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (const StorageStatus status = Check(from); status != StorageStatus::kOk) {
       return status;
     }
@@ -653,7 +639,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   [[nodiscard]] StorageStatus MakeDirectory(std::string_view path) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
       return status;
     }
@@ -667,7 +653,7 @@ class SdCardStorage final : public core::Storage {
 
   [[nodiscard]] std::expected<core::DirectoryHandle, StorageStatus> OpenDirectory(
       std::string_view path) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (const StorageStatus status = Check(path); status != StorageStatus::kOk) {
       return std::unexpected(status);
     }
@@ -687,7 +673,7 @@ class SdCardStorage final : public core::Storage {
 
   [[nodiscard]] StorageStatus NextInDirectory(core::DirectoryHandle directory, std::span<char> name,
                                               std::size_t& length, core::FileInfo& info) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     length = 0;
     ListedDirectory* found = FindDirectory(directory);
     if (found == nullptr) {
@@ -718,7 +704,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   void CloseDirectory(core::DirectoryHandle directory) noexcept override {
-    const Locked locked(lock_);
+    const MutexLock lock(mutex_);
     if (directory < 0 || static_cast<std::size_t>(directory) >= listed_.size()) {
       return;
     }
@@ -736,11 +722,11 @@ class SdCardStorage final : public core::Storage {
  private:
   struct Map {
     bool inUse = false;
-    std::array<DWORD, kMapItems> items;
+    std::array<DWORD, kMapItems> items = {};
   };
 
   struct OpenFile {
-    FIL file;
+    FIL file = {};
     bool inUse = false;
     bool writable = false;
     // Whether the file was created or written since its last successful sync,
@@ -794,7 +780,7 @@ class SdCardStorage final : public core::Storage {
   }
 
   struct ListedDirectory {
-    FF_DIR directory;
+    FF_DIR directory = {};
     bool inUse = false;
     std::uint32_t mount = 0;  // As for a file.
   };
@@ -1070,8 +1056,7 @@ class SdCardStorage final : public core::Storage {
   gpio_num_t select_ = GPIO_NUM_NC;
   sdmmc_card_t card_ = {};
   FATFS fileSystem_ = {};
-  StaticSemaphore_t lockStorage_ = {};
-  SemaphoreHandle_t lock_;
+  Mutex mutex_;
   std::array<OpenFile, kMaxOpenFiles> open_ = {};
   std::array<Map, kMaxMapped> maps_ = {};
   std::array<ListedDirectory, core::Storage::kMaxListed> listed_ = {};

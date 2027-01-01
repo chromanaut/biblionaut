@@ -388,11 +388,11 @@ bool SetMetalio4PlusMotor(bool on) noexcept {
   }
   // The park sets `parked` before it takes the lock to drive the motor's
   // line low, so a change that holds the lock after that sees it.
-  const Tca9555::Held held(expander);
+  const Tca9555::Lock lock(expander);
   if (on && parked.load(std::memory_order_acquire)) {
     return false;
   }
-  return expander.SetPort(held, 0, kMotor, on ? kMotor : 0);
+  return expander.SetPort(lock, 0, kMotor, on ? kMotor : 0);
 }
 
 void PulseMetalio4PlusOff() noexcept { expander.Pulse(1, kSwitchOffPulse, kSwitchOffPulses, kSwitchOffPulseMs); }
@@ -419,15 +419,15 @@ ParkedBoard ParkMetalio4PlusForSleep() noexcept {
   panelParked = LowerPanelLines();
   metalio4plus::HibernateTouch(bus, expander, parkedBoard);
   {
-    const Tca9555::Held held(expander);
+    const Tca9555::Lock lock(expander);
     savedBeforeSleep =
-        expander.ReadPort(held, 0, linesBeforeSleep[0]) && expander.ReadPort(held, 1, linesBeforeSleep[1]);
+        expander.ReadPort(lock, 0, linesBeforeSleep[0]) && expander.ReadPort(lock, 1, linesBeforeSleep[1]);
     // Neither a buzz nor a power-up under way when the board parks may start
     // again as the board wakes.
     linesBeforeSleep[0].outputs = metalio4plus::OutputsAfterSleep(linesBeforeSleep[0].outputs);
     linesBeforeSleep[0].configuration = metalio4plus::ConfigurationAfterSleep(linesBeforeSleep[0].configuration);
     othersParked =
-        savedBeforeSleep && expander.SetPort(held, 0, kParkedLow[0], 0) && expander.SetPort(held, 1, kParkedLow[1], 0);
+        savedBeforeSleep && expander.SetPort(lock, 0, kParkedLow[0], 0) && expander.SetPort(lock, 1, kParkedLow[1], 0);
   }
   parkedBoard.linesLow = panelParked && othersParked;
   HoldMetalio4PlusPanelLow();
@@ -441,11 +441,11 @@ bool UnparkMetalio4PlusAfterSleep() noexcept {
   }
   bool restored = true;
   {
-    const Tca9555::Held held(expander);
+    const Tca9555::Lock lock(expander);
     parked.store(false, std::memory_order_release);
     // Without a reading of the registers, the park changed none of them.
-    restored = !savedBeforeSleep || (expander.RestorePort(held, 0, linesBeforeSleep[0]) &&
-                                     expander.RestorePort(held, 1, linesBeforeSleep[1]));
+    restored = !savedBeforeSleep || (expander.RestorePort(lock, 0, linesBeforeSleep[0]) &&
+                                     expander.RestorePort(lock, 1, linesBeforeSleep[1]));
   }
   // Only a reset wakes the touch controller from hibernation. The restart does
   // not wait for it to start (metalio4plus/touch_sleep.h).

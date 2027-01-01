@@ -1,12 +1,12 @@
 #pragma once
 
 #include <driver/i2c_master.h>
-#include <freertos/FreeRTOS.h>  // IWYU pragma: keep (FreeRTOS requires it before its other headers.)
-#include <freertos/semphr.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+
+#include "esp32/mutex.h"
 
 // TI's TCA9555, an expander of sixteen lines on I2C, which both Metalio
 // boards have.
@@ -18,12 +18,11 @@
 // the processor restarts, so a firmware finds its lines as the firmware that
 // ran before left them.
 //
-// A change to a port's lines reads the port and writes it back with those
-// lines changed. The expander has a lock (Held), which each change holds from
-// its read to its write, so that no task's change undoes another's. A read
-// of the inputs or of all the registers takes no lock: ESP-IDF's driver takes
-// the bus for each transfer. No interrupt may take the lock, and a task holds
-// it only for a few transfers on the bus.
+// A change to some of a port's lines reads the port and writes it back. Hold
+// a Lock from the read to the write, so that two tasks cannot overwrite each
+// other's changes. Reading the inputs or all the registers needs no Lock,
+// because ESP-IDF's driver locks the bus for each transfer. Hold a Lock for
+// only a few transfers, and never in an interrupt handler.
 
 namespace bn::hw {
 
@@ -43,10 +42,9 @@ class Tca9555 {
   // expander before it starts one.
   [[nodiscard]] static bool Answers(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept;
 
-  // Adds the expander at `address` to `bus` and makes its lock. It changes
-  // nothing on the expander. Call it once, from one task, before any other
-  // task can use the expander. Until it has returned true, every other
-  // function but Address() returns false.
+  // Adds the expander at `address` to `bus`, and leaves its registers as they
+  // are. Call this once, before any other task uses the expander. Until it
+  // returns true, every read and write fails.
   [[nodiscard]] bool Start(i2c_master_bus_handle_t bus, std::uint8_t address) noexcept;
 
   // The address given to Start(); 0 before that.
@@ -61,31 +59,27 @@ class Tca9555 {
   // Reads the inputs of port `port` (0 or 1) alone.
   [[nodiscard]] bool Inputs(unsigned port, std::uint8_t& inputs) noexcept;
 
-  // Holds the expander's lock for as long as it lives. Only for an expander
-  // that has started.
-  class Held {
+  // Locks the expander on construction, and unlocks it on destruction.
+  class Lock {
    public:
-    explicit Held(Tca9555& expander) noexcept;
-    ~Held();
-    Held(const Held&) = delete;
-    Held& operator=(const Held&) = delete;
+    explicit Lock(Tca9555& expander) noexcept : lock_(expander.mutex_) {}
 
    private:
-    Tca9555& expander_;
+    MutexLock lock_;
   };
 
-  // Each of these takes the hold that its caller has on this expander's
-  // lock, so that a caller can make several changes, or decide on a change
-  // from something else that the lock guards, under one hold.
+  // ReadPort(), SetPort(), and RestorePort() require the caller's Lock on this
+  // expander. One Lock can cover several changes, or a check of other state
+  // and the change that depends on it.
 
   // Reads the outputs and the configuration of port `port` (0 or 1).
-  [[nodiscard]] bool ReadPort(const Held& held, unsigned port, PortLines& lines) noexcept;
+  [[nodiscard]] bool ReadPort(const Lock& lock, unsigned port, PortLines& lines) noexcept;
 
   // Makes the lines in `mask` of port `port` outputs at the levels that
   // `levels` gives them, and leaves the port's other lines as they are. It
   // writes the outputs before the configuration, so that a line that was an
   // input never drives a level it should not.
-  [[nodiscard]] bool SetPort(const Held& held, unsigned port, unsigned mask, unsigned levels) noexcept;
+  [[nodiscard]] bool SetPort(const Lock& lock, unsigned port, unsigned mask, unsigned levels) noexcept;
 
   // Writes back a port's configuration and then its outputs, as ReadPort()
   // returned them before SetPort() changed them, and reads both back. The
@@ -93,15 +87,15 @@ class Tca9555 {
   // before the outputs change, and never drives an output's old level. A
   // write was lost once on an E-Ink 4 Plus, as the chip woke, so it tries up
   // to three times.
-  [[nodiscard]] bool RestorePort(const Held& held, unsigned port, PortLines lines) noexcept;
+  [[nodiscard]] bool RestorePort(const Lock& lock, unsigned port, PortLines lines) noexcept;
 
-  // SetPort() under a hold of its own, for a single change.
+  // Locks the expander, and calls SetPort().
   bool Set(unsigned port, unsigned mask, unsigned levels) noexcept;
 
   // Sends `count` pulses on the lines in `mask` of port `port`: high for
-  // `halfMs` and low for `halfMs`, each change under a hold of its own. It
-  // makes the lines outputs, and leaves them low. The calling task waits
-  // between the changes, so call it from no timer.
+  // `halfMs`, then low for `halfMs`. It makes the lines outputs, and leaves
+  // them low. It locks the expander for each change, and sleeps between
+  // changes, so do not call it from a timer callback.
   void Pulse(unsigned port, unsigned mask, int count, std::uint32_t halfMs) noexcept;
 
   // Logs one line of a startup report with the registers that Read()
@@ -115,8 +109,7 @@ class Tca9555 {
 
   i2c_master_dev_handle_t device_ = nullptr;
   std::uint8_t address_ = 0;
-  StaticSemaphore_t lockBuffer_{};
-  SemaphoreHandle_t lock_ = nullptr;
+  Mutex mutex_;
 };
 
 }  // namespace bn::hw

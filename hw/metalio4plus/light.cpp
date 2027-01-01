@@ -2,8 +2,6 @@
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/semphr.h>
 
 #include <algorithm>
 #include <array>
@@ -11,6 +9,7 @@
 #include <cstdint>
 
 #include "esp32/light_pwm.h"
+#include "esp32/mutex.h"
 #include "hw/light_level.h"
 #include "hw/light_mix.h"
 #include "metalio4plus/board.h"
@@ -34,34 +33,20 @@ constexpr std::uint32_t kPeriod = 2048;
 // down, the most that Metalio's firmware gives either color.
 constexpr std::uint32_t kFullDuty = kPeriod / 10;
 
-// The mutex that every change to the light holds, only while it writes the
-// PWM's duties. No interrupt changes the light.
-class LightLock {
- public:
-  bool Make() noexcept {
-    handle_ = xSemaphoreCreateMutexStatic(&buffer_);
-    return handle_ != nullptr;
-  }
-  void Lock() noexcept { static_cast<void>(xSemaphoreTake(handle_, portMAX_DELAY)); }
-  void Unlock() noexcept { static_cast<void>(xSemaphoreGive(handle_)); }
-
- private:
-  StaticSemaphore_t buffer_{};
-  SemaphoreHandle_t handle_ = nullptr;
-};
-
 LightLevel level(core::kFirstLightLevel);
-LightLock lock;
-// Under the light lock, but for its start.
+// Each change holds this mutex while it writes the duties and records the
+// level or the warmth.
+Mutex mutex;
+// Guarded by `mutex` once StartMetalio4PlusLight() has started it.
 LightPwm pwm(kLightHz, kResolution, /*lowPowerPins=*/true, kOutputs);
-// Read without the lock, and changed under it.
+// A task locks `mutex` to change this, but not to read it.
 std::atomic<std::uint8_t> warmth{core::kWarmthMost / 2};
 // Set once at start, before anything changes the light, and cleared when the
 // pins are held low for sleep.
 std::atomic<bool> started{false};
 
-// Sets both colors to `thousandths` at the warmth that the light has. Call
-// it with the lock held.
+// Sets both colors to `thousandths` at the current warmth. Call this with
+// `mutex` locked.
 bool Drive(std::uint16_t thousandths) noexcept {
   const LightDuties duties = MixLight(thousandths, warmth.load(std::memory_order_relaxed), kFullDuty);
   return pwm.Drive(std::array{duties.cool, duties.warm});
@@ -83,15 +68,15 @@ class Light final : public core::Light {
   std::uint16_t Level() noexcept override { return level.Level(); }
   void Set(std::uint16_t thousandths) noexcept override {
     if (started.load(std::memory_order_acquire)) {
-      static_cast<void>(level.Set(thousandths, lock, Drive));
+      static_cast<void>(level.Set(thousandths, mutex, Drive));
     }
   }
   std::uint16_t Toggle() noexcept override {
-    return started.load(std::memory_order_acquire) ? level.Toggle(lock, Drive) : 0;
+    return started.load(std::memory_order_acquire) ? level.Toggle(mutex, Drive) : 0;
   }
   void SetToggleLevel(std::uint16_t thousandths) noexcept override {
     if (started.load(std::memory_order_acquire)) {
-      level.SetToggleLevel(thousandths, lock);
+      level.SetToggleLevel(thousandths, mutex);
     }
   }
   bool HasWarmth() noexcept override { return true; }
@@ -100,12 +85,11 @@ class Light final : public core::Light {
     if (!started.load(std::memory_order_acquire)) {
       return;
     }
-    lock.Lock();
+    const MutexLock lock(mutex);
     warmth.store(std::min(value, core::kWarmthMost), std::memory_order_relaxed);
-    // Every change to the level holds the lock, so the level read here is
-    // the one that the light is at.
+    // Every change to the level holds `mutex`, so this reads the level that
+    // the light has now.
     static_cast<void>(Drive(level.Level()));
-    lock.Unlock();
   }
 };
 
@@ -122,7 +106,7 @@ bool StartMetalio4PlusLight(bool fitted) noexcept {
   for (const gpio_num_t pin : kPins) {
     gpio_hold_dis(pin);
   }
-  if (!fitted || !lock.Make() || !pwm.Start()) {
+  if (!fitted || !pwm.Start()) {
     // With no light, or no PWM to dim it, the drivers stay off.
     HoldPinsLow();
     return false;
@@ -141,10 +125,9 @@ void HoldMetalio4PlusLightLow() noexcept {
     // Stops the PWM, which would keep the crystal on in the device's sleep. The
     // level stays recorded: the device wakes with a restart, after which the
     // screen sets the light again.
-    lock.Lock();
+    const MutexLock lock(mutex);
     static_cast<void>(pwm.Off());
     HoldPinsLow();
-    lock.Unlock();
     return;
   }
   HoldPinsLow();

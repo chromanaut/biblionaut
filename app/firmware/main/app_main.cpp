@@ -1,3 +1,4 @@
+#include <esp_random.h>
 #include <esp_rom_sys.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
@@ -20,6 +21,7 @@
 #include "core/crash.h"
 #include "core/heap.h"
 #include "crash_test.h"
+#include "epub/xml.h"
 #include "gray_check.h"
 #ifdef BN_BOOK_VIEWER
 #include "reader_fonts.h"
@@ -113,6 +115,16 @@ void AnnounceSavedCrash() noexcept {
                  static_cast<unsigned>(report->bootsSince), report->reason.data(), report->task.data());
 }
 
+// Gives the XML parsers a salt that differs at each start, so that nobody can
+// write a book that makes their tables of names slow (docs/xml.md). With the
+// radio off the chip promises only pseudo-random numbers, but the bootloader
+// has mixed electrical noise into them, so a book's author cannot guess them.
+void SaltXmlParsers() noexcept {
+  bn::epub::XmlParser::Salt salt{};
+  esp_fill_random(salt.data(), salt.size());
+  bn::epub::XmlParser::SetSalt(salt);
+}
+
 }  // namespace
 
 extern "C" void app_main() {
@@ -125,6 +137,7 @@ extern "C" void app_main() {
   esp_rom_printf("Biblionaut %s (%s)\n", bn::reader::Version(), bn::hw::PortName());
   bn::hw::BringUpBoard();
   AnnounceSavedCrash();
+  SaltXmlParsers();
   bn::firmware::AnnounceCrashTest();
   bn::firmware::RunPartitionCheck();
   bn::firmware::RunRenderCheck();

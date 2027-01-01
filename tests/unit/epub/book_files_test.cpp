@@ -296,11 +296,64 @@ bn::test::ZipBuilder BookOfManyFiles() {
   return zip;
 }
 
+TEST(ZipBookFiles, YieldsAfterFindingTheSheetAndOpensItWithoutAnotherSearch) {
+  for (const bool fail : {false, true}) {
+    BookFixture book(BookOfManyFiles().Finish());
+    book.storage.reads.clear();
+    book.files.BeginOpen("OEBPS/css/book.css");
+    bn::core::ByteSource* source = nullptr;
+    ASSERT_TRUE(book.files.StepOpen(source));
+    EXPECT_EQ(source, nullptr);
+    EXPECT_EQ(book.files.Status(), ZipStatus::kMore);
+    // The directory and the sheet's local header occupy different blocks.
+    ASSERT_EQ(book.storage.reads.size(), 1U);
+    EXPECT_GT(book.storage.reads.front().offset, 0U);
+
+    if (fail) {
+      book.storage.failReadAfter = 0;
+    }
+    ASSERT_FALSE(book.files.StepOpen(source));
+    ASSERT_EQ(book.storage.reads.size(), 2U);
+    EXPECT_EQ(book.storage.reads.back().offset, 0U);
+    if (fail) {
+      EXPECT_EQ(source, nullptr);
+      EXPECT_EQ(book.files.Status(), ZipStatus::kStorageFailed);
+    } else {
+      EXPECT_EQ(book.files.Status(), ZipStatus::kOk);
+      EXPECT_EQ(BookFixture::ReadFrom(source), "p { text-indent: 1em }");
+    }
+    EXPECT_FALSE(book.files.StepOpen(source));
+    EXPECT_EQ(source, nullptr);
+    EXPECT_EQ(book.storage.reads.size(), 2U);
+  }
+}
+
+TEST(ZipBookFiles, DropsAMatchedSheetWhenAnotherFileOpensByNameOrByPlace) {
+  bn::test::ZipBuilder zip;
+  zip.Add("book.css", BytesOf("p { margin: 0 }"));
+  zip.Add("one.xhtml", BytesOf("<html/>"));
+  BookFixture book(zip.Finish());
+  const auto document = book.EntryOf("one.xhtml");
+  bn::core::ByteSource* source = nullptr;
+  book.files.BeginOpen("book.css");
+  ASSERT_TRUE(book.files.StepOpen(source));
+  EXPECT_EQ(book.Read("one.xhtml"), "<html/>");
+
+  book.files.BeginOpen("book.css");
+  ASSERT_TRUE(book.files.StepOpen(source));
+  std::array<char, bn::epub::kMaxBookPath> path{};
+  std::size_t length = 0;
+  auto* opened = book.files.OpenAt(document, path, length);
+  ASSERT_NE(opened, nullptr);
+  EXPECT_FALSE(book.files.StepOpen(source));
+  EXPECT_EQ(source, nullptr);
+  EXPECT_EQ(BookFixture::ReadFrom(opened), "<html/>");
+}
+
 TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
   BookFixture book(BookOfManyFiles().Finish());
-  // Opens the file at `path` in steps, and checks each step against its bound:
-  // three reads of storage in the directory, and two in the entry. Returns the
-  // number of steps.
+  // Opens `path` and returns the step count. Check that each search step
+  // reads at most three blocks and the open reads at most two.
   const auto open = [&](std::string_view path, bn::core::ByteSource*& source) {
     book.files.BeginOpen(path);
     EXPECT_EQ(book.files.Status(), ZipStatus::kMore);
@@ -310,7 +363,7 @@ TEST(ZipBookFiles, FindsAFileAmongThousandsInStepsOfBoundedWork) {
       const std::size_t before = book.storage.reads.size();
       more = book.files.StepOpen(source);
       ++steps;
-      EXPECT_LE(book.storage.reads.size() - before, 5U) << path << " step " << steps;
+      EXPECT_LE(book.storage.reads.size() - before, 3U) << path << " step " << steps;
       EXPECT_EQ(book.files.Status() == ZipStatus::kMore, more);
       EXPECT_TRUE(!more || source == nullptr);
     }
@@ -369,7 +422,7 @@ TEST(ZipBookFiles, KeepsEachStepOfFindingADocumentsSheetsWithinTheBound) {
     const std::size_t reads = book.storage.reads.size();
     more = sheets.Step();
     ++steps;
-    ASSERT_LE(book.storage.reads.size() - reads, 5U) << "step " << steps;
+    ASSERT_LE(book.storage.reads.size() - reads, 3U) << "step " << steps;
   }
   ASSERT_FALSE(more);
   EXPECT_GE(steps, 2 * 3'000 / 16);

@@ -19,7 +19,7 @@ namespace bn::epub {
 namespace {
 
 // The longest string of the strings table, and the longest label of the
-// contents. The readers that provide them keep no more.
+// contents, in bytes.
 constexpr std::size_t kMostString = 256;
 constexpr std::size_t kContentsEntryBytes = 6;
 
@@ -201,10 +201,10 @@ void BookBundler::BeginSpinePage() noexcept {
 }
 
 void BookBundler::ReadSpineEntries() noexcept {
-  // The package keeps where each document's record is in the ZIP directory, but
-  // not the document's entry. Read the entries in the directory's order,
-  // whatever the spine's order is, so that a page costs at most one pass over
-  // the directory.
+  // The package stores the position of each document's record in the ZIP
+  // directory, but not the document's entry. Read the entries in the
+  // directory's order, not the spine's, so that a page costs at most one pass
+  // over the directory.
   constexpr std::uint32_t kNone = 0xFFFFFFFFU;  // No record begins there: its 46 bytes would not fit in the file.
   const std::span<const SpineItem> page = package_->Spine().subspan(passFirst_, passCount_);
   std::uint32_t first = 0;
@@ -258,14 +258,13 @@ void BookBundler::BeginPass() noexcept {
   passFirst_ += passCount_;
   passCount_ = std::min<std::size_t>(package_->Pictures() - passFirst_, kPicturesPerPass);
   if (passCount_ == 0) {
-    // No pictures are left: read the directory's own bytes, for their
-    // checksum.
+    // No pictures are left, so compute the checksum of the directory's bytes.
     sum_.Begin(*archive_, *entries_, records_);
     stage_ = Stage::kDirectory;
     return;
   }
-  // Every picture of this pass has an empty record until the pass meets its
-  // file.
+  // Every picture of this pass has an empty record until the pass finds the
+  // picture's file.
   std::ranges::fill(records_, std::uint8_t{0});
   cursor_ = {};
   ++passes_;
@@ -283,8 +282,8 @@ void BookBundler::GoThroughDirectory() noexcept {
     ZipEntry entry;
     const ZipStatus status = archive_->Next(cursor_, entry, name);
     if (status == ZipStatus::kEnd) {
-      // The pass is over: write its records, which are empty for the
-      // pictures whose file it did not find.
+      // Write the records of this pass. The record of a picture whose file the
+      // pass did not find is empty.
       if (Wrote(maker_.Write(records_.first(passCount_ * kBundleFileBytes)))) {
         BeginPass();
       }
@@ -294,8 +293,8 @@ void BookBundler::GoThroughDirectory() noexcept {
       End(BookBundleStatus::kUnreadable);
       return;
     }
-    // Only the archive knows where the first entry is, so the count for it
-    // is the smallest record that a name of its length can have.
+    // Only the archive knows where the first entry begins, so count the
+    // smallest record that an entry with a name of this length can have.
     gone += first ? 46U + entry.nameLength : cursor_.offset - before;
     if (status == ZipStatus::kUnsupported || entry.nameLength > name.size()) {
       continue;  // An entry that cannot be read, or whose name is longer than any manifest path the package keeps.
@@ -303,11 +302,11 @@ void BookBundler::GoThroughDirectory() noexcept {
     compares += package_->ManifestItems();
     const Package::Picture picture = package_->PictureOf(std::string_view(name.data(), entry.nameLength));
     if (picture.index < passFirst_ || picture.index >= passFirst_ + passCount_) {
-      continue;  // Not a picture, or one of another pass.
+      continue;  // Not a picture, or a picture of another pass.
     }
     const std::span<std::uint8_t, kBundleFileBytes> record = RecordAt(picture.index - passFirst_);
     if ((LoadBundleFile(record).flags & kBundleFilePresent) != 0) {
-      continue;  // The ZIP file has the name twice: the first one counts.
+      continue;  // The ZIP file has two entries with this name. Keep the first.
     }
     BundleFile file;
     file.entry = entry;
@@ -338,7 +337,7 @@ void BookBundler::BeginContents() noexcept {
   const TocStatus status = toc_.Begin(*package_, *entries_, *reader_, *xml_, *this);
   tocBegun_ = status == TocStatus::kOk;
   if (!tocBegun_ && status != TocStatus::kNoToc) {
-    book_.amiss |= kBundleContentsNotWhole;  // The book has one, but it could not be begun.
+    book_.amiss |= kBundleContentsNotWhole;  // The book has a table of contents that `toc_` could not open.
   }
 }
 
@@ -379,8 +378,8 @@ void BookBundler::ReadContents() noexcept {
     End(BookBundleStatus::kUnreadable);
     return;
   }
-  // If reading the contents stopped early for another reason, the bundle keeps
-  // the entries that came before.
+  // If `toc_` stopped early for another reason, the bundle keeps the entries
+  // before that point.
   if (tocBegun_ && (toc_.Status() != TocStatus::kOk || toc_.CutShort())) {
     book_.amiss |= kBundleContentsNotWhole;
   }
@@ -392,7 +391,8 @@ void BookBundler::ReadContents() noexcept {
 }
 
 void BookBundler::WritePaths() noexcept {
-  // The page for the files' records holds one part of the table at a time.
+  // At this stage, `records_` holds no files' records, so use it for one part
+  // of the table at a time.
   const std::size_t part = BookPaths::CopyTable(*package_, pathsWritten_, records_);
   if (part != 0) {
     pathsWritten_ += part;

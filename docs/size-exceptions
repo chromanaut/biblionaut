@@ -34,13 +34,6 @@ epub/include/epub/xml_repair.h
 epub/include/epub/xml_token_limit.h
 
 # Importing a book:
-docs/chapter-import.md
-docs/segment.md
-epub/include/epub/chapter_import.h
-epub/include/epub/mark_composer.h
-epub/include/epub/place_file.h
-epub/include/epub/segment.h
-epub/include/epub/text_caser.h
 tools/bundle/chapter.h
 
 # Lines of text:

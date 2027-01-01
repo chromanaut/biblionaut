@@ -71,8 +71,8 @@ class OpenBundle {
     ok = true;
   }
 
-  // Reads the record of an imported chapter. Returns false, and prints why,
-  // if the chapter was not imported or does not exist.
+  // Reads the record of an imported chapter. Returns false, and prints the
+  // reason, if the chapter is not imported or does not exist.
   bool Imported(std::size_t number, BundleChapter& record) {
     const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(number);
     if (!read) {
@@ -88,7 +88,7 @@ class OpenBundle {
   }
 
  private:
-  // The file, opened either for reading or for changing.
+  // The storage of the file. The constructor sets one of these.
   std::optional<OneFile> read_;
   std::optional<OneNewFile> changed_;
   std::vector<std::uint8_t> buffer_ = std::vector<std::uint8_t>(epub::kBundlePageBytes);
@@ -118,7 +118,7 @@ void AddNumbers(std::string& out, std::initializer_list<long long> numbers) {
 
 void AddLength(std::string& out, const StyleLength& length) { AddNumbers(out, {length.em, length.px, length.percent}); }
 
-// A block's style as the fields of its line.
+// Returns a block's style as the fields of its line.
 std::string Fields(const BlockStyle& style) {
   std::string out;
   for (std::size_t field = 0; field < kFieldNames.size(); ++field) {
@@ -198,7 +198,7 @@ struct Id {
   std::string name;
 };
 
-// Runs a piece of the segment reader's work to its end.
+// Runs the work that `begun` began to its end, and returns its status.
 SegmentStatus Finish(SegmentReader& reader, SegmentStatus begun) {
   if (begun != SegmentStatus::kOk) {
     return begun;
@@ -213,9 +213,8 @@ int Failed(const char* what, SegmentStatus status) {
   return 1;
 }
 
-// Words() returns the words of a line, which has a space between each two
-// words. After() returns the rest of a line after a number of words, which
-// is text and may itself contain spaces.
+// Words() splits a line at its spaces. After() returns the rest of a line after
+// a number of words, which is text that can contain spaces.
 std::vector<std::string_view> Words(std::string_view line) {
   std::vector<std::string_view> words;
   std::size_t start = 0;
@@ -251,7 +250,8 @@ bool Number(std::string_view word, long long low, long long high, long long& val
   return end != nullptr && *end == '\0' && value >= low && value <= high;
 }
 
-// Turns text as a line holds it back into its bytes.
+// Decodes each \xNN in the text of a line. Returns false if an escape is
+// invalid.
 bool Unescape(std::string_view text, std::string& out) {
   out.clear();
   for (std::size_t at = 0; at < text.size(); ++at) {
@@ -270,8 +270,8 @@ bool Unescape(std::string_view text, std::string& out) {
   return true;
 }
 
-// Reads the numbers of a field's value, which has commas between them. Each
-// number must fit in 32 bits, signed or unsigned.
+// Reads the numbers of a field's value, which are separated by commas. Each
+// must fit in 32 bits, signed or unsigned.
 bool Numbers(std::string_view value, std::vector<long long>& numbers) {
   numbers.clear();
   std::size_t start = 0;
@@ -293,7 +293,8 @@ StyleLength LengthOf(const std::vector<long long>& numbers, std::size_t from) {
           .percent = static_cast<std::int16_t>(numbers.at(from + 2))};
 }
 
-// Reads one field of a block's line into `style`.
+// Reads one field of a block's line into `style`. Returns false if the field is
+// invalid.
 bool ReadField(std::string_view word, BlockStyle& style) {
   const std::size_t equals = word.find('=');
   if (equals == std::string_view::npos) {
@@ -311,7 +312,7 @@ bool ReadField(std::string_view word, BlockStyle& style) {
   }
   std::vector<long long> numbers;
   const std::array<std::size_t, 16> counts = {1, 1, 1, 4, 3, 3, 3, 3, 3, 1, 2, 2, 7, 3, 3, 3};
-  // A marker may be followed by outer markers, of five numbers each.
+  // A marker can have outer markers after it, of five numbers each.
   constexpr std::size_t kOuterNumbers = 5;
   const std::size_t wanted = counts.at(static_cast<std::size_t>(name - kFieldNames.begin()));
   if (!Numbers(value, numbers) || numbers.size() < wanted ||
@@ -392,8 +393,8 @@ bool ReadField(std::string_view word, BlockStyle& style) {
   return true;
 }
 
-// Passes text of any length to the segment writer, in pieces that end at
-// the end of a character.
+// Passes text of any length to the segment writer, in pieces that do not split
+// a UTF-8 character.
 SegmentStatus GiveText(SegmentWriter& writer, std::string_view text) {
   constexpr std::size_t kPiece = 1000;
   SegmentStatus status = SegmentStatus::kOk;
@@ -408,7 +409,8 @@ SegmentStatus GiveText(SegmentWriter& writer, std::string_view text) {
   return status;
 }
 
-// What a chapter's text records about the chapter as a whole.
+// The chapter's properties that its `chapter` and `size` lines describe.
+// `sizes` holds each picture's width and height by its number.
 struct Described {
   ChapterState state = ChapterState::kWhole;
   std::uint8_t reason = 0;
@@ -416,8 +418,8 @@ struct Described {
   std::map<std::uint16_t, std::pair<std::uint16_t, std::uint16_t>> sizes;
 };
 
-// Carries out one line of a chapter's text. Returns false if the line cannot
-// be read. Sets `status` to the segment writer's status for the line.
+// Passes one line of a chapter's text to the segment writer, and sets `status`
+// to the writer's status. Returns false if the line is invalid.
 bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described, SegmentStatus& status) {
   const std::vector<std::string_view> words = Words(line);
   if (words.empty() || words[0].starts_with('#')) {
@@ -426,8 +428,8 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
   const std::string_view what = words[0];
   std::string text;
   std::vector<long long> numbers(words.size(), 0);
-  // Reads `count` numbers from the words, starting at `from`, each within
-  // the given range.
+  // Reads `count` words as numbers into `numbers`, from word `from`. Returns
+  // false if one is not a number in the given range.
   const auto numbered = [&words, &numbers](std::size_t from, std::size_t count, long long low, long long high) {
     if (words.size() < from + count) {
       return false;
@@ -450,10 +452,9 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
     return true;
   }
   if (what == "language") {
-    // Where the segment writer cannot keep a language, it returns 0, the
-    // book's own language. GiveLine() then rejects the line, since the
-    // styles that name the language by its number would name a different
-    // language.
+    // The segment writer returns 0, the book's language, if it cannot keep this
+    // language. GiveLine() then rejects the line, because the styles name
+    // languages by number, and would name the wrong ones.
     return words.size() == 2 && writer.Language(words[1]) != 0;
   }
   if (what == "size") {
@@ -474,8 +475,8 @@ bool GiveLine(SegmentWriter& writer, std::string_view line, Described& described
     } else if (!Number(words[1], 1, 255, kind)) {
       return false;
     }
-    // A block whose place in the source is unknown gets offset 0, and the
-    // segment writer treats it as beginning where the block before it began.
+    // A block with an unknown source position (-) gets position 0. The segment
+    // writer then uses the position of the previous block.
     if (words[3] != "-" && !numbered(3, 1, 0, 4294967295LL)) {
       return false;
     }
@@ -586,8 +587,8 @@ int PrintChapter(const std::string& path, std::size_t number) {
       std::printf("# picture %u has no size\n", static_cast<unsigned>(picture->number));
     }
   }
-  // The measures of each table's columns, which the segment writer records:
-  // each column's longest word and longest block.
+  // For each column of each table, its longest word and longest block, in
+  // characters.
   for (std::size_t i = 0; i < reader.Tables(); ++i) {
     std::uint32_t table = 0;
     std::array<epub::SegmentColumn, epub::kSegmentTableColumns> columns{};
@@ -603,8 +604,8 @@ int PrintChapter(const std::string& path, std::size_t number) {
     std::printf("\n");
   }
 
-  // Every id, in the document's order. The tool prints each id where it
-  // appears: in its block, or between two blocks.
+  // All the ids, in the document's order. PrintChapter() prints each id where
+  // it appears: in its block, or between two blocks.
   std::vector<Id> ids;
   for (std::size_t anchors = 0; anchors < reader.AnchorPages(); ++anchors) {
     if (const SegmentStatus status = Finish(reader, reader.BeginReadAnchors(anchors)); status != SegmentStatus::kOk) {
@@ -616,7 +617,7 @@ int PrintChapter(const std::string& path, std::size_t number) {
     }
   }
   std::size_t nextId = 0;
-  // Prints the ids of `block` that are no further into it than `into`.
+  // Prints the remaining ids up to `into` characters into `block`.
   const auto printIds = [&ids, &nextId](std::uint32_t block, std::uint32_t into) {
     while (nextId < ids.size() && ids[nextId].block <= block &&
            (ids[nextId].block < block || ids[nextId].into <= into)) {
@@ -630,8 +631,8 @@ int PrintChapter(const std::string& path, std::size_t number) {
     return Failed("the chapter's start", status);
   }
   for (std::uint32_t number32 = 0;; ++number32) {
-    // What the index records about the block, where the index has the
-    // block. Only the index records where the block began in the source.
+    // Find the block in the index too, if the index has it: only the index
+    // records where the block began in the source.
     SegmentPlace place;
     if (number32 < reader.IndexedBlocks()) {
       if (const SegmentStatus status = reader.FindBlock(number32); status != SegmentStatus::kOk) {
@@ -655,8 +656,8 @@ int PrintChapter(const std::string& path, std::size_t number) {
       indexAgrees = false;
       std::printf("# the index does not agree with the next block\n");
     }
-    // An id at the very start of a block counts as one between that block
-    // and the block before it, so the tool prints it before the block.
+    // The format does not distinguish an id at the start of a block from an id
+    // between that block and the previous one, so print both before the block.
     printIds(block.index, 0);
     const std::string kind = block.kind >= 1 && block.kind <= kKindNames.size()
                                  ? std::string(kKindNames.at(block.kind - 1U))
@@ -664,9 +665,8 @@ int PrintChapter(const std::string& path, std::size_t number) {
     std::printf("block %s %u %s%s\n", kind.c_str(), static_cast<unsigned>(block.level),
                 place.found ? std::to_string(place.source).c_str() : "-", Fields(block.style).c_str());
     std::uint32_t into = 0;
-    // Text that has been read but not yet printed. The tool prints the items
-    // of one run of text as one line, or as several lines where an id falls
-    // partway through the run.
+    // Text that is not printed yet. Consecutive text items become one line,
+    // unless an id within them splits the line.
     std::string run;
     const auto printRun = [&run, &into, &ids, &nextId, &printIds, &block] {
       std::string_view text = run;
@@ -727,7 +727,7 @@ int PrintChapter(const std::string& path, std::size_t number) {
           ++into;
           break;
         case ItemKind::kEnd:
-          // Any ids of the block that remain are at its end.
+          // The remaining ids of the block are at its end.
           printIds(block.index, 0xFFFFFFFFU);
           std::printf("end%s\n", item.carriedOn ? " carried-on" : "");
           ended = true;
@@ -735,7 +735,7 @@ int PrintChapter(const std::string& path, std::size_t number) {
       }
     }
   }
-  // Then the ids after the last block.
+  // The ids after the last block.
   for (; nextId < ids.size(); ++nextId) {
     std::printf("id %s\n", Printable(ids[nextId].name).c_str());
   }

@@ -1,10 +1,6 @@
-// bn-bundle: builds a book's bundle, the file that the firmware imports a
-// book into, with the code that the firmware builds it with. It prints what
-// a bundle holds, and what the import check reports about one
-// (checks/import_check.h). It prints a chapter of a bundle as text, writes
-// a chapter from that text, and finds a place in a chapter (chapter.h). It
-// also prints which characters a book's chapters use, for bn-font
-// (characters.h).
+// bn-bundle makes a book's bundle and imports its chapters with the firmware's
+// own code, and prints what a bundle holds. docs/bundle.md (The tool) describes
+// it, and PrintUsage() lists its commands.
 
 #include <algorithm>
 #include <array>
@@ -52,17 +48,15 @@ using bn::epub::BundleTable;
 using bn::epub::PackageStatus;
 using bn::tools::Printable;
 
-// The memory that the package reader and the XML parser receive: the budget
-// of the device that BN_DEVICE names, so that the tool does not build a
-// bundle of a book that the device cannot open. Without BN_DEVICE, the
-// package reader receives more than any book needs for its manifest and its
-// spine, and the parser receives what the X4 provides it.
+// The memory for `make` if BN_DEVICE names no device. The package reader gets
+// enough for large books, and the XML parser gets as much as on the X4. If
+// BN_DEVICE names a device, `make` uses that device's budget, and so fails for
+// a book that the device cannot open.
 constexpr bn::epub::MemoryBudget kWithoutDevice{.packageBytes = 1024UL * 1024UL,
                                                 .xmlBytes = bn::epub::kBudgetWithoutPsram.xmlBytes,
                                                 .rulesBytes = bn::epub::kBudgetWithoutPsram.rulesBytes};
 
-// The versions of the importer's rules that a bundle built here records as
-// the ones it was built under.
+// The versions of the importer that `make` records in a bundle.
 constexpr std::uint16_t kTextRules = bn::epub::kImportTextRules;
 constexpr std::uint16_t kImporter = bn::epub::kImportVersion;
 
@@ -250,8 +244,8 @@ const char* KindName(std::uint8_t kind) {
              : "unknown";
 }
 
-// Where a file is in the EPUB, in the form in which bn-epub's checksum
-// records an entry.
+// Returns where a file is in the EPUB: the offset of its header, its size, and
+// its checksum.
 std::string Place(const BundleFile& file) {
   if ((file.flags & bn::epub::kBundleFilePresent) == 0) {
     return "?";
@@ -295,7 +289,6 @@ int Info(const std::string& path) {
   }
   std::printf("amiss: %s\n", amiss.empty() ? "-" : amiss.c_str());
 
-  // The strings: each a length and its bytes.
   const auto readTable = [&bundle, &path](BundleTable table, std::vector<std::uint8_t>& bytes) {
     bytes.resize(bundle.Table(table).bytes);
     if (bundle.ReadTable(table, 0, bytes) != BundleStatus::kOk) {
@@ -350,8 +343,8 @@ int Info(const std::string& path) {
     }
   }
 
-  // The contents: each entry holds its depth, the fragment's length, the
-  // document, the label's length, the fragment and the label.
+  // Each entry of the contents is its depth, the fragment's length, the
+  // document, the label's length, the fragment, and the label.
   if (!readTable(BundleTable::kContents, bytes)) {
     return 1;
   }
@@ -364,7 +357,7 @@ int Info(const std::string& path) {
     if (at + 6 + fragment + label > bytes.size()) {
       break;
     }
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as the characters they are.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the bytes are text.
     const char* text = reinterpret_cast<const char*>(bytes.data()) + at + 6;
     std::printf("%u\t%s\t%s\t%s\n", static_cast<unsigned>(bytes[at]),
                 chapter == bn::epub::kBundleNoChapter ? "-" : std::to_string(chapter).c_str(),
@@ -392,7 +385,7 @@ int Info(const std::string& path) {
                 bn::epub::ChapterStateName(static_cast<bn::epub::ChapterState>(state)));
   }
   std::printf("\n");
-  // Then a line for each chapter that has a segment.
+  // A line for each chapter that has a segment.
   for (std::size_t i = 0; i < book.documents; ++i) {
     const std::expected<BundleChapter, BundleStatus> read = bundle.ReadChapter(i);
     if (!read) {
@@ -422,13 +415,13 @@ int Info(const std::string& path) {
   return whole ? 0 : 1;
 }
 
-// A number and what it counts: "1 block", "2 blocks".
+// Returns a number and what it counts: "1 block", "2 blocks".
 std::string Counted(std::uint64_t value, const char* one, const char* many) {
   return std::to_string(value) + (value == 1 ? one : many);
 }
 
-// A chapter's state, with the reason where it has one, as the import check
-// reports it.
+// Returns a chapter's state, with the reason if it was cut short or refused, in
+// the import check's words.
 std::string Became(const BundleChapter& chapter) {
   std::string became = bn::epub::ChapterStateName(chapter.state);
   if (chapter.state == bn::epub::ChapterState::kCutShort || chapter.state == bn::epub::ChapterState::kRefused) {
@@ -502,8 +495,8 @@ int Figures(const std::string& path, const std::string& fontsPath) {
     }
     std::printf("\n");
   }
-  // The states in the order the import check prints them, with the chapters
-  // started and those not imported last, and only if there are any.
+  // The first four states are in the import check's order. Figures() prints the
+  // last two, started and not imported, only if there are such chapters.
   std::printf("chapters:");
   const char* between = " ";
   for (const bn::epub::ChapterState state :
@@ -519,8 +512,9 @@ int Figures(const std::string& path, const std::string& fontsPath) {
               Counted(characters, " character, ", " characters, ").c_str(), static_cast<unsigned long long>(leftOut),
               static_cast<unsigned long long>(segmentBytes));
 
-  // All of the file after its first page, which is the page that records
-  // when the EPUB was written and what built the bundle.
+  // The checksum leaves out the first page, because that page records when the
+  // EPUB was written and which program made the bundle, and so differs between
+  // a device and a computer.
   alignas(4) static std::array<std::uint8_t, 4096> read{};
   std::uint32_t rest = 0;
   for (std::uint32_t at = bn::epub::kBundlePageBytes; at < file.Size();) {
@@ -545,7 +539,7 @@ int Figures(const std::string& path, const std::string& fontsPath) {
     return 1;
   }
   if (notKept > 0) {
-    return 0;  // Its characters were not kept, and the import check reports nothing about them either.
+    return 0;  // Some of the characters are unknown, so print no line about them.
   }
   std::array<char, bn::layout::kMostCharactersSaid> said{};
   const std::string_view line =

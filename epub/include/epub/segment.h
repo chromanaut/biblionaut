@@ -13,196 +13,89 @@
 #include "epub/character_set.h"
 #include "epub/style_values.h"
 
-// A chapter's segment: the bytes that an imported chapter of a book occupies
-// in the book's bundle (epub/bundle.h), with the class that writes a segment
-// and the class that reads one.
+// The part of a book's bundle (epub/bundle.h) that holds one imported chapter,
+// called a segment, with the class that writes it and the class that reads it.
 //
-// A chapter is a sequence of blocks in the document's order: a paragraph, a
-// heading, an item of a list, a picture that stands by itself, a rule, or a
-// cell of a table. No block is inside another, and each block holds
-// everything needed to lay it out, so reading can begin at any block without
-// reading anything before it.
+// A chapter is a sequence of blocks, such as paragraphs, headings, and table
+// cells. A block has a style record, and then a sequence of items, such as text
+// and pictures. A place in a chapter is a number of characters: each byte of
+// text counts as one, each picture as one, and a block with neither as one.
 //
-//   blocks ...
-//      an index page after every 256 blocks
-//      an anchor page whenever one is full
-//      a table's columns after the table's last block
-//   ... more blocks ...
-//   the last index page and the last anchor page, as full as they are
-//   the page of the characters the chapter's text uses
-//   the directory
-//
-// Everything before the directory is a sequence of records, and each record
-// begins with four bytes: a kind, a byte that the kind may use, and a length
-// in two bytes.
-//
-//   A block's head     the block's kind; a heading's level; the length of
-//                      its style record, which follows. Then its items.
-//   An item            its kind; a byte for the kind; the length of what
-//                      follows, at most kSegmentMostItem. The last item of
-//                      a block is its end, which holds the block's length
-//                      in characters and the checksum of the block from its
-//                      first byte to the byte before that checksum. The
-//                      end's byte is kEndCarriedOn where the next block
-//                      carries the block on, and 0 otherwise. A block has
-//                      at most kSegmentMostBlockCharacters.
-//   A page             kSegmentIndexPage, kSegmentAnchorPage,
-//                      kSegmentColumnsPage or kSegmentCharactersPage; for
-//                      the third, the number of columns, for the fourth the
-//                      number of rows, and for the others nothing; the
-//                      length of the page, which follows. A page lies
-//                      between two blocks, or, if it is an anchor page,
-//                      between two items of one block, and is not part of
-//                      the block or of its checksum. Code that moves from
-//                      block to block skips it.
-//
-// An index page holds a record of 16 bytes for each of up to 256 blocks:
-// where the block begins in the segment, how many characters the chapter has
-// before it, the offset in the source document of whatever began the block,
-// its kind and its breaking bits, and two zero bytes. The writer indexes the
-// first 65,536 blocks. It still writes the blocks after those, and code
-// reaches them by reading on from the last indexed block.
-//
-// An anchor page holds the document's ids in the order the writer met them:
-// for each id, the length of its name in a byte, the name, the block it is
-// in (two bytes) and how many characters into the block it is (four). An id
-// on an element that makes no block is at the start of the next block, and
-// an id after the last block is at the chapter's end: the block it names is
-// one past the last. A segment has at most 128 anchor pages.
-//
-// A table's columns page holds, for each column of a table, the measurements
-// of its cells (SegmentColumn): the longest word and the longest block, in
-// two bytes each. The writer measures them as it writes the table's blocks,
-// and writes the page once it has written the table's last block
-// (SegmentWriter, "A table's columns").
-//
-// The page of characters records the characters that the chapter's text
-// uses, in rows of 256 (character_set.h): for each row, its number in two
-// bytes and a bit for each of its characters, with the rows in the order of
-// their numbers, at most kCharacterSetRows rows. A chapter with no text has
-// no such page, and neither has a chapter whose writer was given no memory
-// to keep the characters in. The writer does not keep a character whose row
-// finds no room among those rows, and the directory records that.
-//
-// The directory, at the end:
-//
-//   2, 2, 2, 2   how many index pages, anchor pages, pictures, languages
-//   4, 4         the chapter's blocks and characters
-//   4            the source document's length
-//   2, 2         how many tables have a columns page; how many rows the
-//                page of characters has, with kSegmentCharactersLeftOut
-//                set if some characters had no room in it, or set with
-//                no rows if the chapter's characters were not kept
-//   12 each      for each index page: where it is, the chapter's
-//                characters before its first block, its checksum
-//   12 each      for each anchor page: where it is (4), how long (2), how
-//                many ids (2), its checksum
-//   8 each       for each picture the chapter shows, in the order of their
-//                numbers: its number (2), its width and height in pixels
-//                (2, 2), whether they could be read (1), unused (1)
-//   12 each      for each table with a columns page, in the order of the
-//                chapter: its first block, where the page is, its checksum
-//   8            if there is a page of characters: where it is, its
-//                checksum
-//   the rest     the tags of the languages the text names, each a length
-//                in a byte and its bytes
-//
-// The chapter's record in the bundle holds where the directory is and the
-// directory's checksum, the directory holds the checksum of each page, and
-// each block holds its own checksum. So the segment reader checks everything
-// it reads against something it has already checked, with no pass over the
-// segment. No checksum covers the four bytes before a page, so the segment
-// reader checks the length there before it skips the page. An index page
-// that a block follows is full. For a columns page the reader checks the
-// count and length against each other, then the position and checksum of
-// the columns against the directory. The directory records the position and
-// length of each anchor page. A page that fails a check is damaged.
-//
-// Characters are the unit of a place in a chapter: each byte of text counts
-// as one, each picture counts as one, and a block with neither counts as
-// one.
-//
-// Numbers are little-endian. A checksum is a CRC-32 (core/checksum.h).
+// docs/segment.md describes the format. When you change the bytes of a segment,
+// raise kBundleFormat.
 
 namespace bn::epub {
 
-// How a request to a segment writer or a segment reader ended.
+// The result of a call to a SegmentWriter or a SegmentReader.
 enum class SegmentStatus : std::uint8_t {
   kOk = 0,
-  kEnd,          // Nothing is left: there is no block after the last.
-  kMore,         // The segment reader skipped something that is not what was requested: call again.
-  kDamaged,      // It fails a checksum, or holds values that cannot be valid.
+  kEnd,          // There is no other block.
+  kMore,         // The call did part of the work. Call the function again.
+  kDamaged,      // The segment fails a checksum, or holds an impossible value.
   kStoreFailed,  // A storage operation failed.
   kTooBig,       // The segment would not fit in a file.
-  kMisused,      // The request is impossible, or out of turn.
+  kMisused,      // The call is out of order, or an argument is not valid.
 };
 
-// The name of a status, for diagnostics: "ok", "end", ...
+// Returns the name of a status for diagnostics, such as "ok" or "end".
 const char* SegmentStatusName(SegmentStatus status) noexcept;
 
+// The limits of the format. docs/segment.md (Limits) explains what a chapter
+// lacks if it exceeds one.
 inline constexpr std::size_t kSegmentBlocksInPage = 256;
 inline constexpr std::size_t kSegmentIndexPages = 256;
 inline constexpr std::size_t kSegmentIndexedBlocks = kSegmentBlocksInPage * kSegmentIndexPages;
 inline constexpr std::size_t kSegmentAnchorPages = 128;
-// The longest name of an id, and of a link's fragment; and the longest
-// text that stands for a picture.
+// The most bytes in the name of an id, in the fragment of a link, and in the
+// alternative text of a picture.
 inline constexpr std::size_t kSegmentMostName = 255;
-// The most pictures a chapter's directory has sizes for.
+// The most pictures whose sizes the directory holds.
 inline constexpr std::size_t kSegmentPictures = 512;
-// The most languages a chapter's text can name, and the longest tag.
+// The most languages that the directory holds, and the most bytes in a
+// tag.
 inline constexpr std::size_t kSegmentLanguages = 15;
 inline constexpr std::size_t kSegmentMostLanguage = 23;
-// The most bytes an item has after its first four.
+// The most bytes that an item has after its head.
 inline constexpr std::size_t kSegmentMostItem = 4088;
-// The most characters a block has. When a page begins partway down a block,
-// the pager lays out the block from its start, because a paragraph's lines
-// are chosen together. So this limit bounds the work of a page, however long
-// a paragraph is. The importer cuts a longer paragraph into blocks of at
-// most this many characters, and marks each block after the first as
-// carrying on the one before (kBreakCarriesOn). The segment reader treats a
-// longer block as damaged. 8,192 keeps whole the paragraphs of ordinary
-// prose, the longest of which are about half that (in the books of corpus/,
-// 148 blocks of 53,355 are longer, 91 of them in one Chinese novel). The
-// most that a page then lays out without showing it is a few such blocks
-// (layout/chapter_pager.h), and laying out a block of 8,192 characters takes
-// about an eighth of a second on an X4 (calculated from 15 microseconds per
-// character, the time measured on the X4 to lay out text).
+// The most characters in a block. The importer divides a longer paragraph into
+// several blocks (kBreakCarriesOn). The limit bounds the work for a page that
+// begins partway down a block, because the pager lays out the block from its
+// start. SegmentReader treats a longer block as damaged.
 inline constexpr std::uint32_t kSegmentMostBlockCharacters = 8192;
-// The number of a picture the book does not have.
+// The number that a picture item has if the book lacks the picture.
 inline constexpr std::uint16_t kSegmentNoPicture = 65535;
-// The most tables a chapter's directory has columns for, and the most
-// columns a table's page has.
+// The most columns pages in a chapter, and the most columns in one.
 inline constexpr std::size_t kSegmentTables = 64;
 inline constexpr std::size_t kSegmentTableColumns = 16;
 
-// The kinds of record that are pages.
+// The kinds of the records that are pages.
 inline constexpr std::uint8_t kSegmentIndexPage = 0xF0;
 inline constexpr std::uint8_t kSegmentAnchorPage = 0xF1;
 inline constexpr std::uint8_t kSegmentColumnsPage = 0xF2;
 inline constexpr std::uint8_t kSegmentCharactersPage = 0xF3;
-// The bit that the directory sets in its count of rows of characters where
-// some of the chapter's characters had no room in its page.
+// A bit in the directory's count of rows of characters. The writer sets it if
+// the page of characters lacks some of the chapter's characters.
 inline constexpr std::uint16_t kSegmentCharactersLeftOut = 0x8000;
 
-// The kinds of block, as the numbers a segment stores for them: the kinds of
-// a document's blocks (document_blocks.h) and a picture that stands by
-// itself, numbered from 1 so that no record begins with a zero. The segment
-// reader returns a block's kind as the number that the segment holds, which
-// may be a number that is not listed here.
+// The kinds of block, with the numbers that a segment stores: the kinds of
+// document_blocks.h, and a picture outside a line of text. They begin at 1, so
+// that no record begins with a zero. SegmentReader returns the number in the
+// segment, even if it is none of these.
 enum class SegmentBlockKind : std::uint8_t {
   kParagraph = 1,
   kHeading,  // Its level is 1 to 6.
   kListItem,
-  kPicture,  // A picture standing by itself.
+  kPicture,  // A picture outside a line of text.
   kRule,
   kTableCell,
 };
 
-// "paragraph", "heading", "list-item", "picture", "rule", "table-cell";
-// "?" for a number that is not a kind.
+// Returns the name of a kind, such as "paragraph" or "list-item", or "?" for a
+// number that is not a kind.
 const char* SegmentBlockKindName(std::uint8_t kind) noexcept;
 
-// The fields a block's style record may have, as the bits of its masks.
+// The fields that a block's style record may have, as the bits of its two masks
+// (BlockStyle::has and BlockStyle::fromBook).
 inline constexpr std::uint16_t kBlockAlign = 1U << 0U;
 inline constexpr std::uint16_t kBlockDirection = 1U << 1U;
 inline constexpr std::uint16_t kBlockSize = 1U << 2U;
@@ -221,91 +114,88 @@ inline constexpr std::uint16_t kBlockHeight = 1U << 14U;
 inline constexpr std::uint16_t kBlockTableStart = 1U << 15U;
 inline constexpr std::uint16_t kBlockFields = 0xFFFFU;
 
-// The bits of "breaking and the rest". A block's record in the index holds
-// these bits so that code can choose a page without reading the block.
+// The bits of BlockStyle::breaking: how pages may break around the block, and
+// other facts that the pager needs before it reads the block. The index holds
+// them too.
 inline constexpr std::uint16_t kBreakPageBefore = 1U << 0U;
 inline constexpr std::uint16_t kBreakKeepWithNext = 1U << 1U;
 inline constexpr std::uint16_t kBreakKeepTogether = 1U << 2U;
-// Its white space is kept as written (`pre`): the spaces that begin a line of
-// its text are the line's indentation on the page.
+// The block keeps its white space as written, as a `pre` does. The spaces that
+// begin a line of its text are the line's indentation.
 inline constexpr std::uint16_t kBreakSpaceAsWritten = 1U << 3U;
 inline constexpr std::uint16_t kBreakFloated = 1U << 4U;
-// It is a note's text: it began inside an element that the book marks as a
-// note (document_blocks.h).
+// The block is part of a note: it begins inside an element that the book marks
+// as a note (document_blocks.h).
 inline constexpr std::uint16_t kBreakNote = 1U << 5U;
-inline constexpr std::uint16_t kBreakCentred = 1U << 6U;  // By margins that are `auto`.
-// The block carries on the block before it: the two are one paragraph,
-// which the importer cut where it was longer than a block may be
-// (kSegmentMostBlockCharacters). The block's record is the paragraph's,
-// except for what only the paragraph's first block has: it has no indent,
-// no space above, no page break before, no marker and no drop cap, and it
-// is not kept with the block before.
+inline constexpr std::uint16_t kBreakCentred = 1U << 6U;  // The left and right margins are `auto`.
+// The block continues the previous block: the two are parts of one paragraph
+// that is longer than kSegmentMostBlockCharacters. The block has the style
+// record of the paragraph's first block, without the indent, the space before,
+// the marker, and the drop cap. It also lacks the bits kBreakPageBefore,
+// kBreakNoteStart, and kBreakKeepWithPrevious.
 inline constexpr std::uint16_t kBreakCarriesOn = 1U << 7U;
-// How many of the block's first characters are a drop cap, from none to
-// three, in two bits. The characters are in the block's text, laid out in
-// the style that the style item before them sets; a picture counts as one
-// character.
+// The number of characters in the block's drop cap, 0 to 3. They are the first
+// characters of the block's text, and have the style of the style item before
+// them. A picture counts as one character.
 inline constexpr unsigned kBreakDroppedShift = 8;
 inline constexpr std::uint16_t kBreakDropped = 3U << kBreakDroppedShift;
-// A rule (SegmentBlockKind::kRule) that the book shows as a line: the border
-// along its top or its bottom shows. A rule without this bit is space.
+// A rule (SegmentBlockKind::kRule) that appears as a line, because its top or
+// bottom border shows. A rule without this bit is only space.
 inline constexpr std::uint16_t kBreakRuleLine = 1U << 10U;
-// No page ends between the block and the block before it. The block before
-// can say the same by kBreakKeepWithNext.
+// No page may end between the previous block and this block. The previous block
+// can request the same with kBreakKeepWithNext.
 inline constexpr std::uint16_t kBreakKeepWithPrevious = 1U << 11U;
-// The first block in a marked note, even when the previous block was
-// also note text. A paragraph split across blocks sets this only once.
+// The first block of a note. This bit separates two consecutive notes.
 inline constexpr std::uint16_t kBreakNoteStart = 1U << 12U;
 
-// The marker of an item around the item whose marker a block carries, where
-// the block is the first block of both (BlockStyle::outer).
+// The marker of an outer list item, in the first block of an inner item. A
+// block that is the first of both items holds both markers (BlockStyle::outer).
 struct OuterMarker {
   std::uint8_t marker = 0;  // A StyleMarker, as its number.
   std::uint32_t number = 0;
-  // How far the block's start side is in from the item's: the margins and
-  // paddings of the block elements between them, added up. The marker stands
-  // outside the item's start side, as the block's own marker stands outside
-  // the block's.
+  // The distance from the start side of the outer item to the start side of the
+  // block: the sum of the margins and paddings of the block elements between
+  // them. The pager places the marker outside the item's start side.
   StyleLength offset;
 
   bool operator==(const OuterMarker& other) const noexcept = default;
 };
 
 // The contents of a block's style record. The record holds only the fields
-// whose bits are in `has`, and the other fields here keep their defaults. A
-// bit of `fromBook` records that the field came from the book's own style
-// sheets and not from what the element is.
+// whose bits are set in `has`, and the other members have their defaults. A bit
+// in `fromBook` means that the book's style sheets set the field. Without it,
+// the field comes from the element itself, as the indentation of a list does.
 struct BlockStyle {
   std::uint16_t has = 0;
   std::uint16_t fromBook = 0;
   std::uint8_t align = 0;      // An AlignNumber(): 0 left, 1 right, 2 center, 3 justified, 4 start, 5 end.
   std::uint8_t direction = 0;  // 0 left to right, 1 right to left.
   std::uint16_t size = 1000;   // In thousandths of the reader's text size.
-  // The height of a line: a multiple of the text's size, in thousandths, or
-  // a length where the multiple is 0.
+  // The line height: a multiple of the text's size, in thousandths, or
+  // `lineHeight` if the multiple is 0.
   std::uint16_t lineMultiple = 0;
   StyleLength lineHeight;
   StyleLength indent;  // The indent of the first line.
-  // Every enclosing element's margin and padding on that side, added up.
+  // The sum of the margins and paddings of all the enclosing elements on that
+  // side.
   StyleLength marginLeft;
   StyleLength marginRight;
   StyleLength spaceBefore;
   StyleLength spaceAfter;
-  std::uint16_t breaking = 0;  // kBreakPageBefore and the rest.
+  std::uint16_t breaking = 0;  // The kBreak bits.
   std::uint8_t quoteDepth = 0;
   std::uint8_t listDepth = 0;
-  // The marker before an item of a list: a StyleMarker, as its number, which
-  // is below 64, as the record keeps only its low six bits.
+  // The marker of a list item, as the number of a StyleMarker. The record has
+  // six bits for it, so it is below 64.
   std::uint8_t marker = 0;
   std::uint32_t markerNumber = 0;
-  // With the marker: the markers of the items around that item whose first
-  // block this block also is, from the nearest outward, and how many there
-  // are. The entries after those keep their defaults.
+  // The markers of the outer items whose first block this block also is, from
+  // the nearest item outward, and their number.
   std::uint8_t outerMarkers = 0;
   std::array<OuterMarker, kMostOuterMarkers> outer{};
-  // Which of the chapter's tables the cell is in, its row and its column,
-  // how many rows and columns it spans, whether it is a header cell (1), and
-  // how deeply it is nested in tables.
+  // For a block in a cell: the number of the table in the chapter, the cell's
+  // row and column, the rows and columns that it spans, whether it is a header
+  // cell (`tableBits` is 1), and the number of tables around the block.
   std::uint16_t table = 0;
   std::uint16_t row = 0;
   std::uint16_t column = 0;
@@ -313,94 +203,90 @@ struct BlockStyle {
   std::uint8_t columnSpan = 0;
   std::uint8_t tableBits = 0;
   std::uint8_t tableDepth = 0;
-  // A picture's width and height, as declared.
+  // The declared width of a block that has kBreakCentred. The importer never
+  // sets the height.
   StyleLength width;
   StyleLength height;
-  // For a block in a cell: how many blocks back the row of the outermost
-  // table that holds it begins, and how many blocks back that table begins,
-  // each 0 for a block that begins one. A row is the blocks of its cells one
-  // after another, including the blocks of tables inside them, and a table
-  // is its rows one after another. A block in no cell ends both the row and
-  // the table. 65535 means that far back or further. And, for a block after
-  // the table's first row, how many columns the first row's cells of the
-  // outermost table reach, counting spans, held at 255. It is 0 in the first
-  // row, which is not over when its blocks are written, and where the first
-  // row has no such cell.
+  // For a block in a cell: the number of blocks from the start of its row to
+  // this block, and from the start of its table to this block. Both refer to
+  // the outermost table that contains the block. 65,535 means that many or
+  // more. A block in no cell ends the row and the table.
   std::uint16_t rowStart = 0;
   std::uint16_t tableStart = 0;
+  // The number of columns that the cells of the outermost table's first row
+  // reach, at most 255. A cell that spans several columns reaches the last of
+  // them. The number is 0 for a block in the first row, because that row is not
+  // complete when the importer writes the block. It is also 0 if the first row
+  // has no cells of its own, only cells of tables inside it.
   std::uint8_t tableColumns = 0;
 
   bool operator==(const BlockStyle& other) const noexcept = default;
 };
 
-// The most bytes a style record is.
+// The most bytes in a style record.
 inline constexpr std::size_t kBlockStyleMostBytes = 115;
 
-// Writes a style record and returns its length: no bytes at all for a style
-// that has no field. It does not write the fields whose bits are not in
-// `has`, and drops a bit of `fromBook` for such a field. It writes at most
-// kMostOuterMarkers outer markers.
+// Writes the style record of `style`, and returns its length, which is 0 if
+// `style` has no fields. Ignores the bits of `fromBook` for fields that are not
+// in `has`, and any outer markers after the first kMostOuterMarkers.
 std::size_t StoreBlockStyle(const BlockStyle& style, std::span<std::uint8_t, kBlockStyleMostBytes> out) noexcept;
-// Reads a style record. Returns false if `in` is not a style record from end
-// to end: a length that does not match its fields, a field marked as the
-// book's that the record does not hold, an alignment or a direction that
-// does not exist, or more than kMostOuterMarkers outer markers.
+// Reads a style record that occupies all of `in`. Returns false if the record
+// is not valid: its length does not match its fields, `fromBook` names a field
+// that is not in `has`, an alignment or a direction does not exist, or it has
+// more than kMostOuterMarkers outer markers.
 [[nodiscard]] bool LoadBlockStyle(std::span<const std::uint8_t> in, BlockStyle& style) noexcept;
 
-// A style item: how the text after it is laid out, until the next style item
-// or the end of the block. A block begins with the style of a RunStyle that
-// has its defaults.
+// A style item: the style of the text after it, until the next style item or
+// the end of the block. Text before the first style item has the default
+// RunStyle.
 //
-// It is not the TextStyle that a document's styles resolve to
-// (epub/style_stack.h), though it has the same bits: its size is relative to
-// the block's size, where TextStyle's is relative to the reader's; its
-// language is a number that the chapter assigns; and it does not record
-// whether the size is the book's.
+// TextStyle (epub/style_stack.h) has the same bits, but its size is relative to
+// the reader's text size, and its language number is the style stack's.
 struct RunStyle {
   std::uint16_t bits = 0;      // kTextBold and the rest (epub/style_values.h).
-  std::uint16_t fromBook = 0;  // The same bits: for each, whether the book set it.
-  // The class of the font family, 0 to 7 (CssFamilyClass defines the six that
-  // exist), and whether the book named the family.
+  std::uint16_t fromBook = 0;  // The bits that the book's style sheets set.
+  // The class of the font family, a CssFamilyClass as its number, and whether
+  // the book declared the family.
   std::uint8_t familyClass = 0;
   bool familyFromBook = false;
   std::uint32_t familyKey = 0;  // CssFamilyKey of the first requested face.
-  // Which of the chapter's languages, from 1; 0 for the book's own.
+  // The number of the text's language (SegmentWriter::Language()), or 0 for the
+  // book's language.
   std::uint8_t language = 0;
   std::uint16_t size = 1000;  // In thousandths of the block's size.
   // The space added after each character, in thousandths of the reader's text
-  // size; below zero where the book sets characters closer together.
+  // size. A negative value moves the characters closer together.
   std::int16_t letterSpacing = 0;
 
   bool operator==(const RunStyle& other) const noexcept = default;
 };
 
-// What a link leads to.
+// The kinds of link.
 enum class LinkKind : std::uint8_t {
   kInside = 0,    // A place in the book.
-  kNote,          // A reference that the book marks as such.
-  kOutside,       // A place outside the book. The segment does not record where.
-  kInferredNote,  // Raised text or a link to a non-linear chapter.
-  kBacklink,      // An explicit return link, even if its text is raised.
+  kNote,          // A reference to a note that the book marks as one.
+  kOutside,       // A place outside the book. The segment does not record the address.
+  kInferredNote,  // A probable reference to a note: raised text, or a link to a non-linear chapter.
+  kBacklink,      // A link that the book marks as the way back from a note.
 };
 
 constexpr bool IsNoteLink(LinkKind kind) noexcept { return kind == LinkKind::kNote || kind == LinkKind::kInferredNote; }
 
-// A picture's bits: the picture stands in a line of text, not as a block.
+// The bit of a picture item that means that the picture is an inline picture.
 inline constexpr std::uint16_t kPictureInLine = 1U << 0U;
 
-// What the directory records about a picture that the chapter shows.
+// The directory's entry for a picture that the chapter shows.
 struct SegmentPicture {
   std::uint16_t number = 0;
   std::uint16_t width = 0;  // In pixels.
   std::uint16_t height = 0;
-  bool sized = false;  // Its size could be read.
+  bool sized = false;  // Whether the importer could read the size.
 };
 
-// The measurements of the cells of a column of a table, in characters, each
-// held at 65535: the column's longest word, which is a run of characters
-// with no space, tab or line end in it, and its longest block. Here a
-// character is a byte that does not continue the one before it, and a
-// picture counts as one character.
+// The measurements of a column of a table: the numbers of characters in its
+// longest word and in its longest block, each at most 65,535. A word ends at a
+// space, a tab, or a line end. These are characters of UTF-8, not bytes, and a
+// picture counts as one.
 struct SegmentColumn {
   std::uint16_t word = 0;
   std::uint16_t line = 0;
@@ -408,225 +294,186 @@ struct SegmentColumn {
   bool operator==(const SegmentColumn& other) const noexcept = default;
 };
 
-// The memory that the caller must provide for a SegmentWriter to work in;
-// and, for the writer to keep which characters the text uses,
-// kCharacterSetBytes more.
+// The memory that a SegmentWriter needs, without the memory for the characters
+// that the text uses (kCharacterSetBytes).
 inline constexpr std::size_t kSegmentWriterBytes = 20072;
-// The most text that one call of SegmentWriter::Text() accepts.
+// The most bytes of text that one call of SegmentWriter::Text() accepts.
 inline constexpr std::size_t kSegmentMostText = kSegmentMostItem;
 
-// Writes a chapter's segment at the end of a bundle's segments.
+// Writes a segment after the last segment of a bundle. docs/segment.md explains
+// the design. Call the functions in this order:
 //
 //   Begin(file, bundle.DataEnd())
-//   for each block:
-//     BeginBlock(), then Text(), Style(), LinkStart(), LinkEnd() and
-//     Picture() as the block has them, then EndBlock()
-//   Anchor() wherever an id is met, in a block or between two
+//   for each block: BeginBlock(), the functions that add items, EndBlock()
+//   Anchor() for each id, in a block or between two
 //   BeginEndBlocks(), then Step() until it returns false
-//   SetPictureSize() for each of Pictures() whose size could be read
+//   SetPictureSize() for each of Pictures() that has a size
 //   BeginFinish(), then Step() until it returns false
-//   bundle.Commit(chapter, writer.Chapter())
+//   commit Chapter() to the bundle
 //
-// The file is the bundle's, opened for writing, and nothing else uses it
-// from Begin() to the end. Nothing the writer writes is part of the bundle
-// until the caller commits it. A segment that the caller abandons, or that a
-// power loss cuts off, lies past the end of the segments, and the next
-// segment overwrites it.
+// A call writes at most two pages, and Step() at most one. Nothing else may
+// write to the bundle's file until the last step. The segment becomes part of
+// the bundle only when the caller commits it.
 //
-// Its memory is the kSegmentWriterBytes that the caller provides, and
-// kCharacterSetBytes more if it is to keep which characters the text uses;
-// none of it grows with the chapter or with a paragraph. It writes whole
-// pages, in order. A call writes at most two pages, and a Step() at most
-// one.
-//
-// The writer writes text as the caller passes it. It examines the text only
-// to count the characters it uses, to keep which characters they are where
-// the caller provided the memory for that, and to measure a table's columns.
-// Each call must pass whole characters. The writer joins text passed in
-// several calls with nothing between them into items of about a kilobyte.
-// It writes the characters it keeps as the page of characters once the
-// blocks are ended. Where a character's row has no room in that page, the
-// writer counts one thing left out for the chapter. Without that memory the
-// writer looks up no character, and the directory records that the
-// chapter's characters were not kept (a chapter with no text then records
-// that it has none).
-//
-// A table's columns: a table is the run of blocks from a block whose style
-// records that it is in a cell and begins its table (kBlockTable and
-// kBlockTableStart, a tableStart of 0) to the next block that is in no cell
-// or begins another table, or to the end of the blocks. The writer measures
-// each column of the run's outermost table (SegmentColumn) over the blocks
-// whose styles record that they are in that table's cells (tableDepth 1)
-// and span one column, and counts a column past kSegmentTableColumns as the
-// last.
-// Where the measured columns reach past the first, the writer writes a
-// columns page of as many columns as they reach after the table's last
-// block, and a column with no block measured holds nothing there. It writes
-// pages for at most kSegmentTables tables, and counts a table after those as
-// left out.
-//
-// Once a call has ended in anything but kOk, every later one ends the
-// same way, until Begin().
+// After a call fails, every later call returns the same status, until Begin().
 //
 // Used by one task.
 class SegmentWriter {
  public:
-  // `memory` is kSegmentWriterBytes that begin at a multiple of four, and
-  // `characters` is kCharacterSetBytes to keep which characters the text
-  // uses in, or none (anything shorter counts as none). The caller owns
-  // both, and keeps them alive and unchanged while the writer is in use.
+  // `memory` must have kSegmentWriterBytes, and begin at a multiple of four.
+  // `characters` must have kCharacterSetBytes if the segment is to have a page
+  // of characters. If it is shorter, the writer does not keep the characters.
+  // Both must outlast this object, and nothing else may change them.
   explicit SegmentWriter(std::span<std::uint8_t> memory, std::span<std::uint8_t> characters = {}) noexcept;
 
   SegmentWriter(const SegmentWriter&) = delete;
   SegmentWriter& operator=(const SegmentWriter&) = delete;
   ~SegmentWriter() = default;
 
-  // Begins a segment at `offset` of `file`, which is a multiple of
-  // kBundleSectorBytes and not past the file's end.
+  // Begins a segment at `offset` in `file`. `offset` must be a multiple of
+  // kBundleSectorBytes, and not past the end of the file.
   [[nodiscard]] SegmentStatus Begin(core::BlockFile& file, std::uint32_t offset) noexcept;
 
-  // Begins a block. `level` is 1 to 6 for a heading and 0 for the others.
-  // `source` is the offset in the document of whatever began the block; the
-  // writer treats an offset before the last block's as the last block's.
+  // Begins a block. `level` is 1 to 6 for a heading, and 0 for any other block.
+  // `source` is the offset in the document of the tag or the text that began
+  // the block. If it is lower than the previous block's offset, the writer
+  // stores the previous block's offset.
   [[nodiscard]] SegmentStatus BeginBlock(SegmentBlockKind kind, std::uint8_t level, const BlockStyle& style,
                                          std::uint32_t source) noexcept;
-  // Adds text to the current block: at most kSegmentMostText bytes, and no
-  // more than would push the block past kSegmentMostBlockCharacters.
+  // Adds text to the block. Fails with kMisused if `text` has more than
+  // kSegmentMostText bytes, or if the block would have more than
+  // kSegmentMostBlockCharacters. `text` must consist of whole characters.
   [[nodiscard]] SegmentStatus Text(std::string_view text) noexcept;
-  // Sets how the text after this is laid out.
+  // Sets the style of the text that follows.
   [[nodiscard]] SegmentStatus Style(const RunStyle& style) noexcept;
-  // The text from here to LinkEnd() is a link to `fragment` of `chapter`: a
-  // name of at most kSegmentMostName bytes, which may be empty. A link does
-  // not begin inside another, and a block does not end with a link open.
+  // Begins a link to the id `fragment` in `chapter`. `fragment` has at most
+  // kSegmentMostName bytes, and may be empty. Links cannot be nested, and the
+  // caller must call LinkEnd() before EndBlock().
   [[nodiscard]] SegmentStatus LinkStart(LinkKind kind, std::uint16_t chapter, std::string_view fragment) noexcept;
   [[nodiscard]] SegmentStatus LinkEnd() noexcept;
-  // Adds a picture: its number among the book's pictures (kSegmentNoPicture
-  // for one the book does not have), its bits (kPictureInLine or not), its
-  // width and height as the document declares them, and the text that
-  // stands for it, of at most kSegmentMostName bytes. The picture counts as
-  // one character of the block.
+  // Adds a picture. `number` is its number among the book's pictures, or
+  // kSegmentNoPicture, and `bits` is kPictureInLine or 0. `width` and `height`
+  // are the size that the document declares. `alt` is the alternative text, of
+  // at most kSegmentMostName bytes.
   [[nodiscard]] SegmentStatus Picture(std::uint16_t number, std::uint16_t bits, const StyleLength& width,
                                       const StyleLength& height, std::string_view alt) noexcept;
-  // Ends the current block. `carriedOn` is true where the next block carries
-  // this one on (kBreakCarriesOn), and the block's end records it
-  // (SegmentItem::carriedOn).
+  // Ends the block. `carriedOn` is whether the next block continues it
+  // (kBreakCarriesOn).
   [[nodiscard]] SegmentStatus EndBlock(bool carriedOn = false) noexcept;
-  // How many characters the current block has so far.
+  // The number of characters in the current block so far.
   std::uint32_t BlockCharacters() const noexcept { return inBlock_ ? blockCharacters_ : 0U; }
 
-  // Records an id of the document: here, in the current block; or, between
-  // blocks, at the start of the next block. The writer leaves out and counts
-  // an id that it cannot keep: a name of more than kSegmentMostName bytes,
-  // an id for which no page is left, or an id in a block that is not
-  // indexed. A name of no bytes is not an id.
+  // Records an id of the document at the current place in the block, or at the
+  // start of the next block if no block is open. Ignores an empty name. If the
+  // id exceeds a limit, the writer leaves it out and counts it.
   [[nodiscard]] SegmentStatus Anchor(std::string_view name) noexcept;
 
-  // The number that style items use for the language `tag`, the same number
-  // for the same tag. It is 0, the book's own language, for a tag of no
-  // bytes, and for a tag that the writer cannot keep (longer than
-  // kSegmentMostLanguage, or one more than kSegmentLanguages), which it
-  // counts as left out.
+  // Returns the number of the language `tag` for RunStyle::language, and adds
+  // the tag to the chapter's languages if it is new. Returns 0, the book's
+  // language, if `tag` is empty. If the tag exceeds a limit, the writer counts
+  // it as left out, and also returns 0.
   [[nodiscard]] std::uint8_t Language(std::string_view tag) noexcept;
 
-  // Counts `count` more things left out because of a limit, which only the
-  // caller knows about.
+  // Adds `count` to LeftOut(), for the things that the caller left out.
   void CountLeftOut(std::uint32_t count) noexcept;
 
-  // Ends the blocks, and begins writing the last index page and the last
-  // anchor page. Then Step().
+  // Ends the blocks, and begins to write the last pages. Then call Step() until
+  // it returns false.
   [[nodiscard]] SegmentStatus BeginEndBlocks() noexcept;
-  // Once the blocks are ended: how many pictures the chapter shows that the
-  // directory has room for, the number of each in rising order, and a call
-  // that records the size of each picture whose size could be read.
+  // The pictures in the directory: their count, and the number of each among
+  // the book's pictures, in ascending order. Call SetPictureSize() only after
+  // the steps of BeginEndBlocks(), and before BeginFinish().
   std::size_t Pictures() const noexcept { return pictureCount_; }
   std::uint16_t PictureNumber(std::size_t index) const noexcept;
   [[nodiscard]] SegmentStatus SetPictureSize(std::size_t index, std::uint16_t width, std::uint16_t height) noexcept;
-  // Begins writing the directory and the rest of the last page. `state` is
-  // kWhole, kCutShort or kStarted, `reason` is the reason that the chapter's
-  // record is to hold, and `sourceBytes` is the document's length, or how far
-  // the importer read it. Then Step().
+  // Begins to write the directory and the rest of the last page. `state` must
+  // be kWhole, kCutShort, or kStarted. `reason` is the value for
+  // BundleChapter::reason, and `sourceBytes` is how far the importer read the
+  // document. Then call Step() until it returns false.
   [[nodiscard]] SegmentStatus BeginFinish(ChapterState state, std::uint8_t reason, std::uint32_t sourceBytes) noexcept;
 
-  // Does the next piece of the work that was begun. Returns true if there is
-  // more to do, and false once the work is over; Status() then returns how
-  // it ended.
+  // Does the next part of the work, and returns whether there is more. After it
+  // returns false, Status() returns the result.
   [[nodiscard]] bool Step() noexcept;
   SegmentStatus Status() const noexcept { return status_; }
 
-  // How many blocks have been ended, and the characters in them.
+  // The number of blocks that have ended, and the characters in them.
   std::uint32_t Blocks() const noexcept { return blocks_; }
   std::uint32_t Characters() const noexcept { return characters_; }
-  // How many bytes the segment is so far.
+  // The length of the segment so far.
   std::uint32_t Bytes() const noexcept { return flushed_ + static_cast<std::uint32_t>(fill_); }
-  // How many things have been left out because of a limit.
+  // The number of things left out because of a limit.
   std::uint32_t LeftOut() const noexcept { return leftOut_; }
-  // How many tables have had their columns page written.
+  // The number of columns pages.
   std::size_t Tables() const noexcept { return tables_; }
 
-  // The chapter's record, for the caller to commit once BeginFinish() and
-  // its steps have ended in kOk.
+  // The chapter's record. It is complete once the steps of BeginFinish() have
+  // ended in kOk.
   const BundleChapter& Chapter() const noexcept { return chapter_; }
+  // Returns whether the segment has an id. Valid at the same time as Chapter().
   bool HasAnchors() const noexcept { return anchorPages_ != 0; }
 
  private:
   enum class Stage : std::uint8_t {
     kIdle,
     kBlocks,         // The caller is passing blocks.
-    kEndIndex,       // The blocks are ended, and the writer is writing the last index page,
-    kEndAnchors,     // the last anchor page,
-    kEndCharacters,  // and the page of characters,
-    kEndLast,        // and preparing the pictures' records.
+    kEndIndex,       // Step() writes the last index page next.
+    kEndAnchors,     // Step() writes the last anchor page next.
+    kEndCharacters,  // Step() writes the page of characters next.
+    kEndLast,        // Step() prepares the pictures' entries next.
     kPictures,       // The caller is passing the pictures' sizes.
-    kDirectory,      // The writer is writing the directory,
-    kLastPage,       // and the rest of the last page.
+    kDirectory,      // Step() writes the directory, one part after another.
+    kLastPage,       // Step() writes the rest of the last page next.
     kDone,
   };
 
   SegmentStatus Fail(SegmentStatus status) noexcept;
-  // Append() adds bytes to the segment, writing a page whenever one is full;
-  // AppendToBlock() also adds them to the block's checksum.
+  // Adds bytes to the segment, and writes each page that becomes full.
+  // AppendToBlock() also adds the bytes to the block's checksum. Both return
+  // false if a write fails.
   bool Append(std::span<const std::uint8_t> bytes) noexcept;
   bool AppendToBlock(std::span<const std::uint8_t> bytes) noexcept;
   bool Flush() noexcept;
-  // Writes the text item that is being assembled, if there is one.
+  // Adds the text item in text_ to the segment, if it has any text.
   bool EmitText() noexcept;
   bool EmitItem(std::uint8_t kind, std::uint8_t byte, std::span<const std::uint8_t> bytes) noexcept;
-  // Begins the record of the page being filled, records the page's entry for
-  // the directory, and returns the page, for the caller to add next. Returns
-  // an empty span if that failed.
+  // Adds the head of the page to the segment, stores the page's entry for the
+  // directory, and returns the page, which the caller must add next. Returns an
+  // empty span on failure.
   std::span<const std::uint8_t> BeginIndexPage() noexcept;
   std::span<const std::uint8_t> BeginAnchorPage() noexcept;
-  // Adds as much of the waiting bytes as it can, writing at most one page.
-  // Returns true once no bytes are waiting.
+  // Adds bytes of waiting_ to the segment until a page is full, and writes that
+  // page. Returns whether waiting_ is empty.
   bool Drain() noexcept;
   void CountCharacters(std::string_view text) noexcept;
   void NotePicture(std::uint16_t number) noexcept;
-  // A table's columns: TableBefore() applies what the block about to begin
-  // does to the current table, and MeasureBlock() adds the block that has
-  // ended to its column. False if writing a columns page failed.
+  // Ends the current table, or begins a new one, if the style of the next block
+  // requires it. Returns false if it could not write the columns page.
   bool TableBefore(const BlockStyle& style) noexcept;
+  // Adds the measurements of the block that has ended to its column.
   void MeasureBlock() noexcept;
   bool EndTable() noexcept;
 
-  // The parts of the caller's memory.
+  // The parts of the caller's memory. After the last index page, index_ holds
+  // the pictures' entries for the directory.
   std::span<std::uint8_t> out_;                    // The page being filled.
-  std::span<std::uint8_t> text_;                   // The text item being assembled.
-  std::span<std::uint8_t> index_;                  // The index page being filled; then the pictures' records.
+  std::span<std::uint8_t> text_;                   // The text item being filled, after room for its head.
+  std::span<std::uint8_t> index_;                  // The index page being filled.
   std::span<std::uint8_t> anchors_;                // The anchor page being filled.
-  std::span<std::uint8_t> indexEntries_;           // The directory's entries for the index pages,
-  std::span<std::uint8_t> anchorEntries_;          // and for the anchor pages.
-  std::span<std::uint8_t> pictures_;               // The numbers of the pictures met, in rising order.
-  std::span<std::uint8_t> tags_;                   // The languages' tags, each with its length before it.
-  std::span<std::uint8_t> tableEntries_;           // The directory's entries for the tables' columns pages.
-  CharacterSet characterSet_;                      // The characters the text uses, where they are kept;
-  std::array<std::uint8_t, 8> charactersEntry_{};  // and the directory's entry for their page.
+  std::span<std::uint8_t> indexEntries_;           // The directory's entries for the index pages.
+  std::span<std::uint8_t> anchorEntries_;          // The directory's entries for the anchor pages.
+  std::span<std::uint8_t> pictures_;               // The numbers of the pictures, in ascending order.
+  std::span<std::uint8_t> tags_;                   // The languages' tags, each after its length.
+  std::span<std::uint8_t> tableEntries_;           // The directory's entries for the columns pages.
+  CharacterSet characterSet_;                      // The characters that the text uses.
+  std::array<std::uint8_t, 8> charactersEntry_{};  // The directory's entry for the page of characters.
 
   core::BlockFile* file_ = nullptr;
   SegmentStatus status_ = SegmentStatus::kMisused;
   Stage stage_ = Stage::kIdle;
-  std::uint32_t offset_ = 0;   // Where in the file the segment begins.
-  std::uint32_t flushed_ = 0;  // How much of it has been written,
-  std::size_t fill_ = 0;       // and how much more is in the page.
+  std::uint32_t offset_ = 0;   // The offset of the segment in the file.
+  std::uint32_t flushed_ = 0;  // The bytes of the segment in the file.
+  std::size_t fill_ = 0;       // The bytes in out_, which are not in the file yet.
 
   // The current block.
   bool inBlock_ = false;
@@ -639,51 +486,52 @@ class SegmentWriter {
   std::uint32_t blockCharacters_ = 0;
   std::uint32_t blockChecksum_ = 0;
   std::size_t textFill_ = 0;
-  // For a block measured for its table's column: which column, its
-  // characters, the length of the word it is in, and its longest word.
+  // If the writer measures the block for a table: the block's column, its
+  // number of characters, the length of its last word so far, and the length of
+  // its longest word before that.
   bool blockMeasured_ = false;
   std::uint8_t blockColumn_ = 0;
   std::uint32_t blockLetters_ = 0;
   std::uint32_t wordRun_ = 0;
   std::uint32_t blockWord_ = 0;
 
-  // The current table: whether there is one, its first block, its columns
-  // so far and how many of them have been measured.
+  // The current table: whether there is one, its first block, its columns, and
+  // the number of columns that the measured blocks reach.
   bool tableOpen_ = false;
   std::uint32_t tableFirst_ = 0;
   std::array<SegmentColumn, kSegmentTableColumns> columns_{};
   std::size_t columnsMeasured_ = 0;
-  std::size_t tables_ = 0;  // Columns pages written.
+  std::size_t tables_ = 0;  // The number of columns pages.
 
   // The chapter so far.
   std::uint32_t blocks_ = 0;
   std::uint32_t characters_ = 0;
   std::uint32_t leftOut_ = 0;
   std::uint32_t lastSource_ = 0;
-  std::size_t indexPages_ = 0;    // Index pages written.
-  std::size_t indexRecords_ = 0;  // Records in the one being filled.
-  std::uint32_t indexFirst_ = 0;  // The chapter's characters before its first block.
-  std::size_t anchorPages_ = 0;   // Anchor pages written.
-  std::size_t anchorFill_ = 0;    // Bytes in the one being filled,
-  std::size_t anchorIds_ = 0;     // and ids.
+  std::size_t indexPages_ = 0;    // The complete index pages.
+  std::size_t indexRecords_ = 0;  // The records in index_.
+  std::uint32_t indexFirst_ = 0;  // The chapter's characters before the first block in index_.
+  std::size_t anchorPages_ = 0;   // The complete anchor pages.
+  std::size_t anchorFill_ = 0;    // The bytes in anchors_.
+  std::size_t anchorIds_ = 0;     // The ids in anchors_.
   std::size_t pictureCount_ = 0;
   std::size_t languages_ = 0;
   std::size_t tagsFill_ = 0;
 
-  // What is waiting to be added to the segment, a piece at a time; and,
-  // for the directory, which part of it comes next.
+  // The bytes that Step() still has to add to the segment, and whether they are
+  // part of the directory.
   std::span<const std::uint8_t> waiting_;
   bool waitingInDirectory_ = false;
-  // Whether it was given memory to keep the characters the text uses in.
+  // Whether the caller provided the memory for the characters.
   bool keepCharacters_ = false;
-  std::size_t directoryPart_ = 0;
+  std::size_t directoryPart_ = 0;  // The next part of the directory to add.
   std::uint32_t directoryOffset_ = 0;
   std::uint32_t directoryChecksum_ = 0;
 
   BundleChapter chapter_;
 };
 
-// The kinds of item.
+// The kinds of item, with the numbers that a segment stores.
 enum class ItemKind : std::uint8_t {
   kText = 1,
   kStyle,
@@ -693,36 +541,39 @@ enum class ItemKind : std::uint8_t {
   kEnd,
 };
 
-// The byte of a block's end where the next block carries the block on.
+// The second byte of an end item if the next block continues the block.
 inline constexpr std::uint8_t kEndCarriedOn = 1;
 
-// An item of a block, as the segment reader returns it. The fields that do
-// not belong to the item's kind keep their defaults.
+// An item that SegmentReader returns. The members that do not belong to the
+// item's kind have their defaults.
 struct SegmentItem {
   ItemKind kind = ItemKind::kEnd;
-  // kText: the text. kLinkStart: the fragment's name. kPicture: the text
-  // that stands for the picture. The text lies in the segment reader's page,
-  // and becomes invalid at the next request to the segment reader. It is
-  // the bytes that the segment holds, which no code here has examined.
+  // kText: the text. kLinkStart: the id to which the link leads. kPicture: the
+  // alternative text. It is in the segment reader's page, and is valid until
+  // the next call that reads, except PeekEnd(). It may not be valid UTF-8.
   std::string_view text;
-  RunStyle style;                     // kStyle.
-  LinkKind link = LinkKind::kInside;  // kLinkStart: what it leads to,
-  std::uint16_t chapter = 0;          // and the chapter.
-  std::uint16_t picture = 0;          // kPicture: its number, its bits,
-  std::uint16_t pictureBits = 0;      // and its size as declared.
+  // kStyle:
+  RunStyle style;
+  // kLinkStart: the kind of link, and the chapter to which it leads.
+  LinkKind link = LinkKind::kInside;
+  std::uint16_t chapter = 0;
+  // kPicture: its number, its bits, and the size that the document declares.
+  std::uint16_t picture = 0;
+  std::uint16_t pictureBits = 0;
   StyleLength width;
   StyleLength height;
-  std::uint32_t characters = 0;  // kEnd: the block's length in characters,
-  bool carriedOn = false;        // and whether the next block carries it on.
+  // kEnd: the block's length, and whether the next block continues it.
+  std::uint32_t characters = 0;
+  bool carriedOn = false;
 };
 
-// A block's head, as the segment reader returns it.
+// The head of a block that SegmentReader returns.
 struct SegmentBlock {
   std::uint8_t kind = 0;  // A SegmentBlockKind, or a number that is not one.
   std::uint8_t level = 0;
   BlockStyle style;
-  // Which block of the chapter it is, where it begins in the segment, and
-  // how many characters the chapter has before it.
+  // The block's number in the chapter, its offset in the segment, and the
+  // number of characters before it in the chapter.
   std::uint32_t index = 0;
   std::uint32_t offset = 0;
   std::uint32_t charactersBefore = 0;
@@ -731,223 +582,199 @@ struct SegmentBlock {
 // The result of a search for a place in a chapter.
 struct SegmentPlace {
   bool found = false;
-  // The place is the chapter's end, after its last block: there is no block
-  // to read, and only `block` and `charactersBefore` are meaningful.
+  // Whether the place is the end of the chapter, after its last block. Only
+  // `block` and `charactersBefore` are then meaningful.
   bool atEnd = false;
-  std::uint32_t block = 0;             // Which block,
-  std::uint32_t offset = 0;            // where it begins in the segment,
-  std::uint32_t charactersBefore = 0;  // the chapter's characters before it,
-  std::uint32_t source = 0;            // and where in the document it began.
-  std::uint8_t kind = 0;               // What the index records of it: its kind,
-  std::uint16_t breaking = 0;          // and its breaking bits.
-  // How many characters into the block the place is: for an id, and for a
-  // count of characters. It may be past the block's end, where the place is
-  // in a block after the last indexed block.
+  std::uint32_t block = 0;             // The number of the block that contains the place.
+  std::uint32_t offset = 0;            // The block's offset in the segment.
+  std::uint32_t charactersBefore = 0;  // The characters before the block in the chapter.
+  std::uint32_t source = 0;            // The block's offset in the source document.
+  std::uint8_t kind = 0;               // The block's kind.
+  std::uint16_t breaking = 0;          // The block's breaking bits.
+  // The characters between the start of the block and the place, after a search
+  // for a character or an id. It is past the block's end if the character is in
+  // a later block that the index does not include.
   std::uint32_t into = 0;
 };
 
-// An id of the document, as an anchor page has it.
+// An id from an anchor page.
 struct SegmentAnchor {
   std::string_view name;
-  // The block it is in, which is one past the last for an id after every
-  // block; and how many characters into the block.
+  // The number of its block, which is SegmentReader::Blocks() for an id after
+  // the last block, and the number of characters before it in the block.
   std::uint32_t block = 0;
   std::uint32_t into = 0;
 };
 
-// Reads a chapter's segment.
+// Reads a segment. docs/segment.md explains the design. Call the functions in
+// this order:
 //
 //   BeginOpen(file, record), then Step() until it returns false
-//   to find a place: BeginFindBlock(), BeginFindCharacters(),
-//     BeginFindSource() or BeginFindAnchor(), then Step(); then Place()
-//   to read: Seek(place) or SeekStart(); then, for each block,
-//     ReadBlock() until it is not kMore, and NextItem() until the item
-//     is the block's end, calling again whenever it returns kMore
+//   to find a place: a BeginFind function, then Step(), then Place()
+//   to read: Seek() or SeekStart(); then for each block, ReadBlock() while it
+//     returns kMore, and NextItem() until it returns the end item
 //
-// The file is the bundle's, open, and the record is the chapter's, which
-// must be the record of a chapter that was imported. Whatever bytes the
-// segment holds, every request ends in a status.
+// No call requests more than a page of data from the file, except the functions
+// that are only for tools and tests.
 //
-// The segment reader returns a block's items as it reads them, before it can
-// know the block's checksum. It returns the item that is the block's end
-// only if the block is what was written; otherwise reading ends there with
-// kDamaged.
-//
-// Its memory is a page that the caller provides. A Step(), a ReadBlock() and
-// a NextItem() each request at most a page's worth of bytes from the file,
-// which is two reads of storage where those bytes lie across two of the
-// file's blocks.
+// NextItem() returns items before it can check the block's checksum. If the
+// check fails, it returns kDamaged instead of the end item.
 //
 // Used by one task.
 class SegmentReader {
  public:
-  // `page` is kBundlePageBytes that begin at a multiple of four. The caller
-  // owns it, and keeps it alive and unchanged while the segment reader is in
-  // use.
+  // `page` must have kBundlePageBytes, and begin at a multiple of four. It must
+  // outlast this object, and nothing else may change it.
   explicit SegmentReader(std::span<std::uint8_t> page) noexcept;
 
   SegmentReader(const SegmentReader&) = delete;
   SegmentReader& operator=(const SegmentReader&) = delete;
   ~SegmentReader() = default;
 
-  // Begins opening the chapter's segment in `file` that `record` describes,
-  // by reading and checking its directory. Then Step().
+  // Begins to open the segment that `record` describes in the bundle's file, by
+  // reading and checking the directory. Then call Step() until it returns
+  // false. `file` must stay open while the segment is open.
   [[nodiscard]] SegmentStatus BeginOpen(core::BlockFile& file, const BundleChapter& record) noexcept;
-  // The same, run to completion in one call, for a tool or a test.
+  // Does all the work of BeginOpen() in one call, for tools and tests.
   [[nodiscard]] SegmentStatus Open(core::BlockFile& file, const BundleChapter& record) noexcept;
   void Close() noexcept;
   bool IsOpen() const noexcept { return open_; }
 
-  // Does the next piece of the work that was begun. Returns true if there is
-  // more to do, and false once the work is over; Status() then returns how
-  // it ended.
+  // Does the next part of the work that a Begin function began, and returns
+  // whether there is more. After it returns false, Status() returns the result.
   [[nodiscard]] bool Step() noexcept;
   SegmentStatus Status() const noexcept { return status_; }
-  // Abandons the piece of work in progress, if there is one, so that the caller
-  // can begin another. An opening that is abandoned leaves the segment closed.
+  // Abandons the work that a Begin function began, so that the caller can begin
+  // other work. If the function was BeginOpen(), the segment is closed.
   void GiveUp() noexcept;
 
-  // The functions below apply to an open segment, and must not be called
-  // while a piece of work is in progress.
+  // Call the functions below only while the segment is open, and not between a
+  // Begin function and its last Step().
 
   std::uint32_t Blocks() const noexcept { return blocks_; }
   std::uint32_t Characters() const noexcept { return characters_; }
   std::uint32_t SourceBytes() const noexcept { return sourceBytes_; }
-  // How many of the blocks are indexed, counted from the first.
+  // The number of blocks in the index, which are the first blocks.
   std::uint32_t IndexedBlocks() const noexcept;
   std::size_t IndexPages() const noexcept { return indexPages_; }
   std::size_t AnchorPages() const noexcept { return anchorPages_; }
   std::size_t Pictures() const noexcept { return pictures_; }
   std::size_t Languages() const noexcept { return languages_; }
-  // The tag of a language, by the number that style items use for it, from
-  // 1. Empty for a number that names none of the chapter's languages.
+  // Returns the tag of a language by its number in a style item
+  // (RunStyle::language), or an empty text if the chapter has no such language.
   std::string_view Language(std::size_t number) const noexcept;
 
-  // Reads what the directory records about the picture `number`. It uses
-  // the page, so the text that the last item returned becomes invalid.
-  // It returns no picture if the chapter's directory has none of that number.
+  // Returns the directory's entry for the picture `number`, or std::nullopt if
+  // it has none. The read invalidates the text of the last item.
   [[nodiscard]] std::expected<std::optional<SegmentPicture>, SegmentStatus> ReadPicture(std::uint16_t number) noexcept;
-  // The same for the picture at an index among the directory's pictures, in
-  // their order, for code that walks them all.
+  // Returns the entry at `index` in the directory, for code that reads them
+  // all.
   [[nodiscard]] std::expected<SegmentPicture, SegmentStatus> ReadPictureAt(std::size_t index) noexcept;
 
-  // How many tables have a columns page.
+  // The number of columns pages.
   std::size_t Tables() const noexcept { return tables_; }
-  // Whether the table whose first block is `table` may have a cell that spans
-  // one column and is past the first column. It has none where the chapter has
-  // no page for the table, unless the directory is full, so that the writer may
-  // have left the page out. Reads nothing.
+  // Returns whether the table whose first block is `table` may have a cell that
+  // spans one column and is not in the first column. Reads nothing: a table
+  // with such a cell has a columns page, unless the directory is full.
   bool MayHaveColumns(std::uint32_t table) const noexcept;
-  // Begins reading the columns page of the table whose first block is
-  // `table`; then Step(), and Columns(). The segment reader kept the tables'
-  // entries when it opened the segment. A step reads the columns page into
-  // the page and checks it, and the text that the last item returned
-  // becomes invalid. Where the chapter has no page for that table, the
-  // segment reader reads nothing.
+  // Begins to read the columns page of the table whose first block is `table`.
+  // Then call Step() until it returns false, and then Columns(). The read
+  // invalidates the text of the last item.
   [[nodiscard]] SegmentStatus BeginReadColumns(std::uint32_t table) noexcept;
-  // What the last reading of a table's columns found, once it has ended in
-  // kOk: its columns, in their order; none, if the chapter has no page for
-  // that table.
+  // The columns that BeginReadColumns() read, or none if the table has no
+  // columns page.
   std::span<const SegmentColumn> Columns() const noexcept { return std::span(columns_).first(columnCount_); }
-  // The same, run to completion in one call: puts the columns in `columns`
-  // and returns how many there are. For a tool or a test.
+  // Does all the work of BeginReadColumns() in one call, for tools and tests.
+  // Writes the columns to `columns`, and returns their number.
   [[nodiscard]] std::expected<std::size_t, SegmentStatus> ReadColumns(
       std::uint32_t table, std::span<SegmentColumn, kSegmentTableColumns> columns) noexcept;
-  // The same for the table at an index among the directory's tables, in the
-  // chapter's order, also returning its first block, for a tool that goes
-  // through them all. It reads the table's page: one read of the file, which
-  // may be two reads of storage.
+  // Reads the columns page at `index` in the directory, for a tool that reads
+  // them all. Sets `table` to the table's first block.
   [[nodiscard]] SegmentStatus ReadColumnsAt(std::size_t index, std::uint32_t& table,
                                             std::span<SegmentColumn, kSegmentTableColumns> columns,
                                             std::size_t& count) noexcept;
 
-  // How many rows the chapter's page of characters has (none for a chapter
-  // with no text); whether every character of its text had room there; and
-  // whether the writer kept its characters at all, which it did not where
-  // the page has no rows and is not whole.
+  // CharacterRows() returns the number of rows in the page of characters, or 0
+  // if the chapter has no such page. CharactersWhole() returns whether the page
+  // has all the characters of the text. CharactersKept() returns false if the
+  // chapter has text but the writer had no memory to keep its characters.
   std::size_t CharacterRows() const noexcept { return characterRows_; }
   bool CharactersWhole() const noexcept { return charactersWhole_; }
   bool CharactersKept() const noexcept { return characterRows_ > 0 || charactersWhole_; }
-  // Begins reading the page of characters; then Step(). A step reads the
-  // page of characters into the page and checks it, and the text that the
-  // last item returned becomes invalid. Once the work has ended in kOk,
-  // CharacterRowAt() returns the page's rows until the next request to the
-  // segment reader that reads. A page is damaged if its rows are out of the
-  // order of their numbers, are past the last row that exists, or have no
-  // characters.
+  // Begins to read the page of characters. Then call Step() until it returns
+  // false. CharacterRowAt() then returns the rows, until the next call that
+  // reads. The read invalidates the text of the last item.
   [[nodiscard]] SegmentStatus BeginReadCharacters() noexcept;
-  // A row of the page that was read, by its index among the rows: its
-  // number, and a bit for each of its characters (character_set.h). False if
-  // the segment reader holds no such row.
+  // Sets `row` to the number of the row at `index`, and `bits` to its
+  // characters (character_set.h). Returns false if the segment reader does not
+  // hold that row.
   [[nodiscard]] bool CharacterRowAt(std::size_t index, std::uint32_t& row,
                                     std::span<const std::uint8_t, kCharacterRowBits>& bits) const noexcept;
-  // The same, run to completion in one call: adds the page's characters to
-  // `set`, and marks `set` not whole where the writer did not keep all of
-  // the chapter's characters. For a tool or a test.
+  // Does all the work of BeginReadCharacters() in one call, for tools and
+  // tests. Adds the characters to `set`, and calls set.MarkNotWhole() if the
+  // page lacks some of the chapter's characters.
   [[nodiscard]] SegmentStatus ReadCharacters(CharacterSet& set) noexcept;
 
-  // Begins a search for a place; then Step(), and Place().
+  // Each of these begins a search. Then call Step() until it returns false, and
+  // then Place().
   //
-  // The block of that number: one of the indexed ones.
+  // BeginFindBlock() finds the block with that number, if the index has it.
   [[nodiscard]] SegmentStatus BeginFindBlock(std::uint32_t block) noexcept;
-  // The block the chapter's character of that number is in; for a number
-  // at or past the chapter's characters, the chapter's end.
+  // Finds the block that contains the character with that number, counted from
+  // 0. Finds the end of the chapter if the number is not below Characters().
   [[nodiscard]] SegmentStatus BeginFindCharacters(std::uint32_t characters) noexcept;
-  // The last indexed block that began at or before that place in the
-  // source document; the first block, if none did.
+  // Finds the last block in the index that begins at or before the offset
+  // `source` in the source document, or the first block if none does.
   [[nodiscard]] SegmentStatus BeginFindSource(std::uint32_t source) noexcept;
-  // The id of that name: the first, where the document has it more than
-  // once. `name` must stay unchanged until the search is over.
+  // Finds the first id with that name. `name` must stay valid until the search
+  // ends.
   [[nodiscard]] SegmentStatus BeginFindAnchor(std::string_view name) noexcept;
-  // The same, each run to completion in one call, for a tool or a test.
+  // Each of these does a whole search in one call, for tools and tests.
   [[nodiscard]] SegmentStatus FindBlock(std::uint32_t block) noexcept;
   [[nodiscard]] SegmentStatus FindCharacters(std::uint32_t characters) noexcept;
   [[nodiscard]] SegmentStatus FindSource(std::uint32_t source) noexcept;
   [[nodiscard]] SegmentStatus FindAnchor(std::string_view name) noexcept;
-  // What the last search found. `found` is false if there was no such
-  // place: a chapter of no blocks, or an id the chapter does not have.
+  // The result of the last search. `found` is false if the chapter has no such
+  // place.
   const SegmentPlace& Place() const noexcept { return place_; }
-  // The place of another block, from the index page in which the last
-  // search found its block. It serves code that will want the blocks around
-  // the one it searched for, and would otherwise search for each. It reads
-  // nothing. Returns false if that page has no record of the block, or if
-  // the segment reader no longer holds the page: it holds the page from a
-  // search that found a block until the next request that reads.
+  // Sets `place` to the place of another block on the index page in which the
+  // last search found its block, without a read. Returns false if the page does
+  // not include the block, or if any other call has read since.
   [[nodiscard]] bool PlaceInHand(std::uint32_t block, SegmentPlace& place) const noexcept;
 
-  // Begins reading the anchor page of that number, one of AnchorPages();
-  // then Step(). Once that has ended in kOk, NextAnchor() returns the page's
-  // ids one after another, in the document's order, and returns false when
-  // there are no more. The ids lie in the page, and become invalid at the
-  // next request to the segment reader that is not NextAnchor().
+  // Begins to read an anchor page, by its number below AnchorPages(). Then call
+  // Step() until it returns false. NextAnchor() then returns the page's ids in
+  // the document's order, and returns false after the last. The names are valid
+  // until the next call other than NextAnchor().
   [[nodiscard]] SegmentStatus BeginReadAnchors(std::size_t page) noexcept;
   [[nodiscard]] bool NextAnchor(SegmentAnchor& anchor) noexcept;
 
-  // Seek() goes to the block at a place that a search found and that is not
-  // the chapter's end; SeekStart() goes to the chapter's first block.
+  // Seek() makes the block at `place` the next block to read. `place` must come
+  // from a search, and not be the end of the chapter. SeekStart() makes the
+  // first block the next block to read.
   [[nodiscard]] SegmentStatus Seek(const SegmentPlace& place) noexcept;
   [[nodiscard]] SegmentStatus SeekStart() noexcept;
-  // Reads the head of the next block. kMore if it found a page there and the
-  // block is still to come: it skips an anchor page in two calls, the second of
-  // which checks the page's length against the directory, and any other page in
-  // one. kEnd if there is no block after the last one read.
+  // Reads the head of the next block. Returns kMore if it skipped a page, or
+  // read part of an anchor page, before the block. Returns kEnd if there is no
+  // other block.
   [[nodiscard]] SegmentStatus ReadBlock(SegmentBlock& block) noexcept;
-  // Reads the next item of the block whose head it read. kMore if what was
-  // there is not an item it returns: an anchor page, which it skips as
-  // ReadBlock() does, or an item of a kind it does not know, which it counts.
-  // After the item that is the block's end, the caller reads the next block's
-  // head.
+  // Reads the next item of the block. Returns kMore if it read part of an
+  // anchor page, or skipped an item of an unknown kind. After the end item,
+  // call ReadBlock() for the next block.
   [[nodiscard]] SegmentStatus NextItem(SegmentItem& item) noexcept;
-  // Peek at the following record without invalidating a text item.
-  // Sets ends only for an end that does not carry the block on. The
-  // caller must still read the end with NextItem to check the block.
+  // Sets `ends` to whether the next record is the end of a block that the next
+  // block does not continue. Does not invalidate the text of the last item. The
+  // caller must still read the end item with NextItem(), which checks the
+  // block.
   [[nodiscard]] SegmentStatus PeekEnd(bool& ends) noexcept;
-  // Given the text from NextItem, append one adjacent text item in the
-  // same page and return kMore. Repeat until kOk. Then ends says whether
-  // the whole paragraph fits. The next record stays for NextItem.
+  // Appends the next text item to `text`, which must be the text that
+  // NextItem() or this function returned last, and returns kMore. Returns kOk
+  // if the next record is not text, or if the text would exceed
+  // kSegmentMostText. `ends` is then as for PeekEnd(), and NextItem() returns
+  // the next record.
   [[nodiscard]] SegmentStatus GatherText(std::string_view& text, bool& ends) noexcept;
-  // How many items of unknown kinds the segment reader has skipped since it
-  // opened the segment.
+  // The number of items of unknown kinds that NextItem() has skipped since
+  // BeginOpen().
   std::uint32_t UnknownItems() const noexcept { return unknownItems_; }
 
  private:
@@ -963,17 +790,18 @@ class SegmentReader {
     kReadCharacters,
   };
   enum class Stage : std::uint8_t {
-    kDirectory,  // Opening: the directory, a page at a time.
-    kEntries,    // Searching: the directory's entries for the index pages,
-    kEntry,      // the entry of one page,
-    kPage,       // and the page.
+    // The part of the segment that Step() reads next:
+    kDirectory,  // The directory, a page at a time.
+    kEntries,    // The directory's entries for all the index pages.
+    kEntry,      // The directory's entry for one page.
+    kPage,       // The page.
   };
-  // An entry of the directory for an index page or an anchor page.
+  // The directory's entry for a page.
   struct Entry {
     std::uint32_t offset = 0;
-    std::uint32_t first = 0;  // An index page: the characters before its first block.
-    std::uint16_t bytes = 0;  // An anchor page: how long,
-    std::uint16_t ids = 0;    // and how many ids.
+    std::uint32_t first = 0;  // For an index page: the characters before its first block.
+    std::uint16_t bytes = 0;  // For an anchor page: its length.
+    std::uint16_t ids = 0;    // For an anchor page: its number of ids.
     std::uint32_t checksum = 0;
   };
 
@@ -984,37 +812,38 @@ class SegmentReader {
   void StepOpen() noexcept;
   void StepFind() noexcept;
   void StepColumns() noexcept;
-  // Which of the tables' entries is that of the table whose first block is
-  // `table`: tables_, where none is.
+  // Returns the index in tableEntries_ of the table whose first block is
+  // `table`, or tables_ if it has no entry.
   std::size_t TableEntryOf(std::uint32_t table) const noexcept;
   void StepCharacters() noexcept;
-  // `kept` holds the directory's bytes from `begin` on. Copies into `kept`
-  // whichever of those bytes the piece just read holds.
+  // Copies the bytes of the directory that begin at the offset `begin` to
+  // `kept`. Copies only those in `piece`, the part of the directory that
+  // StepOpen() just read.
   void KeepPassing(std::span<const std::uint8_t> piece, std::size_t begin, std::span<std::uint8_t> kept) const noexcept;
   bool CheckDirectory() noexcept;
-  // Reads a table's columns page from the offset that its entry records, and
-  // checks it against the entry's checksum. Returns how many columns it put
-  // in `columns`.
+  // Reads and checks the columns page at `offset`. Writes its columns to
+  // `columns`, and returns their number.
   std::expected<std::size_t, SegmentStatus> LoadColumns(
       std::uint32_t offset, std::uint32_t checksum, std::span<SegmentColumn, kSegmentTableColumns> columns) noexcept;
-  // The entry of the index page or the anchor page `number`.
+  // Reads the directory's entry for an anchor page or an index page, unless
+  // entries_ has it.
   bool LoadEntry(bool anchors, std::size_t number, Entry& entry) noexcept;
-  // Reads the index page `number` into the page, checks it, and returns in
-  // `records` how many records it has.
+  // Reads the index page `number` into page_, and checks it. Sets `records` to
+  // its number of records.
   bool LoadIndexPage(const Entry& entry, std::size_t number, std::size_t& records) noexcept;
   bool PlaceFromRecord(std::size_t number, std::size_t record) noexcept;
-  // The place that a record of the index page held in the page points to:
-  // false if the place is outside the chapter's blocks.
+  // Sets `place` from a record of the index page in page_. Returns false if the
+  // record's offset is not before the directory.
   bool RecordPlace(std::size_t number, std::size_t record, SegmentPlace& place) const noexcept;
   void PlaceAtEnd() noexcept;
-  // Skips the page that begins with `head` at position_, where the next record
-  // is wanted, once it has checked the page's length. For an anchor page it
-  // leaves that to PassAnchorPage(), in the next call. Each returns kMore if the
-  // page is as it should be.
+  // Checks the length of the page at position_, whose head is `head`, and skips
+  // the page. For an anchor page, it only records the length, and the caller's
+  // next call runs PassAnchorPage() to do the rest. Both return kMore if the
+  // page is valid.
   SegmentStatus PassPage(std::span<const std::uint8_t, 4> head) noexcept;
   SegmentStatus PassAnchorPage() noexcept;
-  // Append a text record to the prefix held in the page. The caller
-  // has checked that both together fit in kSegmentMostText bytes.
+  // Reads a text item into page_ after `text`, and extends `text` to include
+  // it. The caller must have checked that both fit in kSegmentMostText bytes.
   SegmentStatus ReadText(std::span<const std::uint8_t, 4> head, std::string_view& text) noexcept;
   void SearchAnchorPage() noexcept;
   std::size_t RecordsInPage(std::size_t number) const noexcept;
@@ -1026,9 +855,9 @@ class SegmentReader {
   Job job_ = Job::kNone;
   Stage stage_ = Stage::kDirectory;
 
-  // The chapter's record, and what its directory records.
+  // Values from the chapter's record, and then from the directory.
   std::uint32_t segmentOffset_ = 0;
-  std::uint32_t directoryOffset_ = 0;  // In the segment.
+  std::uint32_t directoryOffset_ = 0;  // Relative to the segment.
   std::uint32_t directoryBytes_ = 0;
   std::uint32_t directoryChecksum_ = 0;
   std::uint32_t recordBlocks_ = 0;
@@ -1043,58 +872,56 @@ class SegmentReader {
   std::size_t tables_ = 0;
   std::size_t characterRows_ = 0;
   bool charactersWhole_ = true;
-  std::array<std::uint8_t, 8> charactersEntry_{};  // Where the page of characters is, and its checksum.
+  std::array<std::uint8_t, 8> charactersEntry_{};  // The entry for the page of characters.
   std::array<std::uint8_t, kSegmentLanguages*(kSegmentMostLanguage + 1)> tags_{};
   std::size_t tagsBytes_ = 0;
-  // The tables' entries, which the segment reader keeps as it reads the
-  // directory: each holds a table's first block, where its page's body
-  // begins, and its checksum.
+  // The directory's entries for the columns pages.
   std::array<std::uint8_t, kSegmentTables * 12> tableEntries_{};
 
-  // The piece of work in progress.
-  std::uint32_t done_ = 0;      // Opening: how much of the directory has been read,
-  std::uint32_t checksum_ = 0;  // and its checksum so far.
-  std::uint32_t target_ = 0;    // Searching: what for,
-  std::string_view name_;       // or the id's name;
-  std::size_t low_ = 0;         // the range of pages still to search,
+  // The state of the current work.
+  std::uint32_t done_ = 0;      // BeginOpen(): the bytes of the directory read so far.
+  std::uint32_t checksum_ = 0;  // BeginOpen(): their checksum.
+  std::uint32_t target_ = 0;    // The number for which the search looks.
+  std::string_view name_;       // The id for which the search looks.
+  std::size_t low_ = 0;         // BeginFindSource(): the index pages still to search.
   std::size_t high_ = 0;
-  std::size_t number_ = 0;  // the current page,
-  Entry entry_;             // and its entry.
+  std::size_t number_ = 0;  // The number of the current page.
+  Entry entry_;             // The directory's entry for the current page.
   std::uint32_t into_ = 0;
-  bool resolving_ = false;  // The search found an id, and is looking up its block.
-  // The page holds an index page, checked: which one, and how many records
-  // it has. False once anything else has been read into the page.
+  bool resolving_ = false;  // Whether the search has found the id, and is looking for its block.
+  // Whether page_ holds a checked index page, its number, and its number of
+  // records. Every read sets indexInHand_ to false.
   bool indexInHand_ = false;
   std::size_t indexNumber_ = 0;
   std::size_t indexRecords_ = 0;
-  // An anchor page that was read for NextAnchor(): its length, and how far
-  // through it NextAnchor() has read. Zero bytes once the page has been used
-  // for anything else.
+  // The length of the anchor page in page_, and the position from which
+  // NextAnchor() continues. The length is 0 if page_ holds anything else.
   std::size_t anchorsBytes_ = 0;
   std::size_t anchorsAt_ = 0;
-  // How many rows of a page of characters the page holds, read and
-  // checked: none, once the page has been used for anything else.
+  // The number of rows of the checked page of characters in page_, or 0 if
+  // page_ holds anything else.
   std::size_t charactersInHand_ = 0;
   SegmentPlace place_;
-  // The last table's columns read.
+  // The result of BeginReadColumns().
   std::array<SegmentColumn, kSegmentTableColumns> columns_{};
   std::size_t columnCount_ = 0;
 
-  // A few of the directory's entries, as last read: which list of entries
-  // (the anchor pages' or the index pages'), from which entry, and how many.
+  // Some consecutive entries of the directory that LoadEntry() read last:
+  // whether they are for anchor pages, the number of the first, and how many
+  // there are.
   std::array<std::uint8_t, 96> entries_{};
   bool entriesAnchors_ = false;
   std::size_t entriesFirst_ = 0;
   std::size_t entriesCount_ = 0;
 
-  // Reading blocks: where the next record is, which block it belongs to, and
-  // the current block.
+  // The offset of the next record, the number of the block at or after it, and
+  // the state of the current block.
   std::uint32_t position_ = 0;
   std::uint32_t blockIndex_ = 0;
   std::uint32_t charactersBefore_ = 0;
   bool inBlock_ = false;
-  // The length that the anchor page at position_ gives itself, which the next
-  // call checks against the directory; 0 if no anchor page is there to check.
+  // The length in the head of the anchor page at position_, which
+  // PassAnchorPage() checks next, or 0 if there is no such page.
   std::uint32_t anchorPageBytes_ = 0;
   std::uint32_t blockChecksum_ = 0;
   std::uint32_t blockCharacters_ = 0;

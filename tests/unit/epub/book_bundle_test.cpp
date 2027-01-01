@@ -48,8 +48,7 @@ using bn::test::FakeStorage;
 using bn::test::ZipBuilder;
 using Bytes = std::vector<std::uint8_t>;
 
-// The files of a book, in the order they are to go into the ZIP file:
-// (path, contents).
+// The files of a book, as (path, contents), in their order in the ZIP file.
 using Files = std::vector<std::pair<std::string, std::string>>;
 
 Bytes BytesOf(const std::string& text) { return {text.begin(), text.end()}; }
@@ -62,8 +61,8 @@ const std::string kContainer =
     "<rootfiles><rootfile full-path=\"OPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles>\n"
     "</container>\n";
 
-// A package file with these three parts, which names the identifier whose id is
-// "id" as the book's own identifier.
+// Returns a package file with these three parts. It names the identifier whose
+// id is "id" as the book's identifier.
 std::string Opf(const std::string& metadata, const std::string& manifest, const std::string& spine) {
   return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
          "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"id\">\n"
@@ -72,8 +71,7 @@ std::string Opf(const std::string& metadata, const std::string& manifest, const 
          "</spine>\n</package>\n";
 }
 
-// An EPUB 2 table of contents with these entries: (depth, what it links to,
-// label).
+// An entry of an EPUB 2 table of contents. `source` is what it links to.
 struct Entry {
   int depth;
   std::string source;
@@ -99,9 +97,12 @@ const std::string kMetadata =
     "<dc:title>The Book</dc:title><dc:creator>A. Writer</dc:creator><dc:language>en-GB</dc:language>\n"
     "<dc:identifier id=\"id\">urn:uuid:0123</dc:identifier><meta name=\"cover\" content=\"cover-image\"/>\n";
 
-// A small book: four documents, one of them not in the ZIP file and one outside
-// the book's linear reading order; three pictures, one of them the cover and
-// one not in the ZIP file; and a table of contents of four entries.
+// Returns a small book:
+// - four documents, one of which is not in the ZIP file, and one of which is
+//   outside the book's linear reading order;
+// - three pictures, one of which is the cover, and one of which is not in the
+//   ZIP file;
+// - a table of contents with four entries.
 Files SmallBook() {
   const std::string manifest =
       "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n"
@@ -141,13 +142,12 @@ struct Kept {
   bool operator==(const Kept& other) const = default;
 };
 
-// A book in storage, read as the device reads a book, and the bundle made from
-// it.
+// A book in storage, read as the device reads a book, and the bundle that the
+// test makes from it.
 struct BookFixture {
   BookFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
 
-  // Puts a ZIP file of `files`, each one compressed, in storage, and reads its
-  // package.
+  // Compresses `files` into a ZIP file in storage, and reads its package.
   PackageStatus ReadBook(const Files& files, std::size_t packageBytes = 65'536) {
     ZipBuilder builder;
     for (const auto& [path, contents] : files) {
@@ -181,9 +181,9 @@ struct BookFixture {
     return about;
   }
 
-  // Makes the bundle of the book that was read, a step at a time, and checks
-  // every step against the most that a step may read and write. Leaves the
-  // bundle's file closed.
+  // Makes the bundle of the book that ReadBook() read, a step at a time, and
+  // checks every step against the limits of what a step may read and write.
+  // Leaves the bundle's file closed.
   BookBundleStatus Make() {
     bundle.Close();
     bundleFile.Close();
@@ -220,7 +220,7 @@ struct BookFixture {
     return bundle.Open(bundleFile);
   }
 
-  // The whole of one of the bundle's tables.
+  // Returns all the bytes of one of the bundle's tables.
   Bytes Table(BundleTable table) {
     Bytes bytes(bundle.Table(table).bytes);
     EXPECT_EQ(bundle.ReadTable(table, 0, bytes), BundleStatus::kOk);
@@ -275,8 +275,8 @@ struct BookFixture {
     }
   }
 
-  // The checksum of the ZIP file's directory, found where its end record
-  // states the directory is.
+  // Returns the checksum of the ZIP file's directory, which it finds through
+  // the file's end record.
   std::uint32_t DirectoryChecksum() const {
     const std::size_t end = zip.size() - 22;
     const std::size_t bytes = U32(zip, end + 12);
@@ -349,7 +349,7 @@ TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
     }
   }
 
-  // The pictures, in the manifest's order, which is not the ZIP file's.
+  // The pictures, in the manifest's order, which differs from the ZIP file's.
   std::expected<BundleFile, BundleStatus> picture = f.bundle.ReadPicture(0);
   ASSERT_TRUE(picture.has_value());
   EXPECT_EQ(picture->kind, std::to_underlying(MediaType::kPng));
@@ -373,7 +373,6 @@ TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
                                              {0, bn::epub::kBundleNoChapter, "", "A heading with no link"},
                                              {0, 2, "fin", "Two & the end"}}));
 
-  // No chapter is imported yet; and every table matches its checksum.
   EXPECT_EQ(f.bundle.Totals().notImported, 4u);
   for (std::size_t chapter = 0; chapter < 4; ++chapter) {
     const std::expected<BundleChapter, BundleStatus> record = f.bundle.ReadChapter(chapter);
@@ -402,8 +401,8 @@ TEST(BookBundler, WritesTheStringsAndTheContentsAsTheirLengthsAndTheirBytes) {
                                   7) +
                               std::string("\x0d\x00urn:uuid:0123", 15);
   EXPECT_EQ(f.Table(BundleTable::kStrings), BytesOf(strings));
-  // The depth, the fragment's length, the document, the label's length, the
-  // fragment, the label.
+  // Each entry is its depth, the fragment's length, the document, the label's
+  // length, the fragment, and the label.
   const std::string contents = std::string("\x00\x00\x00\x00\x03\x00One", 9) +
                                std::string("\x01\x06\x00\x00\x0c\x00part-2A part of it", 24) +
                                std::string(
@@ -417,8 +416,8 @@ TEST(BookBundler, WritesTheStringsAndTheContentsAsTheirLengthsAndTheirBytes) {
   EXPECT_EQ(f.Table(BundleTable::kContents), BytesOf(contents));
 }
 
-// A book with the given numbers of documents, pictures and entries in its table
-// of contents, with its pictures added to the ZIP file in reverse order.
+// Returns a book with the given numbers of documents, pictures, and entries in
+// its table of contents. The ZIP file holds the pictures in reverse order.
 Files BigBook(int documents, int pictures, int entries) {
   std::string manifest = "<item id=\"ncx\" href=\"toc.ncx\" media-type=\"application/x-dtbncx+xml\"/>\n";
   std::string spine;
@@ -453,11 +452,12 @@ Files BigBook(int documents, int pictures, int entries) {
 
 TEST(BookBundler, FillsInThePicturesInManifestOrderRegardlessOfTheZipFilesOrder) {
   BookFixture f;
-  // 400 pictures: three passes over the directory, of 170, 170 and 60.
+  // The manifest lists 401 pictures, which need three passes over the
+  // directory, for 170, 170, and 61 pictures.
   Files files = BigBook(3, 400, 5);
-  // The ZIP file has one picture's name twice: the first entry is the picture.
-  // And the manifest has one path twice: the first item is the picture, and the
-  // second has a record but no file.
+  // The ZIP file has two entries with the same picture's name, and the first is
+  // the picture. The manifest lists another picture's path twice. The record of
+  // the second item marks the file as missing.
   files.emplace_back("OPS/img/p11.jpg", "another of that name");
   std::string& opf = files.back().first == "OPS/content.opf" ? files.back().second : files[files.size() - 2].second;
   const std::string before = "</manifest>";
@@ -487,14 +487,14 @@ TEST(BookBundler, FillsInThePicturesInManifestOrderRegardlessOfTheZipFilesOrder)
   EXPECT_EQ(f.bundler.PicturesPresent(), present);
   EXPECT_EQ(f.bundle.Check(BundleTable::kPictures), BundleStatus::kOk);
 
-  // A book with no pictures makes no pass through the directory.
+  // The bundler makes no pass over the directory for a book without pictures.
   ASSERT_EQ(f.ReadBook(BigBook(2, 0, 1)), PackageStatus::kOk);
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
   EXPECT_EQ(f.bundler.Passes(), 0u);
   ASSERT_EQ(f.Open(), BundleStatus::kOk);
   EXPECT_EQ(f.bundle.Book().pictures, 0u);
   EXPECT_EQ(f.bundle.Table(BundleTable::kPictures).bytes, 0u);
-  // And a book with exactly one pass's worth makes one pass.
+  // One pass finds up to 170 pictures.
   ASSERT_EQ(f.ReadBook(BigBook(2, 170, 1)), PackageStatus::kOk);
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
   EXPECT_EQ(f.bundler.Passes(), 1u);
@@ -503,9 +503,10 @@ TEST(BookBundler, FillsInThePicturesInManifestOrderRegardlessOfTheZipFilesOrder)
   EXPECT_EQ(f.bundler.Passes(), 2u);
 }
 
-// A book of `documents` documents whose ZIP file has them in another order:
-// `step` apart, where `step` and `documents` have no common factor. The spine
-// also lists document 5 again, twice, and one whose file the EPUB lacks.
+// Returns a book of `documents` documents. In the ZIP file, the number of each
+// document is `step` more than the previous one's, modulo `documents`, so
+// `step` and `documents` must have no common factor. The spine also lists
+// document 5 two more times, and a document that the EPUB does not contain.
 Files BookInAnotherOrder(std::size_t documents, std::size_t step) {
   std::string manifest = "<item id=\"gone\" href=\"gone.xhtml\" media-type=\"application/xhtml+xml\"/>\n";
   std::string spine = "<itemref idref=\"gone\"/>\n";
@@ -525,8 +526,10 @@ Files BookInAnotherOrder(std::size_t documents, std::size_t step) {
 }
 
 TEST(BookBundler, RecordsWhereEachDocumentIsWhateverOrderTheZipFileHasThemIn) {
-  // The spine's table is in pages of 170 records: less than one page, exactly
-  // one and two, and one record more.
+  // BookBundler writes the spine's table in pages of 170 records. The spine has
+  // three items more than `documents`. These books therefore have less than a
+  // page of records, exactly one or two pages, one record more than one or two
+  // pages, and more than three pages.
   for (const std::size_t documents : {20U, 167U, 168U, 337U, 338U, 601U}) {
     for (const std::size_t step : {std::size_t{1}, std::size_t{101}, documents - 1}) {
       BookFixture f;
@@ -556,8 +559,8 @@ TEST(BookBundler, RecordsWhereEachDocumentIsWhateverOrderTheZipFileHasThemIn) {
 
 TEST(BookBundler, BoundsEachStepsWorkWhereTheDocumentsAreFarApartInTheDirectory) {
   // Between every two documents, the directory has three files whose names are
-  // nearly as long as a name can be: the records of sixteen documents, the most
-  // that a step reads, lie in seven blocks.
+  // nearly as long as a name can be. The records of sixteen documents, the most
+  // that a step reads, therefore span seven blocks.
   Files files;
   for (const auto& file : BookInAnotherOrder(40, 7)) {
     files.push_back(file);
@@ -579,15 +582,16 @@ TEST(BookBundler, BoundsEachStepsWorkWhereTheDocumentsAreFarApartInTheDirectory)
 
 TEST(BookBundler, ReadsTheDirectoryAtMostOnceForEachPageOfTheSpine) {
   BookFixture f;
-  // 604 documents are four pages. The worst order for the spine's entries: each
-  // is far from the one before.
+  // The spine's 604 records need four pages. In this book, the directory entry
+  // of each document is far from the previous document's, which is the worst
+  // case.
   ASSERT_EQ(f.ReadBook(BookInAnotherOrder(601, 101), 131'072), PackageStatus::kOk);
   const std::size_t blocks = (f.archive.DirectoryBytes() / 4096) + 2;
   ASSERT_GE(blocks, 8u);
   const std::size_t before = f.storage.reads.size();
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
-  // Four times through the directory for the entries, and once more for its
-  // checksum.
+  // The bundler reads the directory four times for the entries, and once for
+  // its checksum.
   EXPECT_LE(f.storage.reads.size() - before, 5 * blocks);
 }
 
@@ -618,7 +622,7 @@ TEST(BookBundler, RecordsWhichDocumentAndWhichPictureEachPathIs) {
   }
   EXPECT_EQ(paths.ChapterNumber("OPS/toc.ncx", linear), bn::epub::kNoChapterNumber);
 
-  // A table of several pages, written a page at a time.
+  // This book's table has more than one page.
   ASSERT_EQ(f.ReadBook(BigBook(600, 400, 1), 131'072), PackageStatus::kOk);
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
   ASSERT_EQ(f.Open(), BundleStatus::kOk);
@@ -662,7 +666,7 @@ TEST(BookBundler, MakesABundleOfABookWhoseContentsAreMissingOrDamaged) {
     return files;
   };
   BookFixture f;
-  // No table of contents at all: no contents, and nothing amiss.
+  // If the book has no table of contents, the header records no fault.
   ASSERT_EQ(f.ReadBook(with("", false)), PackageStatus::kOk);
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
   ASSERT_EQ(f.Open(), BundleStatus::kOk);
@@ -670,15 +674,15 @@ TEST(BookBundler, MakesABundleOfABookWhoseContentsAreMissingOrDamaged) {
   EXPECT_EQ(f.bundle.Book().amiss, 0u);
   EXPECT_EQ(f.bundle.Table(BundleTable::kContents).bytes, 0u);
 
-  // A file that is not a table of contents: no contents, and the header records
-  // that.
+  // If the table of contents is not XML, the header records the fault.
   ASSERT_EQ(f.ReadBook(with("this is not XML")), PackageStatus::kOk);
   ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
   ASSERT_EQ(f.Open(), BundleStatus::kOk);
   EXPECT_EQ(f.bundle.Book().contents, 0u);
   EXPECT_EQ(f.bundle.Book().amiss, bn::epub::kBundleContentsNotWhole);
 
-  // A table of contents that fails partway: the entries before the failure.
+  // If the table of contents is damaged partway, the bundle holds the entries
+  // before the damage.
   std::string cut = Ncx({{0, "text/one.xhtml", "One"}, {0, "text/two.xhtml", "Two"}, {0, "text/two.xhtml", "Three"}});
   cut.insert(cut.find("<navPoint><navLabel><text>Three"), "<<<");
   ASSERT_EQ(f.ReadBook(with(cut)), PackageStatus::kOk);
@@ -688,7 +692,8 @@ TEST(BookBundler, MakesABundleOfABookWhoseContentsAreMissingOrDamaged) {
   EXPECT_EQ(f.Contents(), (std::vector<Kept>{{0, 0, "", "One"}, {0, 2, "", "Two"}}));
   EXPECT_EQ(f.bundle.Check(BundleTable::kContents), BundleStatus::kOk);
 
-  // A package that goes wrong after its spine: the book is still a book.
+  // The package file is damaged only after its spine, so the book gets a
+  // bundle.
   Files files = SmallBook();
   for (auto& [path, contents] : files) {
     if (path == "OPS/content.opf") {
@@ -716,7 +721,7 @@ TEST(BookBundler, KeepsNoMoreEntriesOfTheContentsThanABundleHasRoomFor) {
 TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
   BookFixture f;
   ASSERT_EQ(f.ReadBook(SmallBook()), PackageStatus::kOk);
-  // A file for the bundle that already has something in it.
+  // The bundle's file is not empty.
   f.storage.Put("/book.bundle", BytesOf("something"));
   ASSERT_EQ(f.bundleFile.Open(f.storage, "/book.bundle", OpenMode::kUpdate), StorageStatus::kOk);
   EXPECT_EQ(f.bundler.Begin(*f.package, f.archive, f.entries, f.reader, f.xml, f.bundleFile, BookFixture::About()),
@@ -725,7 +730,7 @@ TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
   EXPECT_EQ(f.storage.Contents("/book.bundle"), BytesOf("something"));
   f.bundleFile.Close();
 
-  // Memory smaller than a page.
+  // The memory is smaller than a page.
   std::array<std::uint8_t, 4092> small{};
   BookBundler cramped(f.page, small);
   ASSERT_EQ(f.bundleFile.Open(f.storage, "/book.bundle", OpenMode::kCreate), StorageStatus::kOk);
@@ -735,7 +740,7 @@ TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
   EXPECT_EQ(crampedMaker.Make(*f.package, f.archive, f.entries, f.reader, f.xml, f.bundleFile, BookFixture::About()),
             BookBundleStatus::kMisused);
 
-  // A package that was not read, or could not be.
+  // The package has not been read, or is invalid.
   Package unread(f.memory);
   EXPECT_EQ(f.bundler.Make(unread, f.archive, f.entries, f.reader, f.xml, f.bundleFile, BookFixture::About()),
             BookBundleStatus::kNoBook);
@@ -748,15 +753,15 @@ TEST(BookBundler, RejectsWhatItCannotMakeABundleOf) {
 }
 
 TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed) {
-  // The test counts the steps that the bundler takes to make the bundle of a
-  // book of some size, then makes storage fail, for reads, for writes and for
-  // syncs, before each of those steps. It also makes the reads of each step
-  // fail, one step at a time, since a card can fail one read and succeed at the
-  // next. The table of contents is the first file of the ZIP file, blocks away
-  // from the package and from the directory, and its entries have labels that
-  // do not compress, so that the table is itself several blocks long. Reading
-  // it then needs reads of storage in separate steps, rather than reads of a
-  // block that the file already holds.
+  // The test counts the steps that the bundler needs to make a bundle. Then,
+  // beginning at each of those steps, it makes storage fail every read, every
+  // write, or every sync (faults 0, 1, and 2). Fault 3 fails only the reads in
+  // that step, because a card can fail one read and succeed at the next.
+  //
+  // The bundler must read the table of contents from storage in several steps,
+  // and not from a block that the file already holds. The table is therefore
+  // the first file of the ZIP file, blocks away from the package and from the
+  // directory. Its random labels do not compress, so it is several blocks long.
   Files book = BigBook(40, 200, 0);
   std::rotate(book.begin(), book.end() - 2, book.end() - 1);
   ASSERT_EQ(book.front().first, "OPS/toc.ncx");
@@ -810,9 +815,8 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed
       f.bundleFile.Close();
       const BookBundleStatus status = f.bundler.Status();
       if (status == BookBundleStatus::kOk) {
-        // The rest of the bundling never requested from storage what failed:
-        // the bundle is the one made when nothing fails, not one that lacks
-        // what could not be read.
+        // The remaining steps did not use the operation that fails, so the
+        // bundle must be complete.
         EXPECT_EQ(f.Open(), BundleStatus::kOk) << fault << " " << before;
         EXPECT_TRUE(f.storage.Contents("/book.bundle") == whole)
             << "storage failed and the bundler made a different bundle: " << fault << " before step " << before;
@@ -824,8 +828,8 @@ TEST(BookBundler, ReportsAStorageFailureAndLeavesNoBundleUnlessOnlyTheSyncFailed
       failedReading += reading ? 1 : 0;
       failedWriting += reading ? 0 : 1;
       if (fault == 2) {
-        // A sync that fails leaves whatever the card holds, which here is the
-        // whole bundle: only the status shows that it must be remade.
+        // The power has not failed, so the card still holds every write, and
+        // only the status shows that the bundle must be made again.
         EXPECT_EQ(f.Open(), BundleStatus::kOk) << "before step " << before;
         EXPECT_TRUE(f.storage.Contents("/book.bundle") == whole) << "before step " << before;
       } else {

@@ -16,8 +16,9 @@ namespace bn::epub {
 
 namespace {
 
-// An entry's start: its depth, the length of its id, its document, and the
-// length of its label (epub/book_bundle.h). The id and the label follow.
+// The size of an entry's start: its depth (1 byte), the length of its id (1),
+// its document (2), and the length of its label (2). The id and the label
+// follow.
 constexpr std::size_t kEntryHead = 6;
 
 }  // namespace
@@ -50,8 +51,8 @@ void ContentsIndex::Forget() noexcept {
 
 bool ContentsIndex::Step() noexcept {
   for (std::size_t read = 0; reading_ && read < kEntriesPerStep; ++read) {
-    // A bundle holds at most kBundleMostOfEach entries, so every position
-    // fits.
+    // `apart_` comes from the same count, so every position fits in
+    // `positions_`.
     if (count_ == bundle_->Book().contents) {
       Finish(BundleStatus::kOk);
       break;
@@ -64,7 +65,8 @@ bool ContentsIndex::Step() noexcept {
     if (count_ % apart_ == 0) {
       positions_[count_ / apart_] = nextAt_;
     }
-    // The first entry of the document, or the last of the latest one before.
+    // Keep the first entry of `document_`. Until Step() finds one, keep the
+    // last entry of the closest earlier document.
     const std::uint16_t document = entry->document;
     if (document <= document_ && document != kBundleNoChapter && nearestDocument_ != document_ &&
         (nearestDocument_ == kBundleNoChapter || document >= nearestDocument_)) {
@@ -90,8 +92,8 @@ std::expected<ContentsEntry, BundleStatus> ContentsIndex::Read(std::size_t index
   if (hasLast_ && next_ == index + 1) {
     return last_;
   }
-  // From the last position kept at or before the entry, unless the entry
-  // after the last one read is between the two.
+  // Start from the last position at or before the entry, unless entry `next_`
+  // is between that position and the entry.
   const std::size_t kept = index / apart_;
   if (next_ > index || next_ < kept * apart_) {
     next_ = kept * apart_;

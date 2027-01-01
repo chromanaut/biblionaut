@@ -13,12 +13,12 @@
 namespace bn::epub {
 namespace {
 
-// Where there is no character.
+// A position that means "no character".
 constexpr std::size_t kNone = static_cast<std::size_t>(-1);
 
-// The first byte of the first two-byte character that may compose: U+0300 is
-// 0xCC 0x80, so a byte below this begins a character below U+0300, is inside a
-// character, or is not part of one.
+// The first byte of U+0300 (0xCC 0x80), the first character that may compose
+// with a character before it. A character whose first byte is lower is below
+// U+0300.
 constexpr std::uint8_t kFirstMayCompose = 0xCC;
 
 }  // namespace
@@ -43,8 +43,8 @@ void MarkComposer::Compose() noexcept {
     return;
   }
   composed_ = true;
-  // Sorts the marks by their classes, and keeps the marks of one class in the
-  // order they arrived.
+  // Sorts the marks by class. Marks of the same class must keep their order, so
+  // the sort is stable.
   const std::size_t first = starter_ ? 1 : 0;
   for (std::size_t i = first + 1; i < count_; ++i) {
     const std::uint32_t mark = held_[i];
@@ -59,9 +59,9 @@ void MarkComposer::Compose() noexcept {
   if (!starter_) {
     return;
   }
-  // Composes each mark in turn with the starter as composed so far, except a
-  // mark that a kept mark of the same class before it blocks. Since the marks
-  // are in order, a kept mark has a class below the mark's or equal to it.
+  // Composes one mark after another with the starter. A mark that stays
+  // separate blocks the later marks of its class (UAX #15). The marks are
+  // sorted, so comparing with the last such mark is enough.
   std::size_t kept = 1;
   std::uint8_t lastKept = 0;
   for (std::size_t i = 1; i < count_; ++i) {
@@ -81,7 +81,6 @@ std::string_view MarkComposer::Emit() noexcept {
   Compose();
   std::size_t length = 0;
   for (std::size_t i = 0; i < count_; ++i) {
-    // out_ has room for the most bytes that each character held can take.
     length += core::EncodeCharacter(held_[i], std::span<char>(out_).subspan(length).first<core::kMostCharacterBytes>());
   }
   count_ = 0;
@@ -92,9 +91,9 @@ std::string_view MarkComposer::Emit() noexcept {
 std::string_view MarkComposer::Onward() noexcept {
   while (at_ < text_.size()) {
     if (count_ > 0) {
-      // What is held takes the marks after it, and is returned when something
-      // else arrives. A starter that arrives is first composed with it, if it
-      // can be.
+      // Adds the marks that follow to the held characters. At any other
+      // character, returns the held characters, unless that character composes
+      // with the held starter, as a Hangul vowel can.
       const core::Character next = core::CharacterAt(text_, at_);
       if (!next.good) {
         return Emit();
@@ -107,8 +106,8 @@ std::string_view MarkComposer::Onward() noexcept {
           at_ += next.bytes;
           continue;
         }
-        // One mark too many: the composer returns what is held, and this mark
-        // begins a run of marks with no starter.
+        // The held run is at its limit, so this mark begins a run with no
+        // starter.
         const std::string_view out = Emit();
         Hold(next.codePoint, false);
         at_ += next.bytes;
@@ -126,17 +125,16 @@ std::string_view MarkComposer::Onward() noexcept {
       }
       return Emit();
     }
-    // Nothing is held: the text passes through as it is up to the first
-    // character that may compose. The composer holds that character, together
-    // with the starter before it, if it has one.
+    // The composer holds nothing. Returns the text unchanged up to the first
+    // character that may compose, and holds the starter before that character,
+    // or the character itself if no starter precedes it.
     const std::size_t from = at_;
     const std::string_view text = text_;  // A local copy, so that the loop does not read the member for each byte.
     const std::size_t size = text.size();
-    std::size_t previous = kNone;  // Where the starter before `i` begins.
+    std::size_t previous = kNone;  // The position of the starter before `i`.
     std::size_t i = from;
     while (i < size) {
-      // A run of ASCII, none of which composes with what is before it: one
-      // comparison a byte.
+      // No ASCII character composes with a character before it.
       if (static_cast<std::uint8_t>(text[i]) < 0x80) {
         do {
           ++i;
@@ -144,13 +142,11 @@ std::string_view MarkComposer::Onward() noexcept {
         previous = i - 1;
         continue;
       }
-      // Here the composer reads a character of two or three bytes only as far
-      // as the run of 32 characters it is in, which for most characters shows
-      // that it composes with nothing before it. This fast path takes a
-      // character whose first byte cannot begin an overlong encoding or a
-      // surrogate, and whose next bytes are continuation bytes. Any other
-      // character, and any byte that is not part of a character, takes the slow
-      // path below.
+      // A fast path for characters of two and three bytes. It decodes only
+      // enough bits to find the character's run of 32, and for most runs the
+      // table shows that no character composes with one before it. It excludes
+      // the first bytes that can begin an overlong encoding or a surrogate. All
+      // other bytes go through CharacterAt() below.
       const std::uint32_t lead = static_cast<std::uint8_t>(text[i]);
       if (lead >= 0xC2 && lead <= 0xDF && size - i >= 2) {
         const std::uint32_t next = static_cast<std::uint8_t>(text[i + 1]);
@@ -181,7 +177,6 @@ std::string_view MarkComposer::Onward() noexcept {
         i += c.bytes;
         continue;
       }
-      // This may compose.
       if (previous != kNone) {
         const core::Character starter = core::CharacterAt(text, previous);
         Hold(starter.codePoint, true);
@@ -201,11 +196,10 @@ std::string_view MarkComposer::Onward() noexcept {
     if (i < size) {
       continue;
     }
-    // The text reached its end. The composer holds the last character if it is
-    // a starter that might compose with a mark that begins the next piece. A
-    // last character that composes with nothing, as most do, is returned with
-    // the rest: the marks that follow it in the next piece are still put in
-    // canonical order among themselves.
+    // The piece is used up. Holds the last character if it could compose with
+    // the first character of the next piece. Any other last character can be
+    // returned now, because sorting the marks at the start of the next piece
+    // does not require it.
     at_ = text_.size();
     if (previous != kNone) {
       const core::Character last = core::CharacterAt(text_, previous);

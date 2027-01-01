@@ -37,10 +37,10 @@ TEST(BookPath, ResolvesDotsAndDoubleDots) {
   EXPECT_EQ(Resolve("OEBPS/text/", "a/./b/../c.xhtml"), "OEBPS/text/a/c.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "a//b.xhtml"), "OEBPS/a/b.xhtml");
   EXPECT_EQ(Resolve("OEBPS//text/", "a.xhtml"), "OEBPS/text/a.xhtml");
-  // A reference that would climb out of the book stops at the book's top.
+  // A ".." at the top of the book has no effect.
   EXPECT_EQ(Resolve("OEBPS/", "../../../a.xhtml"), "a.xhtml");
   EXPECT_EQ(Resolve("", "../a.xhtml"), "a.xhtml");
-  // A name that only begins with dots is a name.
+  // A name can begin with dots.
   EXPECT_EQ(Resolve("OEBPS/", "...hidden"), "OEBPS/...hidden");
   EXPECT_EQ(Resolve("OEBPS/", ".hidden/..x"), "OEBPS/.hidden/..x");
 }
@@ -54,7 +54,7 @@ TEST(BookPath, DropsWhatComesAfterAHashOrAQuestionMark) {
   EXPECT_EQ(Resolve("OEBPS/", "chapter1.xhtml#section-2"), "OEBPS/chapter1.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "chapter1.xhtml?x=1#y"), "OEBPS/chapter1.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "a.xhtml#b/c"), "OEBPS/a.xhtml");
-  // A reference to a place in the document it is written in names no file.
+  // A reference within the same document names no file.
   EXPECT_EQ(Resolve("OEBPS/", "#note-1"), "(none)");
   EXPECT_EQ(Resolve("OEBPS/", "?x"), "(none)");
 }
@@ -64,20 +64,20 @@ TEST(BookPath, DecodesPercentEscapesIntoTheBytesTheyStandFor) {
   EXPECT_EQ(Resolve("OEBPS/", "caf%C3%A9.xhtml"), "OEBPS/caf\xC3\xA9.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "a%2fb%2Fc.xhtml"), "OEBPS/a/b/c.xhtml");
   EXPECT_EQ(Resolve("", "%41%62%7a"), "Abz");
-  // Text that only looks like an escape stays as it is written.
+  // A '%' without two hexadecimal digits after it stays as written.
   EXPECT_EQ(Resolve("", "100%.xhtml"), "100%.xhtml");
   EXPECT_EQ(Resolve("", "a%zzb%4"), "a%zzb%4");
   EXPECT_EQ(Resolve("", "%"), "%");
   EXPECT_EQ(Resolve("", "a%2"), "a%2");
-  // A reference that ends part way through an escape: the bytes after it in
-  // memory are not part of it.
+  // This reference ends partway through an escape, and the rest of the escape
+  // is in the memory after it. ResolveBookPath() must not read that memory.
   const std::string longer = "a%41";
   std::array<char, 16> path{};
   ASSERT_EQ(ResolveBookPath("", std::string_view(longer).substr(0, 3), path), 3u);
   EXPECT_EQ(std::string(path.data(), 3), "a%4");
   // An escaped ".." is still "..".
   EXPECT_EQ(Resolve("OEBPS/text/", "%2E%2E/images/a.jpg"), "OEBPS/images/a.jpg");
-  // But the directory is already a path: ResolveBookPath() does not decode it.
+  // ResolveBookPath() does not decode `base`, which is already a path.
   EXPECT_EQ(Resolve("my%20books/", "a.xhtml"), "my%20books/a.xhtml");
 }
 
@@ -87,7 +87,7 @@ TEST(BookPath, ResolvesNoFileForAReferenceOutsideTheBook) {
         "data:image/png;base64,AAAA", "tel:123", "x-scheme+1.0:rest", ""}) {
     EXPECT_EQ(Resolve("OEBPS/", reference), "(none)") << reference;
   }
-  // A colon further in is part of a name, not the end of a scheme.
+  // These colons do not end a scheme, and so are part of a name.
   EXPECT_EQ(Resolve("OEBPS/", "notes/1:2.xhtml"), "OEBPS/notes/1:2.xhtml");
   EXPECT_EQ(Resolve("OEBPS/", "./a:b"), "OEBPS/a:b");
   EXPECT_EQ(Resolve("OEBPS/", "1a:b"), "OEBPS/1a:b") << "a scheme begins with a letter";
@@ -100,13 +100,12 @@ TEST(BookPath, ResolvesNoFileWhenThePathDoesNotFit) {
   EXPECT_EQ(Resolve("", "abc", 3), "abc");
   EXPECT_EQ(Resolve("", "abc", 2), "(none)");
   EXPECT_EQ(Resolve("", "abc", 0), "(none)");
-  // Room that only an intermediate step needs is still needed.
+  // The longest intermediate path must fit too.
   EXPECT_EQ(Resolve("", "long-directory-name/../a", 8), "(none)");
-  // The longest path there is room for at all.
   const std::string longest(bn::epub::kMaxBookPath, 'n');
   EXPECT_EQ(Resolve("", longest), longest);
   EXPECT_EQ(Resolve("", longest + "n"), "(none)");
-  // One name, with escapes in it, longer than any a book has.
+  // A name with an escape can have at most 256 bytes once decoded.
   EXPECT_EQ(Resolve("", "%41" + std::string(300, 'a')), "(none)");
   EXPECT_EQ(Resolve("", "%41" + std::string(255, 'a')), "A" + std::string(255, 'a'));
 }
@@ -128,14 +127,15 @@ TEST(BookPath, ReturnsTheFragmentThatAReferenceNames) {
   EXPECT_EQ(fragment("a.xhtml#top"), "top");
   EXPECT_EQ(fragment("#here"), "here");
   EXPECT_EQ(fragment("../text/ch%201.xhtml?x=1#sec-2.1"), "sec-2.1");
-  // The fragment is everything after the first '#', whatever that is.
+  // The fragment is everything after the first '#'.
   EXPECT_EQ(fragment("a.xhtml#one#two?three"), "one#two?three");
-  // ReferenceFragment() decodes escaped bytes, and leaves unchanged any text
-  // that only looks escaped.
+  // ReferenceFragment() decodes only a '%' with two hexadecimal digits after
+  // it.
   EXPECT_EQ(fragment("a.xhtml#caf%C3%A9%20au%2flait"), "caf\xC3\xA9 au/lait");
   EXPECT_EQ(fragment("a.xhtml#100%"), "100%");
   EXPECT_EQ(fragment("a.xhtml#a%zz%4"), "a%zz%4");
-  // No fragment, an empty one, and one there is no room for.
+  // The reference has no fragment or an empty one, or the fragment does not
+  // fit.
   EXPECT_EQ(fragment("a.xhtml"), "");
   EXPECT_EQ(fragment("a.xhtml#"), "");
   EXPECT_EQ(fragment(""), "");
@@ -151,8 +151,8 @@ TEST(NameHash, IsTheSameForTheSameNameAndDifferentForDifferentOnes) {
   EXPECT_NE(NameHash(""), NameHash(std::string_view("\0", 1)));
   EXPECT_NE(NameHash("a"), NameHash("A"));
 
-  // Tens of thousands of names of the kinds that books have: each name gets
-  // a distinct number, and every number fits in 48 bits.
+  // Names like those in real books all have different hashes, of at most 48
+  // bits.
   std::set<std::uint64_t> seen;
   std::size_t names = 0;
   for (const char* directory : {"", "OEBPS/", "OEBPS/Text/", "OPS/images/", "item/xhtml/"}) {
@@ -177,15 +177,15 @@ TEST(PathHash, IsTheSameInAnyCaseOfAsciiLettersAndDifferentForAnyOtherDifference
   EXPECT_EQ(PathHash("AZ"), PathHash("az"));
   EXPECT_NE(PathHash("OEBPS/chapter1.xhtml"), PathHash("OEBPS/chapter2.xhtml"));
   EXPECT_NE(PathHash("ab"), PathHash("ba"));
-  // The characters on either side of the capitals and of the small letters,
-  // whose codes are 32 apart as a capital's and its small letter's are.
+  // These characters are just outside the ranges of ASCII letters. Their codes
+  // are 32 apart, like those of a capital and its lowercase letter.
   EXPECT_NE(PathHash("@"), PathHash("`"));
   EXPECT_NE(PathHash("["), PathHash("{"));
-  // "É" and "é": letters beyond ASCII must be in the same case.
+  // PathHash() does not ignore the case of other letters, such as "É" and "é".
   EXPECT_NE(PathHash("\xC3\x89"), PathHash("\xC3\xA9"));
 
-  // A path in small letters has the number of its bytes, and an id's number
-  // depends on the case of its letters.
+  // For a path in lowercase, both hashes are the same. NameHash() does not
+  // ignore case.
   EXPECT_EQ(PathHash("oebps/text/chapter1.xhtml"), NameHash("oebps/text/chapter1.xhtml"));
   EXPECT_NE(PathHash("Chapter1"), NameHash("Chapter1"));
   EXPECT_LT(PathHash("OEBPS/Text/Chapter1.XHTML"), std::uint64_t{1} << 48U);

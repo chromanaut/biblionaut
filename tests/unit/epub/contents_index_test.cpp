@@ -25,8 +25,8 @@ using bn::epub::ContentsEntry;
 using bn::epub::ContentsIndex;
 using bn::test::BookContentsEntry;
 
-// The bundle of a book of eight chapters with nothing in them and the given
-// table of contents, and an index of it.
+// The bundle of a book with eight empty chapters and the given table of
+// contents, and an index of that table.
 struct Fixture {
   explicit Fixture(const std::vector<BookContentsEntry>& contents) {
     EXPECT_EQ(storage.Start(), bn::core::StorageStatus::kOk);
@@ -64,7 +64,8 @@ struct Fixture {
   ContentsIndex index;
 };
 
-// `count` entries, each with its own label and a longer one now and then.
+// Returns `count` entries, each with a different label. The labels differ in
+// length, and half of the entries have an id.
 std::vector<BookContentsEntry> Many(std::size_t count) {
   std::vector<BookContentsEntry> entries;
   entries.reserve(count);
@@ -96,7 +97,7 @@ TEST(ContentsIndex, ReadsAnEntrysDepthItsDocumentItsIdAndItsLabel) {
   EXPECT_EQ(fixture.index.ReadLabel(chapter, room), "Chapter 1");
   EXPECT_EQ(fixture.index.Read(2).value_or(ContentsEntry{}).document, bn::epub::kBundleNoChapter);
   EXPECT_EQ(fixture.Label(2), "Notes");
-  // As much of a label as the room holds.
+  // ReadLabel() reads only as much of a label as fits.
   EXPECT_EQ(fixture.Label(0, 6), "Part O");
   EXPECT_EQ(fixture.index.Read(3), std::unexpected(BundleStatus::kMisused));
 }
@@ -110,7 +111,6 @@ TEST(ContentsIndex, HasNoEntriesForABookWithNone) {
 }
 
 TEST(ContentsIndex, ReadsAnyEntryOfAListLongerThanThePositionsItKeeps) {
-  // As many entries as it keeps positions, one more, and a great many.
   for (const std::size_t count : {ContentsIndex::kPositions, ContentsIndex::kPositions + 1, std::size_t{2000}}) {
     const std::vector<BookContentsEntry> entries = Many(count);
     Fixture fixture(entries);
@@ -130,8 +130,8 @@ TEST(ContentsIndex, ReadsAnyEntryOfAListLongerThanThePositionsItKeeps) {
 }
 
 TEST(ContentsIndex, ReadsTheStartsOfNoMoreEntriesThanItStates) {
-  // With a file buffer of one sector and entries as long, each entry's start
-  // costs about a read of storage, so the reads count the entries.
+  // The file's buffer is one sector, and each entry is longer than a sector, so
+  // each start needs a read of storage, and the reads count the entries.
   std::vector<BookContentsEntry> entries = Many(1000);
   for (BookContentsEntry& entry : entries) {
     entry.label = std::string(600, 'x');
@@ -150,15 +150,15 @@ TEST(ContentsIndex, ReadsTheStartsOfNoMoreEntriesThanItStates) {
     const std::size_t reads = fixture.storage.reads.size();
     ASSERT_TRUE(fixture.index.Read(which).has_value());
     most = std::max(most, fixture.storage.reads.size() - reads);
-    // Reading the same entry again reads nothing.
+    // A second read of the same entry does not read storage.
     const std::size_t again = fixture.storage.reads.size();
     ASSERT_TRUE(fixture.index.Read(which).has_value());
     ASSERT_EQ(fixture.storage.reads.size(), again);
   }
-  // An entry's start may lie across two sectors.
+  // An entry's start can span two sectors, and then needs two reads.
   EXPECT_GE(most, kMost - 1);
   EXPECT_LE(most, kMost * 2);
-  // In order, each entry is read once.
+  // If the test reads the entries in order, the index reads each start once.
   const std::size_t reads = fixture.storage.reads.size();
   for (std::size_t i = 0; i < 1000; ++i) {
     ASSERT_TRUE(fixture.index.Read(i).has_value());
@@ -174,9 +174,8 @@ TEST(ContentsIndex, FindsTheEntryNearestToTheStartOfADocument) {
                    {.depth = 1, .document = 5, .id = "later", .label = "five, later"},
                    // A document that the contents list out of order.
                    {.depth = 0, .document = 1, .id = "", .label = "one"}});
-  // Before the first document that an entry points into, the first entry.
-  // For a document with entries, its first; and for one with none, the last
-  // of the latest document before it.
+  // No entry points into documents 0, 3, 4, 6, and 7. Document 0 has no earlier
+  // document either, and so gets entry 0.
   const std::vector<std::size_t> wanted = {0, 5, 1, 2, 2, 3, 4, 4};
   for (std::size_t document = 0; document < wanted.size(); ++document) {
     fixture.Build(document);
@@ -185,8 +184,8 @@ TEST(ContentsIndex, FindsTheEntryNearestToTheStartOfADocument) {
 }
 
 TEST(ContentsIndex, HasTheEntriesBeforeOneThatDoesNotFitInTheTable) {
-  // The second byte of an entry is how long its id is. A bit changed there
-  // makes the last entry's id longer than the table has bytes for.
+  // The second byte of an entry is the length of its id. A changed bit there
+  // makes the last entry's id extend past the end of the table.
   const std::vector<BookContentsEntry> entries = {{.depth = 0, .document = 0, .id = "", .label = "one"},
                                                   {.depth = 0, .document = 1, .id = "", .label = "two"},
                                                   {.depth = 0, .document = 2, .id = "", .label = ""}};
@@ -203,7 +202,8 @@ TEST(ContentsIndex, HasTheEntriesBeforeOneThatDoesNotFitInTheTable) {
 }
 
 TEST(ContentsIndex, HasTheEntriesBeforeOneThatTheCardFailsToRead) {
-  // Enough entries that the table spans several of the file's blocks.
+  // The table spans several of the file's blocks, so a later step has to read
+  // storage.
   const std::vector<BookContentsEntry> entries = Many(1000);
   Fixture fixture(entries);
   fixture.index.Begin(fixture.bundle, 0);
@@ -221,8 +221,8 @@ TEST(ContentsIndex, HasTheEntriesBeforeOneThatTheCardFailsToRead) {
 }
 
 TEST(ContentsIndex, ReadsTheEntriesAroundOneThatTheCardFailedToReadAsTheyAre) {
-  // The table spans several of the file's blocks. The read of an entry near its
-  // start, after the last one, goes back to the card, which fails it.
+  // The table spans several of the file's blocks. After the last entry, the
+  // read of an entry near the start needs storage, which fails.
   const std::vector<BookContentsEntry> entries = Many(1000);
   Fixture fixture(entries);
   fixture.Build();
@@ -251,7 +251,7 @@ TEST(ContentsIndex, HasNothingBeforeItIsCompleteAndAfterItForgets) {
   fixture.index.Forget();
   EXPECT_EQ(fixture.index.Count(), 0U);
   EXPECT_EQ(fixture.index.Read(0), std::unexpected(BundleStatus::kMisused));
-  // A bundle that is not open has no contents to read.
+  // The index does not read a bundle that is not open.
   fixture.bundle.Close();
   fixture.index.Begin(fixture.bundle, 0);
   EXPECT_FALSE(fixture.index.Step());

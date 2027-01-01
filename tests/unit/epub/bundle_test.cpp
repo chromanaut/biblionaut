@@ -110,8 +110,8 @@ BundleBook BookOf(std::uint16_t documents, std::uint16_t pictures) {
   return book;
 }
 
-// A chapter's record with a number in every field, for a segment of
-// `bytes` at `offset`.
+// Returns a chapter's record for a segment of `bytes` at `offset`. The other
+// fields depend on `n` and `bytes`.
 BundleChapter ChapterNumber(std::uint32_t n, std::uint32_t offset, std::uint32_t bytes) {
   BundleChapter chapter;
   chapter.state = n % 2 == 0 ? ChapterState::kWhole : ChapterState::kCutShort;
@@ -133,13 +133,13 @@ BundleChapter ChapterNumber(std::uint32_t n, std::uint32_t offset, std::uint32_t
   return chapter;
 }
 
-// Storage, a file on it, and the memory that a bundle needs.
+// Storage, the bundle's file, and the memory that a bundle needs.
 struct BundleFixture {
   BundleFixture() { EXPECT_EQ(storage.Start(), StorageStatus::kOk); }
 
   // Makes a bundle of a book with the given numbers of documents and pictures,
   // and with strings and contents tables of the given bytes. Leaves the file
-  // closed. Returns the status that the making ended with.
+  // closed. Returns the BundleMaker's status.
   BundleStatus Make(std::uint16_t documents, std::uint16_t pictures, const Bytes& strings = Pattern(70, 1),
                     const Bytes& contents = Pattern(900, 2)) {
     BundleMaker maker(page);
@@ -225,7 +225,6 @@ TEST(Bundle, OpensANewBundleAndReportsWhatItWasMadeFrom) {
   EXPECT_EQ(fixture.bundle.DataEnd(), fixture.bundle.DataBegin()) << "no segment yet";
   EXPECT_EQ(fixture.bundle.DataBegin(), fixture.OnCard().size());
 
-  // No chapter is imported, and nothing is counted.
   for (std::size_t chapter = 0; chapter < 5; ++chapter) {
     EXPECT_EQ(fixture.bundle.ReadChapter(chapter), BundleChapter{}) << chapter;
   }
@@ -283,7 +282,7 @@ TEST(Bundle, ReadsEachOfTheBooksStringsByItself) {
   EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, room), "en-GB");
   EXPECT_EQ(fixture.bundle.ReadString(BundleString::kIdentifier, room), std::string(300, 'u'));
 
-  // As much of a string as the room holds.
+  // ReadString() returns only as much of a string as fits in `small`.
   std::array<std::uint8_t, 3> small{};
   EXPECT_EQ(fixture.bundle.ReadString(BundleString::kTitle, small), "A T");
   EXPECT_EQ(fixture.bundle.ReadString(BundleString::kLanguage, std::span<std::uint8_t>()), "");
@@ -300,8 +299,8 @@ TEST(Bundle, ReturnsDamagedWhereALengthRunsPastTheEndOfTheStringsTable) {
         << strings.size();
     EXPECT_TRUE(fixture.bundle.IsOpen());
   }
-  // The bundle reads a string that lies wholly within the table, whatever the
-  // lengths after it claim.
+  // The bundle reads a string that is completely within the table, even if a
+  // later length extends past the table's end.
   BundleFixture fixture;
   Bytes strings = StringsOf({"A Title", "x"});
   strings.push_back(0xFF);
@@ -390,7 +389,7 @@ TEST(Bundle, IsLaidOutAsTheFormatDefines) {
   }
   EXPECT_EQ(bytes.size(), 16384u);
 
-  // And a chapter's record, once one is committed.
+  // A chapter's record.
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   BundleChapter record;
   ASSERT_TRUE(fixture.WriteSegment(3, Pattern(700, 9), record));
@@ -431,7 +430,7 @@ TEST(Bundle, SizesASlotAsItsRecordsPaddedToWholePages) {
 
 TEST(Bundle, ReturnsTheRecordsOfTheSpineAndOfThePictures) {
   BundleFixture fixture;
-  // Enough of each that the tables run over several pages of the file.
+  // Enough of each to fill several pages of the file.
   ASSERT_EQ(fixture.Make(400, 300), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   for (const std::uint32_t n : {0U, 1U, 166U, 167U, 168U, 399U}) {
@@ -457,8 +456,8 @@ TEST(Bundle, ChecksATableAgainstItsChecksum) {
                                   BundleTable::kContents, BundleTable::kPaths}) {
     EXPECT_EQ(fixture.bundle.Check(table), BundleStatus::kOk) << int{std::to_underlying(table)};
   }
-  // One bit of each table changed in turn, and only that table is found
-  // damaged. The bundle stays open: its header and slots are unchanged.
+  // After a change to one bit of a table, only the check of that table fails.
+  // The bundle stays open, because its header and slots are unchanged.
   for (std::size_t spoiled = 0; spoiled < 5; ++spoiled) {
     const Bundle::Place place = fixture.bundle.Table(static_cast<BundleTable>(spoiled));
     Bytes& bytes = fixture.storage.entries.at(kPath).data;
@@ -486,8 +485,8 @@ TEST(Bundle, CommitsChaptersAndFindsThemAgainWhenOpened) {
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   const std::uint32_t begin = fixture.bundle.DataBegin();
 
-  // In no particular order, each segment begins where the previous one ended,
-  // on a sector boundary.
+  // Each segment begins on the sector boundary after the previous segment,
+  // whatever the order of the chapters.
   std::map<std::size_t, BundleChapter> committed;
   std::map<std::size_t, Bytes> segments;
   std::uint32_t end = begin;
@@ -516,7 +515,7 @@ TEST(Bundle, CommitsChaptersAndFindsThemAgainWhenOpened) {
         EXPECT_EQ(
             Bytes(bytes.begin() + record->segmentOffset, bytes.begin() + record->segmentOffset + record->segmentBytes),
             segments[chapter]);
-        // And nothing but zeros from its end to the end of its sector.
+        // Zeros fill the rest of the segment's last sector.
         const std::size_t sectorEnd = ((std::size_t{record->segmentOffset} + record->segmentBytes + 511) / 512) * 512;
         EXPECT_TRUE(std::all_of(bytes.begin() + record->segmentOffset + record->segmentBytes,
                                 bytes.begin() + static_cast<std::ptrdiff_t>(sectorEnd),
@@ -528,7 +527,7 @@ TEST(Bundle, CommitsChaptersAndFindsThemAgainWhenOpened) {
     EXPECT_EQ(fixture.bundle.Totals().notImported, 2u);
     EXPECT_EQ(fixture.bundle.Totals().characters, 1034u + 1000u + 1068u);
     EXPECT_EQ(fixture.bundle.Totals().classCharacters[3], 203u + 3u + 403u);
-    ASSERT_EQ(fixture.Open(), BundleStatus::kOk);  // And all of it again, from the card.
+    ASSERT_EQ(fixture.Open(), BundleStatus::kOk);  // The second pass checks what the card holds.
   }
 }
 
@@ -548,7 +547,7 @@ TEST(Bundle, WritesTheSlotsAlternatelyAndNeverTheOneInForce) {
     EXPECT_EQ(Part(after, slots[inForce], 4096), Part(before, slots[inForce], 4096))
         << "the slot in force is unchanged";
     EXPECT_EQ(Part(after, 0, 8192), Part(before, 0, 8192)) << "and so are the header and tables";
-    // What a commit writes: the rest of the segment's sector, and one slot.
+    // A commit writes the rest of the segment's sector, and one slot.
     ASSERT_EQ(fixture.storage.written.size(), 2u);
     EXPECT_EQ(fixture.storage.written[0].offset, record.segmentOffset + record.segmentBytes);
     EXPECT_EQ(fixture.storage.written[1].offset, slots[1 - inForce]);
@@ -559,9 +558,9 @@ TEST(Bundle, WritesTheSlotsAlternatelyAndNeverTheOneInForce) {
 }
 
 TEST(Bundle, StoresARecordThatSpansTwoPagesAndASlotThatFillsItsLastPage) {
-  // The record of the 47th chapter begins 4,068 bytes into the slot. And a slot
-  // of 279 records fills exactly six pages, with its checksum in the last four
-  // bytes.
+  // The record of the 47th chapter begins 4,068 bytes into the slot, and so
+  // spans two pages. A slot of 279 records fills exactly six pages, with its
+  // checksum in the last four bytes.
   for (const std::uint16_t documents : {std::uint16_t{100}, std::uint16_t{279}}) {
     BundleFixture fixture;
     ASSERT_EQ(fixture.Make(documents, 0), BundleStatus::kOk);
@@ -586,9 +585,9 @@ TEST(Bundle, StoresARecordThatSpansTwoPagesAndASlotThatFillsItsLastPage) {
   }
 }
 
-// The pages of a slot that a commit wrote, as numbers of pages into the slot,
-// in the order it wrote them; and checks that it wrote nothing else but the
-// end of a segment's last sector.
+// Returns the indexes of the pages that a commit wrote in the slot at `slot`,
+// in the order in which the commit wrote them. Checks that the commit wrote
+// only these pages and the end of a segment's last sector.
 std::vector<std::size_t> SlotPagesWritten(const BundleFixture& fixture, std::size_t slot) {
   std::vector<std::size_t> pages;
   for (const FakeStorage::ReadCall& write : fixture.storage.written) {
@@ -603,9 +602,9 @@ std::vector<std::size_t> SlotPagesWritten(const BundleFixture& fixture, std::siz
   return pages;
 }
 
-// The pages of a slot that a commit read from the card, as numbers of pages
-// into the slot, in the order it read them; and checks that it read nothing
-// else.
+// Returns the indexes of the pages that a commit read from the slot at `slot`,
+// in the order in which the commit read them. Checks that the commit read
+// only these pages.
 std::vector<std::size_t> SlotPagesRead(const BundleFixture& fixture, std::size_t slot) {
   std::vector<std::size_t> pages;
   for (const FakeStorage::ReadCall& read : fixture.storage.reads) {
@@ -619,10 +618,10 @@ std::vector<std::size_t> SlotPagesRead(const BundleFixture& fixture, std::size_t
 }
 
 TEST(Bundle, WritesOnlyThePagesThatChangeOnceItHasCommittedSinceOpening) {
-  // A book of 279 documents, whose slots fill six pages exactly. A chapter's
-  // record is 20 + 88 * n bytes into a slot, so the record of chapter 46 lies
-  // across the first two pages, and chapter 278's is the last before the
-  // checksum.
+  // The slots of a book of 279 documents fill six pages exactly. The record of
+  // chapter n is 20 + 88 * n bytes into a slot. The record of chapter 46
+  // therefore spans the first two pages, and the record of chapter 278 is the
+  // last record before the checksum.
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(279, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -633,8 +632,8 @@ TEST(Bundle, WritesOnlyThePagesThatChangeOnceItHasCommittedSinceOpening) {
   struct Commit {
     std::uint32_t chapter;
     std::size_t bytes;
-    std::vector<std::size_t> pages;  // The pages of the slot it writes.
-    std::vector<std::size_t> reads;  // The pages of the slot in force it reads from the card.
+    std::vector<std::size_t> pages;  // The pages that it writes in the slot not in force.
+    std::vector<std::size_t> reads;  // The pages of the slot in force that it reads from the card.
   };
   const auto commit = [&](const Commit& each) {
     BundleChapter record;
@@ -651,23 +650,24 @@ TEST(Bundle, WritesOnlyThePagesThatChangeOnceItHasCommittedSinceOpening) {
     committed[each.chapter] = record;
     inForce = 1 - inForce;
   };
-  // The first commit after opening copies the whole slot. It reads the page
-  // that holds the chapter's current record first, and copies that page from
-  // the file's buffer.
+  // The first commit after opening copies the whole slot. BeginCommit() reads
+  // the chapter's current record, which loads that record's page into the
+  // file's buffer, so the copy does not read that page from the card again.
   commit({.chapter = 10, .bytes = 700, .pages = {0, 1, 2, 3, 4, 5}, .reads = {0, 1, 2, 3, 4, 5}});
-  // Each later one writes the first page, the pages of its record and of the
-  // last commit's, and the last page: here, chapter 10's record is on the
-  // first page. It writes first the page that the last commit wrote last,
-  // which it holds in memory, and reads the others: the page of the chapter's
-  // current record first, once.
+  // A later commit writes the first page, the last page, the pages of its own
+  // record, and the pages of the previous commit's record. Here, the previous
+  // commit's record (chapter 10) is on the first page. The commit begins with
+  // the page that the previous commit wrote last, because that page is still in
+  // memory, and reads the other pages from the card.
   commit({.chapter = 100, .bytes = 512, .pages = {5, 0, 2}, .reads = {2, 0}});
-  // The record of chapter 46 lies across two pages, and the file's buffer
-  // holds one, so the commit reads the first page again to copy it.
+  // The record of chapter 46 spans two pages, and the file's buffer holds only
+  // one, so the commit reads the first page again to copy it.
   commit({.chapter = 46, .bytes = 3000, .pages = {2, 0, 1, 5}, .reads = {0, 1, 0, 5}});
   commit({.chapter = 46, .bytes = 0, .pages = {5, 0, 1}, .reads = {0, 1, 0}});
   commit({.chapter = 278, .bytes = 1, .pages = {1, 0, 5}, .reads = {5, 0}});
   commit({.chapter = 0, .bytes = 0, .pages = {5, 0}, .reads = {0}});
-  // The page in memory holds the record of chapter 0.
+  // The page in memory holds the record of chapter 0, so the commit does not
+  // read that page.
   commit({.chapter = 0, .bytes = 900, .pages = {0, 5}, .reads = {5}});
   for (int opened = 0; opened < 2; ++opened) {
     for (std::size_t chapter = 0; chapter < 279; ++chapter) {
@@ -678,15 +678,15 @@ TEST(Bundle, WritesOnlyThePagesThatChangeOnceItHasCommittedSinceOpening) {
     EXPECT_EQ(fixture.bundle.Sequence(), 9u);
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   }
-  // Once opened again, a commit copies the whole slot again.
+  // The first commit after another opening copies the whole slot again.
   commit({.chapter = 200, .bytes = 0, .pages = {0, 1, 2, 3, 4, 5}, .reads = {4, 0, 1, 2, 3, 5}});
   commit({.chapter = 201, .bytes = 0, .pages = {5, 0, 4}, .reads = {4, 0}});
 }
 
 TEST(Bundle, ReadsNothingToCommitToASlotOfOnePageThatItHolds) {
-  // A book of 40 documents, whose slots fit in one page. Opening leaves that
-  // page of the slot in force in memory, and each commit leaves the page it
-  // wrote, so neither a commit nor a read of a chapter's record reads the card.
+  // The slots of a book of 40 documents are one page long. Opening leaves the
+  // page of the slot in force in memory, and each commit leaves the page that
+  // it wrote, so neither a commit nor ReadChapter() reads the card.
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(40, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -706,9 +706,9 @@ TEST(Bundle, ReadsNothingToCommitToASlotOfOnePageThatItHolds) {
   }
   EXPECT_TRUE(fixture.storage.reads.empty());
 
-  // A check of a table reads the table into the page. The next commit reads
-  // the slot's page once, for the chapter's current record, and copies it
-  // from the file's buffer.
+  // A check of a table overwrites the page in memory. The next commit then
+  // reads the slot's page once, for the chapter's current record, and copies
+  // it from the file's buffer.
   ASSERT_EQ(fixture.bundle.Check(BundleTable::kContents), BundleStatus::kOk);
   fixture.storage.reads.clear();
   BundleChapter record;
@@ -717,7 +717,6 @@ TEST(Bundle, ReadsNothingToCommitToASlotOfOnePageThatItHolds) {
   committed[7] = record;
   EXPECT_EQ(fixture.storage.reads.size(), 1u);
 
-  // What the card holds is what the commits recorded.
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.Sequence(), 8u);
   for (std::size_t each = 0; each < 40; ++each) {
@@ -728,16 +727,17 @@ TEST(Bundle, ReadsNothingToCommitToASlotOfOnePageThatItHolds) {
 }
 
 TEST(Bundle, LeavesTheSameBytesWhetherACommitCopiesTheWholeSlotOrOnlyThePagesThatChange) {
-  // The same commits to two bundles of the same book: one opened once, whose
-  // commits after the first write only the pages that change, and one opened
-  // again before each commit, whose commits copy the whole slot.
+  // The test makes the same commits to two bundles of the same book. It opens
+  // the first bundle once, so the commits after the first write only the pages
+  // that change. It opens the second bundle again before each commit, so each
+  // commit copies the whole slot.
   BundleFixture once;
   BundleFixture again;
   ASSERT_EQ(once.Make(279, 3), BundleStatus::kOk);
   ASSERT_EQ(again.Make(279, 3), BundleStatus::kOk);
   ASSERT_EQ(once.Open(), BundleStatus::kOk);
-  // The chapters committed in turn, and the length of each one's segment,
-  // or 0 for a chapter that has none.
+  // The chapter of each commit, and the length of its segment, or 0 for a
+  // chapter that has no segment.
   const std::array<std::uint32_t, 12> chapters = {10, 100, 46, 46, 278, 0, 139, 92, 93, 139, 47, 10};
   const std::array<std::size_t, 12> lengths = {700, 0, 512, 1, 3000, 0, 900, 100, 0, 0, 4096, 0};
   for (std::uint32_t n = 0; n < chapters.size(); ++n) {
@@ -796,7 +796,7 @@ TEST(Bundle, CountsAStartedChapterAsNotImportedAndItsTextOnlyByClass) {
     EXPECT_EQ(fixture.bundle.Totals(), expected) << "as kept while open, and as counted when opened";
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   }
-  // The whole chapter replaces its start, which stays in the file unused.
+  // The record of the whole chapter replaces the record of its start.
   BundleChapter whole;
   ASSERT_TRUE(fixture.WriteSegment(6, Pattern(300, 2), whole));
   EXPECT_EQ(whole.segmentOffset, started.segmentOffset + 1024);
@@ -854,15 +854,13 @@ TEST(Bundle, TracesEachStepOfACommitAndTheWholeCommit) {
     }
     return out;
   };
-  // The segment padded to its sector and synced, the slot's one page copied and
-  // synced, and the whole commit, of chapter 1.
   ASSERT_EQ(fixture.bundle.Commit(1, record), BundleStatus::kOk);
   EXPECT_EQ(recorded(), (Records{{bn::epub::kSpanCommitFill, 0},
                                  {bn::epub::kSpanCommitSyncSegment, 0},
                                  {bn::epub::kSpanCommitCopy, 0},
                                  {bn::epub::kSpanCommitSyncSlot, 0},
                                  {bn::epub::kSpanBundleCommit, 1}}));
-  // A chapter with no segment has only the slot to write.
+  // For a chapter without a segment, a commit writes only the slot.
   BundleChapter none;
   none.state = ChapterState::kNotDocument;
   ASSERT_EQ(fixture.bundle.Commit(2, none), BundleStatus::kOk);
@@ -915,7 +913,7 @@ TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
   BundleChapter second;
   ASSERT_TRUE(fixture.WriteSegment(1, Pattern(700, 2), second));
   ASSERT_EQ(fixture.bundle.Commit(1, second), BundleStatus::kOk);
-  // The second commit wrote slot 0, which is now the newer.
+  // The second commit wrote slot 0, which is therefore the newer slot.
   Bytes& bytes = fixture.storage.entries.at(kPath).data;
   ASSERT_EQ(U32(bytes, 8192 + 4), 4u);
   bytes[8192 + 300] ^= 0x01U;
@@ -932,7 +930,7 @@ TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
       << "and the next segment is written where that chapter's segment began";
   EXPECT_EQ(fixture.bundle.Totals().notImported, 4u);
 
-  // The next commit writes over the spoiled slot, and all is well again.
+  // The next commit overwrites the damaged slot with a valid one.
   BundleChapter third;
   ASSERT_TRUE(fixture.WriteSegment(2, Pattern(100, 3), third));
   ASSERT_EQ(fixture.bundle.Commit(1, third), BundleStatus::kOk);
@@ -942,7 +940,7 @@ TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
   ASSERT_TRUE(record.has_value());
   EXPECT_EQ(*record, third);
 
-  // Both slots spoiled: the bundle has no slot to rely on.
+  // Damage both slots.
   bytes[8192 + 300] ^= 0x01U;
   bytes[12288 + 300] ^= 0x01U;
   EXPECT_EQ(fixture.Open(), BundleStatus::kDamaged);
@@ -950,11 +948,11 @@ TEST(Bundle, UsesTheOlderSlotWhenTheNewerIsDamaged) {
 }
 
 TEST(Bundle, FailsACommitThatCopiesEveryPageIfAReadReturnsWrongBytes) {
-  // A book of 279 documents, whose slots fill six pages. The first commit
-  // after opening copies all six, and computes the new slot's checksum from
-  // what it reads. Its read of the fourth page returns one byte wrong, among
-  // the counts of characters of chapter 140, whose record the commit does
-  // not change.
+  // The slots of a book of 279 documents fill six pages. The first commit after
+  // opening copies all six, and computes the new slot's checksum from what it
+  // reads. Here, its read of the fourth page returns a wrong byte in the record
+  // of chapter 140, which the commit does not change. The byte is part of a
+  // count of characters, where any value is valid.
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(279, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -990,11 +988,11 @@ TEST(Bundle, FailsACommitThatCopiesEveryPageIfAReadReturnsWrongBytes) {
 }
 
 TEST(Bundle, FailsACommitOfASlotOfOnePageWithoutWritingItIfAReadReturnsWrongBytes) {
-  // A book of 40 documents, whose slots fit in one page, which is both the
-  // first and the last. A check of a table has used the page in memory since
-  // opening, so the first commit reads the slot's page from the card. It
-  // reads the page with one byte wrong, among the counts of characters of
-  // chapter 30, and fails before it writes anything of the other slot.
+  // The slots of a book of 40 documents are one page long. The test checks a
+  // table, which overwrites the page in memory, so that the first commit reads
+  // the slot's page from the card. That read returns a wrong byte in a count of
+  // characters of chapter 30, and the commit fails before it writes any of the
+  // other slot.
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(40, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -1006,16 +1004,15 @@ TEST(Bundle, FailsACommitOfASlotOfOnePageWithoutWritingItIfAReadReturnsWrongByte
   fixture.storage.written.clear();
   fixture.storage.spoiledByte = inForce + 20 + (30 * 88) + 48;
   EXPECT_EQ(fixture.bundle.Commit(10, record), BundleStatus::kStoreFailed);
-  // The read of chapter 10's current record covers the byte, because the file
-  // reads the whole block that holds the record; the record itself has the
-  // right bytes. The commit copies the page from that block.
+  // BlockFile reads the whole block that holds chapter 10's record, and so
+  // reads the wrong byte once. The commit copies the page from that block.
   EXPECT_EQ(fixture.storage.readsSpoiled, 1);
   EXPECT_FALSE(fixture.bundle.IsOpen());
   EXPECT_EQ(SlotPagesWritten(fixture, inForce + 4096), std::vector<std::size_t>{})
       << "it writes nothing of the other slot";
 
-  // So the other slot keeps its older bytes and the checksum that matches
-  // them: with the slot in force spoiled on the card, opening uses it.
+  // The other slot still matches its checksum: when the test damages the slot
+  // in force, opening uses the other slot.
   fixture.storage.spoiledByte.reset();
   Bytes& bytes = fixture.storage.entries.at(kPath).data;
   bytes[inForce + 300] ^= 0x01U;
@@ -1024,11 +1021,10 @@ TEST(Bundle, FailsACommitOfASlotOfOnePageWithoutWritingItIfAReadReturnsWrongByte
 }
 
 TEST(Bundle, LeavesASlotThatFailsItsChecksumIfAReadOfAPageThatChangesReturnsWrongBytes) {
-  // After the first commit since opening, a commit copies only the pages that
-  // change, and computes the new slot's checksum from the changes. Its read
-  // of a page that it copies returns one byte wrong, so the slot it writes
-  // does not match its checksum, and opening the bundle again uses the slot
-  // that the first commit wrote.
+  // The second commit since opening copies only the pages that change, and
+  // computes the new slot's checksum from the changes. Here, its read of a page
+  // returns a wrong byte, so the slot that it writes does not match its
+  // checksum. The next opening uses the slot that the first commit wrote.
   BundleFixture fixture;
   ASSERT_EQ(fixture.Make(279, 0), BundleStatus::kOk);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
@@ -1036,9 +1032,9 @@ TEST(Bundle, LeavesASlotThatFailsItsChecksumIfAReadOfAPageThatChangesReturnsWron
   ASSERT_TRUE(fixture.WriteSegment(10, Pattern(700, 10), first));
   ASSERT_EQ(fixture.bundle.Commit(10, first), BundleStatus::kOk);
   const std::uint32_t sequence = fixture.bundle.Sequence();
-  // The first commit wrote the second slot. Chapter 100's record is on its
-  // third page, which the next commit copies, and so is chapter 94's, whose
-  // count of characters the read spoils: a count can hold any value, so only
+  // The first commit wrote the second slot. The next commit copies its third
+  // page, which holds the records of chapters 94 and 100. The wrong byte is in
+  // the count of characters of chapter 94. Any value is valid there, so only
   // the checksum shows the change.
   const std::uint32_t inForce = fixture.bundle.DataBegin() - 24576;
   BundleChapter second;
@@ -1073,8 +1069,7 @@ TEST(Bundle, DetectsAChangeToAnyByteOfItsHeaderOrOfTheSlotInForce) {
   const std::uint32_t used = 24 + (60 * 88);
   Bytes& bytes = fixture.storage.entries.at(kPath).data;
 
-  // The header page: after a change to any byte of it, the file no longer
-  // opens.
+  // The header page.
   for (std::size_t at = 0; at < 4096; ++at) {
     bytes[at] ^= 0x40U;
     const BundleStatus status = fixture.Open();
@@ -1082,8 +1077,8 @@ TEST(Bundle, DetectsAChangeToAnyByteOfItsHeaderOrOfTheSlotInForce) {
     ASSERT_NE(status, BundleStatus::kStoreFailed) << at;
     bytes[at] ^= 0x40U;
   }
-  // After one commit, the slot in force is the second: with any byte that it
-  // uses changed, the bundle uses the first slot, which has no chapter.
+  // After one commit, the second slot is in force. If any byte that the slot
+  // uses changes, the bundle uses the first slot, which records no chapter.
   for (std::size_t at = 0; at < used; ++at) {
     bytes[slots + 8192 + at] ^= 0x40U;
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk) << at;
@@ -1091,7 +1086,7 @@ TEST(Bundle, DetectsAChangeToAnyByteOfItsHeaderOrOfTheSlotInForce) {
     ASSERT_EQ(fixture.bundle.Totals().notImported, 60u) << at;
     bytes[slots + 8192 + at] ^= 0x40U;
   }
-  // The bytes that it does not use are not part of it.
+  // The checksum does not cover the bytes that the slot does not use.
   bytes[slots + 8192 + used] ^= 0x40U;
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.Sequence(), 3u);
@@ -1115,7 +1110,8 @@ TEST(Bundle, ReportsAFileThatIsNotABundleOrIsOfAnotherVersion) {
       << "the previous format's version, whatever else the file holds";
   bytes[4] = static_cast<std::uint8_t>(bn::epub::kBundleFormat);
   ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
-  // Cut short partway through the second slot, and then before the first.
+  // Truncate the file partway through the second slot, and then before the
+  // first.
   fixture.bundle.Close();
   fixture.file.Close();
   bytes.resize(16'000);
@@ -1129,8 +1125,8 @@ TEST(Bundle, ReportsAFileThatIsNotABundleOrIsOfAnotherVersion) {
 }
 
 TEST(Bundle, RejectsAHeaderThatPassesItsChecksumButHoldsInvalidValues) {
-  // Each of these is a header with one number changed and its checksum
-  // corrected, as a faulty maker would write it.
+  // The test changes one number of the header at a time, and corrects the
+  // checksum, as a faulty BundleMaker would write it.
   struct Change {
     std::size_t at;
     std::uint32_t add;
@@ -1160,8 +1156,8 @@ TEST(Bundle, RejectsAHeaderThatPassesItsChecksumButHoldsInvalidValues) {
 }
 
 TEST(Bundle, RejectsASlotThatPassesItsChecksumButHoldsInvalidValues) {
-  // The same for a slot: a record with one number changed, and the slot's
-  // checksum corrected. The bundle then uses the other slot.
+  // The test changes one number of a record at a time, and corrects the slot's
+  // checksum. The bundle then uses the other slot.
   struct Change {
     std::size_t at;
     std::uint32_t value;
@@ -1193,8 +1189,8 @@ TEST(Bundle, RejectsASlotThatPassesItsChecksumButHoldsInvalidValues) {
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk) << change.what;
     EXPECT_EQ(fixture.bundle.Sequence(), 2u) << change.what;
   }
-  // And the start of a slot: where the segments end lies outside the file, or
-  // not on a sector boundary.
+  // The end of the segments, at the start of a slot, is outside the file, is
+  // not on a sector boundary, or is before the segments.
   for (const std::uint32_t end : {16384U + 2048U, 16384U + 1000U, 8192U}) {
     BundleFixture fixture;
     ASSERT_EQ(fixture.Make(5, 3), BundleStatus::kOk);
@@ -1217,13 +1213,14 @@ TEST(Bundle, RejectsASlotThatPassesItsChecksumButHoldsInvalidValues) {
 }
 
 TEST(Bundle, DoesAtMostOnePageOfWorkPerStep) {
-  // A book of 2,014 documents: slots of 44 pages.
+  // The slots of a book of 2,014 documents are 44 pages long.
   BundleFixture fixture;
   BundleMaker maker(fixture.page);
   ASSERT_EQ(fixture.file.Open(fixture.storage, kPath, OpenMode::kCreate), StorageStatus::kOk);
   ASSERT_EQ(maker.Begin(fixture.file), BundleStatus::kOk);
   ASSERT_EQ(maker.BeginTable(BundleTable::kStrings), BundleStatus::kOk);
-  // Ten bytes of strings, so that the spine's table begins part way through a page of the file.
+  // After ten bytes of strings, the spine's table begins partway through a page
+  // of the file.
   ASSERT_EQ(maker.Write(Pattern(10, 1)), BundleStatus::kOk);
   ASSERT_EQ(maker.BeginTable(BundleTable::kSpine), BundleStatus::kOk);
   for (std::uint32_t n = 0; n < 2014; ++n) {
@@ -1309,8 +1306,8 @@ TEST(Bundle, RejectsRequestsWhileWorkIsInProgressOrWhenNotOpen) {
   EXPECT_EQ(fixture.bundle.Status(), BundleStatus::kOk);
   EXPECT_EQ(fixture.bundle.ReadChapter(3), record);
 
-  // And a caller must not call a bundle that is not open, or that was not
-  // given a whole page to work in.
+  // A bundle that is not open, or that has less than a page of memory, returns
+  // kMisused.
   Bundle closed(fixture.page);
   EXPECT_EQ(closed.ReadChapter(0), std::unexpected(BundleStatus::kMisused));
   EXPECT_EQ(closed.BeginCheck(BundleTable::kSpine), BundleStatus::kMisused);
@@ -1335,7 +1332,7 @@ TEST(Bundle, MatchesOnlyTheEpubItWasMadeFrom) {
 }
 
 TEST(Bundle, EndsInAStatusWhenStorageFails) {
-  // Reads that fail, at each read that opening makes.
+  // Every read fails, beginning at one of the four steps of opening.
   for (int failAt = 0; failAt < 4; ++failAt) {
     BundleFixture fixture;
     ASSERT_EQ(fixture.Make(5, 0), BundleStatus::kOk);
@@ -1350,8 +1347,8 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
     EXPECT_EQ(fixture.bundle.Status(), BundleStatus::kStoreFailed) << failAt;
     EXPECT_FALSE(fixture.bundle.IsOpen());
   }
-  // Writes and syncs that fail in a commit: the bundle is then no longer open,
-  // and opening it again finds what the card holds.
+  // Every write or every sync of a commit fails. The commit closes the bundle,
+  // and another opening finds what the card holds.
   for (const int fault : {0, 1}) {
     BundleFixture fixture;
     ASSERT_EQ(fixture.Make(5, 0), BundleStatus::kOk);
@@ -1367,9 +1364,9 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
     ASSERT_EQ(fixture.Open(), BundleStatus::kOk);
     EXPECT_EQ(fixture.bundle.Totals().notImported, 5u);
   }
-  // And each of the three operations that a commit performs on storage,
-  // failing at every step of the commit: a commit that fails leaves the bundle
-  // not open, and the card with every chapter committed before it.
+  // Every read, write, or sync fails, beginning at a given step of a commit.
+  // The failed commit closes the bundle, and the card still holds every chapter
+  // committed earlier.
   for (const int fault : {0, 1, 2}) {
     for (int stepsBefore = 0;; ++stepsBefore) {
       BundleFixture fixture;
@@ -1394,8 +1391,8 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
       fixture.storage.failSyncs = fault == 2;
       while (fixture.bundle.Step()) {
       }
-      // It failed, unless the rest of the commit made no such request of
-      // storage.
+      // The commit fails only if one of its remaining steps uses the operation
+      // that fails.
       const bool failed = fixture.bundle.Status() != BundleStatus::kOk;
       EXPECT_TRUE(fixture.bundle.Status() == BundleStatus::kOk ||
                   fixture.bundle.Status() == BundleStatus::kStoreFailed);
@@ -1415,7 +1412,7 @@ TEST(Bundle, EndsInAStatusWhenStorageFails) {
       }
     }
   }
-  // And failures while making the bundle.
+  // A sync or a write fails while the BundleMaker makes the bundle.
   BundleFixture fixture;
   fixture.storage.failSyncs = true;
   EXPECT_EQ(fixture.Make(5, 0), BundleStatus::kStoreFailed);
@@ -1450,7 +1447,7 @@ TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
   EXPECT_EQ(maker.Finish(BookOf(1, 2)), BundleStatus::kMisused) << "and one picture's where it has two";
   EXPECT_FALSE(maker.Step());
 
-  // The maker does not make a bundle in a file that is not empty.
+  // The file must be empty.
   fixture.file.Close();
   fixture.storage.Put(kPath, Pattern(10, 1));
   ASSERT_EQ(fixture.file.Open(fixture.storage, kPath, OpenMode::kUpdate), StorageStatus::kOk);
@@ -1458,9 +1455,9 @@ TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
 }
 
 TEST(BundleMaker, LeavesNoBundleUntilItWritesTheHeaderPage) {
-  // Stopped after any number of steps before the step that writes the header
-  // page, with the file closed in whatever state it is in, the maker leaves no
-  // bundle. It writes the header page after everything else, and then syncs.
+  // The test stops the BundleMaker after each number of steps, and closes the
+  // file. The BundleMaker writes the header page after everything else, and
+  // then syncs, so a file without the header page is not a bundle.
   for (int steps = 0;; ++steps) {
     BundleFixture fixture;
     BundleMaker maker(fixture.page);
@@ -1486,21 +1483,21 @@ TEST(BundleMaker, LeavesNoBundleUntilItWritesTheHeaderPage) {
       EXPECT_EQ(steps, 3 + 3 + 1 + 1) << "two slots of three pages, the header page, the sync";
       break;
     }
-    // The second-to-last step has written the header page, and only the sync
-    // remains: the file is a bundle by then, if the card holds all of it.
+    // After seven steps, only the sync remains. The power does not fail here,
+    // so the card holds all of the bundle.
     EXPECT_EQ(status, steps == 7 ? BundleStatus::kOk : BundleStatus::kNotBundle) << steps;
   }
 }
 
-// ---- The power going ----
+// ---- Power failures ----
 
-// What the test requested of a bundle up to the moment the power failed, and so
-// what it must find afterwards.
+// Records the work of MakeAndCommit() before the power failed. From it, the
+// test knows what the bundle must hold after the power returns.
 struct Told {
-  bool made = false;                               // The making returned ok.
-  std::map<std::size_t, BundleChapter> committed;  // The record of each chapter whose commit returned ok.
-  std::map<std::uint32_t, Bytes> segments;         // Every segment that was written whole, by where it begins.
-  std::optional<std::pair<std::size_t, BundleChapter>> inHand;  // The commit that was under way, if one was.
+  bool made = false;                                            // Whether the BundleMaker finished the bundle.
+  std::map<std::size_t, BundleChapter> committed;               // The record of each chapter whose commit returned kOk.
+  std::map<std::uint32_t, Bytes> segments;                      // Every completely written segment, by its offset.
+  std::optional<std::pair<std::size_t, BundleChapter>> inHand;  // The commit that the power failure interrupted.
 };
 
 // Makes a bundle and commits chapters to it until storage fails, which here
@@ -1513,12 +1510,14 @@ void MakeAndCommit(BundleFixture& fixture, std::uint16_t documents, Told& told) 
   if (fixture.Open() != BundleStatus::kOk) {
     return;
   }
-  // Chapters in no particular order; one chapter twice; one with no segment;
-  // segments that end on a sector boundary, short of one, and across several
-  // sectors. In a book of more than 46 documents, whose slots have several
-  // pages, chapter 46's record lies across two of them, and the commits after
-  // the first write only the pages that change: some write every page of the
-  // slot, and some leave its middle page as it is.
+  // The chapters are in no particular order. One of them has two commits, and
+  // one has no segment. The segments end on a sector boundary or within a
+  // sector, and one spans several sectors.
+  //
+  // If the book has more than 46 documents, a slot has several pages, and the
+  // record of chapter 46 spans two of them. The commits after the first then
+  // write only the pages that change: some write every page of the slot, and
+  // some skip its middle page.
   const std::size_t across = documents > 46 ? 46 : 0;
   const std::array<std::pair<std::size_t, std::size_t>, 6> chapters = {
       {{2, 700}, {across, 512}, {documents - 1U, 3000}, {2, 100}, {1, 0}, {(documents / 2U) + 1, 1}}};
@@ -1550,17 +1549,16 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
     std::size_t bytes;
     bool spoils;
   };
-  // What the write during which the power fails leaves on the card: none of its
-  // bytes; some of its first bytes; and those bytes with the rest of their
-  // sectors spoiled.
+  // The card stores this many bytes of the write that the power failure
+  // interrupts. If `spoils` is true, it also stores garbage in the rest of the
+  // sectors that it was writing.
   const std::array<Torn, 8> torn = {
       {{0, false}, {1, false}, {511, false}, {512, false}, {513, false}, {4095, false}, {0, true}, {600, true}}};
   int runs = 0;
   int opened = 0;
   int notOpened = 0;
   for (const std::uint16_t documents : {std::uint16_t{5}, std::uint16_t{100}}) {
-    // How many changes the whole run makes to the card when nothing interrupts
-    // it.
+    // The number of changes that a complete run makes to the card.
     int all = 0;
     {
       BundleFixture fixture;
@@ -1573,8 +1571,8 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
                                                  FakeStorage::Unsynced::kInPlace, FakeStorage::Unsynced::kLastOnly}) {
       for (int after = 0; after < all; ++after) {
         for (const Torn& tear : torn) {
-          // The longer book is there to test slots of several pages, and three
-          // of the ways to cut a write short are enough for it.
+          // The longer book tests slots of several pages. To save time, it uses
+          // only some of the interrupted writes.
           if (documents == 100 && tear.bytes != 0 && tear.bytes != 513 && tear.bytes != 600) {
             continue;
           }
@@ -1602,16 +1600,16 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
           }
           const BundleStatus status = fixture.Open();
           if (status != BundleStatus::kOk) {
-            // No bundle: allowed only if the making had not finished.
+            // Opening may fail only if the BundleMaker had not finished.
             ASSERT_FALSE(told.made) << what << ": " << bn::epub::BundleStatusName(status);
             ASSERT_TRUE(status == BundleStatus::kNotBundle || status == BundleStatus::kDamaged) << what;
             ++notOpened;
             continue;
           }
           ++opened;
-          // A bundle: every chapter is as the last commit that returned left
-          // it, or as the commit that was under way would have left it; and a
-          // chapter that has a segment has all of that segment.
+          // Every chapter must have the record of its last complete commit, or
+          // of the interrupted commit. If the record has a segment, the card
+          // must hold all of the segment.
           const Bytes& bytes = fixture.OnCard();
           for (std::size_t chapter = 0; chapter < documents; ++chapter) {
             const std::expected<BundleChapter, BundleStatus> record = fixture.bundle.ReadChapter(chapter);
@@ -1636,9 +1634,9 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
             ASSERT_EQ(fixture.bundle.Check(table), BundleStatus::kOk) << what;
           }
 
-          // And work on it can continue: another chapter, written over whatever
-          // the power failure left past where the segments end, and then one
-          // more, whose commit writes only the pages that change.
+          // The bundle must accept more chapters. The first segment overwrites
+          // whatever the power failure left past the end of the segments. The
+          // second commit writes only the pages that change.
           BundleChapter more;
           const Bytes segment = Pattern(900, 77);
           const std::uint32_t at = fixture.bundle.DataEnd();
@@ -1669,19 +1667,20 @@ TEST(Bundle, LosesNoCommittedChapterWheneverThePowerFails) {
       }
     }
   }
-  // The test tried both outcomes, many times.
+  // Both outcomes must occur often, or the test shows little.
   EXPECT_GT(runs, 1'000);
   EXPECT_GT(opened, 500);
   EXPECT_GT(notOpened, 50);
 }
 
 TEST(Bundle, RecordsNoChapterWhoseSegmentTheCardMayNotHave) {
-  // The power fails once after a segment is written and synced but before its
-  // chapter is recorded, so the segment's bytes lie past where the segments
-  // end. Another segment is then written over them, and the power fails again,
-  // with the card keeping only the last thing it was given. If the chapter is
-  // recorded at that point, its segment must be the one written for it, which
-  // is why a commit syncs the segment before it writes the slot.
+  // In the case to test, the power first fails after a commit synced a segment,
+  // but before a slot records the chapter. The segment's bytes are then past
+  // the end of the segments. The test writes another segment over them, and the
+  // power fails again. This time, the card keeps only the last write since the
+  // last sync. If a slot records the chapter, the card must hold the second
+  // segment. For this reason, a commit syncs the segment before it writes the
+  // slot.
   int leftOver = 0;
   int recorded = 0;
   for (int first = 0; first < 12; ++first) {
@@ -1704,7 +1703,7 @@ TEST(Bundle, RecordsNoChapterWhoseSegmentTheCardMayNotHave) {
       std::expected<BundleChapter, BundleStatus> got = fixture.bundle.ReadChapter(0);
       ASSERT_TRUE(got.has_value());
       if (*got != BundleChapter{} || fixture.OnCard().size() < at + 700) {
-        continue;  // Recorded after all, or none of the segment is on the card.
+        continue;  // The slot records the chapter, or the card does not hold the whole segment.
       }
       leftOver += second == 0 ? 1 : 0;
 

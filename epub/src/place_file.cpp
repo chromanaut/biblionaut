@@ -113,8 +113,8 @@ PlaceInChapter PlaceFromSource(const SavedPlace& place, const SegmentPlace& foun
     return {.block = found.block, .into = place.into};
   }
   if (found.source < place.source) {
-    // No block begins at that position now: use the first block that
-    // begins after it.
+    // FindSource() found the last block that began before the position, so no
+    // block begins at it.
     return {.block = found.block + 1, .into = 0};
   }
   // The chapter's first block begins after that position.
@@ -144,8 +144,8 @@ std::expected<SavedPlace, PlaceStatus> PlaceFile::Read(std::string_view path) no
   }
   SavedPlace place;
   std::uint32_t sequence = 0;
-  // SlotFile returns only a whole slot, and a whole slot of a place file
-  // loads.
+  // This does not fail, because SlotFile returns only a slot that is valid for
+  // kPlaceKind.
   if (!LoadPlaceSlot(slot_, place, sequence)) {
     return std::unexpected(PlaceStatus::kNone);
   }

@@ -725,7 +725,6 @@ TEST(ScreenSwitcher, StatsTabWithoutAClockShowsTotalsAndPreservesThePausedPage) 
   EXPECT_EQ(menu.TextAt(1).value, "1");
   EXPECT_EQ(menu.TextAt(3).value, menu.TextAt(0).value);
   EXPECT_EQ(menu.TextAt(4).value, "1");
-  EXPECT_TRUE(fixture.switcher->Settings()->Touched());
   fixture.Wait(200'000'000);
   fixture.TouchAt(fixture.viewer->PageWidth() / 2, 1);
   fixture.Settle();

@@ -1410,13 +1410,10 @@ TEST(BookMenu, LogsTheListItShows) {
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: menu: Menu, 5 items, the mark on 2"});
 }
 
-TEST(BookMenu, ActsOnATapOnWhatItDrewOnceAFingerHasTouchedThePanel) {
+TEST(BookMenu, ActsOnATapOnWhatItDrew) {
   Fixture fixture;
   Page page;
   fixture.menu.Open();
-  page.Draw(fixture.menu);
-  // Without a touch, the title bar has no Back.
-  EXPECT_FALSE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   fixture.menu.NoteTouch();
   page.Draw(fixture.menu);
   EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
@@ -1619,7 +1616,6 @@ TEST(BookMenu, ActsOnATapAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
   EXPECT_EQ(fixture.menu.Take(TouchAt(390, 500)), Took::kNothing);
   EXPECT_EQ(fixture.menu.Take(TouchAt(200, 500)), Took::kNothing);
   EXPECT_EQ(fixture.menu.Take(TouchAt(10, 500)), Took::kClosed);
-  EXPECT_TRUE(fixture.menu.Touched());
   open();
   // On a row, it is the row's, on the left too.
   EXPECT_EQ(fixture.menu.Take(TouchAt(10, rows[1].top + 4)), Took::kClosed);

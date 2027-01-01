@@ -269,8 +269,7 @@ struct Options {
   std::string storePath;         // For glyphs: the file of a glyph store's flash,
   std::uint32_t storeKb = 2048;  // and its size if the tool makes it.
   bn::tools::ImagePanel panel;
-  bool touch = false;              // Whether the device has a touch panel,
-  bool light = false;              // whether it has a front light,
+  bool light = false;              // Whether the device has a front light,
   bool haptics = false;            // whether it has a vibration motor,
   bool wallClock = false;          // whether it keeps local time,
   bool buttonRow = false;          // and whether four buttons stand below its page.
@@ -755,7 +754,6 @@ int DrawScreen(const std::string& name, const Options& options, Hyphenator* hyph
                                        .hyphenator = hyphenator,
                                        .margin = options.margin,
                                        .deviceName = bn::hw::FindDevice(options.device)->config.name,
-                                       .touch = options.touch,
                                        .light = options.light,
                                        .haptics = options.haptics,
                                        .wallClock = options.wallClock,
@@ -1698,7 +1696,6 @@ bool PlaceOnDevice(const std::string& command, Options& options) {
   options.margin = std::min(options.margin, bn::reader::TextChoices::MostMargin(width, height));
   options.panel = {
       .width = width, .height = height, .levels = device->levels, .cornerRadius = device->panel.cornerRadius};
-  options.touch = device->touch;
   options.light = device->light;
   options.haptics = device->haptics;
   options.wallClock = device->wallClock;

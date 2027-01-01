@@ -24,7 +24,7 @@ namespace bn::ui {
 // that the screen assigns, as a list of its menu is.
 //
 // The page is used as the menu's list is (MenuSession::Frame()): what a finger
-// or a button does here also decides whether the list has Back and its mark.
+// or a button does here also decides whether the list shows its mark.
 //
 // The screen says what the page's rows are and what each control sets. It
 // passes a press that waited for the panel to Take(). Once the panel has shown

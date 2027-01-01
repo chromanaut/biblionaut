@@ -81,12 +81,10 @@ ControlSession::Done ControlSession::Take(const ScreenPress& press) noexcept {
 
 ControlSession::Done ControlSession::TakeEvent(const core::InputEvent& event) noexcept {
   const Action action = ActionOf(event);
-  // A touch hides the mark, and the first one brings Back. A button's press
-  // shows the mark.
+  // A touch hides the mark, and a button's press shows it.
   if (core::IsFinger(event.kind)) {
-    const bool first = !menu_.Frame().touch;
     const bool markGone = menu_.NoteTouch();
-    changed_ = changed_ || first || (markGone && HasMark());
+    changed_ = changed_ || (markGone && HasMark());
   } else if (action != Action::kNone) {
     const bool markCame = menu_.NotePress();
     changed_ = changed_ || (markCame && HasMark());

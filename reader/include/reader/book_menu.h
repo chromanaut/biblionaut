@@ -225,16 +225,15 @@ class BookMenu final : private ui::ControlMenuSource {
   // and a swipe down from the top edge opens the menu, and the swipe back.
   ui::MenuGestures Gestures() const noexcept;
 
-  // Records that a finger has touched the panel: from then on the menu is
-  // drawn for a touch screen, with Back in its title bar, and with no mark
-  // until a button is pressed.
+  // Records that a finger has touched the panel, which hides the mark until a
+  // button is pressed.
   void NoteTouch() noexcept { static_cast<void>(menu_.Lists().NoteTouch()); }
 
   // Whether the device has a row of four buttons below the page, which the menu
-  // then labels. Without them, the select action changes the marked control of a
-  // page: such a device may have no Left and Right to change it with.
+  // then labels. Without them, the menu is drawn for a finger, and the select
+  // action changes the marked control of a page: such a device may have no Left and
+  // Right to change it with.
   void UseButtonRow(bool has) noexcept { menu_.Lists().UseButtonRow(has); }
-  bool Touched() const noexcept { return menu_.Lists().Frame().touch; }
   bool ButtonRow() const noexcept { return menu_.Lists().Frame().hints; }
 
   // Acts on a press that waited for the menu: a button's action, a tap on

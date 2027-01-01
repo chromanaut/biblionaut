@@ -102,7 +102,7 @@ void MenuSession::DrawNote(MenuDrawer& drawer, const MenuDrawer::Note& note, Gly
             .list = menu_.List(),
             .depth = menu_.Depth(),
             .room = {},
-            .back = frame_.touch && frame_.back};
+            .back = frame_.ForFinger() && frame_.back};
 }
 
 }  // namespace bn::ui

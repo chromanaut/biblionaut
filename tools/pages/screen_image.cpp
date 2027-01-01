@@ -215,7 +215,7 @@ void FindTaps(const Drawing& drawing, Does does) {
 // Lists what a tap does on the page drawn, on which `on` says what a pixel is on.
 template <typename On>
 void FindMenuTaps(const Drawing& drawing, const On& on) {
-  if (!drawing.source.touch) {
+  if (drawing.source.buttonRow) {
     return;
   }
   FindTaps(drawing, [&on](std::int32_t x, std::int32_t y) -> std::string {
@@ -248,9 +248,8 @@ void DrawList(const Drawing& drawing, const ui::Menu& menu, const MenuDrawer::Fr
 
 // How a screen beside the library is drawn, with a book open that Back returns to.
 MenuDrawer::Frame TabFrame(const Drawing& drawing, reader::LibraryTab shown) {
-  return {.touch = drawing.source.touch,
-          .hints = drawing.source.buttonRow,
-          .mark = !drawing.source.touch,
+  return {.hints = drawing.source.buttonRow,
+          .mark = drawing.source.buttonRow,
           .back = true,
           .tabs = reader::TabsOver(shown),
           .title = false};
@@ -328,7 +327,7 @@ void DrawOpened(const Drawing& drawing, bool daily, Open open, std::span<const A
   menu.DescribeDevice(AboutDeviceOf(drawing));
   menu.UseButtonRow(drawing.source.buttonRow);
   open(menu);
-  if (drawing.source.touch) {
+  if (!drawing.source.buttonRow) {
     menu.NoteTouch();  // After the presses, which show the mark.
   }
   SampleSetter setter(drawing.source.hyphenator);
@@ -516,7 +515,7 @@ void DrawNoBooks(const Drawing& drawing) {
 void DrawTab(const Drawing& drawing, reader::LibraryTab tab, reader::LibraryStats stats) {
   SampleDevice device(drawing);
   reader::SettingsMenu menu(device.settings, AboutDeviceOf(drawing), drawing.desk.Stream());
-  menu.Open(drawing.source.touch, drawing.source.buttonRow, tab, stats);
+  menu.Open(drawing.source.buttonRow, tab, stats);
   menu.Draw(drawing.drawer, drawing.desk.Glyphs(), drawing.source.margin);
   const MenuDrawer::Spots& spots = menu.Shown().Lists().Spots();
   FindMenuTaps(drawing, [&spots](std::int32_t x, std::int32_t y) { return spots.At(x, y); });
@@ -625,11 +624,9 @@ class TwoLineRows final : public ui::MenuSource {
   std::size_t count_;
 };
 
-// What a list has around its rows, with the mark on a touch screen too, as
-// after a press.
-MenuDrawer::Frame MarkedFrame(const Drawing& drawing) {
-  return {.touch = drawing.source.touch, .hints = drawing.source.buttonRow};
-}
+// What a list has around its rows, with the mark for a finger too, as after a
+// press.
+MenuDrawer::Frame MarkedFrame(const Drawing& drawing) { return {.hints = drawing.source.buttonRow}; }
 
 // The room for a list's rows.
 ui::MenuRoom RoomFor(const Drawing& drawing) {
@@ -816,10 +813,9 @@ void DrawControls(const Drawing& drawing) {
       "of some one or other of their daughters.";
   SampleSetter setter(drawing.source.hyphenator);
   const ui::PartSpots spots = drawing.drawer.DrawRows(
-      "Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin,
-      {.touch = drawing.source.touch, .hints = drawing.source.buttonRow}, MenuDrawer::kControlHints,
-      {.text = kSample, .page = setter.Page(), .margin = drawing.source.margin});
-  if (drawing.source.touch) {
+      "Controls", kRows, 1, drawing.desk.Glyphs(), drawing.source.margin, {.hints = drawing.source.buttonRow},
+      MenuDrawer::kControlHints, {.text = kSample, .page = setter.Page(), .margin = drawing.source.margin});
+  if (!drawing.source.buttonRow) {
     FindTaps(drawing,
              [&kControls, &spots](std::int32_t x, std::int32_t y) { return LandingOn(kControls, spots, x, y); });
   }

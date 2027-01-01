@@ -53,10 +53,10 @@ LibraryScreen::LibraryScreen(ui::Desk& desk, BookShelf& shelf, core::Storage& st
 
 void LibraryScreen::ShowCardWarning(std::uint16_t margin) noexcept {
   cardWarning_ = true;
-  Enter(false, margin, false, false);
+  Enter(false, margin, false);
 }
 
-void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hints, const LastBook& last) noexcept {
+void LibraryScreen::Enter(bool open, std::uint16_t margin, bool hints, const LastBook& last) noexcept {
   // The shelf's name stays as it is until the library ends.
   const std::string_view first = open ? std::string_view(shelf_.Name()) : last.name;
   lastPart_ = open ? std::string_view() : last.part;
@@ -67,7 +67,7 @@ void LibraryScreen::Enter(bool open, std::uint16_t margin, bool touch, bool hint
   list_.Clear();
   order_.Begin({});
   menu_.ForgetDrawn();
-  menu_.UseFrame({.touch = touch, .hints = hints, .mark = !touch, .back = !first.empty()});
+  menu_.UseFrame({.hints = hints, .mark = hints, .back = !first.empty()});
   menu_.UseTabs(TabsOver(LibraryTab::kLibrary));
   tabAsked_ = LibraryTab::kLibrary;
   input_.ClearQueue();

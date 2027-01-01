@@ -139,7 +139,7 @@ A touch anywhere else on the page still acts as the finger lands, so a page turn
 
 A menu tap acts on an item, Back in the title bar, or Previous or Next at the foot of a long list ([Actions and menus](menus.md)).
 On a list with multiple pages, a tap waits for the finger to lift so a swipe can turn the page without selecting a row.
-Once a touch has come, the viewer draws the menu for a touch screen, with Back in its title bar, and with no mark until a button is pressed.
+On these devices, the menu has Back in its title bar, and no mark until a button is pressed ([Drawing a menu](menus.md#drawing-a-menu)).
 A touch acts on the menu that the panel shows: while presses before it have changed the menu, it waits until the panel shows the menu again.
 The viewer logs each touch, where it landed in thousandths of the page across and down, and what it meant there: `book: a touch at 500/500 on the page: next`, or `book: a touch at 990/20 in the menu: back` (an item, with its number from 1; back; previous items; next items; or nothing).
 It logs a swipe the same way, from where the finger landed: `book: a swipe down from 500/30 on the page: menu`.
@@ -1177,7 +1177,7 @@ The tests of the menu check that:
 - a finger that slides down from the top edge of a page opens the menu once it has slid far enough, before it lifts, and its further moves and its lift do nothing more;
 - a finger on the top edge that lifts before it swipes, or slides further across than down, acts by where it landed once it lifts, and one whose lift never came acts when the next finger lands;
 - a second swipe that reaches the menu that the first opened does nothing, even one that begins where Back stands;
-- a menu opened with a button has no Back until a touch comes, and the list that the touch opens has it;
+- the menu has Back before the first touch on a device without a row of buttons below the page, and never on a device with one;
 - a touch in the menu chooses what it lands on; a touch made before the panel shows the list that the touch before it opened lands on that list; and Back goes up a list, and from the top closes the menu;
 - a finger on the Text page's slider chooses the size where it lifts, and each touch on a typeface goes on to the next;
 - the sample on the Text page is in the typeface that the reader chose, as the page is, in a book whose body is in a serif and in one whose body is in a sans;

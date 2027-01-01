@@ -45,7 +45,7 @@ class SettingsScreen final {
   ~SettingsScreen() = default;
 
   // Call once, when the desk is free. The mark begins on the first setting.
-  void Enter(std::uint16_t margin, bool touch, bool hints, LibraryTab tab = LibraryTab::kSettings,
+  void Enter(std::uint16_t margin, bool hints, LibraryTab tab = LibraryTab::kSettings,
              LibraryStats stats = {}) noexcept;
   void OnInput(const core::InputEvent& event) noexcept;
   void Tick() noexcept;
@@ -60,8 +60,6 @@ class SettingsScreen final {
   LibraryTab TabAsked() const noexcept { return tabAsked_; }
   // Presses after the one that left belong to the next tab.
   std::optional<core::InputEvent> NextInput() noexcept { return input_.NextInput(); }
-  // Whether the reader last used the screen, and not a button.
-  bool Touched() const noexcept { return menu_.Shown().Lists().Frame().touch; }
   const ui::ControlMenu& Menu() const noexcept { return menu_.Shown(); }
 
  private:

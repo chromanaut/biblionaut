@@ -191,7 +191,7 @@ class LibraryScreen final {
   // that the shelf has open, if `open`. Otherwise it is `last`, if it has a
   // name. The list shows either as the open book. Without one there is no Back
   // action. The texts of `last` must stay as they are until the library ends.
-  void Enter(bool open, std::uint16_t margin, bool touch, bool hints, const LastBook& last = {}) noexcept;
+  void Enter(bool open, std::uint16_t margin, bool hints, const LastBook& last = {}) noexcept;
   // What the rows show of each book. The screen switcher tells it which book is
   // open before the library enters.
   LibraryIndex& Index() noexcept { return index_; }
@@ -226,8 +226,6 @@ class LibraryScreen final {
   bool Empty() const noexcept { return empty_; }
   // The destination tab, or kLibrary when no tab was requested.
   LibraryTab TabAsked() const noexcept { return tabAsked_; }
-  // Whether the reader last used the screen, and not a button.
-  bool Touched() const noexcept { return menu_.Frame().touch; }
   const ui::Menu& List() const noexcept { return menu_.TheMenu(); }
   const LibraryList& Books() const noexcept { return list_; }
   const ui::MenuDrawer::Spots& Spots() const noexcept { return menu_.Spots(); }

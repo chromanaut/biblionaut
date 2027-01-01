@@ -104,7 +104,9 @@ It owns the menu, how the menu's page is used (`MenuDrawer::Frame`, below), and 
   A button's press acts as its action, and shows the mark from then on.
   Where the press does nothing else, `Take()` still reports that the mark moved, so that the screen draws the list again with it.
   On a list with no screen to go back to, Back only shows the mark.
-- **`NoteTouch()`** hides the mark and has the page drawn for a touch screen from then on.
+- **`UseButtonRow()`** sets whether the device has a row of buttons below the page.
+  Without one, the page is [drawn for a finger](#drawing-a-menu), and the mark does not show until a button is pressed.
+- **`NoteTouch()`** hides the mark until a button is pressed.
   `Take()` does not call it, because the screens call it at different times: the book viewer when the finger lands, and the library when it acts on the touch.
 - **`DrawNote()`** draws a note in place of a list that has no items, under the same tabs.
 - **`PixelAt()`** converts a finger's place, which an event gives in thousandths of the page, to a pixel of the page.
@@ -185,17 +187,17 @@ The drawer indents an item that is nested under others by half a line height for
 It cuts a label, a second line, or a title that is too long for its room short at a character, and ends it with an ellipsis, as it does a part of a page's chrome (below).
 A value stays whole if it fits in half of the row or beside the whole label, and is otherwise cut short in the same way.
 
-On a device without a row of buttons below the page, every row that a finger chooses is at least 2.4 times as high as a line of text (`PageLook::touchRow`), with its text in the middle.
-That is a third higher than a row of one line would otherwise be: about 9 mm and not 7 on a T5 or an Eegoread A4 with the fonts of the `noto` preset.
-The rows are as high before the first touch as after it, so none of them moves when a finger lands.
-A row that only shows a figure (`MenuItem::figure`), such as a reading statistic, stays as low as its text: a tap does the same on each of them, and more of them fit on a page.
+Every device without a row of buttons below the page has a touch screen, and no button that chooses a row.
+The drawer draws the page for a finger there (`MenuDrawer::Frame::ForFinger()`):
 
-For a touch screen, which the book viewer asks for once a touch has come, the page differs:
-
+- Every row that a finger chooses is at least 2.4 times as high as a line of text (`PageLook::touchRow`), with its text in the middle.
+  That is a third higher than a row of one line would otherwise be: about 9 mm and not 7 on a T5 or an Eegoread A4 with the fonts of the `noto` preset.
+  A row that only shows a figure (`MenuItem::figure`), such as a reading statistic, stays as low as its text: a tap does the same on each of them, and more of them fit on a page.
 - The title bar has Back at its right, underlined, in place of the list's own detail, and the title is cut short a line height before it.
 - A heading's detail that a finger acts on (`MenuHeading::acts`) is underlined.
 - The foot is higher, and has "‹ Previous" at its left where a page comes before the one shown, "Next ›" at its right where one comes after it, and which page it shows between them ("2 of 4"), where that fits.
-- No row is marked until a button is pressed, since a finger needs no mark (`MenuDrawer::Frame::mark`).
+
+A finger needs no mark, so the screen hides it until a button is pressed (`MenuDrawer::Frame::mark`).
 
 The drawer returns where it drew the list's parts (`MenuDrawer::Spots`), from the areas that each part added ([Where a finger acts](page-parts.md#where-a-finger-acts)), and `Spots::At()` matches a tap to one of them:
 

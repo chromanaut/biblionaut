@@ -55,8 +55,8 @@ struct Settings {
     EXPECT_FALSE(session.Read());
   }
 
-  void Enter(bool touch = false, bool hints = true) {
-    screen.Enter(8, touch, hints);
+  void Enter(bool hints = true) {
+    screen.Enter(8, hints);
     Settle();
   }
   void Press(Button button) {
@@ -305,7 +305,7 @@ TEST(SettingsScreen, OpensALicenseTextFromAboutAndTurnsItsPages) {
 
 TEST(SettingsScreen, OpensALicenseTextAtATapOnItsRowAndTurnsItsPagesAtItsFoot) {
   Settings at;
-  at.Enter(true, false);
+  at.Enter(false);
   at.Tap(500, at.RowAt(at.screen.Menu().Count() - 1));
   ASSERT_EQ(at.screen.Menu().Title(), "About");
   const std::size_t first = bn::reader::AboutCount(at.about) - bn::reader::Acknowledgements().size();
@@ -432,7 +432,6 @@ TEST(SettingsScreen, LeavesForTheRequestedTabOrBackToTheLibrary) {
     at.Settle();
     EXPECT_TRUE(at.screen.Done());
     EXPECT_FALSE(at.screen.WorkWaiting());
-    EXPECT_FALSE(at.screen.Touched());
     EXPECT_EQ(at.screen.TabAsked(),
               button == Button::kRight ? bn::reader::LibraryTab::kStats : bn::reader::LibraryTab::kLibrary);
     // The desk is free, and the press after that one belongs to the next tab.
@@ -449,16 +448,15 @@ TEST(SettingsScreen, LeavesForTheRequestedTabOrBackToTheLibrary) {
 
 TEST(SettingsScreen, LeavesForTheLibraryAtATapOnItsTabAndAtASwipeFromTheEdge) {
   Settings tapped;
-  tapped.Enter(true, false);
+  tapped.Enter(false);
   EXPECT_FALSE(tapped.Lists().ListFrame().mark);
   tapped.Tap(500, 5);
   EXPECT_FALSE(tapped.screen.Done()) << "its own tab";
   tapped.Tap(250, 5);
   EXPECT_TRUE(tapped.screen.Done());
-  EXPECT_TRUE(tapped.screen.Touched());
 
   Settings swiped;
-  swiped.Enter(true, false);
+  swiped.Enter(false);
   swiped.Finger(InputEventKind::kTouch, 20, 500);
   swiped.Finger(InputEventKind::kTouchLift, 600, 510);
   swiped.Settle();
@@ -467,7 +465,7 @@ TEST(SettingsScreen, LeavesForTheLibraryAtATapOnItsTabAndAtASwipeFromTheEdge) {
 
 TEST(SettingsScreen, GoesBackFromAListToTheSettingsAndHasBackThereForAFinger) {
   Settings at;
-  at.Enter(true, false);
+  at.Enter(false);
   EXPECT_FALSE(at.Lists().Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   at.Tap(500, at.RowAt(3));
   EXPECT_EQ(at.screen.Menu().Title(), "Vibration");

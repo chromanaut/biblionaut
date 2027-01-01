@@ -24,6 +24,7 @@
 #include "settings/settings_file.h"
 #include "test_books.h"
 #include "ui/menu.h"
+#include "ui/part_spots.h"
 #include "ui/screen.h"
 #include "viewer_fixture.h"
 
@@ -656,7 +657,6 @@ TEST(ScreenSwitcher, GoesFromABookToTheLibraryItsSettingsAndBackToThePage) {
   EXPECT_TRUE(fixture.switcher->Idle());
   EXPECT_FALSE(fixture.switcher->Resting());
   EXPECT_FALSE(fixture.switcher->WorkWaiting());
-  EXPECT_FALSE(settings->Touched());
   EXPECT_EQ(fixture.switcher->SleepAfterUs(), fixture.viewer->SleepAfterUs());
   // A choice there is the book's too, and the card has it at once.
   fixture.Go(Button::kConfirm);
@@ -726,7 +726,7 @@ TEST(ScreenSwitcher, HandsPressesFromTheLibraryToTheSettingsAndBack) {
   EXPECT_TRUE(fixture.viewer->HasPage());
 }
 
-TEST(ScreenSwitcher, RemembersThatTheReaderTouchedTheScreenFromTabToTab) {
+TEST(ScreenSwitcher, GoesFromTabToTabAtTapsWithoutTheMark) {
   Fixture fixture;
   fixture.Book("book", {LongChapter()});
   fixture.Start();
@@ -735,12 +735,10 @@ TEST(ScreenSwitcher, RemembersThatTheReaderTouchedTheScreenFromTabToTab) {
   fixture.TouchAt(fixture.viewer->PageWidth() / 2, 1);
   fixture.Settle();
   ASSERT_NE(fixture.switcher->Settings(), nullptr);
-  EXPECT_TRUE(fixture.switcher->Settings()->Touched());
   EXPECT_FALSE(fixture.switcher->Settings()->Menu().Lists().Frame().mark);
   fixture.TouchAt(fixture.viewer->PageWidth() / 4, 1);
   fixture.Settle();
   ASSERT_NE(fixture.switcher->Library(), nullptr);
-  EXPECT_TRUE(fixture.switcher->Library()->Touched());
   EXPECT_TRUE(fixture.switcher->Library()->Spots().back);
 }
 
@@ -956,6 +954,26 @@ TEST(ScreenSwitcher, WakesWithTheSameRowWhereItSleepsAsTheLibraryOpens) {
   EXPECT_EQ(rows[1].percent, rows[0].percent);
 }
 
+TEST(ScreenSwitcher, WakesInALongLibraryWithNextForAFingerOnADeviceWithoutARowOfButtons) {
+  using Part = bn::ui::PartSpots::Part;
+  Fixture fixture;
+  fixture.buttonRow = false;
+  for (int book = 10; book < 30; ++book) {
+    fixture.storage.Put("/books/more " + std::to_string(book) + ".epub",
+                        bn::test::Epub(bn::test::BookOfChapters(1, 1)));
+  }
+  ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
+  ASSERT_NO_FATAL_FAILURE(SleepAndWake(fixture));
+  const LibraryScreen* const library = fixture.switcher->Library();
+  ASSERT_NE(library, nullptr) << fixture.AllLines();
+  ASSERT_TRUE(library->Spots().parts.Has(Part::kLater));
+  EXPECT_FALSE(library->Spots().parts.Has(Part::kEarlier));
+  fixture.TouchAt(fixture.viewer->PageWidth() * 3 / 4, fixture.viewer->PageHeight() - 5);
+  fixture.Settle();
+  ASSERT_EQ(fixture.switcher->Library(), library);
+  EXPECT_TRUE(library->Spots().parts.Has(Part::kEarlier));
+}
+
 TEST(ScreenSwitcher, OpensAnotherBookAfterItWakesInTheLibrary) {
   Fixture fixture;
   ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
@@ -1079,20 +1097,6 @@ TEST(ScreenSwitcher, BlockedInTheSettingsShowsTheWarningAlsoWhenSleepIsPending) 
     EXPECT_TRUE(fixture.Said("library: Memory card incompatible"));
     EXPECT_EQ(fixture.switcher->Resting(), sleeping);
   }
-}
-
-TEST(ScreenSwitcher, ATouchThatChoosesTheFirstBookAlsoEnablesBackInTheMenu) {
-  Fixture fixture;
-  fixture.openFirst = false;
-  fixture.Book("book", {LongChapter()});
-  fixture.Start();
-  fixture.Settle();
-  ASSERT_NE(fixture.switcher->Library(), nullptr);
-  fixture.TouchItem(0);
-  fixture.Settle();
-  ASSERT_TRUE(fixture.viewer->HasPage());
-  fixture.Go(Button::kConfirm);
-  EXPECT_TRUE(fixture.viewer->ShownMenuSpots().parts.Has(bn::ui::PartSpots::Part::kBack));
 }
 
 }  // namespace

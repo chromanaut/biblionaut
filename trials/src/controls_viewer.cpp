@@ -60,10 +60,6 @@ void ControlsViewer::OnInput(const core::InputEvent& input) noexcept {
   if (gesture->swipe == ui::Swipe::kRight) {
     result = ui::ControlPage::Result::kLeft;
   } else if (core::IsFinger(event.kind)) {
-    if (!touched_) {
-      touched_ = true;
-      changed_ = true;  // The title bar gains Back.
-    }
     const auto [x, y] = ui::PixelUnder(event.across, event.down, desk_.panel.PageWidth(), desk_.panel.PageHeight());
     result = page_.Finger(event, x, y, spots_);
     if (input.kind == core::InputEventKind::kTouchLift && event.kind == core::InputEventKind::kTouch && page_.Held()) {
@@ -178,8 +174,8 @@ void ControlsViewer::DrawPage() noexcept {
     rows[index] = {.label = kLabels[index], .value = texts[index].data(), .control = sliders_[index]};
     drawn_[index] = sliders_[index].value;
   }
-  spots_ = desk_.drawer.DrawRows(kTitle, rows, page_.Mark(), desk_.panel, kMargin,
-                                 {.touch = touched_, .hints = buttonRow_}, ui::MenuDrawer::kControlHints);
+  spots_ = desk_.drawer.DrawRows(kTitle, rows, page_.Mark(), desk_.panel, kMargin, {.hints = buttonRow_},
+                                 ui::MenuDrawer::kControlHints);
   // The first page is shown anew; each after it follows from the one before.
   desk_.panel.Show(firstShown_ ? ui::GlyphPanel::Change::kTurn : ui::GlyphPanel::Change::kAnew);
   firstShown_ = true;

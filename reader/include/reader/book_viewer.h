@@ -693,7 +693,6 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   void StopForCard() noexcept;
   void RetryCard() noexcept;
   void Resume(std::optional<std::string_view> chosen, const core::InputEvent& event) noexcept;
-  bool Touched() const noexcept { return menu_.Touched(); }
   std::optional<core::InputEvent> NextInput() noexcept { return input_.NextInput(); }
 
   // Whether the menu is open; and if it is, of the list or the page of controls

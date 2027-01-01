@@ -108,10 +108,9 @@ class ScreenSwitcher final : public ui::Screen {
   // at a time, and opens it.
   void BeginListing(bool next) noexcept;
   void ListBooks() noexcept;
-  // Shows the library, after the book or after the settings. `touch` is whether
-  // the reader last used the screen, and not a button.
-  void EnterLibrary(bool touch) noexcept;
-  void EnterTab(LibraryTab tab, bool touch) noexcept;
+  // Shows the library, after the book or after the settings.
+  void EnterLibrary() noexcept;
+  void EnterTab(LibraryTab tab) noexcept;
   // Loads the viewer's statistics from the card, and returns what the Stats tab
   // shows of them. If the card fails, the tab says so, and the next opening of
   // the tab tries again.

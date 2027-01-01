@@ -409,6 +409,9 @@ struct Fixture {
       switcher->OpenFirstIfMissing();
     }
     viewer->UseSizeDensity(pixelsPerInch);
+    if (buttonRow) {
+      viewer->UseButtonRow(*buttonRow);
+    }
     if (runFaces != nullptr) {
       viewer->UseRunFaces(*runFaces, runPictureBytes);
     }
@@ -667,6 +670,7 @@ struct Fixture {
   bool giveUpMemory = false;  // The viewer frees its pages' memory, or all it can, for each chapter it imports.
   std::optional<bn::epub::MemoryBudget> budget;  // The importer's, if not the budget without PSRAM.
   bool openFirst = true;                         // Viewer tests supply the first book as their selection.
+  std::optional<bool> buttonRow;  // Whether the device has one. The fixture tells the viewer only if a test sets it.
   bool drawAhead = false;
   BookViewer::LayoutReady layoutDuringRefresh = nullptr;
   BookViewer::ImportReach importAhead = BookViewer::ImportReach::kNothing;

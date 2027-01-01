@@ -78,7 +78,7 @@ void ScreenSwitcher::Begin() noexcept {
     return;
   }
   book_.ReleaseDesk();
-  EnterLibrary(book_.Touched());
+  EnterLibrary();
 }
 
 void ScreenSwitcher::BeginListing(bool next) noexcept {
@@ -109,33 +109,33 @@ void ScreenSwitcher::ListBooks() noexcept {
   }
   if (!listingNext_) {
     book_.ReleaseDesk();
-    EnterLibrary(book_.Touched());
+    EnterLibrary();
   }
 }
 
-void ScreenSwitcher::EnterLibrary(bool touch) noexcept {
+void ScreenSwitcher::EnterLibrary() noexcept {
   view_ = View::kLibrary;
   TellLibraryOpenBook();
-  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), touch, book_.ButtonRow(), lastBook_);
+  library_.Enter(!shelf_.Name().empty(), book_.MenuMargin(), book_.ButtonRow(), lastBook_);
   while (const auto event = book_.NextInput()) {
     library_.OnInput(*event);
   }
 }
 
-void ScreenSwitcher::EnterTab(LibraryTab tab, bool touch) noexcept {
+void ScreenSwitcher::EnterTab(LibraryTab tab) noexcept {
   if (tab == LibraryTab::kLibrary) {
-    EnterLibrary(touch);
+    EnterLibrary();
     return;
   }
   settingsScreen_.reset(new (std::nothrow) SettingsScreen(desk_, settings_, book_.DeviceNamed(), clock_, stream_));
   if (!settingsScreen_) {
     stream_.SendText("settings: cannot allocate memory for the screen");
-    EnterLibrary(touch);
+    EnterLibrary();
     return;
   }
   view_ = View::kSettings;
   const auto stats = tab == LibraryTab::kStats ? LoadLibraryStats() : LibraryStats{};
-  settingsScreen_->Enter(book_.MenuMargin(), touch, book_.ButtonRow(), tab, stats);
+  settingsScreen_->Enter(book_.MenuMargin(), book_.ButtonRow(), tab, stats);
 }
 
 LibraryStats ScreenSwitcher::LoadLibraryStats() noexcept {
@@ -303,7 +303,7 @@ void ScreenSwitcher::Tick() noexcept {
   if (book_.NextBookAsked()) {
     BeginListing(true);
   } else if (book_.LeaveForLibrary()) {
-    EnterLibrary(book_.Touched());
+    EnterLibrary();
   }
 }
 
@@ -313,7 +313,7 @@ void ScreenSwitcher::LibraryTurn() noexcept {
     return;
   }
   if (library_.TabAsked() != LibraryTab::kLibrary) {
-    EnterTab(library_.TabAsked(), library_.Touched());
+    EnterTab(library_.TabAsked());
     while (const auto event = library_.NextInput()) {
       OnInput(*event);
     }
@@ -348,14 +348,13 @@ void ScreenSwitcher::SettingsTurn() noexcept {
   // The screen's block goes before the library allocates its own memory, so that
   // it leaves no gap among that. The presses that wait outlive the screen.
   const auto tab = settingsScreen_->TabAsked();
-  const bool touch = settingsScreen_->Touched();
   std::array<core::InputEvent, ui::ScreenInput::kCapacity> presses{};
   std::size_t count = 0;
   while (const auto event = count < presses.size() ? settingsScreen_->NextInput() : std::nullopt) {
     presses[count++] = *event;
   }
   settingsScreen_.reset();
-  EnterTab(tab, touch);
+  EnterTab(tab);
   for (const core::InputEvent& event : std::span(presses).first(count)) {
     OnInput(event);
   }

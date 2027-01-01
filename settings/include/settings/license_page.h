@@ -87,7 +87,6 @@ class LicensePage final {
     bool hints = false;
     bool title = false;
     bool tabs = false;
-    bool touch = false;
 
     bool operator==(const Page&) const = default;
   };

@@ -260,6 +260,7 @@ TEST(ControlSession, LiftsATouchThatWaitedWhereItLanded) {
 
 TEST(ControlSession, LeavesThePageAtBackAndAtASwipeOnlyWhereBackIsDrawn) {
   Session at;
+  at.menu.UseButtonRow(true);
   at.Open();
   at.Show();
   EXPECT_FALSE(at.controls.Gestures().leftEdge);
@@ -270,7 +271,8 @@ TEST(ControlSession, LeavesThePageAtBackAndAtASwipeOnlyWhereBackIsDrawn) {
   EXPECT_TRUE(done.redraw);
   EXPECT_FALSE(at.controls.IsOpen());
 
-  // The first touch brings Back, although it lands on nothing.
+  // A swipe does so where Back is drawn, and a touch on nothing hides the mark.
+  at.menu.UseFrame({});
   at.Open();
   at.Show();
   EXPECT_TRUE(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw);
@@ -301,15 +303,14 @@ TEST(ControlSession, IsDrawnAgainForTheMarkOnlyOnAPageThatHasOne) {
     at.menu.UseFrame({});
     at.Open(count);
     at.Show();
-    EXPECT_TRUE(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw)
-        << "the first touch brings Back";
+    EXPECT_EQ(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw, count > 1);
     EXPECT_FALSE(at.menu.Frame().mark);
     // The slider is at its end, so that Right only shows the mark.
     at.controls.Controls()[0].value = 100;
     EXPECT_EQ(at.controls.TakeEvent(Session::PressOf(Button::kRight)).redraw, count > 1);
     EXPECT_TRUE(at.menu.Frame().mark);
     EXPECT_FALSE(at.controls.TakeEvent(Session::PressOf(Button::kRight)).redraw);
-    // A touch hides it again. The page has had Back since the first.
+    // A touch hides it again.
     EXPECT_EQ(at.controls.TakeEvent({.kind = InputEventKind::kTouch, .across = 500, .down = 1000}).redraw, count > 1);
     // A press that waited shows it as well.
     EXPECT_EQ(at.controls.Take({.action = Action::kNextChapter}).redraw, count > 1);

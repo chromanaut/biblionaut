@@ -58,7 +58,7 @@ It returns where it drew each row and its track (`PartSpots`, [Where a finger ac
 ## A page of controls on a screen
 
 `ui::ControlSession` (`ui/control_session.h`) holds what a screen needs to show a page of controls in place of its menu's list, and to act on what the reader does there.
-It is to a page of controls what `MenuSession` is to a menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and it shares the menu session's page: a finger that touches either brings Back to both, and hides the mark until a button is pressed.
+It is to a page of controls what `MenuSession` is to a menu ([A menu on a screen](menus.md#a-menu-on-a-screen)), and it shares the menu session's page: a finger that touches either hides the mark on both until a button is pressed.
 A menu with such pages has both sessions, and passes each press to the one that is open ([A menu with pages of controls](#a-menu-with-pages-of-controls)).
 
 - **`Open()`** opens a page with its controls, at most four of them.
@@ -105,7 +105,7 @@ The controls viewer shows a page of two sliders that set nothing, in place of th
 Light runs from 0 to 100 in steps of 5, and starts at 50; Warmth runs from 0 to 10 in steps of 1, and starts at 5.
 On a device with a row of buttons below the page, Confirm marks the next slider.
 A device without that row may have no Left or Right, so there Confirm changes the marked slider (`ControlPage::Select::kChange`, above).
-The menu drawer draws the page, with Back in the title bar once a finger has touched the panel.
+The menu drawer draws the page, with Back in the title bar on a device without that row.
 On the desktop, set `BN_CONTROLS` to an image that `bn-font` made, and `BN_DEVICE=t5` for a device with a touch panel, where a click or a drag in the window is a finger ([The desktop's window](panel-and-buttons.md)):
 
 ```

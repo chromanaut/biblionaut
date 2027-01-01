@@ -245,9 +245,9 @@ A choice moves none of the rows of the Text page, so a second quick tap lands on
 A swipe that started on the reading page can only open the menu.
 The menu logs the landing coordinates in thousandths of the page width and height and the action, for example `book: a touch at 990/20 in the menu: back` or `book: a swipe up from 500/600 in the menu: next items`.
 
-Once the screen reports that a finger has touched the panel (`NoteTouch()`), the menu is drawn for a touch screen, with Back in the title bar, and with no mark.
-A button's press shows the mark again, which is where a tap or the list's option in force left it, and acts as it does on any device; the next touch hides it.
 On the X4 and the X3, a strip at the foot of each list says what Back, Confirm, Left, and Right do there (`UseButtonRow()`): Confirm is "Open" on a list whose items open something, "Go" on the contents, and "Choose" on a list of options.
+On every other device, the menu is [drawn for a finger](menus.md#drawing-a-menu), with Back in the title bar and no mark.
+A button's press shows the mark, which is where a tap or the list's option in force left it, and acts as it does on any device; the next touch hides the mark (`NoteTouch()`).
 
 ## The light
 
@@ -430,7 +430,7 @@ The tests check the following behavior.
 - Back closes the top list and the menu action closes any list.
 - The menu ignores and logs swipes that started on the reading page.
 - A swipe from the left edge leaves a page of controls, and the menu logs it.
-- Taps act on the last drawing and the title bar shows Back only after a touch.
+- Taps act on the last drawing.
 - Touch hides the list or Text mark until the next button press, even if that press changes nothing else.
 - A touch that waited behind a press leaves the mark that the press showed.
 - Devices with a physical button row show the button labels at the foot of the list.

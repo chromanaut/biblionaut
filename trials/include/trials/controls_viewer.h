@@ -32,11 +32,10 @@ namespace bn::reader {
 // row and follows the finger as it slides (ControlPage::Finger()). Back, by
 // button or by touch, leaves the page as it is.
 //
-// The viewer draws the page with MenuDrawer, with Back in its title bar once a
-// finger has touched the panel, and with what the buttons do at its foot on a
-// device with a row of them there (UseButtonRow()). It draws the page again
-// after each press that changes it, with a fast refresh, once the panel is
-// free. While a finger holds a slider, it draws nothing, and draws the page
+// The viewer draws the page with MenuDrawer, with what the buttons do at its foot
+// on a device with a row of them there (UseButtonRow()), and with Back in its title
+// bar on any other. It draws the page again after each press that changes it, with a
+// fast refresh, once the panel is free. While a finger holds a slider, it draws nothing, and draws the page
 // once when the finger lifts: each refresh during a slide would leave a
 // trace of the old knob, and on a real panel would show the value too late
 // to steer by. A screen whose slider sets something the person can see or
@@ -120,7 +119,6 @@ class ControlsViewer final : public ui::Screen {
   bool sleepAsked_ = false;
   bool changed_ = false;  // The page has changed while a finger holds a slider,
   bool dirty_ = false;    // and has changed since it was drawn, with no finger holding one.
-  bool touched_ = false;  // A finger has touched the panel.
   bool buttonRow_ = false;
   bool firstShown_ = false;
   std::size_t shown_ = 0;

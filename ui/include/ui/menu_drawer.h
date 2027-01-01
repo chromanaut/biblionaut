@@ -62,14 +62,14 @@ struct TextSample {
 //     line for each level, up to kMostIndent. A label, a second line, a value or a
 //     title too long for its room is cut short at a character and ends with an
 //     ellipsis.
-//   - On a device without a row of buttons below the page, a row that a finger
-//     chooses is at least PageLook::touchRow high, before the first touch too. A
-//     row that only shows a figure (MenuItem::figure) stays lower.
+//   - For a finger (Frame::ForFinger()), a row that can be chosen is at least
+//     PageLook::touchRow high. A row that only shows a figure (MenuItem::figure)
+//     stays lower.
 //   - A list longer than the page has room for is shown a page at a time
 //     (Menu::PageIn()), with a foot under its rows that says which page it is.
-//   - For a finger (Frame::touch), the title bar has Back at its right, in place
-//     of the detail, and the foot has Previous and Next. What a finger acts on in
-//     a bar or a heading is underlined.
+//   - For a finger, the title bar has Back at its right, in place of the detail,
+//     and the foot has Previous and Next. What a finger acts on in a bar or a
+//     heading is underlined.
 //   - On a device with a row of buttons below the page (Frame::hints), a strip at
 //     the page's foot says what each button does, over the button.
 //   - A page of controls may have a sample of text below its rows (TextSample), laid
@@ -129,9 +129,6 @@ class MenuDrawer final {
 
   // How a page is used, which decides what it has besides its rows.
   struct Frame {
-    // With a finger: Back at the right of the title bar, and Previous and Next
-    // in the foot of a long list, which is higher.
-    bool touch = false;
     // With a row of four buttons below the page (Services::buttonRow):
     // a strip at the foot of the page that says what each does.
     bool hints = false;
@@ -147,6 +144,12 @@ class MenuDrawer final {
     // Whether the page has a title bar, and with it Back. A page with tabs may
     // do without one.
     bool title = true;
+
+    // Whether the page has what a finger needs: Back at the right of the title
+    // bar, Previous and Next in the foot of a long list, and higher rows. Every
+    // device without a row of buttons below the page has a touch screen, and no
+    // button that chooses a row.
+    bool ForFinger() const noexcept { return !hints; }
   };
 
   using Row = PageRow;

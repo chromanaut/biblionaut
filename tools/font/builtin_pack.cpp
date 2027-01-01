@@ -4,9 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,6 +21,7 @@
 #include "draw/builtin_face.h"
 #include "draw/font.h"
 #include "draw/glyph_store.h"
+#include "font/build.h"
 #include "font/preset.h"
 #include "font/size_metrics.h"
 #include "fonts/script_faces.h"
@@ -157,17 +161,63 @@ bool AddScript(std::span<std::uint8_t> slot, const std::string& path) {
   std::ranges::copy(file, slot.subspan(BuiltinFace::kScriptHeader).begin());
   return true;
 }
+
+// The same preset supplies the menu names and the files in the directory.
+bool ReadingImage(const std::string& path, const std::string& presets, const std::string& fonts,
+                  bn::font_tool::Preset& preset, std::vector<std::uint8_t>& pack) {
+  std::vector<bn::font_tool::PresetText> texts;
+  for (const auto* name : {"builtin", "noto", "mono-noto", "oldstyle-figures", "small-capitals"}) {
+    auto& part = texts.emplace_back();
+    part.name = presets + "/" + name + ".preset";
+    part.folder = fonts;
+    if (!bn::hw::host::ReadWholeFile(part.name, part.text)) {
+      std::fprintf(stderr, "Cannot read %s.\n", part.name.c_str());
+      return false;
+    }
+  }
+  std::string text;
+  if (!bn::hw::host::ReadWholeFile(path, text)) {
+    std::fprintf(stderr, "Cannot read %s.\n", path.c_str());
+    return false;
+  }
+  preset = bn::font_tool::ReadPresets(texts);
+  const auto folder = std::filesystem::path(path).parent_path().string();
+  if (!preset.ok || !bn::font_tool::ReplaceReadingFamilies(preset, text, folder)) {
+    std::fprintf(stderr, "%s: %s\n", path.c_str(), preset.error.c_str());
+    return false;
+  }
+  auto built = bn::font_tool::BuildImage(preset);
+  if (!built.ok) {
+    std::fprintf(stderr, "%s: %s\n", path.c_str(), built.error.c_str());
+    return false;
+  }
+  pack = std::move(built.image);
+  return true;
+}
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 4 && argc != 5) {
-    std::fprintf(stderr, "usage: bn-builtin-pack IMAGE NOTO_DIR OUT [UPDATE]\n");
+  const bool custom = argc > 1 && std::string_view(argv[1]) == "--reading";
+  if (custom ? argc != 6 : (argc != 4 && argc != 5)) {
+    std::fprintf(stderr,
+                 "usage: bn-builtin-pack IMAGE NOTO_DIR OUT [UPDATE]\n"
+                 "       bn-builtin-pack --reading PRESET PRESETS_DIR FONTS_DIR OUT_DIR\n");
     return 1;
   }
   std::vector<std::uint8_t> pack;
+  bn::font_tool::Preset preset;
+  const std::string noto = custom ? std::string(argv[4]) + "/noto" : argv[2];
+  if (custom) {
+    if (!ReadingImage(argv[2], argv[3], argv[4], preset, pack)) {
+      return 1;
+    }
+  } else if (!bn::hw::host::ReadWholeFile(argv[1], pack)) {
+    std::fprintf(stderr, "Cannot read %s.\n", argv[1]);
+    return 1;
+  }
   bn::draw::FontImage image;
-  if (!bn::hw::host::ReadWholeFile(argv[1], pack) || pack.size() > BuiltinFace::kScriptsAt ||
-      image.Open(pack) != bn::draw::FontStatus::kOk || bn::core::LoadLe32(pack, 8) != pack.size() ||
+  if (pack.size() > BuiltinFace::kScriptsAt || image.Open(pack) != bn::draw::FontStatus::kOk ||
+      bn::core::LoadLe32(pack, 8) != pack.size() ||
       bn::draw::FontCatalog(image).NearestSize({{FaceRole::kUi}, 0}, 1) == 0) {
     std::fprintf(stderr, "Expected a complete raster image with an interface face before the file directory.\n");
     return 1;
@@ -178,8 +228,7 @@ int main(int argc, char** argv) {
   for (const auto& script : bn::fonts::kScripts) {
     const auto length = std::size_t{4096} * script.sectors;
     if (length > BuiltinFace::kSourcesAt - offset ||
-        !AddScript(std::span(pack).subspan(offset, length),
-                   std::string(argv[2]) + "/" + std::string(script.name) + "-Regular.ttf")) {
+        !AddScript(std::span(pack).subspan(offset, length), noto + "/" + std::string(script.name) + "-Regular.ttf")) {
       return 1;
     }
     offset += length;
@@ -194,7 +243,16 @@ int main(int argc, char** argv) {
     const auto id = BuiltinFace::kFiles[i];
     const auto family = id.family.kind == FaceRole::kFallback ? kSymbols[id.family.number]
                                                               : kFamilies[std::to_underlying(id.family.kind)];
-    const auto path = std::string(argv[2]) + "/" + family + "-" + kStyles[id.style] + ".ttf";
+    auto path = noto + "/" + family + "-" + kStyles[id.style] + ".ttf";
+    if (custom && id.family.kind != FaceRole::kFallback) {
+      const auto face = std::ranges::find_if(
+          preset.faces, [id](const auto& file) { return file.role == id.family.kind && file.style == id.style; });
+      if (face == preset.faces.end()) {
+        std::fprintf(stderr, "Missing built-in face at slot %zu.\n", i);
+        return 1;
+      }
+      path = face->path;
+    }
     if (!Add(pack, i, path.c_str(), page)) {
       std::fprintf(stderr, "Cannot prepare a built-in font slot for %s.\n", path.c_str());
       return 1;
@@ -203,11 +261,13 @@ int main(int argc, char** argv) {
   bn::core::StoreLe32(directory, directory.size() - 4, bn::core::Crc32(directory.first(directory.size() - 4)));
   bn::core::MemoryByteMap map(pack);
   BuiltinFace check;
+  std::ostringstream pins;
   for (const auto id : BuiltinFace::kFiles) {
     if (!check.Open(map, id)) {
       std::fprintf(stderr, "Cannot reopen a built-in font.\n");
       return 1;
     }
+    pins << std::hex << std::uppercase << std::setfill('0') << std::setw(8) << check.Plan().Checksum() << '\n';
   }
   // The update ends on the erase boundary immediately before the glyph
   // store. It is the same pack, with no writes to the last MiB.
@@ -221,7 +281,20 @@ int main(int argc, char** argv) {
     }
     return true;
   };
-  if (!write(argv[3], pack.size()) || (argc == 5 && !write(argv[4], BuiltinFace::kStoreAt))) {
+  if (custom) {
+    const auto dir = std::string(argv[5]) + "/";
+    if (!write((dir + "fonts.bin").c_str(), pack.size()) ||
+        !write((dir + "fonts-update.bin").c_str(), BuiltinFace::kStoreAt)) {
+      return 1;
+    }
+    std::ofstream out(dir + "fonts.crc");
+    out << pins.str();
+    out.close();
+    if (!out) {
+      std::fprintf(stderr, "Cannot write %sfonts.crc.\n", dir.c_str());
+      return 1;
+    }
+  } else if (!write(argv[3], pack.size()) || (argc == 5 && !write(argv[4], BuiltinFace::kStoreAt))) {
     return 1;
   }
   return 0;

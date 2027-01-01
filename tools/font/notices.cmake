@@ -12,6 +12,15 @@ This image contains font files, glyphs drawn from them, or both. The typefaces a
 so is the image. Each license file below begins with its typeface's
 copyright notice.
 ")
+if(CUSTOM_READING)
+  set(bn_notices "Notices for the standard fonts in this image
+============================================
+
+These notices cover the bundled Noto and Barlow fonts only.
+The person who supplied the reading fonts must check their terms and
+provide any additional notices before sharing this image.
+")
+endif()
 if(SCRIPT_FONTS)
   string(APPEND bn_notices "
 Noto Sans Hebrew: Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew)

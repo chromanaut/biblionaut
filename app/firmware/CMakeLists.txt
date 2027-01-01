@@ -206,6 +206,7 @@ endif()
 #
 # Flashing a firmware does not write the image: an image occupies megabytes,
 # and stays in the partition from one firmware to the next.
+set(BN_FONT_CHECKSUMS "" CACHE FILEPATH "Reading font checksums from the host packer, empty for Noto")
 set(BN_FONTS_IMAGE "" CACHE FILEPATH "The fonts image that the target fonts-flash writes to the fonts partition")
 
 # For checking, on a device, the partition for fonts, and what reading it
@@ -681,12 +682,17 @@ if(BN_FONTS_IMAGE)
   endif()
   partition_table_get_partition_info(bn_fonts_partition_size "--partition-name fonts" "size")
   set(bn_fonts_image "${CMAKE_BINARY_DIR}/fonts.bnfn")
+  if(NOT BN_FONT_CHECKSUMS)
+    set(BN_FONT_CHECKSUMS "${BN_ROOT}/tools/font/presets/builtin.crc")
+  endif()
   add_custom_command(
     OUTPUT "${bn_fonts_image}"
     COMMAND ${CMAKE_COMMAND} "-DIMAGE=${BN_FONTS_IMAGE}" "-DOUT=${bn_fonts_image}"
             "-DPARTITION_BYTES=${bn_fonts_partition_size}" "-DREQUIRE_BUILTINS=${BN_BOOK_VIEWER}"
+            "-DPYTHON=${bn_python}" "-DCHECKSUMS=${BN_FONT_CHECKSUMS}"
             -P "${CMAKE_CURRENT_LIST_DIR}/fonts_image.cmake"
     DEPENDS "${BN_FONTS_IMAGE}" "${CMAKE_CURRENT_LIST_DIR}/fonts_image.cmake"
+            "${BN_FONT_CHECKSUMS}" "${CMAKE_CURRENT_LIST_DIR}/check_fonts.py"
             "${CMAKE_CURRENT_LIST_DIR}/partitions.csv"
     COMMENT "Taking the fonts image for the fonts partition"
     VERBATIM)
@@ -696,6 +702,17 @@ if(BN_FONTS_IMAGE)
   esptool_py_flash_target(fonts-flash "${bn_flash_args}" "${bn_flash_sub_args}" ALWAYS_PLAINTEXT)
   esptool_py_flash_to_partition(fonts-flash fonts "${bn_fonts_image}")
   add_dependencies(fonts-flash bn_fonts_image)
+  if(BN_BOOK_VIEWER)
+    # Check the selected pair before either flash action can reset the board.
+    add_dependencies(flash bn_fonts_image)
+    add_dependencies(app-flash bn_fonts_image)
+
+    # Install a changed pair in one reset on an existing reader.
+    idf_build_get_property(bn_app_bin PROJECT_BIN)
+    esptool_py_custom_target(reader-flash reader "app;bn_fonts_image")
+    esptool_py_flash_to_partition(reader-flash factory "${CMAKE_BINARY_DIR}/${bn_app_bin}")
+    esptool_py_flash_to_partition(reader-flash fonts "${bn_fonts_image}")
+  endif()
 endif()
 
 # Keep a copy of every firmware's ELF file, named by its SHA-256. A crash

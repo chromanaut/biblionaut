@@ -116,6 +116,10 @@ struct PresetText {
 // names it twice.
 Preset ReadPresets(std::span<const PresetText> presets);
 
+// Replace one or both reading families in the built-in preset. Each
+// replacement must name all four styles. Reports errors in preset.error.
+bool ReplaceReadingFamilies(Preset& preset, std::string_view text, std::string_view folder);
+
 // The characters drawn when a preset names none: Latin with its
 // extensions, the phonetic alphabet, the combining diacritical marks, Greek
 // (polytonic too) and Cyrillic, the punctuation, currency, letterlike

@@ -357,4 +357,52 @@ Preset ReadPresets(std::span<const PresetText> presets) {
   return preset;
 }
 
+bool ReplaceReadingFamilies(Preset& preset, std::string_view text, std::string_view folder) {
+  preset.ok = false;
+  Preset reading;
+  if (!AddPreset(reading, text, folder)) {
+    preset.error = reading.error;
+    return false;
+  }
+  if (reading.families.empty() || !reading.sizes.empty() || !reading.uiSizes.empty() || !reading.characters.empty() ||
+      !reading.outlines.empty() || reading.runtimeReading || reading.smallCapitals || reading.oldstyleFigures ||
+      std::ranges::any_of(reading.faces, [](const FaceFile& file) {
+        return file.role != draw::FaceRole::kSerif && file.role != draw::FaceRole::kSans;
+      })) {
+    preset.error = "a reading preset takes only named serif and sans families and their styles";
+    return false;
+  }
+  for (const auto& family : reading.families) {
+    if (family.id.number != 0) {
+      preset.error = "only one family per reading role fits in the partition";
+      return false;
+    }
+    for (auto& named : preset.families) {
+      if (named.id == family.id) {
+        named.name = family.name;
+      }
+    }
+    for (auto& file : preset.faces) {
+      if (file.role != family.id.kind) {
+        continue;
+      }
+      const auto found = std::ranges::find_if(reading.faces, [&](const FaceFile& replacement) {
+        return replacement.role == file.role && replacement.style == file.style;
+      });
+      if (found == reading.faces.end()) {
+        preset.error = family.name + " needs a " + std::string(StyleName(file.style)) + " face";
+        return false;
+      }
+      file.path = found->path;
+    }
+  }
+  if (reading.faces.size() != 4 * reading.families.size() || preset.families.size() != 2 ||
+      preset.families[0].name == preset.families[1].name) {
+    preset.error = "name each reading family once, with a different name for serif and sans";
+    return false;
+  }
+  preset.ok = true;
+  return true;
+}
+
 }  // namespace bn::font_tool

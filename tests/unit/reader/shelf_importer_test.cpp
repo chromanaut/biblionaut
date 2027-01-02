@@ -65,6 +65,17 @@ struct Fixture {
     storage.Put(std::string(kEpub), bn::test::Epub(bn::test::BookOfChapters(chapters, lines)));
   }
 
+  void PutChapterWithHeading(std::size_t lines) {
+    std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(1, lines);
+    bn::test::AddContents(files, {{.label = "a part", .target = "text/c0.xhtml#part"}});
+    for (bn::test::BookFile& file : files) {
+      if (file.name == "OPS/text/c0.xhtml") {
+        file.contents.replace(file.contents.find("<p>"), 3, "<p id=\"part\">");
+      }
+    }
+    storage.Put(std::string(kEpub), bn::test::Epub(files));
+  }
+
   // Makes the book's bundle with the book importer, without any chapter.
   void MakeBundle() {
     ASSERT_EQ(bn::core::MakeDirectories(storage, bn::reader::kBundleFolder), bn::core::StorageStatus::kOk);
@@ -96,6 +107,21 @@ struct Fixture {
     while (shelf.OpenStep()) {
     }
     return shelf.Opened();
+  }
+
+  // Stop after the importer makes the folder, before it creates the file.
+  void PrepareBundleFolder() {
+    const std::string folder(BookShelf::kBundles);
+    ASSERT_FALSE(Open());
+    ASSERT_FALSE(storage.Has(folder));
+    importer.BeginBundle("a test", clock.NowUs());
+    ASSERT_EQ(importer.Step(), Result::kNeedsImporter);
+    ASSERT_TRUE(importer.Allocate());
+    for (int i = 0; i < 10000 && !storage.Has(folder); ++i) {
+      ASSERT_EQ(importer.Step(), Result::kWorking);
+    }
+    ASSERT_TRUE(storage.Has(folder));
+    ASSERT_FALSE(storage.Has(BundleOf(kEpub)));
   }
 
   // Steps the importer until Step() returns something other than kWorking.
@@ -208,6 +234,60 @@ TEST(ContentsPlaces, HasNoRowWhereTheCardCannotExtendTheFile) {
   write.Keep(99, {.block = 3});
   write.Flush();
   EXPECT_EQ(fixture.storage.entries.at(fixture.shelf.BundlePath() + ".toc").data.size(), 512U);
+}
+
+TEST(ForegroundImport, YieldsAfterWritingAndClosingTheContentsCacheBeforeReturningTheBundle) {
+  using Step = ForegroundImport::Work;
+  for (const bool cancel : {false, true}) {
+    Fixture fixture;
+    fixture.PutChapterWithHeading(5);
+    fixture.MakeBundle();
+    ASSERT_TRUE(fixture.Open());
+    const std::string path = fixture.shelf.BundlePath() + ".toc";
+    ForegroundImport run(fixture.shelf, fixture.importer);
+    run.BeginChapter(0, fixture.clock.NowUs());
+    ASSERT_TRUE(fixture.importer.Allocate());
+    ASSERT_EQ(fixture.Run(), Result::kLending);
+    for (int i = 0; i < 10000 && !fixture.storage.entries.contains(path); ++i) {
+      ASSERT_EQ(run.Step(), Step::kMore);
+    }
+    ASSERT_TRUE(fixture.storage.entries.contains(path));
+    ASSERT_TRUE(fixture.storage.Contents(path).empty());
+    ASSERT_EQ(fixture.importer.ChaptersImported(), 1U);
+    const int opens = fixture.storage.opens;
+    const int closes = fixture.storage.closes;
+
+    // The last sector takes the rest of the slice. The card still has the
+    // cache open, and the chapter is already safe to keep.
+    const auto until = fixture.clock.NowUs() + 20'000;
+    ASSERT_EQ(bn::core::RunSlice({fixture.clock, until}, Step::kMore,
+                                 [&] {
+                                   const Step result = run.Step();
+                                   if (!fixture.storage.Contents(path).empty()) {
+                                     fixture.clock.now = until;
+                                   }
+                                   return result;
+                                 }),
+              Step::kMore);
+    ASSERT_EQ(fixture.storage.Contents(path).size(), 512U);
+    EXPECT_EQ(fixture.storage.closes, closes);
+    if (cancel) {
+      EXPECT_EQ(run.Cancel(), Step::kEnd);
+    } else {
+      // A press during the close gets a turn before End() reopens the bundle.
+      bn::test::FakeInput input;
+      input.Press(bn::core::Button::kDown, fixture.clock.NowUs());
+      ASSERT_EQ(bn::core::RunSlice({fixture.clock, UINT64_MAX, &input}, Step::kMore, [&] { return run.Step(); }),
+                Step::kMore);
+      EXPECT_EQ(fixture.storage.closes, closes + 1);
+      EXPECT_EQ(fixture.storage.opens, opens);
+      EXPECT_EQ(run.Step(), Step::kEnd);
+    }
+    EXPECT_EQ(run.End([] { return true; }), Step::kReady);
+    EXPECT_EQ(fixture.storage.opens, opens + 1);
+    EXPECT_EQ(fixture.storage.OpenCount(), 1);
+    EXPECT_EQ(fixture.StateOf(0), ChapterState::kWhole);
+  }
 }
 
 TEST(ForegroundImport, CancelDuringRecoveryStillReopensAfterAFailedCommit) {
@@ -546,14 +626,7 @@ TEST(ShelfImporter, ImportsTheStartOfALongChapterAndThenAllOfIt) {
 
 TEST(ShelfImporter, SavesNoPlacesOfContentsEntriesForAChaptersStart) {
   Fixture fixture;
-  std::vector<bn::test::BookFile> files = bn::test::BookOfChapters(1, kLongChapter);
-  bn::test::AddContents(files, {{.label = "a part", .target = "text/c0.xhtml#part"}});
-  for (bn::test::BookFile& file : files) {
-    if (file.name == "OPS/text/c0.xhtml") {
-      file.contents.replace(file.contents.find("<p>"), 3, "<p id=\"part\">");
-    }
-  }
-  fixture.storage.Put(std::string(kEpub), bn::test::Epub(files));
+  fixture.PutChapterWithHeading(kLongChapter);
   fixture.MakeBundle();
   ASSERT_TRUE(fixture.Open());
   const std::string places = fixture.shelf.BundlePath() + ".toc";
@@ -812,23 +885,53 @@ TEST(ShelfImporter, MakesTheBundleOfABookThatHasNoneOnceTheCallerAllocatesTheImp
   EXPECT_EQ(fixture.StateOf(0), ChapterState::kNotImported);
 }
 
-TEST(ShelfImporter, RemovesABundleThatItBeganToMakeAndDidNotFinish) {
-  Fixture fixture;
-  ASSERT_FALSE(fixture.Open());
-  fixture.importer.BeginBundle("a test", fixture.clock.NowUs());
-  ASSERT_EQ(fixture.importer.Step(), Result::kNeedsImporter);
-  ASSERT_TRUE(fixture.importer.Allocate());
+TEST(ShelfImporter, StopsBeforeCreatingTheBundleAndKeepsTheOldFileIfCreationFails) {
   const std::string bundle = BundleOf(kEpub);
-  // Stop after the importer has created the file.
-  for (int step = 0; step < 1'000'000 && !fixture.storage.Has(bundle); ++step) {
-    ASSERT_EQ(fixture.importer.Step(), Result::kWorking);
-  }
-  ASSERT_TRUE(fixture.storage.Has(bundle));
+  for (const bool cancel : {true, false}) {
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(fixture.PrepareBundleFolder());
 
-  EXPECT_FALSE(fixture.importer.End());
-  EXPECT_FALSE(fixture.storage.Has(bundle));
-  EXPECT_EQ(fixture.Said("book: book.epub: the viewer removes the unfinished bundle (ok)"), 1U);
-  EXPECT_EQ(fixture.importer.BooksMade(), 0U);
+    // End() only owns the file after a successful create.
+    const std::vector<std::uint8_t> previous{1, 2, 3};
+    fixture.storage.Put(bundle, previous);
+    if (!cancel) {
+      fixture.storage.failCreates = bn::core::StorageStatus::kNoSpace;
+      EXPECT_EQ(fixture.importer.Step(), Result::kFailed);
+      EXPECT_EQ(fixture.importer.Why(), NotImported::kCardFull);
+    }
+    EXPECT_FALSE(fixture.importer.End());
+    ASSERT_TRUE(fixture.storage.Has(bundle));
+    EXPECT_EQ(fixture.storage.Contents(bundle), previous);
+    EXPECT_EQ(fixture.storage.OpenCount(), 0);
+  }
+}
+
+TEST(ShelfImporter, YieldsAfterCreationAndRemovesTheEmptyBundleOnCancelOrWriteFailure) {
+  const std::string bundle = BundleOf(kEpub);
+  for (const bool cancel : {true, false}) {
+    Fixture fixture;
+    ASSERT_NO_FATAL_FAILURE(fixture.PrepareBundleFolder());
+    bn::test::FakeInput input;
+    input.Press(bn::core::Button::kDown, fixture.clock.NowUs());
+    const int writes = fixture.storage.writes;
+    ASSERT_EQ(bn::core::RunSlice({fixture.clock, UINT64_MAX, &input}, Result::kWorking,
+                                 [&] { return fixture.importer.Step(); }),
+              Result::kWorking);
+    ASSERT_TRUE(fixture.storage.Has(bundle));
+    EXPECT_EQ(fixture.storage.writes, writes);
+    EXPECT_TRUE(fixture.storage.Contents(bundle).empty());
+
+    if (!cancel) {
+      fixture.storage.failWrites = bn::core::StorageStatus::kNoSpace;
+      EXPECT_EQ(fixture.importer.Step(), Result::kFailed);
+      EXPECT_EQ(fixture.importer.Why(), NotImported::kCardFull);
+    }
+    EXPECT_FALSE(fixture.importer.End());
+    EXPECT_FALSE(fixture.storage.Has(bundle));
+    EXPECT_EQ(fixture.storage.OpenCount(), 0);
+    EXPECT_EQ(fixture.Said("book: book.epub: the viewer removes the unfinished bundle (ok)"), 1U);
+    EXPECT_EQ(fixture.importer.BooksMade(), 0U);
+  }
 }
 
 }  // namespace

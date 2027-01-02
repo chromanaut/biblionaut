@@ -131,12 +131,14 @@ class ChapterTitles {
  private:
   enum class State : std::uint8_t {
     kNone,
-    kReading,  // Reading the contents.
-    kLookup,   // Looking up the saved place of pending_, or gathering it.
-    kOpening,  // Opening the segment.
-    kPlacing,  // Reading an anchor page.
-    kSaving,   // Saving the places of the gathered entries.
-    kFound,    // The search is over.
+    kReading,   // Read the contents.
+    kLookup,    // Look up the saved place or collect the entry for a search.
+    kOpening,   // Open the segment.
+    kPlacing,   // Read an anchor page.
+    kSaving,    // Save the places of the collected entries.
+    kFlushing,  // Write the last group of places.
+    kClosing,   // Close the cache before the importer returns the bundle.
+    kFound,     // The search is complete.
   };
 
   // An entry of the contents: where its label is in the contents, the label's
@@ -160,6 +162,7 @@ class ChapterTitles {
   void OpenStep() noexcept;
   void PlaceStep() noexcept;
   void SaveStep() noexcept;
+  void OpenPlaces() noexcept;
   // Adds `pending_` to the entries whose ids to look for. Returns false if
   // there is no room. The caller must then find the gathered ids first.
   bool Gather() noexcept;

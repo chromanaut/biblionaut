@@ -52,7 +52,7 @@ So the title names the part at the page's first line, even if another part begin
 ### Finding where an entry begins
 
 An entry that points to an id in the document begins where the chapter has that id.
-`ChapterTitles` first looks for the [saved place](contents-places.md) of the entry.
+`ChapterTitles` opens the cache in a separate step before it looks up the first [saved place](contents-places.md).
 For the other entries, it searches the chapter's anchor pages, which list the ids of the chapter ([Segments](segment.md)).
 It collects the ids of up to `kMostGathered` entries and searches for all of them in one pass over the anchor pages.
 The number of reads therefore depends on the number of anchor pages, and hardly on the number or the order of the entries.

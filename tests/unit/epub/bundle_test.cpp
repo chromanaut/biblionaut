@@ -1431,7 +1431,9 @@ TEST(BundleMaker, RequiresItsTablesInOrderAndARecordForEveryFile) {
   ASSERT_EQ(maker.Begin(fixture.file), BundleStatus::kOk);
   EXPECT_EQ(maker.Write(Pattern(4, 1)), BundleStatus::kMisused) << "no table begun";
   EXPECT_EQ(maker.BeginTable(BundleTable::kSpine), BundleStatus::kMisused) << "the strings come first";
+  EXPECT_TRUE(fixture.OnCard().empty());
   ASSERT_EQ(maker.BeginTable(BundleTable::kStrings), BundleStatus::kOk);
+  EXPECT_EQ(fixture.OnCard(), Bytes(bn::epub::kBundlePageBytes, 0));
   EXPECT_EQ(maker.BeginTable(BundleTable::kStrings), BundleStatus::kMisused) << "once each";
   ASSERT_EQ(maker.BeginTable(BundleTable::kSpine), BundleStatus::kOk);
   ASSERT_EQ(maker.WriteFile(FileNumber(0, 1)), BundleStatus::kOk);

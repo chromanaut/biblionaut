@@ -127,11 +127,16 @@ ShelfImporter::Result ShelfImporter::Step(const core::Deadline* deadline) noexce
       titles_.reset();
       window_.reset();
       state_ = State::kImported;
-      return Result::kDone;
+      // Yield after closing the cache. The viewer can reopen the bundle on kDone.
+      return Result::kWorking;
     case State::kFinding:
       return FindStep();
     case State::kReading:
       return ReadStep();
+    case State::kFolder:
+      return FolderStep();
+    case State::kCreating:
+      return CreateStep();
     case State::kMaking:
       return MakeStep();
     case State::kImported:
@@ -342,12 +347,13 @@ ShelfImporter::Result ShelfImporter::ReadStep() noexcept {
   if (importer_->CurrentState() != BookImporter::State::kBookOpen) {
     return Failed(WhyNotRead());
   }
-  // From here, End() removes the file at the bundle's path unless the bundle is
-  // finished.
-  begun_ = true;
+  state_ = State::kFolder;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::FolderStep() noexcept {
   if (const core::StorageStatus made = core::MakeDirectories(storage_, BookShelf::kBundles);
       made != core::StorageStatus::kOk && made != core::StorageStatus::kExists) {
-    begun_ = false;
     core::LogLine line;
     line.Text("book: the viewer could not create ")
         .Text(BookShelf::kBundles)
@@ -358,10 +364,17 @@ ShelfImporter::Result ShelfImporter::ReadStep() noexcept {
     // The note for a full card tells the reader to delete files from it.
     return Failed(made == core::StorageStatus::kNoSpace ? NotImported::kCardFull : NotImported::kFailed);
   }
+  state_ = State::kCreating;
+  return Result::kWorking;
+}
+
+ShelfImporter::Result ShelfImporter::CreateStep() noexcept {
+  // End() must leave any previous bundle alone until creation replaces it.
   if (!importer_->BeginBundle(shelf_.BundlePath(), epubModified_, madeBy_)) {
     begun_ = importer_->Failed() != BookImporter::Failure::kBundleNotCreated;
     return Failed(WhyNotRead());
   }
+  begun_ = true;
   state_ = State::kMaking;
   return Result::kWorking;
 }

@@ -238,10 +238,11 @@ class BundleMaker {
   BundleMaker& operator=(const BundleMaker&) = delete;
   ~BundleMaker() = default;
 
+  // Starts the bundle without writing to the file.
   [[nodiscard]] BundleStatus Begin(core::BlockFile& file) noexcept;
 
-  // Begins `table`. The caller must begin the tables in the order of
-  // BundleTable.
+  // Start tables in BundleTable order. The first call writes a page of
+  // zeros to reserve space for the header.
   [[nodiscard]] BundleStatus BeginTable(BundleTable table) noexcept;
   // These add bytes, or a file's record, to the current table, and write each
   // page when it is full.

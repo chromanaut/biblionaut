@@ -882,12 +882,13 @@ TEST(BookImporter, ReportsAFullCardApartFromOtherFailures) {
   EXPECT_FALSE(importer.CardFull());
   card.storage.failCreates = StorageStatus::kOk;
 
-  // No room for the first write, which BeginBundle() makes.
+  // The card has room to create the file but not to write its first page.
   importer.Close();
   ASSERT_TRUE(importer.OpenBook(kBook));
   StepThrough(importer);
   card.storage.failWrites = StorageStatus::kNoSpace;
-  EXPECT_FALSE(importer.BeginBundle(kBundle, 0, "a test"));
+  ASSERT_TRUE(importer.BeginBundle(kBundle, 0, "a test"));
+  EXPECT_FALSE(importer.Step());
   EXPECT_EQ(importer.Failed(), Failure::kBundleNotMade);
   EXPECT_STREQ(importer.FailedStatus(), "store failed");
   EXPECT_TRUE(importer.CardFull());
@@ -897,7 +898,8 @@ TEST(BookImporter, ReportsAFullCardApartFromOtherFailures) {
   ASSERT_TRUE(importer.OpenBook(kBook));
   StepThrough(importer);
   card.storage.failWrites = StorageStatus::kFailed;
-  EXPECT_FALSE(importer.BeginBundle(kBundle, 0, "a test"));
+  ASSERT_TRUE(importer.BeginBundle(kBundle, 0, "a test"));
+  EXPECT_FALSE(importer.Step());
   EXPECT_EQ(importer.Failed(), Failure::kBundleNotMade);
   EXPECT_STREQ(importer.FailedStatus(), "store failed");
   EXPECT_FALSE(importer.CardFull());

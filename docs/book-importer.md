@@ -26,6 +26,9 @@ The caller begins each piece of work, and then calls `Step()` until `Step()` ret
 | `CloseBundle()` | Closes the bundle, and leaves the book open. |
 | `Close()` | Closes everything. |
 
+`BeginBundle()` creates or truncates the file and reports creation failures as `kBundleNotCreated`.
+The first `Step()` reserves the header page and reports write failures as `kBundleNotMade`.
+
 A step is one call into the code that does the work, such as the package reader or the chapter importer, which bounds its own steps.
 The caller may pause between any two steps, or abandon the work with `CloseBundle()` or `Close()`.
 The bundle then keeps every chapter that the importer has already committed.

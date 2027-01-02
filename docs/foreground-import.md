@@ -50,4 +50,5 @@ If the import made a bundle, the viewer then opens the book in the usual way.
 ## Tests
 
 The `ForegroundImport` tests in `tests/unit/reader/shelf_importer_test.cpp` cancel an import while the shelf opens the bundle again after a failed commit, and make the allocation of the pages' memory fail.
+They also exhaust a slice during the final cache write and queue a press while the file closes.
 The book viewer's tests cover the notes, the new bundles, and the page after an import.

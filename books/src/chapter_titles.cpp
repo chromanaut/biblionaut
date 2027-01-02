@@ -136,6 +136,14 @@ bool ChapterTitles::Step() noexcept {
     case State::kSaving:
       SaveStep();
       break;
+    case State::kFlushing:
+      places_->Flush();
+      state_ = State::kClosing;
+      break;
+    case State::kClosing:
+      places_.reset();
+      state_ = State::kFound;
+      break;
     case State::kNone:
     case State::kFound:
       break;
@@ -209,21 +217,24 @@ void ChapterTitles::ReadStep() noexcept {
   }
 }
 
+void ChapterTitles::OpenPlaces() noexcept {
+  places_ = MakeIn<ContentsPlaces>(scratch_, *storage_, *shelf_, update_);
+  storage_ = nullptr;
+}
+
 void ChapterTitles::LookupStep() noexcept {
   if (!bundle_ || !bundle_->IsOpen()) {
     Forget();
     return;
   }
-  if (storage_ && !places_) {
-    places_ = MakeIn<ContentsPlaces>(scratch_, *storage_, *shelf_, update_);
-    storage_ = nullptr;
-  }
-  if (places_) {
-    key_ = ContentsPlaces::Key(*bundle_, readingPrevious_ ? previousDocument_ : chapter_, record_);
+  if (storage_ && !update_) {
+    OpenPlaces();
+    return;
   }
   // The importer has just written the chapter, so it finds every id in the
   // segment and ignores the saved places.
   if (places_ && !update_) {
+    key_ = ContentsPlaces::Key(*bundle_, readingPrevious_ ? previousDocument_ : chapter_, record_);
     if (places_->More(pending_.index)) {
       return;
     }
@@ -356,7 +367,8 @@ void ChapterTitles::PlaceFromPage() noexcept {
 }
 
 void ChapterTitles::EndPlacing() noexcept {
-  if (places_ && update_) {
+  if (update_ && (storage_ || places_)) {
+    key_ = ContentsPlaces::Key(*bundle_, readingPrevious_ ? previousDocument_ : chapter_, record_);
     placer_->next = 0;
     state_ = State::kSaving;
     return;
@@ -365,7 +377,7 @@ void ChapterTitles::EndPlacing() noexcept {
 }
 
 void ChapterTitles::SaveStep() noexcept {
-  if (bundle_ == nullptr || !bundle_->IsOpen() || placer_ == nullptr || places_ == nullptr) {
+  if (bundle_ == nullptr || !bundle_->IsOpen() || placer_ == nullptr) {
     Forget();
     return;
   }
@@ -378,6 +390,14 @@ void ChapterTitles::SaveStep() noexcept {
   }
   if (placer.next == placer.count) {
     KeepGathered();
+    return;
+  }
+  // Do not create an empty file for a chapter with no usable anchors.
+  if (storage_) {
+    OpenPlaces();
+    if (!places_) {
+      KeepGathered();
+    }
     return;
   }
   const Entry& entry = placer.entries[placer.next];
@@ -477,10 +497,12 @@ void ChapterTitles::Finish() noexcept {
       return;
     }
   }
-  if (places_) {
-    places_->Flush();
-    places_.reset();
+  // Closing a writable file can itself write several sectors on the card.
+  if (places_ && update_) {
+    state_ = State::kFlushing;
+    return;
   }
+  places_.reset();
   state_ = State::kFound;
 }
 
@@ -510,6 +532,8 @@ bool ChapterTitles::Serves(std::size_t chapter, layout::ChapterPlace place) cons
     case State::kOpening:
     case State::kPlacing:
     case State::kSaving:
+    case State::kFlushing:
+    case State::kClosing:
       return place == target_;
     case State::kNone:
       break;

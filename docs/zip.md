@@ -7,6 +7,16 @@ At its end, a ZIP file has a *directory* with one record for each entry: the ent
 A book can have tens of thousands of entries, and a device without PSRAM has too little memory for a list of them.
 So `ZipArchive` keeps only the position of the directory, and reads the records from the file when a caller needs them.
 
+## Opening an archive
+
+`OpenStep()` searches backward for the last end record whose comment fits.
+A comment can place the record up to 65,557 bytes from the end of the file.
+Each step checks up to 256 starting positions and reads 21 extra bytes for a record that crosses the boundary.
+With a 4 KB buffer, a step makes at most two storage reads and the full search makes at most 19.
+A file without a comment takes one step.
+On `kMore`, call `OpenStep()` with the same file or call `Close()` to abandon the search.
+`Open()` runs the steps to completion.
+
 ## Finding an entry
 
 `ZipArchive::Find()` finds an entry by its name.

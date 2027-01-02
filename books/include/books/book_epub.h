@@ -57,8 +57,8 @@ class BookEpub final {
   // while the file is open.
   void Forget() noexcept;
 
-  // Does one step of finding the EPUB: compares the file's size and opens the
-  // file, or reads a part of its directory into `page`. Call Allocate() first.
+  // Checks the size and opens the EPUB, advances the ZIP directory search,
+  // or reads one checksum block into `page`. Call Allocate() first.
   [[nodiscard]] Search Step(const Identity& identity, std::span<std::uint8_t> page) noexcept;
   // Opens an entry of the EPUB from its start. If the card has failed a read of
   // the file, first opens the file again. Returns false on failure.
@@ -72,13 +72,14 @@ class BookEpub final {
  private:
   enum class State : std::uint8_t {
     kUnknown,  // The next Step() looks for the file.
-    kSumming,  // A file of the right length is open, and Step() is computing its directory's checksum.
+    kFinding,  // Locate the ZIP directory.
+    kSumming,  // Compute its checksum.
     kOpen,
     kReleased,  // Step() found the EPUB, and Release() then closed it.
     kAbsent,
   };
 
-  bool Open(const Identity& identity, std::span<std::uint8_t> page) noexcept;
+  bool Open(const Identity& identity) noexcept;
 
   core::Storage& storage_;
   std::string path_;

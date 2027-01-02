@@ -26,6 +26,7 @@ A target must check everything else itself, with `BN_FUZZ_CHECK` (`tests/fuzz/fu
   For example, the XML parser reports text only in whole characters, and the SVG tag reader reports nothing after it fails.
 - **The bound on each call.**
   A target counts what a call reads, writes, or compares, and compares the count with the bound that the header states, such as `Inflater::MostInputFor()`.
+  For example, the ZIP target allows up to 19 reads to open an archive and up to two per opening step.
 - **The same result from the same bytes.**
   Many targets read an input more than once, in pieces of different sizes or with different amounts of memory, and compare the results.
 - **The correct result, if a second implementation can compute it.**

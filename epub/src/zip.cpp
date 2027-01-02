@@ -46,61 +46,6 @@ bool IsEndRecord(std::span<const std::uint8_t> record, std::uint64_t offset, std
   return LoadLe32(record, 0) == kEndRecordSignature && offset + kEndRecordBytes + LoadLe16(record, 20) <= fileSize;
 }
 
-// Finds the end record and copies it to `record`, and its offset to `offset`.
-ZipStatus FindEndRecord(core::BlockFile& file, std::span<std::uint8_t, kEndRecordBytes> record,
-                        std::uint32_t& offset) noexcept {
-  const std::uint32_t fileSize = file.Size();
-  if (fileSize < kEndRecordBytes) {
-    return ZipStatus::kNotZip;
-  }
-  // The end record is nearly always the last thing in the file.
-  offset = fileSize - static_cast<std::uint32_t>(kEndRecordBytes);
-  if (!file.ReadAt(offset, record)) {
-    return ZipStatus::kStorageFailed;
-  }
-  if (IsEndRecord(record, offset, fileSize)) {
-    return ZipStatus::kOk;
-  }
-
-  // Otherwise a comment follows the end record. The loop chooses the last
-  // position that could hold the end record, as do other ZIP readers, which
-  // search backward from the end of the file.
-  const std::uint32_t reach = static_cast<std::uint32_t>(kEndRecordBytes) + kMaxCommentBytes;
-  std::uint32_t position = fileSize > reach ? fileSize - reach : 0;  // The offset of `chunk` in the file.
-  if (!file.Seek(position)) {
-    return ZipStatus::kStorageFailed;
-  }
-  std::array<std::uint8_t, 256> chunk{};
-  std::size_t held = 0;  // How many bytes `chunk` keeps from the previous pass.
-  bool found = false;
-  for (;;) {
-    const std::ptrdiff_t read = file.Read(std::span(chunk).subspan(held));
-    if (read < 0) {
-      return ZipStatus::kStorageFailed;
-    }
-    if (read == 0) {
-      break;
-    }
-    const std::size_t have = held + static_cast<std::size_t>(read);
-    std::size_t at = 0;
-    for (; at + kEndRecordBytes <= have; ++at) {
-      const std::span<const std::uint8_t> candidate = std::span<const std::uint8_t>(chunk).subspan(at, kEndRecordBytes);
-      if (IsEndRecord(candidate, std::uint64_t{position} + at, fileSize)) {
-        std::ranges::copy(candidate, record.begin());
-        offset = position + static_cast<std::uint32_t>(at);
-        found = true;
-      }
-    }
-    // Keep the last bytes, which are too few to hold an end record, in front of
-    // the next read.
-    std::copy(chunk.begin() + static_cast<std::ptrdiff_t>(at), chunk.begin() + static_cast<std::ptrdiff_t>(have),
-              chunk.begin());
-    held = have - at;
-    position += static_cast<std::uint32_t>(at);
-  }
-  return found ? ZipStatus::kOk : ZipStatus::kNotZip;
-}
-
 ZipStatus FromInflater(core::Inflater::Status status) noexcept {
   switch (status) {
     case core::Inflater::Status::kSourceFailed:
@@ -156,14 +101,60 @@ struct ZipArchive::Record {
 
 ZipStatus ZipArchive::Open(core::BlockFile& file) noexcept {
   Close();
+  ZipStatus status = ZipStatus::kMore;
+  while (status == ZipStatus::kMore) {
+    status = OpenStep(file);
+  }
+  return status;
+}
+
+ZipStatus ZipArchive::OpenStep(core::BlockFile& file) noexcept {
+  const std::uint32_t resume = IsOpen() ? 0 : searchOffset_;
+  Close();
   if (!file.IsOpen()) {
     return ZipStatus::kNotOpen;
   }
-  std::array<std::uint8_t, kEndRecordBytes> record{};
-  std::uint32_t recordOffset = 0;
-  if (const ZipStatus status = FindEndRecord(file, record, recordOffset); status != ZipStatus::kOk) {
-    return status;
+  // Search backwards so the first match wins, even if a comment contains
+  // another signature. Each step considers one aligned group of starts.
+  constexpr std::uint32_t kStarts = 256;
+  constexpr std::uint32_t kOverlap = kEndRecordBytes - 1;
+  const auto size = file.Size();
+  if (size < kEndRecordBytes) {
+    return ZipStatus::kNotZip;
   }
+  constexpr std::uint32_t kReach = kMaxCommentBytes + kEndRecordBytes;
+  const auto first = size > kReach ? size - kReach : 0;
+  const auto end = resume == 0 ? size - kOverlap : resume;
+  if (end <= first || end > size - kOverlap) {
+    return ZipStatus::kNotZip;
+  }
+  const auto begin = std::max(first, ((end - 1) / kStarts) * kStarts);
+  const auto count = end - begin;
+  std::array<std::uint8_t, kStarts + kOverlap> chunk{};
+  const auto bytes = std::span(chunk).first(count + kOverlap);
+  // On subsequent steps take the overlap from the block still in the
+  // file buffer before moving back to the preceding block.
+  const bool read = resume == 0 ? file.ReadAt(begin, bytes)
+                                : file.ReadAt(end, bytes.last(kOverlap)) && file.ReadAt(begin, bytes.first(count));
+  if (!read) {
+    return ZipStatus::kStorageFailed;
+  }
+  std::uint32_t recordOffset = end;
+  do {
+    --recordOffset;
+    if (IsEndRecord(bytes.subspan(recordOffset - begin), recordOffset, size)) {
+      return OpenDirectory(file, bytes.subspan(recordOffset - begin, kEndRecordBytes), recordOffset);
+    }
+  } while (recordOffset > begin);
+  if (begin == first) {
+    return ZipStatus::kNotZip;
+  }
+  searchOffset_ = begin;
+  return ZipStatus::kMore;
+}
+
+ZipStatus ZipArchive::OpenDirectory(core::BlockFile& file, std::span<const std::uint8_t> record,
+                                    std::uint32_t recordOffset) noexcept {
   const std::uint32_t disk = LoadLe16(record, 4);
   const std::uint32_t directoryDisk = LoadLe16(record, 6);
   const std::uint32_t entriesHere = LoadLe16(record, 8);

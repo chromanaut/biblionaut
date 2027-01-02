@@ -16,7 +16,7 @@ The library uses `TitleReader` for three kinds of book, and stores each result i
 `Step()` does one of these in each call:
 
 1. It opens the file.
-2. It finds the ZIP file's directory.
+2. It advances the [ZIP directory search](zip.md) one step, even for a long ZIP comment.
 3. It does one step of the [package reader](package.md#the-title-the-author-and-the-cover-alone), which finds and reads the package file, and then looks for the cover's file in the ZIP directory.
 4. If the package reader has found a cover that a row can show, it reads one block of the ZIP directory for the checksum.
 

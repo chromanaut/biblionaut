@@ -74,6 +74,18 @@ struct Fixture {
   BookEpub epub{storage};
 };
 
+TEST(BookEpub, YieldsAfterOpeningTheFileBeforeReadingTheDirectory) {
+  Fixture f;
+  f.epub.Book(kPath);
+  ASSERT_TRUE(f.epub.Allocate(nullptr, nullptr));
+  ASSERT_EQ(f.epub.Step(f.identity, f.page), Search::kMore);
+  EXPECT_EQ(f.storage.opens, 1);
+  EXPECT_TRUE(f.storage.reads.empty());
+  ASSERT_EQ(f.epub.Step(f.identity, f.page), Search::kMore);
+  EXPECT_FALSE(f.storage.reads.empty());
+  EXPECT_EQ(f.Find(), Search::kOpen);
+}
+
 TEST(BookEpub, ChecksTheEpubOnceAndThenOpensItsEntries) {
   Fixture f;
   f.epub.Book(kPath);

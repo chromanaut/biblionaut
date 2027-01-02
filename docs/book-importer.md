@@ -47,6 +47,11 @@ It does not compare the time at which the file was written, because a bundle bui
 
 The [book shelf](book-shelf.md) has usually computed the checksum already when it opened the book.
 The caller then passes `Check::kLengthOnly`, and the importer compares only the length.
+
+`OpenBook()` and `OpenBookOf()` open the directory handle first.
+The first `Step()` opens a second handle for entries.
+Later steps find the [ZIP directory](zip.md), even when the shelf has already checked its checksum.
+Call `Step()` until it returns false and check for `kBookOpen` before using the book.
 This is safe only if the caller has not started storage again since the shelf's check.
 The card cannot have changed in the meantime: if someone takes it out and puts it back, it does not answer until storage starts again ([Storage](storage.md)).
 

@@ -43,6 +43,10 @@ ui::MenuText ResetLink(bool cleared) {
   return {.label = "All history", .value = cleared ? "Cleared" : "", .opens = true};
 }
 
+ui::MenuItem ResetItem(std::size_t index) noexcept {
+  return index == 0 ? ui::MenuItem{.tall = true} : ui::MenuItem{.second = true, .third = true};
+}
+
 ui::MenuText ResetText(std::size_t index, bool book, bool failed) {
   if (index == 0) {
     return {.label = "Cancel"};

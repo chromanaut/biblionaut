@@ -103,7 +103,7 @@ ui::MenuItem LibraryStats::ItemAt(std::uint16_t list, std::size_t index) const n
     return GoalItem(reading_->DayAt(now_, 0), index);
   }
   if (list == kResetAll) {
-    return {.second = index == 1, .third = index == 1};
+    return ResetItem(index);
   }
   if (state_ == State::kEmpty) {
     if (index == 0) {

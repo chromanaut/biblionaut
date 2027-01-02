@@ -543,10 +543,9 @@ TEST(BookViewer, ShowsThePageAgainWhereAChosenEntrysChapterHasNothingToShow) {
   }
 }
 
-TEST(BookViewer, ShowsThePageAgainAfterAPressAndAnotherTheOtherWayWhereAChosenEntryHasNothingToShow) {
-  // While the viewer lays out the page again, as above, Up skips it, and Down
-  // then abandons the previous page. The panel still shows the menu, so the
-  // viewer shows the page again.
+TEST(BookViewer, ShowsThePageAgainWhateverTurnsComeWhereAChosenEntryHasNothingToShow) {
+  // The turns come while the viewer lays out the page again, as above. The panel
+  // still shows the menu, so the viewer ignores them.
   Fixture fixture;
   fixture.Book("book", {LongChapter(), BookChapter{}}, 700, {}, {},
                {.title = "", .contents = {{.depth = 0, .document = 1, .id = "", .label = "empty"}}});
@@ -559,38 +558,61 @@ TEST(BookViewer, ShowsThePageAgainAfterAPressAndAnotherTheOtherWayWhereAChosenEn
   ASSERT_TRUE(fixture.Choose({"Contents"}, true));
   fixture.Press(Button::kConfirm);
   fixture.Press(Button::kUp);
+  fixture.Press(Button::kUp);
   fixture.Press(Button::kDown);
   fixture.Settle();
-  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
   EXPECT_EQ(fixture.Where(), where);
   EXPECT_EQ(fixture.viewer->Shown(), shown + 1) << fixture.AllLines();
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
 }
 
-TEST(BookViewer, ShowsThePageAgainAfterACanceledImportWhereAChosenEntryHasNothingToShow) {
-  // The fourth chapter is empty, and the second is not imported. While the
-  // viewer lays out the third chapter's page again, as above, Left skips that
-  // page and begins to import the second chapter, and Right cancels the import.
-  // The panel still shows the menu, so the viewer shows the page again.
-  std::vector<BookFile> files = bn::test::BookOfChapters(4, 5);
-  bn::test::AddContents(
-      files, {{.label = "third", .target = "text/c2.xhtml"}, {.label = "fourth", .target = "text/c3.xhtml"}});
-  bn::test::EmptyChapter(files, 3);
+TEST(BookViewer, ShowsThePageAgainAfterAPressAndAnotherTheOtherWayAsTheMenuCloses) {
+  // Back closes the menu and requests the page again. Up skips that page, and
+  // Down then abandons the previous page. The panel still shows the menu, so the
+  // viewer shows the page again.
+  Fixture fixture;
+  fixture.Book("book", {LongChapter()});
+  fixture.Start();
+  fixture.Settle();
+  fixture.Go(Button::kDown);
+  fixture.Go(Button::kDown);
+  const std::string where = fixture.Where();
+  const std::size_t shown = fixture.viewer->Shown();
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
+  fixture.Press(Button::kBack);
+  fixture.Press(Button::kUp);
+  fixture.Press(Button::kDown);
+  fixture.Settle();
+  EXPECT_TRUE(fixture.Said("book: a press the other way abandons the pending page")) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), where);
+  EXPECT_EQ(fixture.viewer->Shown(), shown + 1) << fixture.AllLines();
+  EXPECT_FALSE(fixture.viewer->Glyphs().empty());
+}
+
+TEST(BookViewer, ShowsThePageAgainAfterACanceledImportAsTheMenuCloses) {
+  // The second chapter is not imported. As the menu closes, the viewer lays out
+  // the third chapter's page again. Meanwhile, Left skips that page and begins
+  // to import the second chapter, and Right cancels the import. The panel still
+  // shows the menu, so the viewer shows the page again.
+  std::vector<BookFile> files = bn::test::BookOfChapters(3, 5);
+  bn::test::AddContents(files, {{.label = "third", .target = "text/c2.xhtml"}});
   Fixture fixture;
   fixture.storage.Put("/books/book.epub", bn::test::Epub(files));
-  fixture.EpubBook("book", "/books/book.epub", 4, 5, {0, 2, 3});
+  fixture.EpubBook("book", "/books/book.epub", 3, 5, {0, 2});
   fixture.Start();
   fixture.Settle();
   ASSERT_TRUE(fixture.Choose({"Contents", "third"})) << fixture.AllLines();
   ASSERT_EQ(fixture.Where(), "chapter 3 at 0+0");
   const std::vector<std::uint8_t> levels = fixture.display.shownLevels;
   const std::size_t shown = fixture.viewer->Shown();
-  ASSERT_TRUE(fixture.Choose({"Contents"}, true));
-  fixture.Go(Button::kDown);
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->MenuOpen());
   // With this step, too little time passes for the viewer to show its note
   // about the import before Right cancels it.
   fixture.clock.step = 10'000;
-  fixture.Press(Button::kConfirm);
+  fixture.Press(Button::kBack);
   fixture.Press(Button::kLeft);
   for (int turn = 0; turn < 3000 && !fixture.viewer->Importing(); ++turn) {
     fixture.display.busy = false;
@@ -710,7 +732,7 @@ TEST(BookViewer, ShowsAChosenEntrysPageOnceThePanelStartsAgain) {
   EXPECT_FALSE(fixture.viewer->Glyphs().empty());
 }
 
-TEST(BookViewer, CountsThePressesMadeWhileAChosenEntrysPageIsPending) {
+TEST(BookViewer, CountsThePressesInTheContentsAndNoTurnBeforeTheChosenEntrysPage) {
   Fixture fixture;
   BookWithContents(fixture);
   fixture.Start();
@@ -724,7 +746,7 @@ TEST(BookViewer, CountsThePressesMadeWhileAChosenEntrysPageIsPending) {
   fixture.Press(Button::kDown);
   fixture.Press(Button::kUp);
   fixture.Settle();
-  EXPECT_EQ(fixture.Where(), "chapter 1 at 21+0") << fixture.AllLines();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 12+0") << fixture.AllLines();
 }
 
 }  // namespace

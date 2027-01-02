@@ -48,6 +48,10 @@ void LogTouch(core::TraceStream& stream, std::string_view who, const ScreenPress
 // screen without a book's page does not call FollowEdge(), and passes false for
 // `onPage`.
 //
+// The reader aims a tap at what the panel shows. To drop the taps that come too
+// early for a new list or page, call DropTapsUntilShown() when you draw it, pass
+// the panel's time to Shown(), and call Ready() before each Pop().
+//
 // Used by one task.
 class ScreenInput final {
  public:
@@ -80,30 +84,54 @@ class ScreenInput final {
   [[nodiscard]] bool Push(const ScreenPress& press) noexcept;
   // Removes the oldest press and returns it. The queue must not be empty.
   ScreenPress Pop() noexcept;
-  // The touch panel can report one swipe as two contacts. After a swipe that
-  // leads to another list or page, call SwipedTo(). DiscardEarlyTap() then
-  // removes a tap that landed before the panel first showed the destination
-  // (Shown()).
-  enum class Destination : std::uint8_t { kList, kPage };
-  void SwipedTo(Destination where) noexcept { pending_ = where; }
-  bool WaitingForPage() const noexcept { return pending_ == Destination::kPage; }
-  void Shown(Destination where, std::uint64_t shownAtUs) noexcept;
-  bool DiscardEarlyTap() noexcept;
+  // Call one of these two when the screen is about to show another list or page.
+  // Ready() then drops the taps that land before the panel shows it. After the
+  // second function, Ready() also drops the button presses that turn a page. Use
+  // that one for a page that the reader chose: a page turn would leave it before
+  // the reader has seen it. A swipe and a tap of the menu key always count,
+  // because the reader does not aim them at anything.
+  void DropTapsUntilShown() noexcept {
+    tapsFromUs_ = kNever;
+    turnsFromUs_ = 0;
+  }
+  void DropTapsAndTurnsUntilShown() noexcept {
+    tapsFromUs_ = kNever;
+    turnsFromUs_ = kNever;
+  }
+  // Takes the time at which the panel showed the page in black and white, or 0
+  // if it has not shown it yet (GlyphPanel::ShownAtUs()). Presses count from that
+  // time, also while the panel adds the grays. If the screen draws the same page
+  // again, the first time stays.
+  void Shown(std::uint64_t shownAtUs) noexcept;
+  // Drops the early presses at the head of the queue, and returns whether a press
+  // is left. Call this before each press that you take, because one press can
+  // decide whether the next is early. For example, Confirm can open the menu
+  // over a page that is not shown yet, and Down then moves the mark.
+  [[nodiscard]] bool Ready() noexcept;
   // Removes the oldest press, returns it, and logs it if it is a touch. A tap
   // gets the action of its position on a book's page (PageTouchAction()).
   ScreenPress PopForPage(core::TraceStream& stream, std::string_view who) noexcept;
+  // Removes the next button's press and returns it for the screen that follows,
+  // or returns nothing if none is left. Drops the taps and swipes, because the
+  // reader made them on this screen.
   std::optional<core::InputEvent> NextInput() noexcept;
   // Empties the queue, but still follows a finger on the top edge: when it
   // lifts, it can restart a panel that failed.
   void ClearQueue() noexcept {
     menuFinger_.Cancel();
-    pending_.reset();
     tapsFromUs_ = 0;
+    turnsFromUs_ = 0;
     at_ = 0;
     count_ = 0;
   }
 
  private:
+  // The value of tapsFromUs_ and turnsFromUs_ until Shown() receives the time.
+  static constexpr std::uint64_t kNever = UINT64_MAX;
+  // Returns whether `press` came before the panel showed the page that the press
+  // would act on.
+  bool Early(const ScreenPress& press) const noexcept;
+
   std::array<ScreenPress, kCapacity> waiting_{};
   std::size_t at_ = 0;
   std::size_t count_ = 0;
@@ -111,8 +139,9 @@ class ScreenInput final {
   Edge edge_ = Edge::kNone;
   ScreenPress landing_;
   MenuFinger menuFinger_;
+  // The times from which taps, and buttons that turn a page, count.
   std::uint64_t tapsFromUs_ = 0;
-  std::optional<Destination> pending_;
+  std::uint64_t turnsFromUs_ = 0;
 };
 
 }  // namespace bn::ui

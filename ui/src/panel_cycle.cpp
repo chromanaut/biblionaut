@@ -15,14 +15,14 @@ void PanelCycle::Show(GlyphPanel::Change change) noexcept {
 }
 
 GlyphPanel::Turn PanelCycle::Follow(std::uint64_t now, ScreenInput& input, bool hurry) noexcept {
-  const GlyphPanel::Turn turn = desk_.panel.Tick(now + kTurnUs, hurry || SleepAsked() || !input.Empty());
+  const GlyphPanel::Turn turn = desk_.panel.Tick(now + kTurnUs, hurry || SleepAsked() || input.Ready());
+  input.Shown(desk_.panel.ShownAtUs());
   if (turn == GlyphPanel::Turn::kFailed) {
     Failed(input);
   } else if (turn == GlyphPanel::Turn::kShown) {
     showing_ = false;
     shown_ = true;
     shownAt_ = clock_.NowUs();
-    input.Shown(ScreenInput::Destination::kList, desk_.display.LastShow().shownAtUs);
   }
   return turn;
 }
@@ -46,7 +46,13 @@ bool PanelCycle::TryAgain(ScreenInput& input) noexcept {
   }
   input.ClearQueue();
   down_ = !desk_.panel.StartAgain();
-  return !down_;
+  if (down_) {
+    return false;
+  }
+  // After a failure, the panel can show anything, so the reader cannot aim a tap
+  // until the panel shows a page again.
+  input.DropTapsUntilShown();
+  return true;
 }
 
 void PanelCycle::Sleep(ScreenInput& input) noexcept {

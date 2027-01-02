@@ -381,6 +381,74 @@ TEST(BookViewer, TurnsWithinALongFootnoteAndReturnsToTheSamePage) {
   EXPECT_EQ(fixture.viewer->Shown(), 2U);
 }
 
+TEST(BookViewer, ShowsAFootnotesFirstPageAndThenTheSamePageOfTheBookWhateverComesBeforeEach) {
+  Fixture fixture;
+  std::string note;
+  for (int word = 0; word < 200; ++word) {
+    note += "xx ";
+  }
+  std::string text = "<p>xx<a role='doc-noteref' href='c1.xhtml#long'>1</a></p>";
+  for (int i = 0; i < 20; ++i) {
+    text += "<p>xx</p>";
+  }
+  Open(fixture, text, "<p>xx</p><p id='long'>" + note + "</p><p>xxx</p>");
+  ASSERT_EQ(fixture.Where(), "chapter 1 at 0+0");
+  // Tap, and press buttons that turn a page, before the panel shows the note.
+  fixture.SwipeDown();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.viewer->ShownMenuLabel(0).starts_with("Footnote 1"));
+  fixture.TouchItem(0);
+  fixture.TouchAt(200, 200);
+  fixture.TickUntilRefreshing();
+  fixture.TouchAt(200, 200);
+  fixture.Press(Button::kDown);
+  fixture.Press(Button::kRight);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  ASSERT_FALSE(fixture.viewer->Lines().empty());
+  const auto first = fixture.viewer->Lines().front().Place();
+  EXPECT_EQ(first.block, 1U) << fixture.AllLines();
+  EXPECT_EQ(first.into, 0U);
+  // A tap counts once the panel shows the note.
+  fixture.TouchAt(200, 200);
+  fixture.Settle();
+  EXPECT_GT(fixture.viewer->Lines().front().Place(), first);
+  // Tap before the panel shows the page of the book again.
+  fixture.Press(Button::kBack);
+  fixture.TouchAt(200, 200);
+  fixture.TickUntilRefreshing();
+  fixture.TouchAt(200, 200);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0") << fixture.AllLines();
+  fixture.TouchAt(200, 200);
+  fixture.Settle();
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 5+0") << fixture.AllLines();
+}
+
+TEST(BookViewer, ClosesOneFootnoteAndNotTheOneUnderItForTwoTaps) {
+  for (const bool refreshing : {false, true}) {
+    Fixture fixture;
+    Open(fixture, "<p>xx<a role='doc-noteref' href='c1.xhtml#a'>1</a></p>",
+         "<p id='a'>xxxx<a role='doc-noteref' href='#b'>2</a></p><p id='b'>xxxxxx</p>");
+    const auto book = fixture.display.shownLevels;
+    ASSERT_TRUE(fixture.Choose({"Footnote 1"})) << fixture.AllLines();
+    const auto under = fixture.display.shownLevels;
+    ASSERT_NE(under, book);
+    ASSERT_TRUE(fixture.Choose({"Footnote 2"})) << fixture.AllLines();
+    ASSERT_NE(fixture.display.shownLevels, under);
+    fixture.TouchAt(200, 200);
+    if (refreshing) {
+      fixture.TickUntilRefreshing();
+    }
+    fixture.TouchAt(200, 200);
+    fixture.Settle();
+    EXPECT_EQ(fixture.display.shownLevels, under) << fixture.AllLines();
+    fixture.TouchAt(200, 200);
+    fixture.Settle();
+    EXPECT_EQ(fixture.display.shownLevels, book) << fixture.AllLines();
+  }
+}
+
 TEST(BookViewer, ShowsAnUnavailableFootnoteInsteadOfAnUnrelatedPageForAMissingId) {
   Fixture fixture;
   Open(fixture, "<p>xx<a role='doc-noteref' href='c1.xhtml#missing'>2</a></p>", "<p>xx</p>");

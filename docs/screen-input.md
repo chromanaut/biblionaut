@@ -38,22 +38,56 @@ Two events need an explanation:
   The key opens the menu from a book's page or from the end of the book, and does nothing in an open menu or in the library.
   If the reader holds the key, the event is `kBezelHold`, and the application switches the front light.
 
-## Taps that came too early
+## Early presses
 
 The reader aims a tap at what the panel shows when the finger lands.
-After a press that changes the menu, the screen therefore leaves the next tap in the queue until the panel shows the change.
+A refresh takes long enough for a second tap, and that tap must not choose an item from a list that the reader has not seen.
+The touch panel can also report one swipe as two contacts if it loses the finger for a moment, and the second contact then looks like a tap.
+`ScreenInput` therefore drops a tap that landed before the panel first showed the list or the page that the tap would act on.
 
-A swipe needs one more rule, because the touch panel can report one swipe as two contacts if it loses the finger for a moment.
-The second contact then looks like a tap on the new page or list.
-The screen therefore calls `SwipedTo()` when a swipe opens the menu, changes the menu, or goes back.
-`DiscardEarlyTap()` then discards taps that landed before the panel first showed the result, even if the finger lifted later.
-Taps count again as soon as the panel shows the result in black and white, before it adds the grays.
-`DiscardEarlyTap()` never discards a button's press or a swipe.
+If the reader has chosen a page, such as an entry of the contents, the buttons that turn pages are also too early until the panel shows that page.
+They would leave the page before the reader has seen it.
+The [note that a chapter is being prepared](book-notes.md) does not count as the page.
 
-The book viewer applies the same rule at [the end of the book](book-viewer.md#the-end-of-the-book).
-A reader who taps twice to turn two pages there means the second tap for a page, not for a row of the list that appears.
+| Next list or page | Presses dropped until the panel shows it |
+|---|---|
+| The menu, another list, another page of a long list, or a page of controls | Taps |
+| [The end of the book](book-viewer.md#the-end-of-the-book) | Taps |
+| The library, Settings, or Stats | Taps |
+| The same page of the book again, after the menu, a footnote, or the library closes | Taps |
+| The page of a contents entry, or a footnote | Taps, and the buttons that turn pages |
+| The first page of a book, also when the device starts or wakes | Taps, and the buttons that turn pages |
 
-If a screen closes, the next screen receives the presses and taps that are still in the queue (`NextInput()`), but not the swipes.
+The same applies to the page that a screen shows after a failed panel has started again.
+
+All other presses count, however soon they follow the previous one:
+
+- **A tap or a button that turns a page of the book**, even into the next chapter.
+- **Another tap on the same page of controls**, such as on a slider's **+**, because only the value changes.
+- **A button in a menu.**
+  Down twice and Confirm choose the second item below the mark, even if the panel has not shown the mark there yet.
+- **Confirm and the menu key** while a chosen page is pending.
+- **A swipe**, because the reader does not aim it at an item.
+
+**Back** has its own rule on a book's page, where it opens the library.
+The viewer ignores it while the panel still shows the menu or the library that the reader has left (`BookViewer::TakeWaiting()`), because the press was for that screen.
+
+The screen and its `ScreenInput` divide the work:
+
+- **`DropTapsUntilShown()`** and **`DropTapsAndTurnsUntilShown()`** begin to drop presses.
+  The screen calls one of them when it is about to show another list or page.
+  `MenuSession::Draw()`, `ControlMenu::Draw()`, and `BookMenu::Draw()` return whether they drew another list or page than before.
+- **`Shown()`** takes the time at which the panel showed the page (`GlyphPanel::ShownAtUs()`).
+  The panel then shows the page in black and white, so a tap during the gray pass counts.
+  If the screen draws the same page again, for example to add the covers in the library, the first time stays.
+- **`Ready()`** drops the early presses at the head of the queue, and returns whether a press is left.
+  The screen calls it before each press that it takes, because one press can decide whether the next is early.
+  For example, Confirm can open the menu while a chosen page is pending, and Down then moves the mark instead of turning the page.
+
+The time of a tap is the time of its landing, even if the screen acts when the finger lifts.
+The log does not show a dropped press, and the panel still shows the grays as if the press had not come.
+
+If a screen closes, the next screen receives the button presses that are still in the queue (`NextInput()`), but not the taps and swipes, because the reader made those on the previous screen.
 
 ## When the panel fails
 
@@ -63,4 +97,7 @@ The screen empties the queue with `ClearQueue()`, and the next press or tap rest
 ## Tests
 
 `tests/unit/ui/screen_input_test.cpp` tests the class without a screen.
+`tests/unit/reader/early_presses_test.cpp` tests early presses on the real screens.
+It taps twice on everything that opens a list, a screen, or a page, and presses the buttons before each page that the reader can choose.
+It also makes random presses, and then checks that a tap and a button still turn the page.
 The tests of the viewer, the library, and the screen switcher check what each screen does with the presses.

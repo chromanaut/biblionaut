@@ -209,7 +209,7 @@ ui::MenuItem BookMenu::StatsItemAt(std::uint16_t list, std::size_t index) const 
       return {.kind = ui::MenuItem::Kind::kList, .list = index == 0 ? kResetBook : kResetAll};
     case kResetBook:
     case kResetAll:
-      return {.second = index == 1, .third = index == 1};
+      return ResetItem(index);
     case kStatistics:
       if (index == kManageStats) {
         return {.kind = ui::MenuItem::Kind::kList, .list = kManage};

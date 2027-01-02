@@ -34,8 +34,10 @@ class Rows final : public bn::ui::MenuSource {
   std::string MenuTitle(std::uint16_t) const override { return "rows"; }
   std::size_t MenuCount(std::uint16_t) const override { return count; }
   bn::ui::MenuItem MenuItemAt(std::uint16_t list, std::size_t index) const override {
-    return list == 0 && index == opens ? bn::ui::MenuItem{.kind = bn::ui::MenuItem::Kind::kList, .list = 1}
-                                       : bn::ui::MenuItem{};
+    if (list != 0 || index != opens) {
+      return {};
+    }
+    return {.kind = bn::ui::MenuItem::Kind::kList, .list = static_cast<std::uint16_t>(index + 1)};
   }
   bn::ui::MenuText MenuTextAt(std::uint16_t, std::size_t) const override { return {.label = "row"}; }
   bn::ui::MenuAfter MenuChoose(std::uint16_t, std::size_t index) override {
@@ -44,7 +46,7 @@ class Rows final : public bn::ui::MenuSource {
   }
 
   std::size_t count = 3;
-  std::optional<std::size_t> opens;  // The row of the first list that opens another list.
+  std::optional<std::size_t> opens;  // The row of the first list that opens another list. Each row opens its own.
   std::optional<std::size_t> chosen;
 };
 
@@ -59,7 +61,13 @@ struct Session {
     EXPECT_TRUE(desk.setting.Choose(choices));
     session.TheMenu().Open(0);
   }
-  void Draw() { session.Draw(desk.drawer, desk.panel, 8); }
+  // Draws the list, and returns what Draw() returns: whether this is another
+  // list, or another page of it, than before.
+  bool DrawsAnother() { return session.Draw(desk.drawer, desk.panel, 8); }
+  void Draw() { static_cast<void>(DrawsAnother()); }
+  bool DrawsAnotherNote() {
+    return session.DrawNote(desk.drawer, {.title = "none", .text = "copy some", .action = "again"}, desk.panel, 8);
+  }
   // Returns a tap in the middle of row `row`, as the drawer last placed it.
   // Without such a row, the tap is at the top of the page.
   ScreenPress TapOn(std::size_t row) const {
@@ -110,6 +118,36 @@ TEST(MenuSession, TurnsAPageAtASwipeAndChoosesNothing) {
   EXPECT_EQ(at.session.Take(swipe), Menu::Result::kMoved);
   EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
   EXPECT_FALSE(at.rows.chosen);
+}
+
+TEST(MenuSession, TellsWhetherItDrewAnotherListOrAnotherPageOfItThanBefore) {
+  Session at;
+  at.session.UseButtonRow(true);
+  at.rows.count = 100;
+  at.rows.opens = 1;
+  EXPECT_TRUE(at.DrawsAnother()) << "the first";
+  EXPECT_FALSE(at.DrawsAnother());
+  EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kMoved);
+  EXPECT_FALSE(at.DrawsAnother()) << "only the mark moved";
+  at.session.TheMenu().MarkAt(at.session.Spots().parts.count);
+  EXPECT_TRUE(at.DrawsAnother()) << "the second page";
+  at.session.TheMenu().MarkAt(1);
+  EXPECT_TRUE(at.DrawsAnother()) << "the first page again";
+  EXPECT_EQ(at.session.Take({.action = Action::kSelect}), Menu::Result::kEntered);
+  EXPECT_TRUE(at.DrawsAnother()) << "the list that the row opens";
+  EXPECT_EQ(at.session.Take({.action = Action::kBack}), Menu::Result::kLeft);
+  at.rows.opens = 2;
+  at.session.TheMenu().MarkAt(2);
+  EXPECT_EQ(at.session.Take({.action = Action::kSelect}), Menu::Result::kEntered);
+  EXPECT_TRUE(at.DrawsAnother()) << "the list beside it, with none drawn between";
+  EXPECT_EQ(at.session.Take({.action = Action::kBack}), Menu::Result::kLeft);
+  EXPECT_TRUE(at.DrawsAnother()) << "back";
+  // After ForgetDrawn(), the next list or note is always another one.
+  at.session.ForgetDrawn();
+  EXPECT_TRUE(at.DrawsAnother());
+  at.session.ForgetDrawn();
+  EXPECT_TRUE(at.DrawsAnotherNote());
+  EXPECT_FALSE(at.DrawsAnotherNote());
 }
 
 TEST(MenuSession, TurnsPagesWithEveryButtonAndShowsNoMarkWithoutARowOfButtons) {
@@ -302,7 +340,7 @@ TEST(MenuSession, ShowsANoteUnderTheTabsInPlaceOfAListWithoutRows) {
   Session at;
   at.rows.count = 0;
   at.session.UseTabs({.names = kTabs, .shown = 0});
-  at.session.DrawNote(at.desk.drawer, {.title = "none", .text = "copy some", .action = "again"}, at.desk.panel, 8);
+  static_cast<void>(at.DrawsAnotherNote());
   EXPECT_EQ(at.session.TapOf(at.TapOn(0)).kind, bn::ui::MenuTap::Kind::kItem);
   EXPECT_EQ(at.session.Take(at.TapOn(0)), Menu::Result::kNothing) << "its screen acts on it";
   EXPECT_EQ(at.session.Take({.touch = true, .across = 500, .down = 5}), Menu::Result::kNothing);
@@ -315,7 +353,7 @@ TEST(MenuSession, ShowsANoteUnderTheTabsInPlaceOfAListWithoutRows) {
   // A swipe goes back only if the top list has a previous screen.
   const auto swipe = [&at](bool back) {
     at.session.UseFrame({.back = back});
-    at.session.DrawNote(at.desk.drawer, {.title = "none", .text = "copy some", .action = "again"}, at.desk.panel, 8);
+    static_cast<void>(at.DrawsAnotherNote());
     return at.session.Take({.touch = true, .swipe = Swipe::kRight});
   };
   EXPECT_EQ(swipe(false), Menu::Result::kNothing);

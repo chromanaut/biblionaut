@@ -56,11 +56,11 @@ void SettingsMenu::TakeEvent(const core::InputEvent& event) noexcept {
   menu_.TakeEvent(event);
 }
 
-void SettingsMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin) noexcept {
+bool SettingsMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin) noexcept {
   if (license_.Has(menu_.Lists().TheMenu().List())) {
     license_.Prepare(drawer, panel, margin, menu_.Lists().ListFrame());
   }
-  menu_.Draw(drawer, panel, margin);
+  return menu_.Draw(drawer, panel, margin);
 }
 
 void SettingsMenu::AddShown(core::LogLine& line) const noexcept {

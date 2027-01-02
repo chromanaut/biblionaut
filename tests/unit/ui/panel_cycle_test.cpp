@@ -87,12 +87,41 @@ TEST(PanelCycle, SkipsTheGraysForWhatWaits) {
   at.Show();
   EXPECT_EQ(at.Finish(), Turn::kShown);
   EXPECT_FALSE(at.desk.panel.GrayShown());
+  // A tap is waiting, but it landed before the panel showed the page. The cycle
+  // drops it, and the panel shows the grays.
+  EXPECT_EQ(at.input.Pop().action, bn::ui::Action::kSelect);
+  at.input.DropTapsUntilShown();
+  EXPECT_TRUE(at.input.Push({.press = {.atUs = at.device.clock.NowUs()}, .touch = true}));
+  at.Show();
+  EXPECT_EQ(at.Finish(), Turn::kShown);
+  EXPECT_TRUE(at.desk.panel.GrayShown());
+  EXPECT_TRUE(at.input.Empty());
   // A request to sleep waits. It discards the press.
+  at.Press();
   at.Show();
   at.cycle.Sleep(at.input);
   ASSERT_TRUE(at.input.Empty());
   EXPECT_EQ(at.Finish(), Turn::kShown);
   EXPECT_FALSE(at.desk.panel.GrayShown());
+}
+
+TEST(PanelCycle, CountsTapsFromWhenThePageIsShownInBlackAndWhite) {
+  Cycle at;
+  at.input.DropTapsUntilShown();
+  const auto tap = [&at] {
+    EXPECT_TRUE(at.input.Push({.press = {.atUs = at.device.clock.NowUs()}, .touch = true}));
+    return at.input.Ready();
+  };
+  at.Show();
+  EXPECT_FALSE(tap());
+  // Taps count once the refresh has ended, while the panel adds the grays.
+  for (int turn = 0; turn < 1000 && at.desk.panel.ShownAtUs() == 0; ++turn) {
+    EXPECT_FALSE(tap());
+    at.device.display.busy = false;
+    EXPECT_EQ(at.cycle.Follow(at.device.clock.NowUs(), at.input, false) == Turn::kFailed, false);
+  }
+  ASSERT_TRUE(at.cycle.Showing()) << "the page has no grays to show";
+  EXPECT_TRUE(tap());
 }
 
 TEST(PanelCycle, DropsThePressesAtAFailureAndStartsAgainAtTheNext) {
@@ -120,8 +149,13 @@ TEST(PanelCycle, DropsThePressesAtAFailureAndStartsAgainAtTheNext) {
   EXPECT_TRUE(at.cycle.TryAgain(at.input));
   EXPECT_FALSE(at.cycle.Down());
   EXPECT_TRUE(at.input.Empty()) << "the press did nothing else";
+  // A second tap, before the panel shows a page again, does nothing either.
+  EXPECT_TRUE(at.input.Push({.press = {.atUs = at.device.clock.NowUs()}, .touch = true}));
+  EXPECT_FALSE(at.input.Ready());
   at.Show();
   EXPECT_EQ(at.Finish(), Turn::kShown);
+  EXPECT_TRUE(at.input.Push({.press = {.atUs = at.device.clock.NowUs()}, .touch = true}));
+  EXPECT_TRUE(at.input.Ready());
 }
 
 TEST(PanelCycle, ShowsABandBeforeItPutsThePanelToSleep) {

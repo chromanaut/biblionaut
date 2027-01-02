@@ -101,6 +101,10 @@ struct Library {
     screen.OnInput({.button = button, .kind = InputEventKind::kPress});
     screen.OnInput({.button = button, .kind = InputEventKind::kRelease});
   }
+  // Passes an event of a finger to the library, at the current time.
+  void Finger(InputEventKind kind, std::uint16_t across, std::uint16_t down) {
+    screen.OnInput({.timeUs = device.clock.now, .kind = kind, .across = across, .down = down});
+  }
 
   // Finishes the panel's refresh, and then runs a turn. If no work is waiting,
   // the clock advances by the application's pause.
@@ -675,6 +679,36 @@ TEST(LibraryScreen, CanSleepBetweenASlowLastReadAndSavingTheTitle) {
     EXPECT_EQ(storage.writes == writes, sleep);
     EXPECT_EQ(storage.OpenCount(), 0);
   }
+}
+
+TEST(LibraryScreen, HasAPagesTitlesInItsFirstDrawingWhateverTapsComeBeforeIt) {
+  using Op = bn::test::FakeDisplay::Op;
+  TitledLibrary library(1000);
+  const auto tap = [&library] {
+    library.Finger(InputEventKind::kTouch, 500, 500);
+    library.Finger(InputEventKind::kTouchLift, 500, 500);
+  };
+  const auto& display = library.device.display;
+  // While a press waits, the library draws a page at once, with the names of the
+  // files in place of the titles. An early tap must not have that effect.
+  const auto draws = [&library, &display, &tap](std::size_t refreshes) {
+    for (int turn = 0; turn < 1000 && display.Count(Op::kRefresh) < refreshes; ++turn) {
+      tap();
+      library.device.display.busy = false;
+      library.screen.Tick();
+    }
+    const bn::ui::Menu::Page page = library.screen.List().ShownPage();
+    EXPECT_EQ(library.Rows(), library.Titles(page.first, page.count));
+    library.Settle();
+    EXPECT_EQ(display.Count(Op::kRefresh), refreshes);
+    EXPECT_FALSE(library.screen.Done());
+  };
+  library.screen.Enter(false, 8, false);
+  draws(1);
+  // Go to the last page, whose titles the library has not read yet.
+  library.Press(Button::kLeft);
+  draws(2);
+  EXPECT_GT(library.screen.List().ShownPage().first, bn::ui::PartSpots::kMostRows);
 }
 
 TEST(LibraryScreen, TakesAPressAndSleepBeforeItReadsMoreTitles) {
@@ -1658,14 +1692,14 @@ TEST(LibraryScreen, OnlyOffersBackWithAnOpenBook) {
   const auto& parts = library.screen.Spots().parts;
   ASSERT_GE(parts.count, 2U);
   const auto y = (parts.rows[1].top + parts.rows[1].bottom) * 500 / library.desk.panel.PageHeight();
-  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 20, .down = static_cast<std::uint16_t>(y)});
-  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = static_cast<std::uint16_t>(y)});
+  library.Finger(InputEventKind::kTouch, 20, static_cast<std::uint16_t>(y));
+  library.Finger(InputEventKind::kTouchLift, 500, static_cast<std::uint16_t>(y));
   library.Settle();
   ASSERT_FALSE(library.screen.Done());
-  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = static_cast<std::uint16_t>(y)});
+  library.Finger(InputEventKind::kTouch, 500, static_cast<std::uint16_t>(y));
   library.Settle();
   EXPECT_FALSE(library.screen.Done());
-  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = static_cast<std::uint16_t>(y)});
+  library.Finger(InputEventKind::kTouchLift, 500, static_cast<std::uint16_t>(y));
   library.Settle();
   EXPECT_TRUE(library.screen.Done());
   EXPECT_EQ(library.screen.Chosen(), "Persuasion.EPUB");
@@ -1682,8 +1716,8 @@ TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
     library.screen.Enter(true, 8, !touch);
     library.Settle();
     if (touch) {
-      library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = 5});
-      library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = 5});
+      library.Finger(InputEventKind::kTouch, 500, 5);
+      library.Finger(InputEventKind::kTouchLift, 500, 5);
     } else {
       library.Press(Button::kUp);
       library.Settle();
@@ -1714,8 +1748,8 @@ TEST(LibraryScreen, LeavesForTheSettingsAtTheirTabWithoutChoosingABook) {
 // Opens Settings with a tap on its tab, and then enters the library again at its
 // last place.
 void VisitTheSettings(Library& library, bool open) {
-  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 500, .down = 5});
-  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 500, .down = 5});
+  library.Finger(InputEventKind::kTouch, 500, 5);
+  library.Finger(InputEventKind::kTouchLift, 500, 5);
   library.Settle();
   ASSERT_TRUE(library.screen.Done());
   ASSERT_EQ(library.screen.TabAsked(), LibraryTab::kSettings);
@@ -1821,8 +1855,8 @@ TEST(LibraryScreen, LooksForBooksAgainOnlyWhereItFoundNoneAndTheReaderAsks) {
     ASSERT_FALSE(library.screen.Done());
   };
   const auto touch = [&library](std::uint16_t across, std::uint16_t down, std::uint16_t liftAcross) {
-    library.screen.OnInput({.kind = InputEventKind::kTouch, .across = across, .down = down});
-    library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = liftAcross, .down = down});
+    library.Finger(InputEventKind::kTouch, across, down);
+    library.Finger(InputEventKind::kTouchLift, liftAcross, down);
     library.Settle();
   };
   enter(false);
@@ -1871,8 +1905,8 @@ TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {
   library.screen.Enter(true, 8, false);
   library.Settle();
   ASSERT_TRUE(library.screen.Spots().back);
-  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 20, .down = 210});
-  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 600, .down = 220});
+  library.Finger(InputEventKind::kTouch, 20, 210);
+  library.Finger(InputEventKind::kTouchLift, 600, 220);
   library.Settle();
   ASSERT_TRUE(library.screen.Done());
   EXPECT_FALSE(library.screen.Chosen());
@@ -1904,8 +1938,8 @@ TEST(LibraryScreen, TurnsItsPagesWithUpAndDownAndShowsNoMarkWithoutARowOfButtons
   // none either, because that tab is open.
   library.Press(Button::kBack);
   library.Settle();
-  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 100, .down = 5});
-  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 100, .down = 5});
+  library.Finger(InputEventKind::kTouch, 100, 5);
+  library.Finger(InputEventKind::kTouchLift, 100, 5);
   library.Settle();
   EXPECT_EQ(display.Count(Op::kRefresh), 3U);
   EXPECT_FALSE(library.screen.Done());
@@ -1923,7 +1957,7 @@ TEST(LibraryScreen, KeepsTheOldestPressesWhenMoreComeThanItKeeps) {
   EXPECT_EQ(library.screen.List().Mark(), 16U);
 }
 
-TEST(LibraryScreen, HandsOnThePressesAfterAChoiceAndNoSwipe) {
+TEST(LibraryScreen, HandsOnTheButtonsPressedAfterAChoiceAndNoTouch) {
   using enum InputEventKind;
   Library library;
   library.PutMany(60);
@@ -1943,11 +1977,8 @@ TEST(LibraryScreen, HandsOnThePressesAfterAChoiceAndNoSwipe) {
   EXPECT_EQ(library.screen.LastInput().timeUs, 10U);
   EXPECT_EQ(library.screen.LastInput().button, Button::kBack);
   EXPECT_EQ(library.screen.LastInput().kind, kPress);
-  const auto tap = library.screen.NextInput().value_or(bn::core::InputEvent{});
-  EXPECT_EQ(tap.timeUs, 30U);
-  EXPECT_EQ(tap.kind, kTouch);
-  EXPECT_EQ(tap.across, 700U);
-  EXPECT_EQ(tap.down, 800U);
+  // The next screen does not receive the swipe and the tap, because the reader
+  // made them on the library's page.
   const auto press = library.screen.NextInput().value_or(bn::core::InputEvent{});
   EXPECT_EQ(press.timeUs, 40U);
   EXPECT_EQ(press.button, Button::kDown);
@@ -1962,9 +1993,7 @@ TEST(LibraryScreen, ASecondLandingBeforeTheSwipedPageAppearsCannotChooseABook) {
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
   library.screen.Enter(false, 8, false);
   library.Settle();
-  const auto finger = [&library](InputEventKind kind, std::uint16_t down) {
-    library.screen.OnInput({.timeUs = library.device.clock.now, .kind = kind, .across = 500, .down = down});
-  };
+  const auto finger = [&library](InputEventKind kind, std::uint16_t down) { library.Finger(kind, 500, down); };
   finger(kTouch, 600);
   finger(kTouchLift, 300);
   finger(kTouch, 300);
@@ -1990,9 +2019,9 @@ TEST(LibraryScreen, QueuesOneTurnPerSwipeAndStopsAtTheEnds) {
   ASSERT_GT(rows, 0U);
   ASSERT_LT(2 * rows, names.size());
   const auto swipe = [&library](std::uint16_t from, std::uint16_t to) {
-    library.screen.OnInput({.kind = kTouch, .across = 500, .down = from});
-    library.screen.OnInput({.kind = kTouchMove, .across = 500, .down = to});
-    library.screen.OnInput({.kind = kTouchLift, .across = 500, .down = to});
+    library.Finger(kTouch, 500, from);
+    library.Finger(kTouchMove, 500, to);
+    library.Finger(kTouchLift, 500, to);
   };
   swipe(600, 300);
   swipe(600, 300);

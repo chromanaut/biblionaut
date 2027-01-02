@@ -179,7 +179,10 @@ The menu asks the reader to confirm each action:
   The session, the daily history, and the lifetime totals keep what they have counted.
 - **All history** clears the figures of every book, the session, the lifetime totals, the streaks, and the daily history.
 
-Both keep the reading positions, the daily goal, and the clock.
+The confirmation begins with **Cancel**.
+On a touch screen, Cancel is as high as two rows and covers the place where All history was, so another tap in the same place only cancels.
+
+Both actions keep the reading positions, the daily goal, and the clock.
 The menu shows "Reset" or "Cleared" after it has saved the change, and "Save failed" if the card did not accept it.
 Clearing does not erase the old records from the card ([Resetting statistics](reading-stats.md#resetting-statistics)).
 
@@ -231,6 +234,7 @@ A tap acts when the finger lands, as on a page of the book.
 ## Presses and touches
 
 `Take()` handles one press that waited for the panel, and returns whether the menu changed or closed.
+`Draw()` returns whether it drew another list or page than before, and the viewer then ignores [taps that come too early](screen-input.md#early-presses).
 [Actions and menus](menus.md) describes what each button, tap, and swipe does in a list.
 On a page of controls, and in a list, a swipe right from the left edge does the same as Back.
 

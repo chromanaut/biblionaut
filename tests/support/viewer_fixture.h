@@ -207,6 +207,10 @@ inline BookChapter CutShort(std::size_t count, ImportReason reason) {
 
 struct Fixture {
   explicit Fixture(std::uint64_t turnWaitUs = 0) : planes(display, clock, turnWaitUs) {
+    // Begin after 0, because the time 0 means that the panel has not shown the
+    // picture yet (core::ShowReport). A test may stop the clock before the first
+    // page.
+    clock.now = 1;
     image = bn::test::FontImageBytes(TestFaces());
     display.present = true;
     display.levels = 4;

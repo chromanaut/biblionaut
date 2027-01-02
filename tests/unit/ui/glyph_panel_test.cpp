@@ -512,6 +512,28 @@ TEST(GlyphPanel, TimesEachPageSeparately) {
   EXPECT_EQ(panel.RefreshUs(), refresh);
 }
 
+TEST(GlyphPanel, TellsWhenThePageLastShownAppearedAndNotWhenTheOneBeforeItDid) {
+  Fixture fixture;
+  GlyphPanel& panel = fixture.panel;
+  EXPECT_EQ(panel.ShownAtUs(), 0U);
+  fixture.ShowAt(5, fixture.gray, Change::kAnew);
+  EXPECT_EQ(panel.ShownAtUs(), 0U);
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  const std::uint64_t first = panel.ShownAtUs();
+  EXPECT_GT(first, 0U);
+  EXPECT_LT(first, fixture.clock.NowUs());
+  // Until the refresh of the next page begins, the panel still shows the first.
+  fixture.ShowAt(20, fixture.gray, Change::kTurn);
+  const std::size_t before = fixture.display.Count(Op::kRefresh);
+  while (fixture.display.Count(Op::kRefresh) == before) {
+    EXPECT_EQ(panel.ShownAtUs(), 0U);
+    ASSERT_NE(fixture.OneBand(), Turn::kFailed);
+  }
+  EXPECT_EQ(panel.ShownAtUs(), 0U) << "the refresh has only begun";
+  ASSERT_EQ(fixture.Finish(), Turn::kShown);
+  EXPECT_GT(panel.ShownAtUs(), first);
+}
+
 TEST(GlyphPanel, DrawsABitmapTheWayItDrawsAGlyph) {
   Fixture fixture;
   GlyphPanel& panel = fixture.panel;

@@ -37,7 +37,7 @@ std::int32_t ContentHeight(const PageLook& look, const PageRow& row) noexcept {
 // Returns the height of a row, with the line below it.
 std::int32_t RowHeight(const PageLook& look, const PageRow& row) noexcept {
   const std::int32_t height = ContentHeight(look, row) + (2 * look.rowPad) + look.thin;
-  return row.touch ? std::max(height, look.touchRow) : height;
+  return row.touch ? std::max(height, row.tall ? 2 * look.touchRow : look.touchRow) : height;
 }
 
 // Returns column `which` of a page divided into `count` equal columns.

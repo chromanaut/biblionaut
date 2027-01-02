@@ -222,6 +222,15 @@ TEST(PageParts, MakesALowRowHigherForAFingerWithWhatItShowsInTheMiddle) {
   EXPECT_EQ(places.contentTop - places.top, places.lineTop - (places.contentTop + look.text));
   EXPECT_EQ(places.labelTop, places.contentTop);
   EXPECT_EQ(places.valueTop, places.contentTop);
+  // A tall row is twice as high.
+  PageRow tall = plain;
+  tall.tall = true;
+  const RowPlaces twice(look, tall, 100);
+  EXPECT_EQ(twice.Height(), 2 * look.touchRow);
+  const std::int32_t above = twice.contentTop - twice.top;
+  const std::int32_t below = twice.lineTop - (twice.contentTop + look.text);
+  EXPECT_LE(above, below);
+  EXPECT_LE(below, above + 1) << "an odd pixel goes below";
   // These rows are already higher than touchRow.
   PageRow two{.label = "a", .second = "b"};
   PageRow slider{.label = "a", .control = Control{}};

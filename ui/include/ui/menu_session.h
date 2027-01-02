@@ -68,12 +68,16 @@ class MenuSession final {
   Menu::Result Take(const ScreenPress& press) noexcept;
 
   // Draws the page of the list that contains the mark, and stores the positions
-  // of its parts and the room for its rows. The menu must be open.
-  void Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept;
+  // of its parts and the room for its rows. The menu must be open. Returns
+  // whether this is another list, or another page of it, than before. If so,
+  // call ScreenInput::DropTapsUntilShown(), because the reader aims taps at the
+  // previous drawing until the panel shows this one.
+  [[nodiscard]] bool Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept;
   // Draws a note in place of a list that has no items, and stores the positions
   // of its parts. A tap on the note's action is a tap on item 0 (TapOf()). The
-  // menu must be open.
-  void DrawNote(MenuDrawer& drawer, const MenuDrawer::Note& note, GlyphPanel& panel, std::uint16_t margin) noexcept;
+  // menu must be open. The result has the same meaning as that of Draw().
+  [[nodiscard]] bool DrawNote(MenuDrawer& drawer, const MenuDrawer::Note& note, GlyphPanel& panel,
+                              std::uint16_t margin) noexcept;
   // Call this when the screen shows something other than the list. Taps then
   // have no effect until the next Draw().
   void ForgetDrawn() noexcept { spots_ = {}; }
@@ -92,6 +96,9 @@ class MenuSession final {
   }
 
  private:
+  // Stores `spots`. Returns whether they belong to another list, or to another
+  // page of it, than the previous ones.
+  bool Keep(const MenuDrawer::Spots& spots) noexcept;
   // Returns whether the open list has the tabs over it.
   bool HasTabs() const noexcept { return menu_.Depth() == 1 && !tabs_.names.empty(); }
   // Returns the action to apply to the list for `action`. Without a row of

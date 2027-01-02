@@ -100,20 +100,27 @@ Menu::Result MenuSession::Take(const ScreenPress& press) noexcept {
   return leaves && !frame_.back ? Menu::Result::kNothing : menu_.Act(action);
 }
 
-void MenuSession::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept {
-  UsePage(panel);
-  spots_ = drawer.Draw(menu_, panel, margin, ListFrame());
-  menu_.UseRoom(spots_.room);
+bool MenuSession::Keep(const MenuDrawer::Spots& spots) noexcept {
+  const bool other = spots.list != spots_.list || spots.depth != spots_.depth || spots.first != spots_.first;
+  spots_ = spots;
+  return other;
 }
 
-void MenuSession::DrawNote(MenuDrawer& drawer, const MenuDrawer::Note& note, GlyphPanel& panel,
+bool MenuSession::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept {
+  UsePage(panel);
+  const bool other = Keep(drawer.Draw(menu_, panel, margin, ListFrame()));
+  menu_.UseRoom(spots_.room);
+  return other;
+}
+
+bool MenuSession::DrawNote(MenuDrawer& drawer, const MenuDrawer::Note& note, GlyphPanel& panel,
                            std::uint16_t margin) noexcept {
   UsePage(panel);
-  spots_ = {.parts = drawer.DrawNote(note, panel, margin, ListFrame()),
-            .list = menu_.List(),
-            .depth = menu_.Depth(),
-            .room = {},
-            .back = frame_.ForFinger() && frame_.back};
+  return Keep({.parts = drawer.DrawNote(note, panel, margin, ListFrame()),
+               .list = menu_.List(),
+               .depth = menu_.Depth(),
+               .room = {},
+               .back = frame_.ForFinger() && frame_.back});
 }
 
 }  // namespace bn::ui

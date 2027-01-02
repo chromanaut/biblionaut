@@ -184,7 +184,7 @@ BookMenu::Took BookMenu::TookOf(ui::Menu::Result result) noexcept {
   return Took::kNothing;
 }
 
-void BookMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin,
+bool BookMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin,
                     const ui::ScreenText::PageSetter& page) noexcept {
   Apply();
   SyncLight();
@@ -193,7 +193,7 @@ void BookMenu::Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t
     const auto text = owner_.MenuChosen().bodySizes.Valid() ? kRuntimeSample : kTextSample;
     sample = {.text = text, .page = page, .margin = menu_.Page().ValueAt(kMarginRow)};
   }
-  menu_.Draw(drawer, panel, margin, sample);
+  return menu_.Draw(drawer, panel, margin, sample);
 }
 
 void BookMenu::LogShown() noexcept {

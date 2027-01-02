@@ -182,6 +182,8 @@ TEST(Menu, MakesARowThatAFingerChoosesAtLeastAsHighAsTheRoomAsksForAndAFigureAsL
   EXPECT_EQ(room.RowHeight({.second = true, .bar = true}), 19);
   EXPECT_EQ(room.RowHeight({.figure = true}), 10);
   EXPECT_EQ(room.RowHeight({.bar = true, .figure = true}), 13);
+  EXPECT_EQ(room.RowHeight({.tall = true}), 34) << "as high as two of the others";
+  EXPECT_EQ(MenuRoom{.row = 10}.RowHeight({.tall = true}), 10) << "without the height for a finger";
 }
 
 TEST(Menu, FitsMoreFiguresThanRowsToChooseOnAPage) {

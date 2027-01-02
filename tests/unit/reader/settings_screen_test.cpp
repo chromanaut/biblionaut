@@ -615,13 +615,15 @@ TEST(SettingsScreen, ShowsOneListForThePressesThatWaited) {
   EXPECT_EQ(at.device.display.Count(Op::kRefresh), refreshes + 1);
 }
 
-TEST(SettingsScreen, KeepsATouchForTheListThatAPressBeforeItOpens) {
+TEST(SettingsScreen, IgnoresATouchOnTheListThatAPressBeforeItOpensUntilThePanelShowsIt) {
   Settings at;
   at.Enter();
   at.Go(Button::kConfirm);
   const std::uint16_t band = at.RowAt(1);
   at.Go(Button::kBack);
   at.Press(Button::kConfirm);
+  at.Tap(500, band);
+  EXPECT_EQ(at.screen.Menu().Title(), "Sleep screen");
   at.Tap(500, band);
   EXPECT_EQ(at.screen.Menu().Title(), "Settings");
   EXPECT_EQ(at.Rows()[0], "Sleep screen / A band over the page");

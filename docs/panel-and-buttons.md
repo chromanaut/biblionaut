@@ -153,12 +153,12 @@ The application calls it once, when the reader can see what they touch (`Screen:
 The note that a chapter is being prepared does not count as a page.
 If the panel failed, the application also calls it, because a touch then starts the panel again.
 
-Until then, a touch on the page or on a key drawn on the glass turns no page and causes no buzz.
+Until then, a touch on the page or on a drawn key turns no page and causes no buzz.
 The input also ignores a finger that is already down at the call, until it lifts.
-The keys on the case work from the start.
+The keys on the case work from the start, but the viewer ignores [early page turns](screen-input.md#early-presses).
 Each port, and the desktop, passes what it reads from the glass through an `hw::TouchGate` (`hw/touch_gate.h`).
 
-A light contact can disappear from a reading or two and return, and without a check each return would turn another page.
+A light contact can disappear from a reading or two and return, and each return would otherwise turn another page.
 So `hw::TouchContact` (`hw/touch_contact.h`) reports a lift only after the readings have shown no finger for `kLiftUs`, or nothing new for `kLostUs`.
 It reports a landing immediately, so the wait delays only the actions that need the lift.
 On the Eegoread A4, a program in the touch controller makes this decision ([Touch](eegoreada4.md#touch)).

@@ -82,8 +82,11 @@ class ControlMenu final {
   MenuGestures Gestures() const noexcept;
 
   // Draws the open page or list. `sample` is a paragraph below the rows of a
-  // page of controls. The menu must be open.
-  void Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin, const TextSample& sample = {}) noexcept;
+  // page of controls. The menu must be open. Returns whether this is another
+  // page or list than before (MenuSession::Draw()). A page of controls with new
+  // values is still the same page, so a second tap on a slider's button counts.
+  [[nodiscard]] bool Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin,
+                          const TextSample& sample = {}) noexcept;
   // Call this when the panel has shown what Draw() drew.
   void PanelShowed() noexcept { page_.PanelShowed(); }
 
@@ -108,6 +111,9 @@ class ControlMenu final {
   ControlMenuSource& source_;
   MenuSession session_;
   ControlSession page_{session_};
+  // The number of the page of controls that Draw() drew last, or 0 if it drew a
+  // list.
+  std::uint16_t drawnPage_ = 0;
   // Whether TakeEvent() or NoteChange() has changed the menu since Draw().
   bool changed_ = false;
 };

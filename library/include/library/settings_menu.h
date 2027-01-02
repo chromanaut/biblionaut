@@ -55,7 +55,8 @@ class SettingsMenu final : private ui::ControlMenuSource {
   ui::Menu::Result Take(const ui::ScreenPress& press) noexcept;
   void TakeEvent(const core::InputEvent& event) noexcept;
   // Draws the open list or page of controls, `margin` pixels from each edge.
-  void Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin) noexcept;
+  // Returns whether it is another one than before (ui::ControlMenu::Draw()).
+  [[nodiscard]] bool Draw(ui::MenuDrawer& drawer, ui::GlyphPanel& panel, std::uint16_t margin) noexcept;
   // Adds a description of the drawing to `line`, for the log.
   void AddShown(core::LogLine& line) const noexcept;
   // Updates the menu if the light's key has switched the light. Call this in

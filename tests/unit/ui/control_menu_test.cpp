@@ -101,9 +101,15 @@ struct Fixture {
     menu.Open(kList);
   }
   Menu::Result Press(Action action) { return menu.Take({.action = action}); }
+  // Draws the menu, and returns what Draw() returns: whether this is another
+  // list or page than before.
+  bool DrawsAnother(const bn::ui::TextSample& sample = {}) {
+    return menu.Draw(desk.drawer, desk.panel, kMargin, sample);
+  }
+  void Draw(const bn::ui::TextSample& sample = {}) { static_cast<void>(DrawsAnother(sample)); }
   // Draws the menu, and reports that the panel has shown it.
   void Show() {
-    menu.Draw(desk.drawer, desk.panel, kMargin);
+    Draw();
     menu.PanelShowed();
   }
   // Chooses item `index` of the list, and shows the page that it opens.
@@ -243,7 +249,7 @@ TEST(ControlMenu, CountsAChangeThatItsScreenNotesAndLeavesThoseOfAPressToIt) {
   at.menu.NoteChange();
   EXPECT_TRUE(at.menu.Changed());
   EXPECT_TRUE(at.menu.RedrawDue());
-  at.menu.Draw(at.desk.drawer, at.desk.panel, Fixture::kMargin);
+  at.Draw();
   EXPECT_FALSE(at.menu.Changed());
 }
 
@@ -274,6 +280,30 @@ TEST(ControlMenu, ActsOnATapOnlyOnceTheListIsDrawn) {
   EXPECT_TRUE(at.menu.Page().Shows(kPair));
 }
 
+TEST(ControlMenu, TellsWhetherItDrewAnotherListOrPageThanBefore) {
+  Fixture at;
+  EXPECT_TRUE(at.DrawsAnother()) << "the first";
+  EXPECT_FALSE(at.DrawsAnother());
+  at.menu.Lists().TheMenu().MarkAt(kPairItem);
+  EXPECT_EQ(at.Press(Action::kSelect), Menu::Result::kChosen);
+  EXPECT_TRUE(at.DrawsAnother()) << "the page that the item opens";
+  EXPECT_EQ(at.Press(Action::kNextChapter), Menu::Result::kMoved);
+  EXPECT_FALSE(at.DrawsAnother()) << "its slider moved";
+  EXPECT_EQ(at.Press(Action::kBack), Menu::Result::kLeft);
+  EXPECT_TRUE(at.DrawsAnother()) << "the list again";
+  // Open another page without drawing the list in between.
+  at.OpenPage(kPairItem);
+  EXPECT_EQ(at.Press(Action::kBack), Menu::Result::kLeft);
+  at.menu.Lists().TheMenu().MarkAt(kSingleItem);
+  EXPECT_EQ(at.Press(Action::kSelect), Menu::Result::kChosen);
+  EXPECT_TRUE(at.DrawsAnother());
+  // Open the menu again, and then the same page.
+  at.menu.Open(kList);
+  at.menu.Lists().TheMenu().MarkAt(kSingleItem);
+  EXPECT_EQ(at.Press(Action::kSelect), Menu::Result::kChosen);
+  EXPECT_TRUE(at.DrawsAnother());
+}
+
 TEST(ControlMenu, OffersTheGesturesOfWhatItShows) {
   Fixture at;
   at.Show();
@@ -293,7 +323,7 @@ TEST(ControlMenu, OffersTheGesturesOfWhatItShows) {
 TEST(ControlMenu, DrawsAPageWithItsScreensWordsAndTheSampleItIsGiven) {
   Fixture at;
   at.menu.Lists().UseButtonRow(true);
-  at.menu.Draw(at.desk.drawer, at.desk.panel, Fixture::kMargin);
+  at.Draw();
   const std::vector<Placed> list = at.Drawn();
   at.OpenPage(kPairItem);
   const std::vector<Placed> page = at.Drawn();
@@ -307,7 +337,7 @@ TEST(ControlMenu, DrawsAPageWithItsScreensWordsAndTheSampleItIsGiven) {
   EXPECT_NE(page, drawn({.title = "two", .rows = rows})) << "the hint over Back";
 
   const bn::ui::TextSample sample = {.text = "some words to read"};
-  at.menu.Draw(at.desk.drawer, at.desk.panel, Fixture::kMargin, sample);
+  at.Draw(sample);
   const std::vector<Placed> sampled = at.Drawn();
   EXPECT_NE(sampled, page);
   EXPECT_EQ(sampled, drawn({.title = "two", .rows = rows, .leave = "leave", .sample = sample}));
@@ -315,7 +345,7 @@ TEST(ControlMenu, DrawsAPageWithItsScreensWordsAndTheSampleItIsGiven) {
   // A list ignores the sample.
   EXPECT_EQ(at.Press(Action::kBack), Menu::Result::kLeft);
   at.menu.Lists().TheMenu().MarkAt(0);
-  at.menu.Draw(at.desk.drawer, at.desk.panel, Fixture::kMargin, sample);
+  at.Draw(sample);
   EXPECT_EQ(at.Drawn(), list);
   at.OpenPage(kSingleItem);
   const std::array single = {MenuText{.label = "single 0", .value = "20"}};

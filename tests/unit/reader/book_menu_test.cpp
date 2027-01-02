@@ -15,10 +15,12 @@
 #include "books/reading_stats.h"
 #include "clock_fakes.h"
 #include "core/date_time.h"
+#include "core/display.h"
 #include "core/input.h"
 #include "core/light.h"
 #include "core/trace_stream.h"
 #include "core/wall_clock.h"
+#include "desktop/device_profile.h"
 #include "display_fakes.h"
 #include "draw/font.h"
 #include "font_image.h"
@@ -37,6 +39,7 @@
 #include "ui/glyph_panel.h"
 #include "ui/menu.h"
 #include "ui/menu_drawer.h"
+#include "ui/part_spots.h"
 
 namespace {
 
@@ -236,7 +239,7 @@ struct Page {
     EXPECT_TRUE(setting.Choose(choices));
   }
 
-  void Draw(BookMenu& menu) { menu.Draw(drawer, panel, kMargin); }
+  void Draw(BookMenu& menu) { static_cast<void>(menu.Draw(drawer, panel, kMargin)); }
 
   // Return a point of the page, in pixels, as the thousandths of the page that
   // a touch reports. They round up, so that the menu converts them back to the
@@ -839,6 +842,58 @@ TEST(BookMenu, GroupsReadingStatisticsAndReturnsToTheSameItem) {
   EXPECT_EQ(fixture.menu.ShownTitle(), "Menu");
   EXPECT_EQ(fixture.menu.ShownMark(), 2U);
   EXPECT_TRUE(fixture.owner.calls.empty());
+}
+
+TEST(BookMenu, HasCancelOverTheWholePlaceOfTheRowThatAskedToClearTheHistoryOnEveryDevice) {
+  // The fonts have a face of every size that a device's menu may request. The
+  // height of a row depends on the height of a line, so try several of them, in
+  // percent of the face's size.
+  for (const std::uint16_t line : {std::uint16_t{100}, std::uint16_t{120}, std::uint16_t{136}, std::uint16_t{150}}) {
+    std::vector<bn::test::ImageFace> faces;
+    for (std::uint16_t size = 16; size <= 48; ++size) {
+      bn::test::ImageFace face = bn::test::EmptyFace(0, 0, size);
+      face.lineHeight = static_cast<std::uint16_t>(size * line / 100);
+      faces.push_back(face);
+    }
+    const std::vector<std::uint8_t> image = bn::test::FontImageBytes(faces);
+    for (const bn::hw::DeviceProfile& device : bn::hw::Devices()) {
+      SCOPED_TRACE(std::string(device.name) + ", lines of " + std::to_string(line) + "% of the face's size");
+      bn::draw::FontImage fonts;
+      ASSERT_EQ(fonts.Open(std::span<const std::uint8_t>(image)), bn::draw::FontStatus::kOk);
+      SteppingClock clock;
+      bn::test::FakeDisplay display;
+      display.present = true;
+      display.turn = device.turn;
+      display.levels = device.levels;
+      display.Resize(device.panel);
+      bn::hw::PlanePanel planes{display, clock};
+      bn::ui::GlyphPanel panel{planes, clock, fonts};
+      ASSERT_TRUE(panel.Start());
+      bn::layout::FaceMeasure measure;
+      bn::layout::FaceSetting setting{fonts, measure};
+      ASSERT_TRUE(setting.Choose({.pageWidth = panel.PageWidth(), .pageHeight = panel.PageHeight(), .spacing = {}}));
+      bn::ui::MenuDrawer drawer{setting, measure};
+
+      Fixture fixture;
+      fixture.menu.UseButtonRow(false);
+      fixture.menu.Open();
+      // Selects item `index`, draws the list that it opens, and returns the
+      // place of that list's row `row`.
+      const auto rowOf = [&](std::size_t index, std::string_view title, std::size_t row) {
+        EXPECT_EQ(fixture.Select(index), Took::kChanged);
+        EXPECT_EQ(fixture.menu.ShownTitle(), title);
+        static_cast<void>(fixture.menu.Draw(drawer, panel, 8));
+        return fixture.menu.Spots().parts.rows[row];
+      };
+      fixture.Select(2);
+      const bn::ui::PartSpots::Row history = rowOf(11, "Manage statistics", 1);
+      ASSERT_GT(history.bottom, history.top);
+      const bn::ui::PartSpots::Row cancel = rowOf(1, "Clear all history?", 0);
+      EXPECT_EQ(fixture.menu.ShownLabel(0), "Cancel");
+      EXPECT_LE(cancel.top, history.top);
+      EXPECT_GE(cancel.bottom, history.bottom);
+    }
+  }
 }
 
 TEST(BookMenu, UsesRecentPaceForSpeedAndBothTimeEstimates) {

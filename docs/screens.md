@@ -41,7 +41,8 @@ The drawing viewer does not use the fonts image, so it has no desk.
 `reader::ScreenSwitcher` (`app/screen_switcher.h`) owns the desk, the [book shelf](book-shelf.md), the [settings session](settings.md#responsibilities), and the screens.
 It passes each call from the application to the current screen.
 When the switcher searches for the first or next book, it gives the shelf a foreground deadline and the input queue so the shelf can yield between reads.
-When the screen changes, the switcher passes the waiting presses to the new screen.
+When the screen changes, the switcher passes the waiting button presses to the new screen.
+It drops the waiting taps and swipes, because the reader made them on the old screen.
 
 **At startup** the switcher shows one of these:
 
@@ -102,6 +103,7 @@ The switcher gets the title of the part from the viewer as the reader leaves the
 The row keeps its height if there is no such title, for example on a page before the first entry of the table of contents.
 
 On a list with several pages, a swipe up shows the next page, and a swipe down the previous page.
+The library ignores a tap that lands before the panel shows the page ([Early presses](screen-input.md#early-presses)).
 To return to the open book, the reader taps its row, presses Back, or swipes right from the left edge.
 Without an open book, Back and that swipe do nothing.
 
@@ -269,10 +271,12 @@ The library then lists the books again, and returns to [the page that it showed 
 
 - **Showing a page.**
   `Show()` passes the page to the glyph panel, and `Follow()` advances it in each turn.
+  `Follow()` also tells the screen's `ScreenInput` when the panel has shown the page, because taps count from then on.
   If a press or a request to sleep is waiting, the panel skips the page's grays ([Showing a page](glyph-panel.md#showing-a-page)).
 - **A panel that fails.**
   The cycle logs the failure and discards the waiting presses.
   The next press only starts the panel again, and the screen then draws its page again.
+  Until the panel shows that page, taps have no effect.
 - **Sleep.**
   The cycle discards the waiting presses, and draws a band at the foot of the page.
   The band has the screen's message: how to wake the device, or that the battery is empty.
@@ -312,6 +316,7 @@ The tests run the screens over a simulated panel and card:
 - `tests/unit/reader/library_screen_test.cpp` tests the library, including long lists, titles of new books, covers, and failures of the card and the panel.
 - `tests/unit/reader/settings_screen_test.cpp` and `tests/unit/reader/reading_stats_test.cpp` test the tabs.
 - `tests/unit/reader/screen_switcher_test.cpp` tests each change of screen, and each start after a sleep.
+- `tests/unit/reader/early_presses_test.cpp` tests [early presses](screen-input.md#early-presses) on every screen.
 - `tests/unit/reader/book_viewer_contents_test.cpp` tests which part of the book the open book's row names.
 
 In tests of pages, the viewer's fixture (`tests/support/viewer_fixture.h`) makes the switcher open the first book without a choice.

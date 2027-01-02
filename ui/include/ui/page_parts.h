@@ -89,8 +89,9 @@ struct PageRow {
   // The picture before the text, which does not make the row higher.
   std::optional<RowPicture> picture = std::nullopt;
   // Whether a finger chooses the row, which is then at least PageLook::touchRow
-  // high.
+  // high, or twice as high if `tall` is set.
   bool touch = false;
+  bool tall = false;
 
   // Returns the row's control if it is a slider, or null.
   const Control* Slider() const noexcept {

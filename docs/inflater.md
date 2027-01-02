@@ -16,14 +16,18 @@ If the caller needs those bytes, the source must end where the stream ends.
 
 ## Speed
 
-On an X4, the inflater consumes compressed bytes about one and a half times as fast as the SD card delivers them, including the time for the ZIP checksum (measured on the device).
-Three design choices matter most:
+On an X4, the inflater consumes compressed bytes faster than the SD card delivers them, including the time for the ZIP checksum (measured on the device).
+Four design choices matter most:
 
 - **The loop that decodes a compressed block keeps the input's state in local variables.**
   If the state were in the object, the compiler would have to load and store it for every symbol, because any byte that the loop writes might change it.
+- **One lookup decodes most symbols.**
+  Each code has a table for its short patterns, and an entry contains everything that the loop needs: the byte of a literal, or the base and the number of extra bits of a length or a distance.
 - **The inflater writes its output once, into the window**, and copies it to the caller in contiguous pieces.
-- **The inflater copies repeats and stored blocks in runs**, and not one byte at a time.
-  This matters most for PNG pictures, whose data consists mostly of long runs.
+- **The inflater copies repeats and stored blocks several bytes at a time.**
+  Most repeats in text are a few bytes long, so the loop copies them without a call, which would take longer than the copy.
+  The data of a PNG picture also contains long repeats that overlap their own source.
+  The inflater builds such a repeat from copies, each twice as long as the one before.
 
 ## Invalid input
 

@@ -63,8 +63,11 @@ class BookImporter {
   // The importer's current work, or what it has open.
   enum class State : std::uint8_t {
     kNothing,         // No book is open.
-    kSumming,         // Opening a book: computing the checksum of its ZIP directory,
-    kReadingPackage,  // or reading its package.
+    kOpeningPackage,  // Open the EPUB to read its package.
+    kOpeningToSum,    // Open the EPUB to verify the directory checksum.
+    kOpeningChecked,  // Open an EPUB that the shelf already checked.
+    kSumming,         // Compute the ZIP directory checksum.
+    kReadingPackage,  // Read the package.
     kBookOpen,        // A book is open, and no bundle is.
     kMakingBundle,    // Building the book's bundle.
     kOpeningToAdd,    // Opening a bundle for adding chapters,
@@ -156,8 +159,8 @@ class BookImporter {
   enum class Check : std::uint8_t { kDirectory, kLengthOnly };
   // Opens the EPUB at `path` for adding chapters to a bundle, and does not read
   // its package. Fails with kNotTheBook if `book`, which the bundle records,
-  // does not match the EPUB. Keeps `path` as OpenBook() does. With kLengthOnly,
-  // the book is open when this returns.
+  // does not match the EPUB. Keeps `path` as OpenBook() does. Call Step()
+  // to finish opening the file even with kLengthOnly.
   [[nodiscard]] bool OpenBookOf(std::string_view path, const epub::BundleBook& book,
                                 Check check = Check::kDirectory) noexcept;
   // Begins building the bundle of the open book at `path`, and overwrites any
@@ -279,9 +282,10 @@ class BookImporter {
   // Returns how many reads of the EPUB and of the bundle have failed since
   // their files were opened.
   std::uint32_t FailedReads() const noexcept;
-  // Closes everything, opens the EPUB at `path` twice, and reads the end of its
-  // ZIP directory. Returns false if that failed.
-  bool OpenFiles(std::string_view path) noexcept;
+  // Open the directory and entry handles in separate steps.
+  bool BeginOpen(std::string_view path, State opening) noexcept;
+  bool OpenFile(core::BlockFile& file) noexcept;
+  bool OpenZip() noexcept;
   // Records that the book is open.
   void HaveBook() noexcept;
   // Each of these does one step of the work that its name states.

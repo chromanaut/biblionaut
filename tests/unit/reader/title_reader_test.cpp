@@ -69,6 +69,23 @@ TEST(TitleReader, ReadsOneBookAfterAnother) {
   EXPECT_EQ(reader.Author(), "") << "nothing is left of the book before";
 }
 
+TEST(TitleReader, CanInterruptALongZipSearchAndBeginAnotherBook) {
+  Card card;
+  auto book = EpubNamed("Long", "");
+  book.insert(book.end(), 65535, 'x');
+  card.storage.Put("/books/long.epub", book);
+  TitleReader reader(card.storage);
+  ASSERT_TRUE(reader.Take());
+  reader.Begin("long.epub");
+  ASSERT_TRUE(reader.Step());  // Open the file.
+  ASSERT_TRUE(reader.Step());  // Start the directory search.
+  EXPECT_LE(card.storage.reads.size(), 2U);
+  EXPECT_EQ(ReadBook(reader, card.storage, "two.epub"), Result::kRead);
+  EXPECT_EQ(reader.Title(), "Two");
+  EXPECT_EQ(ReadBook(reader, card.storage, "long.epub"), Result::kRead);
+  EXPECT_EQ(reader.Title(), "Long");
+}
+
 // Returns three pictures. The second is the cover, and its type is `kind`.
 std::vector<bn::test::PictureFile> Pictures(bn::epub::MediaType kind = bn::epub::MediaType::kPng) {
   return {{.name = "a.gif", .bytes = {1}, .kind = bn::epub::MediaType::kGif},

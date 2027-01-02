@@ -156,32 +156,67 @@ bool BookImporter::OpenFailedAgain() noexcept {
 
 // ---- The book ----
 
-bool BookImporter::OpenFiles(std::string_view path) noexcept {
+bool BookImporter::BeginOpen(std::string_view path, State opening) noexcept {
   Close();
   failure_ = Failure::kNone;
   failedStatus_ = "";
   cardFull_ = false;
   outOfMemory_ = false;
-  StorageStatus status = directoryFile_.Open(storage_, path, core::OpenMode::kRead);
-  if (status == StorageStatus::kOk) {
-    status = entriesFile_.Open(storage_, path, core::OpenMode::kRead);
-  }
+  epubPath_ = path;
+  state_ = opening;
+  return OpenFile(directoryFile_);
+}
+
+bool BookImporter::OpenFile(core::BlockFile& file) noexcept {
+  const StorageStatus status = file.Open(storage_, epubPath_, core::OpenMode::kRead);
   if (status != StorageStatus::kOk) {
     const bool card = status == StorageStatus::kAbsent || status == StorageStatus::kFailed;
     Fail(card ? Failure::kCardNotRead : Failure::kBookNotOpened, core::StorageStatusName(status));
     return false;
   }
-  epubPath_ = path;
-  if (const ZipStatus zip = archive_.Open(directoryFile_); zip != ZipStatus::kOk) {
-    FailBook(Failure::kNotZip, epub::ZipStatusName(zip));
-    return false;
-  }
   return true;
 }
 
-bool BookImporter::OpenBook(std::string_view path) noexcept {
-  if (!OpenFiles(path)) {
+bool BookImporter::OpenBook(std::string_view path) noexcept { return BeginOpen(path, State::kOpeningPackage); }
+
+void BookImporter::HaveBook() noexcept {
+  bookOpen_ = true;
+  state_ = State::kBookOpen;
+}
+
+bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& book, Check check) noexcept {
+  if (!BeginOpen(path, check == Check::kLengthOnly ? State::kOpeningChecked : State::kOpeningToSum)) {
     return false;
+  }
+  if (directoryFile_.Size() != book.epubBytes) {
+    Fail(Failure::kNotTheBook, "its length is not the one its bundle records");
+    return false;
+  }
+  directoryChecksum_ = book.epubDirectoryChecksum;
+  return true;
+}
+
+bool BookImporter::OpenZip() noexcept {
+  if (!entriesFile_.IsOpen()) {
+    return OpenFile(entriesFile_);
+  }
+  const ZipStatus zip = archive_.OpenStep(directoryFile_);
+  if (zip == ZipStatus::kMore) {
+    return true;
+  }
+  if (zip != ZipStatus::kOk) {
+    FailBook(Failure::kNotZip, epub::ZipStatusName(zip));
+    return false;
+  }
+  if (state_ == State::kOpeningChecked) {
+    HaveBook();
+    return false;
+  }
+  if (state_ == State::kOpeningToSum) {
+    // Reuse the idle bundle builder's page for the directory checksum.
+    sum_.Begin(archive_, entriesFile_, records_);
+    state_ = State::kSumming;
+    return true;
   }
   if (const PackageStatus began = package_.Begin(archive_, entriesFile_, entryReader_, xml_);
       began != PackageStatus::kOk) {
@@ -190,31 +225,6 @@ bool BookImporter::OpenBook(std::string_view path) noexcept {
     return false;
   }
   state_ = State::kReadingPackage;
-  return true;
-}
-
-void BookImporter::HaveBook() noexcept {
-  bookOpen_ = true;
-  state_ = State::kBookOpen;
-}
-
-bool BookImporter::OpenBookOf(std::string_view path, const epub::BundleBook& book, Check check) noexcept {
-  if (!OpenFiles(path)) {
-    return false;
-  }
-  if (directoryFile_.Size() != book.epubBytes) {
-    Fail(Failure::kNotTheBook, "its length is not the one its bundle records");
-    return false;
-  }
-  if (check == Check::kLengthOnly) {
-    HaveBook();
-    return true;
-  }
-  // Use the bundle builder's page for records as a buffer, because the builder
-  // is idle while the importer opens a book.
-  directoryChecksum_ = book.epubDirectoryChecksum;
-  sum_.Begin(archive_, entriesFile_, records_);
-  state_ = State::kSumming;
   return true;
 }
 
@@ -617,6 +627,10 @@ bool BookImporter::Commit() noexcept {
 
 bool BookImporter::Step(const core::Deadline* deadline) noexcept {
   switch (state_) {
+    case State::kOpeningPackage:
+    case State::kOpeningToSum:
+    case State::kOpeningChecked:
+      return OpenZip();
     case State::kSumming:
       return SumDirectory();
     case State::kReadingPackage:

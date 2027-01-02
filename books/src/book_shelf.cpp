@@ -437,21 +437,28 @@ bool BookShelf::BeginCheck() noexcept {
     stream_.SendText(line.View());
     return false;
   }
-  // If the file is not a ZIP file, it is not the EPUB of the bundle.
-  if (const epub::ZipStatus opened = check_->archive.Open(check_->file); opened != epub::ZipStatus::kOk) {
-    check_.reset();
-    if (opened == epub::ZipStatus::kStorageFailed) {
-      CannotCheck();
-      return false;
-    }
-    ToMakeAgain(Remake::kOtherEpub);
-    return false;
-  }
-  check_->sum.Begin(check_->archive, check_->file, check_->page);
   return true;
 }
 
 bool BookShelf::CheckStep() noexcept {
+  if (!check_->archive.IsOpen()) {
+    const auto opened = check_->archive.OpenStep(check_->file);
+    if (opened == epub::ZipStatus::kMore) {
+      return true;
+    }
+    if (opened != epub::ZipStatus::kOk) {
+      check_.reset();
+      opening_ = false;
+      if (opened == epub::ZipStatus::kStorageFailed) {
+        CannotCheck();
+      } else {
+        ToMakeAgain(Remake::kOtherEpub);
+      }
+      return false;
+    }
+    check_->sum.Begin(check_->archive, check_->file, check_->page);
+    return true;
+  }
   if (check_->sum.Step()) {
     return true;
   }

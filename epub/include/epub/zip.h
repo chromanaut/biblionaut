@@ -34,7 +34,7 @@ enum class ZipStatus : std::uint8_t {
   kUnsupported,    // This code does not read this kind of ZIP file or entry (listed above).
   kStorageFailed,  // Storage failed to read the file.
   kNoWindow,       // The entry is compressed, and the caller provided no window.
-  kMore,           // FindStep(): the search has not ended. Call FindStep() again.
+  kMore,           // Call OpenStep() or FindStep() again to continue the search.
 };
 
 // Returns the name of a status, for diagnostics: "ok", "not found", "damaged",
@@ -83,11 +83,14 @@ class ZipArchive {
   ZipArchive& operator=(const ZipArchive&) = delete;
   ~ZipArchive() = default;
 
-  // Finds the directory of the ZIP file that `file` has open. `file` must stay
-  // open while the ZipArchive is in use. With a 4 KB buffer, Open() makes one
-  // or two reads of storage, or up to twenty if the end record is not the last
-  // thing in the file, as when a comment follows it.
+  // Finds the ZIP directory. Keep `file` open while the archive uses it.
+  // With a 4 KB buffer, Open() reads one or two blocks for a file without
+  // a comment and makes at most 19 reads for any file.
   [[nodiscard]] ZipStatus Open(core::BlockFile& file) noexcept;
+  // Checks up to 256 end record positions per call. A 4 KB buffer limits
+  // each call to two storage reads. On kMore, pass the same file again
+  // or call Close() to cancel the search.
+  [[nodiscard]] ZipStatus OpenStep(core::BlockFile& file) noexcept;
   void Close() noexcept;
   bool IsOpen() const noexcept { return file_ != nullptr; }
 
@@ -157,6 +160,8 @@ class ZipArchive {
 
  private:
   struct Record;
+  ZipStatus OpenDirectory(core::BlockFile& file, std::span<const std::uint8_t> record,
+                          std::uint32_t recordOffset) noexcept;
 
   std::expected<Record, ZipStatus> ReadRecord(std::uint32_t offset) noexcept;
   // Returns kOk if the record at `offset` has the name `name`, except for the
@@ -168,7 +173,8 @@ class ZipArchive {
   std::uint32_t directoryOffset_ = 0;  // The directory's offset in the file.
   std::uint32_t directoryEnd_ = 0;     // The offset of the directory's end.
   std::uint32_t entryCount_ = 0;
-  // The offset at which the next search begins: after the last entry found.
+  // During OpenStep(), excludes end record offsets at or above this value.
+  // After opening, points to the entry after the last match.
   std::uint32_t searchOffset_ = 0;
   std::uint32_t searchIndex_ = 0;
 };

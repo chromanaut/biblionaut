@@ -44,8 +44,19 @@ BookEpub::Search BookEpub::Step(const Identity& identity, std::span<std::uint8_t
   switch (state_) {
     case State::kUnknown:
     case State::kReleased:
-      state_ = Open(identity, page) ? State::kSumming : State::kAbsent;
+      state_ = Open(identity) ? State::kFinding : State::kAbsent;
       return Search::kMore;
+    case State::kFinding: {
+      const auto status = archive_->OpenStep(*file_);
+      if (status == epub::ZipStatus::kOk) {
+        sum_->Begin(*archive_, *file_, page);
+        state_ = State::kSumming;
+      } else if (status != epub::ZipStatus::kMore) {
+        file_->Close();
+        state_ = State::kAbsent;
+      }
+      return Search::kMore;
+    }
     case State::kSumming:
       if (!sum_->Step()) {
         const bool same = sum_->Status() == epub::ZipStatus::kOk && sum_->Checksum() == identity.directoryChecksum;
@@ -63,7 +74,7 @@ BookEpub::Search BookEpub::Step(const Identity& identity, std::span<std::uint8_t
   return Search::kAbsent;
 }
 
-bool BookEpub::Open(const Identity& identity, std::span<std::uint8_t> page) noexcept {
+bool BookEpub::Open(const Identity& identity) noexcept {
   if (path_.empty()) {
     return false;
   }
@@ -72,11 +83,8 @@ bool BookEpub::Open(const Identity& identity, std::span<std::uint8_t> page) noex
       file_->Open(storage_, path_, core::OpenMode::kRead) != core::StorageStatus::kOk) {
     return false;
   }
-  if (archive_->Open(*file_) != epub::ZipStatus::kOk) {
-    file_->Close();
-    return false;
-  }
-  sum_->Begin(*archive_, *file_, page);
+  // A previous book may have left a directory search in progress.
+  archive_->Close();
   return true;
 }
 

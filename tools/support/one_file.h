@@ -140,9 +140,9 @@ class OneFile final : public OneFileCard {
 };
 
 // One file on the computer that a tool creates or changes. Open() ignores the
-// path that it receives and always opens this file. kCreate makes the file new
-// and empty, and kUpdate keeps its contents. Open() fails for kRead, and while
-// the file is already open. The caller can write the file and read it back.
+// path that it receives and always opens this file. Open() accepts any write mode
+// unless the file is already open. The caller can write the file and read it
+// back.
 class OneNewFile final : public OneFileCard {
  public:
   explicit OneNewFile(std::string path) : path_(std::move(path)) {}
@@ -161,8 +161,13 @@ class OneNewFile final : public OneFileCard {
     if (descriptor_ >= 0 || mode == core::OpenMode::kRead) {
       return std::unexpected(core::StorageStatus::kFailed);
     }
-    descriptor_ = hw::host::Open(
-        path_, mode == core::OpenMode::kCreate ? hw::host::OpenFor::kMaking : hw::host::OpenFor::kChanging);
+    auto how = hw::host::OpenFor::kChanging;
+    if (mode == core::OpenMode::kCreate) {
+      how = hw::host::OpenFor::kMaking;
+    } else if (mode == core::OpenMode::kUpdateOrCreate) {
+      how = hw::host::OpenFor::kChangingOrMaking;
+    }
+    descriptor_ = hw::host::Open(path_, how);
     if (descriptor_ < 0) {
       return std::unexpected(core::StorageStatus::kNotFound);
     }

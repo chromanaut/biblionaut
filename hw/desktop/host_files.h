@@ -26,9 +26,10 @@ struct Entry {
 
 // The purpose for which a caller opens a file.
 enum class OpenFor : std::uint8_t {
-  kReading,   // The existing file, for reading.
-  kMaking,    // An empty file, which Open() creates or empties, for writing and reading.
-  kChanging,  // The existing file, for writing and reading.
+  kReading,           // The existing file, for reading.
+  kMaking,            // An empty file, which Open() creates or empties, for writing and reading.
+  kChanging,          // The existing file, for writing and reading.
+  kChangingOrMaking,  // Like kChanging, but creates the file if it is missing.
 };
 
 // Opens the file at `path` and returns its descriptor, or -1. Fails with EISDIR

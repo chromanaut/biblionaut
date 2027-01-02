@@ -31,6 +31,8 @@ Every port follows the same rules, which are those of an SD card and FatFS:
 - Storage accepts only the paths that an SD card's file system can hold (`IsStoragePath()`).
 - At most eight files and directory listings can be open at the same time (`Storage::kMaxOpen`), of which two can be listings.
 - A file has either one writer or any number of readers.
+- Use `kUpdateOrCreate` to keep an existing file or create a missing one in a single open.
+  Use `kUpdate` to require an existing file, and `kCreate` to start with an empty file.
 - A rename does not replace an existing file.
 - Written data is safe only after a successful `Sync()`.
 
@@ -148,7 +150,7 @@ Otherwise a card that could not be mounted might be selected while the panel's d
 
 At [trace level 3](turn-timing.md#slices-and-jobs), the card and desktop ports time calls to `Stat`, `Open`, and `Close` after acquiring the storage lock, including calls that fail.
 The spans are `hw/sd_stat`, `hw/sd_open`, and `hw/sd_close`.
-The open span records the mode (0 for reading, 1 for creating, 2 for updating) and omits the path.
+The open span records the mode (0 for reading, 1 for creating, 2 for updating, or 3 for updating or creating) and omits the path.
 When FatFS builds a map, `hw/sd_map` measures that part of the open.
 
 ### Writes that the card rejects

@@ -34,9 +34,10 @@ enum class StorageStatus : std::uint8_t {
 const char* StorageStatusName(StorageStatus status) noexcept;
 
 enum class OpenMode : std::uint8_t {
-  kRead,    // An existing file, for reading only.
-  kCreate,  // A new, empty file, for writing and reading back. Open() empties an existing file of that name.
-  kUpdate,  // An existing file, for reading, overwriting, and appending. It keeps its contents.
+  kRead,            // An existing file, for reading only.
+  kCreate,          // A new, empty file, for writing and reading back. Open() empties an existing file of that name.
+  kUpdate,          // An existing file, for reading, overwriting, and appending. It keeps its contents.
+  kUpdateOrCreate,  // Like kUpdate, but creates an empty file if the path is missing.
 };
 
 // An open file. Pass it only to the Storage that returned it.
@@ -122,8 +123,7 @@ class Storage {
   //
   // A file can have one writer or any number of readers, but not both. Open()
   // returns kFailed for a file that is already open if either handle would be
-  // for writing (kCreate, kUpdate). To read a file while you write it, use the
-  // same handle for both.
+  // for writing. Use the same handle to read and write the file.
   [[nodiscard]] virtual std::expected<FileHandle, StorageStatus> Open(std::string_view path,
                                                                       OpenMode mode) noexcept = 0;
 
@@ -140,9 +140,9 @@ class Storage {
   [[nodiscard]] virtual std::expected<std::size_t, StorageStatus> ReadAt(FileHandle file, std::uint32_t offset,
                                                                          std::span<std::uint8_t> dst) noexcept = 0;
 
-  // Writes all of `src` at `offset` into a file that was opened with kCreate or
-  // kUpdate. It overwrites existing bytes and can extend the file, but `offset`
-  // must not be past the end, because files have no gaps.
+  // Writes all of `src` at `offset` into a file open for writing. It overwrites
+  // existing bytes and can extend the file. The offset must not exceed the file
+  // size, because files have no gaps.
   //
   // If the power fails before Sync() returns, the card may have stored any part
   // of the data that was written since the last Sync(). Where that data

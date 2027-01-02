@@ -446,6 +446,8 @@ class SdCardStorage final : public core::Storage {
     BYTE access = FA_READ;
     if (mode == core::OpenMode::kCreate) {
       access = static_cast<BYTE>(FA_READ | FA_WRITE | FA_CREATE_ALWAYS);
+    } else if (mode == core::OpenMode::kUpdateOrCreate) {
+      access = static_cast<BYTE>(FA_READ | FA_WRITE | FA_OPEN_ALWAYS);
     } else if (mode == core::OpenMode::kUpdate) {
       access = static_cast<BYTE>(FA_READ | FA_WRITE);
     }
@@ -455,13 +457,15 @@ class SdCardStorage final : public core::Storage {
       Release(*place);
       // FatFS returns FR_DENIED if there is no room for the file, but also if
       // the name belongs to a directory or a read-only file.
-      const bool full =
-          result == FR_DENIED && mode == core::OpenMode::kCreate && f_stat(name.Text(), nullptr) == FR_NO_FILE;
+      const bool canCreate = mode == core::OpenMode::kCreate || mode == core::OpenMode::kUpdateOrCreate;
+      const bool full = result == FR_DENIED && canCreate && f_stat(name.Text(), nullptr) == FR_NO_FILE;
       return std::unexpected(Changed(full ? StorageStatus::kNoSpace : FromFatFs(result)));
     }
     place->mount = mount_;
     place->writable = mode != core::OpenMode::kRead;
-    place->unsynced = mode == core::OpenMode::kCreate;
+    // f_open sets FA_CREATE_ALWAYS when FA_OPEN_ALWAYS creates a file.
+    // An existing file can still survive a remount until the first write.
+    place->unsynced = (place->file.flag & FA_CREATE_ALWAYS) != 0;
     // Only a file opened for reading gets a map, because FatFS cannot extend
     // a file that has one.
     if (!place->writable && f_size(&place->file) > std::uint64_t{kMapFromClusters} * ClusterBytes(fileSystem_)) {

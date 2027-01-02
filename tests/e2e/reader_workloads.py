@@ -123,6 +123,9 @@ class ReaderWorkloads(unittest.TestCase):
         self.assertIn("| test | 10 | 5 | 6 | sd_open (update) | -3 | 6 |", table)
         self.assertIn("| test | 12 | 4 | 10 | sd_read | +8 | 2 |", table)
 
+        created = scheduling.summarize([call("sd_open", 7, 10, mode=3), press(10, 6, 5)])
+        self.assertIn("| test | 10 | 5 | 6 | sd_open (update or create) | -3 | 6 |", scheduling.table([("test", created)]))
+
     def test_open_includes_the_map_once_and_old_captures_need_no_metadata(self):
         scheduling = suite["scheduling"]
         events = [dict(ph="X", cat="epub", tid=0, name="import_piece", ts=0, dur=20),

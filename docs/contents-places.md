@@ -19,7 +19,8 @@ It does not save a place for an id that the chapter does not have, or for an id 
 An entry without an id needs no place, because it points to the chapter's start.
 
 The importer opens the cache for writing only when it finds a place to save.
-It opens the file, writes the last group of places, and closes the file in separate steps.
+The card opens the file for update or creates it in one call.
+The viewer can check for input and elapsed time after the open, the last write, and the close.
 Closing the file can write several sectors.
 
 This scan is part of the import, so a reader who waits for the chapter waits for the scan too.

@@ -127,6 +127,8 @@ std::expected<core::FileHandle, StorageStatus> FolderStorage::Open(std::string_v
   host::OpenFor how = host::OpenFor::kReading;
   if (mode == core::OpenMode::kCreate) {
     how = host::OpenFor::kMaking;
+  } else if (mode == core::OpenMode::kUpdateOrCreate) {
+    how = host::OpenFor::kChangingOrMaking;
   } else if (mode == core::OpenMode::kUpdate) {
     how = host::OpenFor::kChanging;
   }

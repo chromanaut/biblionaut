@@ -10,7 +10,7 @@ MODES = tuple(CLIENTS)
 
 # sd_map is part of sd_open and sd_write_blocks can occur inside several calls.
 FILE_CALLS = ("sd_read", "sd_write", "sd_sync", "sd_stat", "sd_open", "sd_close", "sd_make_directory")
-OPEN_MODES = {0: "read", 1: "create", 2: "update"}
+OPEN_MODES = {0: "read", 1: "create", 2: "update", 3: "update or create"}
 
 
 def distribution(values):

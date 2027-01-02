@@ -195,6 +195,23 @@ TEST(FolderStorage, CreatesWritesReadsAndSizesAFile) {
   fixture.storage->Close(emptied);
 }
 
+TEST(FolderStorage, CreatesAMissingFileAndPreservesItOnTheNextOpen) {
+  FolderFixture fixture;
+  const FileHandle file = fixture.MustOpen("/a.bin", OpenMode::kUpdateOrCreate);
+  EXPECT_EQ(fixture.storage->Size(file), 0U);
+  ASSERT_EQ(fixture.storage->WriteAt(file, 0, BytesOf("ABC")), StorageStatus::kOk);
+  ASSERT_EQ(fixture.storage->Sync(file), StorageStatus::kOk);
+  fixture.storage->Close(file);
+
+  const FileHandle again = fixture.MustOpen("/a.bin", OpenMode::kUpdateOrCreate);
+  ASSERT_EQ(fixture.storage->WriteAt(again, 1, BytesOf("D")), StorageStatus::kOk);
+  Bytes got(3);
+  ASSERT_EQ(fixture.storage->ReadAt(again, 0, got), 3U);
+  EXPECT_EQ(got, BytesOf("ADC"));
+  fixture.storage->Close(again);
+  EXPECT_EQ(fixture.storage->Open("/missing/a", OpenMode::kUpdateOrCreate), std::unexpected(StorageStatus::kNotFound));
+}
+
 TEST(FolderStorage, OpensAnExistingFileForUpdateAndKeepsItsContents) {
   FolderFixture fixture;
   fixture.Put("a.bin", "Jello world");
@@ -231,15 +248,15 @@ TEST(FolderStorage, AllowsOneWriterOrAnyNumberOfReadersOfAFile) {
   const FileHandle second = fixture.MustOpen("/a", OpenMode::kRead);
   fixture.storage->Close(second);
   EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kUpdate), std::unexpected(StorageStatus::kFailed));
+  EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kUpdateOrCreate), std::unexpected(StorageStatus::kFailed));
   EXPECT_EQ(fixture.storage->Open("/a", OpenMode::kCreate), std::unexpected(StorageStatus::kFailed));
   EXPECT_EQ(fixture.OnDisk("a"), "x") << "and it was not emptied";
   fixture.storage->Close(reader);
 
-  // While the file is open for writing, in either mode, no other handle can
-  // open it.
-  for (const OpenMode writing : {OpenMode::kUpdate, OpenMode::kCreate}) {
+  // A writer excludes all other readers and writers.
+  for (const OpenMode writing : {OpenMode::kUpdate, OpenMode::kCreate, OpenMode::kUpdateOrCreate}) {
     const FileHandle writer = fixture.MustOpen("/a", writing);
-    for (const OpenMode mode : {OpenMode::kRead, OpenMode::kUpdate, OpenMode::kCreate}) {
+    for (const OpenMode mode : {OpenMode::kRead, OpenMode::kUpdate, OpenMode::kCreate, OpenMode::kUpdateOrCreate}) {
       EXPECT_EQ(fixture.storage->Open("/a", mode), std::unexpected(StorageStatus::kFailed));
     }
     fixture.storage->Close(writer);

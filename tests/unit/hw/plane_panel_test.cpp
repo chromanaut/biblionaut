@@ -641,6 +641,32 @@ TEST_F(PlanePanelTest, GivesThePictureUpWhenAStripCannotBeMade) {
   EXPECT_FALSE(panel.Failed());
 }
 
+TEST_F(PlanePanelTest, GivesUpAPictureWithAStripThatDoesNotFillWholeBytes) {
+  ASSERT_TRUE(panel.Start());
+  Picture narrow(2, Squares, 12, true);
+  ASSERT_TRUE(panel.Show(narrow, core::RefreshMode::kFull, 0));
+  RunOut();
+  EXPECT_TRUE(panel.LastShow().givenUp);
+  EXPECT_EQ(narrow.asked, 0);
+
+  // A strip at the panel's edge gets no exception.
+  constexpr core::DisplaySize kUneven{.width = 60, .height = 40};
+  fake.Resize(kUneven);
+  ASSERT_TRUE(panel.Start());
+  for (const bool columns : {false, true}) {
+    for (const bool writesBits : {false, true}) {
+      Picture squares(4, Squares, 16, columns, kUneven);
+      squares.writesBits = writesBits;
+      ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+      RunOut();
+      EXPECT_TRUE(panel.LastShow().givenUp) << columns << writesBits;
+      EXPECT_LT(squares.asked + squares.bitsAsked, static_cast<int>(squares.StripCount())) << columns << writesBits;
+    }
+  }
+  EXPECT_EQ(fake.Count(Op::kRefresh), 0U);
+  EXPECT_FALSE(panel.Failed());
+}
+
 TEST_F(PlanePanelTest, GivesUpAPictureWhoseRefreshHasNotStarted) {
   ASSERT_TRUE(panel.Start());
   Picture squares(2, Squares);

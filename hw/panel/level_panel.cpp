@@ -248,8 +248,8 @@ bool LevelPanel::WriteNextStrip() noexcept {
   const std::uint32_t levels = picture.Levels();
   const std::size_t pixelRowBytes = core::PixelRowBytes(rect.columns, levels);
   const bool fits = rect.rows > 0 && rect.columns > 0 && std::size_t{rect.firstRow} + rect.rows <= size.height &&
-                    std::size_t{rect.firstColumn} + rect.columns <= size.width && rect.firstColumn % 4 == 0 &&
-                    (rect.columns % 4 == 0 || std::size_t{rect.firstColumn} + rect.columns == size.width);
+                    std::size_t{rect.firstColumn} + rect.columns <= size.width && rect.firstColumn % 8 == 0 &&
+                    rect.columns % 8 == 0;
   const std::span<const std::uint8_t> pixels = fits ? picture.Strip(index) : std::span<const std::uint8_t>{};
   if (!fits || pixels.size() != pixelRowBytes * rect.rows) {
     GiveUpPass();
@@ -278,26 +278,21 @@ void LevelPanel::TurnRow(std::span<const std::uint8_t> pixels, std::uint32_t lev
   switch (levels) {
     case 4:
       // These are already the panel's levels.
-      std::copy_n(pixels.begin(), std::min(pixels.size(), out.size()), out.begin());
+      std::ranges::copy(pixels, out.begin());
       return;
     case 2:
       // A byte of eight pixels becomes two bytes of levels.
       for (std::size_t i = 0; i < pixels.size(); ++i) {
         const std::uint16_t two = kFromTwo.at(pixels[i]);
-        if (2 * i < out.size()) {
-          out[2 * i] = static_cast<std::uint8_t>(two >> 8U);
-        }
-        if ((2 * i) + 1 < out.size()) {
-          out[(2 * i) + 1] = static_cast<std::uint8_t>(two);
-        }
+        out[2 * i] = static_cast<std::uint8_t>(two >> 8U);
+        out[(2 * i) + 1] = static_cast<std::uint8_t>(two);
       }
       return;
     default:
       // A byte of two sixteen-level pixels becomes half a byte of levels.
       for (std::size_t i = 0; i < out.size(); ++i) {
-        const std::size_t first = 2 * i;
-        const unsigned high = first < pixels.size() ? kFromSixteen.at(pixels[first]) : 0U;
-        const unsigned low = first + 1 < pixels.size() ? kFromSixteen.at(pixels[first + 1]) : 0U;
+        const unsigned high = kFromSixteen.at(pixels[2 * i]);
+        const unsigned low = kFromSixteen.at(pixels[(2 * i) + 1]);
         out[i] = static_cast<std::uint8_t>((high << 4U) | low);
       }
       return;

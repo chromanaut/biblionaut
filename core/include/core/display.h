@@ -92,9 +92,9 @@ enum class PlaneRule : std::uint8_t {
   kEitherGray,  // Levels 1 and 2.
 };
 
-// A strip's bits for one plane. Each row has (columns + 7) / 8 bytes, with its
-// first pixel in the top bit, and the rows follow one another. `bits` has
-// exactly the size of the strip.
+// A strip's bits for one plane. Each row has columns / 8 bytes, with its first
+// pixel in the top bit, and the rows follow one another. `bits` has exactly the
+// size of the strip.
 struct PlaneStrip {
   PlaneRule rule = PlaneRule::kWhite;
   std::span<std::uint8_t> bits;
@@ -116,8 +116,8 @@ enum class StripBits : std::uint8_t {
 // The strips may have any shape, such as rows or columns of the panel, if they
 // cover each pixel of the panel exactly once. A plane stores eight pixels in a
 // byte, so the first column of a strip and its width must be multiples of
-// eight. Only a strip that reaches the panel's right edge may have another
-// width.
+// eight, as every panel's width is. The panel gives up a picture with any other
+// strip (ShowReport::givenUp).
 //
 // The panel requests the strips in order, once in each pass. A strip must be
 // the same in every pass.

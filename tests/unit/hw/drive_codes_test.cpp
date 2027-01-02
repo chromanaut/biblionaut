@@ -2,9 +2,9 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace {
@@ -39,7 +39,6 @@ TEST(DriveCodes, AByteOfOneDriveIsThatCodeFourTimes) {
   EXPECT_EQ(DriveByte(Drive::kBlack), 0x55);
   EXPECT_EQ(DriveByte(Drive::kWhite), 0xAA);
   EXPECT_EQ(DriveRowBytes(960), 240U);
-  EXPECT_EQ(DriveRowBytes(961), 241U);
 }
 
 TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShowWithTheFirstPixelLowest) {
@@ -53,7 +52,7 @@ TEST(DriveCodes, MapsEachPixelThroughTheTableByWhatItShowsAndShouldShowWithTheFi
     to.push_back((column % 2) == 1);
   }
   std::vector<std::uint8_t> codes(DriveRowBytes(from.size()), 0xFF);
-  ASSERT_TRUE(DriveRows(table, PixelOrder::kFirstLowest).Make(RowOf(from), RowOf(to), from.size(), codes));
+  ASSERT_TRUE(DriveRows(table, PixelOrder::kFirstLowest).Make(RowOf(from), RowOf(to), codes));
   for (std::size_t column = 0; column < from.size(); ++column) {
     const Drive expected = from[column] ? (to[column] ? table.whiteToWhite : table.whiteToBlack)
                                         : (to[column] ? table.blackToWhite : table.blackToBlack);
@@ -67,7 +66,7 @@ TEST(DriveCodes, TheFirstPixelOfARowIsInTheLowestBitsOfItsFirstByte) {
   to[0] = true;
   std::vector<std::uint8_t> codes(2, 0);
   ASSERT_TRUE(DriveRows(bn::hw::kDriveChanges, PixelOrder::kFirstLowest)
-                  .Make(RowOf(std::vector<bool>(8, false)), RowOf(to), 8, codes));
+                  .Make(RowOf(std::vector<bool>(8, false)), RowOf(to), codes));
   EXPECT_EQ(codes[0], 0x02);
   EXPECT_EQ(codes[1], 0x00);
 }
@@ -81,7 +80,7 @@ TEST(DriveCodes, TheFirstPixelCanBeInTheHighestBitsInstead) {
   to[4] = true;
   std::vector<std::uint8_t> codes(2, 0);
   const DriveRows rows(bn::hw::kDriveChanges, PixelOrder::kFirstHighest);
-  ASSERT_TRUE(rows.Make(RowOf(std::vector<bool>(8, false)), RowOf(to), 8, codes));
+  ASSERT_TRUE(rows.Make(RowOf(std::vector<bool>(8, false)), RowOf(to), codes));
   EXPECT_EQ(codes[0], 0x80);
   EXPECT_EQ(codes[1], 0x80);
 }
@@ -95,7 +94,7 @@ TEST(DriveCodes, WritesEveryPixelsDriveInItsPlaceWithTheFirstPixelHighest) {
     to.push_back((column % 5) < 2);
   }
   std::vector<std::uint8_t> codes(DriveRowBytes(from.size()), 0);
-  ASSERT_TRUE(DriveRows(table, PixelOrder::kFirstHighest).Make(RowOf(from), RowOf(to), from.size(), codes));
+  ASSERT_TRUE(DriveRows(table, PixelOrder::kFirstHighest).Make(RowOf(from), RowOf(to), codes));
   for (std::size_t column = 0; column < from.size(); ++column) {
     const Drive expected = from[column] ? (to[column] ? table.whiteToWhite : table.whiteToBlack)
                                         : (to[column] ? table.blackToWhite : table.blackToBlack);
@@ -105,63 +104,16 @@ TEST(DriveCodes, WritesEveryPixelsDriveInItsPlaceWithTheFirstPixelHighest) {
   }
 }
 
-TEST(DriveCodes, DrivesNoPixelPastTheRowsEndWithTheFirstPixelHighest) {
-  std::vector<std::uint8_t> codes(DriveRowBytes(6), 0xFF);
-  const std::array<std::uint8_t, 1> black{0x00};
-  ASSERT_TRUE(DriveRows(bn::hw::kDriveAllWhite, PixelOrder::kFirstHighest).Make(black, black, 6, codes));
-  EXPECT_EQ(codes[0], 0xAA);
-  EXPECT_EQ(codes[1], 0xA0);
-}
-
-TEST(DriveCodes, DrivesNoPixelPastTheRowsEndWithTheFirstPixelLowest) {
-  // With six pixels, the last byte of codes holds two pixels and two places
-  // past the row's end.
-  std::vector<std::uint8_t> codes(DriveRowBytes(6), 0xFF);
-  const std::array<std::uint8_t, 1> black{0x00};
-  ASSERT_TRUE(DriveRows(bn::hw::kDriveAllWhite, PixelOrder::kFirstLowest).Make(black, black, 6, codes));
-  EXPECT_EQ(codes[0], 0xAA);
-  EXPECT_EQ(codes[1], 0x0A);
-}
-
-TEST(DriveCodes, WritesEachPixelsDriveInEitherOrderAtEveryRowWidth) {
-  // Some widths fill whole bytes of the images, and some do not. So the test
-  // compares both the pixels that DriveRows makes eight at a time and the
-  // remaining pixels with a calculation of one pixel at a time. It also checks
-  // that the places past the row's end are not driven.
-  const DriveTable table{Drive::kNone, Drive::kWhite, Drive::kBlack, Drive::kWhite};
-  for (const PixelOrder order : {PixelOrder::kFirstLowest, PixelOrder::kFirstHighest}) {
-    const DriveRows rows(table, order);
-    for (std::size_t columns = 1; columns <= 41; ++columns) {
-      std::vector<bool> from;
-      std::vector<bool> to;
-      for (std::size_t column = 0; column < columns; ++column) {
-        from.push_back(((column * 7) % 3) == 1);
-        to.push_back(((column * 5) % 4) < 2);
-      }
-      std::vector<std::uint8_t> codes(DriveRowBytes(columns), 0xFF);
-      ASSERT_TRUE(rows.Make(RowOf(from), RowOf(to), columns, codes));
-      for (std::size_t place = 0; place < 4 * codes.size(); ++place) {
-        const unsigned shift = order == PixelOrder::kFirstLowest ? 2U * (place % 4U) : 2U * (3U - (place % 4U));
-        const auto code = static_cast<Drive>((static_cast<unsigned>(codes[place / 4]) >> shift) & 3U);
-        Drive expected = Drive::kNone;
-        if (place < columns) {
-          expected = from[place] ? (to[place] ? table.whiteToWhite : table.whiteToBlack)
-                                 : (to[place] ? table.blackToWhite : table.blackToBlack);
-        }
-        EXPECT_EQ(code, expected) << "width " << columns << ", place " << place;
-      }
-    }
-  }
-}
-
-TEST(DriveCodes, RejectsSpansTooShortForTheRowAndWritesNothing) {
+TEST(DriveCodes, RejectsSpansOfOtherSizesAndWritesNothing) {
   const DriveRows rows(bn::hw::kDriveToPicture, PixelOrder::kFirstLowest);
-  std::vector<std::uint8_t> row(2, 0);
-  std::vector<std::uint8_t> codes(4, 0x77);
-  EXPECT_FALSE(rows.Make(std::span<const std::uint8_t>(row).first(1), row, 16, codes));
-  EXPECT_FALSE(rows.Make(row, std::span<const std::uint8_t>(row).first(1), 16, codes));
-  EXPECT_FALSE(rows.Make(row, row, 16, std::span<std::uint8_t>(codes).first(3)));
-  EXPECT_EQ(codes, std::vector<std::uint8_t>(4, 0x77));
+  const std::vector<std::uint8_t> row(2, 0);
+  const std::vector<std::uint8_t> shortRow(1, 0);
+  std::vector<std::uint8_t> codes(5, 0x77);
+  EXPECT_FALSE(rows.Make(shortRow, row, std::span(codes).first(4)));
+  EXPECT_FALSE(rows.Make(row, shortRow, std::span(codes).first(4)));
+  EXPECT_FALSE(rows.Make(row, row, std::span(codes).first(3)));
+  EXPECT_FALSE(rows.Make(row, row, codes));
+  EXPECT_EQ(codes, std::vector<std::uint8_t>(5, 0x77));
 }
 
 }  // namespace

@@ -31,12 +31,12 @@ constexpr core::DisplaySize kSize = test::kMadeUpPanel;
 // the controller then copies the next image over the shown one.
 class FakeLevels final : public LevelController {
  public:
-  core::DisplaySize Size() const noexcept override { return kSize; }
+  core::DisplaySize Size() const noexcept override { return size; }
   [[nodiscard]] bool Start() noexcept override {
     if (!present) {
       return false;
     }
-    shown.assign(LevelRowBytes(kSize.width) * kSize.height, 0xFF);
+    shown.assign(LevelRowBytes(size.width) * size.height, 0xFF);
     next = shown;
     started = true;
     return true;
@@ -78,6 +78,7 @@ class FakeLevels final : public LevelController {
     return (byte >> (6 - (2 * (x % 4)))) & 3U;
   }
 
+  core::DisplaySize size = kSize;
   bool present = true;
   bool started = false;
   bool busy = false;
@@ -182,9 +183,9 @@ TEST_F(LevelPanelTest, ConvertsEveryPackedByteToFourLevels) {
 
 TEST_F(LevelPanelTest, WritesStripsThatAreColumnsOfThePanelEachInItsPlace) {
   ASSERT_TRUE(panel.Start());
-  // Strips four columns wide, as for a turned page, and strips twelve columns
-  // wide, of which the last has only four.
-  for (const std::uint16_t across : {std::uint16_t{4}, std::uint16_t{12}}) {
+  // Strips eight columns wide, as for a turned page, and strips 24 columns wide,
+  // of which the last has only sixteen.
+  for (const std::uint16_t across : {std::uint16_t{8}, std::uint16_t{24}}) {
     Picture bands(
         4, [](std::size_t x, std::size_t y) { return static_cast<std::uint32_t>((x + y) % 4); }, across, true);
     ASSERT_TRUE(panel.Show(bands, core::RefreshMode::kFull, 0));
@@ -368,6 +369,28 @@ TEST_F(LevelPanelTest, GivesUpAPictureWhenAStripFailsOrItIsAbandonedBeforeItsRef
   EXPECT_TRUE(panel.LastShow().givenUp);
   EXPECT_TRUE(fake.refreshes.empty());
   EXPECT_FALSE(panel.Abandon());
+}
+
+TEST_F(LevelPanelTest, GivesUpAPictureWithAStripThatDoesNotFillWholeBytes) {
+  ASSERT_TRUE(panel.Start());
+  Picture narrow(2, Squares, 12, true);
+  ASSERT_TRUE(panel.Show(narrow, core::RefreshMode::kFull, 0));
+  RunOut();
+  EXPECT_TRUE(panel.LastShow().givenUp);
+  EXPECT_EQ(narrow.asked, 0);
+
+  // A strip at the panel's edge gets no exception.
+  fake.size = {.width = 60, .height = 40};
+  ASSERT_TRUE(panel.Start());
+  for (const bool columns : {false, true}) {
+    Picture squares(2, Squares, 16, columns, fake.size);
+    ASSERT_TRUE(panel.Show(squares, core::RefreshMode::kFull, 0));
+    RunOut();
+    EXPECT_TRUE(panel.LastShow().givenUp) << columns;
+    EXPECT_LT(squares.asked, static_cast<int>(squares.StripCount())) << columns;
+  }
+  EXPECT_TRUE(fake.refreshes.empty());
+  EXPECT_FALSE(panel.Failed());
 }
 
 TEST_F(LevelPanelTest, LetsARefreshUnderWayFinishWhenItsPictureIsAbandoned) {

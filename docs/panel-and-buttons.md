@@ -15,9 +15,9 @@ To change the picture, the firmware starts a *refresh*, which takes from a fract
 - **A fast refresh** drives the pixels that change, and on some panels briefly others.
   It does not flash, but it leaves faint traces of earlier pictures, *ghosts*, which the next half or full refresh clears.
 
-Drawing code uses `core::Display` (`core/display.h`).
-The drawing code supplies a picture one strip at a time, so the device needs no buffer for the whole screen.
-It must keep the picture unchanged until `Display::Holding()` returns false.
+Drawing code gives `core::Display` (`core/display.h`) a picture one strip at a time, so the device needs no full-screen buffer.
+Every strip and panel is a multiple of eight pixels wide (`core::PanelPicture`).
+The code must keep the picture unchanged until `Display::Holding()` returns false.
 
 Two classes implement `core::Display`:
 
@@ -353,7 +353,7 @@ So `PlanePanel` can write such a page as the viewer draws it, without a copy of 
 A firmware built with `-DBN_WINDOW_CHECK=ON` checks at startup that the controller accepts such windows, and times them.
 Build and flash it like [the plane check](#the-plane-check), and look for `window check` in the stream.
 The check fills each plane in several ways, reads it back, and logs a line for each.
-On the X3, whose driver cannot read the planes, the check reports only that the driver accepted each write, and its time.
+The X3's driver cannot read the planes, so the check reports only the time of each accepted write.
 
 ## Grays
 

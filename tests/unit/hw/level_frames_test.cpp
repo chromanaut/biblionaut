@@ -44,7 +44,7 @@ LevelTable Distinct() {
 }
 
 TEST(LevelFrames, DrivesEachPixelByItsOldLevelAndItsNewInEitherOrder) {
-  // Sixteen pixels, one for each pair of levels, and two more.
+  // Sixteen pixels, one for each pair of levels.
   std::vector<std::uint8_t> from;
   std::vector<std::uint8_t> to;
   for (std::uint8_t old = 0; old < 4; ++old) {
@@ -56,30 +56,23 @@ TEST(LevelFrames, DrivesEachPixelByItsOldLevelAndItsNewInEitherOrder) {
   const LevelTable table = Distinct();
   for (const PixelOrder order : {PixelOrder::kFirstHighest, PixelOrder::kFirstLowest}) {
     std::vector<std::uint8_t> codes(DriveRowBytes(from.size()), 0xEE);
-    ASSERT_TRUE(LevelRows(table, order).Make(RowOf(from), RowOf(to), from.size(), codes));
+    ASSERT_TRUE(LevelRows(table, order).Make(RowOf(from), RowOf(to), codes));
     for (std::size_t pixel = 0; pixel < from.size(); ++pixel) {
       EXPECT_EQ(CodeAt(codes, pixel, order), table.At(from[pixel], to[pixel])) << pixel;
     }
   }
 }
 
-TEST(LevelFrames, DrivesNoPixelPastARowsEndAndRejectsShortSpans) {
-  const std::vector<std::uint8_t> black(6, kBlackLevel);
-  const std::vector<std::uint8_t> white(6, kWhiteLevel);
-  LevelTable all;
-  all.drives.fill(Drive::kWhite);
-  std::vector<std::uint8_t> codes(2, 0);
-  ASSERT_TRUE(LevelRows(all, PixelOrder::kFirstHighest).Make(RowOf(black), RowOf(white), 6, codes));
-  // Six pixels are driven toward white, and the two places past the row's end
-  // are not driven.
-  EXPECT_EQ(codes[0], DriveByte(Drive::kWhite));
-  EXPECT_EQ(codes[1], 0b10100000);
-
-  const std::vector<std::uint8_t> one(1, 0);
-  EXPECT_FALSE(LevelRows(all, PixelOrder::kFirstHighest).Make(one, RowOf(white), 6, codes));
-  std::vector<std::uint8_t> shortOut(1, 0x5A);
-  EXPECT_FALSE(LevelRows(all, PixelOrder::kFirstHighest).Make(RowOf(black), RowOf(white), 6, shortOut));
-  EXPECT_EQ(shortOut[0], 0x5A);
+TEST(LevelFrames, RejectsSpansOfDifferentSizesAndWritesNothing) {
+  const LevelRows rows(Distinct(), PixelOrder::kFirstHighest);
+  const std::vector<std::uint8_t> row(2, 0);
+  const std::vector<std::uint8_t> shortRow(1, 0);
+  std::vector<std::uint8_t> codes(3, 0x5A);
+  EXPECT_FALSE(rows.Make(shortRow, row, std::span(codes).first(2)));
+  EXPECT_FALSE(rows.Make(row, shortRow, std::span(codes).first(2)));
+  EXPECT_FALSE(rows.Make(row, row, std::span(codes).first(1)));
+  EXPECT_FALSE(rows.Make(row, row, codes));
+  EXPECT_EQ(codes, std::vector<std::uint8_t>(3, 0x5A));
 }
 
 TEST(LevelFrames, MakesEachRowFromTheSameRowOfBothImagesAndDrivesNothingPastThem) {

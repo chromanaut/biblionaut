@@ -27,8 +27,9 @@ inline constexpr std::uint8_t kDarkGrayLevel = 1;
 inline constexpr std::uint8_t kLightGrayLevel = 2;
 inline constexpr std::uint8_t kWhiteLevel = 3;
 
-// Returns the size of a row of `columns` pixels, in bytes.
-constexpr std::size_t LevelRowBytes(std::size_t columns) noexcept { return (columns + 3) / 4; }
+// Returns the size of a row of `columns` pixels, in bytes. `columns` must be a
+// multiple of eight, as every panel's width is.
+constexpr std::size_t LevelRowBytes(std::size_t columns) noexcept { return columns / 4; }
 
 // The drive for a pixel from its old and its new level: `drives[4 * from +
 // to]`.
@@ -51,15 +52,13 @@ class LevelRows {
  public:
   LevelRows(const LevelTable& table, PixelOrder order) noexcept;
 
-  // Writes the codes for a row of `columns` pixels into the first
-  // DriveRowBytes(columns) bytes of `out`. `from` is what the row shows, and
-  // `to` what it should show. The codes past `columns` in the last byte drive
-  // nothing. Returns false, and writes nothing, if a span is too short.
-  [[nodiscard]] bool Make(std::span<const std::uint8_t> from, std::span<const std::uint8_t> to, std::size_t columns,
+  // Writes the codes for a row into `out`. `from` is what the row shows, and
+  // `to` is what it should show. Returns false, and writes nothing, unless all
+  // three have the same length.
+  [[nodiscard]] bool Make(std::span<const std::uint8_t> from, std::span<const std::uint8_t> to,
                           std::span<std::uint8_t> out) const noexcept;
 
  private:
-  PixelOrder order_;
   // The codes of a byte's first two pixels, and of its second two. The top half
   // of the index is the old levels of two pixels, and the bottom half the new
   // levels.

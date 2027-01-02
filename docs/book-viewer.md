@@ -437,9 +437,8 @@ It shows a note after `kImportNoteAfterUs`, or at once if it cannot allocate the
 A press in the opposite direction or a request for sleep cancels the import.
 
 To make such waits rare, the viewer also imports the book's other chapters while the reader reads ([Importing chapters ahead](import-ahead.md)).
-It begins when all other work ahead is done and no press has come for `kImportAheadAfterUs`.
-Without that delay, quick page turns would start imports that the next press abandons.
-It does not wait if only the start of the chapter shown is imported, because the reader needs the rest a page or two later.
+It begins when all other work ahead is done.
+If the next press could end the import, the viewer also waits until no press has come for `kImportAheadAfterUs` ([Imports that wait](import-ahead-chooser.md#imports-that-wait)).
 
 With PSRAM, a press pauses the import.
 Without PSRAM, the importer uses the memory of the viewer's pages.

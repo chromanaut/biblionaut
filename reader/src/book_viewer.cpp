@@ -591,15 +591,17 @@ void BookViewer::RememberShown() noexcept {
   if (!page_.HasText()) {
     return;
   }
+  route_.Remember(page_.Chapter(), page_.Layout(), EndsChapter());
+  preparation_.Remember(page_.Chapter(), page_.Layout());
+}
+
+bool BookViewer::EndsChapter() const noexcept {
   // The finder knows where the chapter ends while it has the chapter open.
   // Without PSRAM, it closes the chapter during an import ahead, and the viewer
   // keeps the end in aheadEnd_.
-  const bool endsChapter =
-      finder_.HasOpen(page_.Chapter())
-          ? page_.Next() == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
-          : ImportingAhead() && background_.From(page_.Chapter()) && page_.Next() == aheadEnd_;
-  route_.Remember(page_.Chapter(), page_.Layout(), endsChapter);
-  preparation_.Remember(page_.Chapter(), page_.Layout());
+  return finder_.HasOpen(page_.Chapter())
+             ? page_.Next() == finder_.End() && finder_.OpenRecord().state == epub::ChapterState::kWhole
+             : ImportingAhead() && background_.From(page_.Chapter()) && page_.Next() == aheadEnd_;
 }
 
 void BookViewer::ShowShownAgain() noexcept {
@@ -1809,21 +1811,28 @@ bool BookViewer::ImportAheadWanted(std::uint64_t now, bool busy) const noexcept 
   }
   // The viewer imports ahead from a page of text, and from the note of a
   // chapter that was refused or cut short.
-  if (!page_.Exists() || needsShow_ || foreground_.Making() ||
-      (page_.Note() != Note::kNone && page_.Note() != Note::kRefused && page_.Note() != Note::kCutShort) ||
-      !background_.MayRun(page_.Chapter())) {
-    return false;
-  }
-  // The reader needs the rest of the chapter shown a page or two later, so
-  // import it without the delay.
-  const bool atOnce = tour_.Running() || finder_.HasStart(page_.Chapter()) || background_.ForRestOf(page_.Chapter());
-  return now >= restSinceUs_ + (atOnce ? 0 : kImportAheadAfterUs);
+  return page_.Exists() && !needsShow_ && !foreground_.Making() &&
+         (page_.Note() == Note::kNone || page_.Note() == Note::kRefused || page_.Note() == Note::kCutShort) &&
+         background_.MayRun(ShownForImport(now));
+}
+
+reader::ImportAhead::Shown BookViewer::ShownForImport(std::uint64_t now) const noexcept {
+  const std::size_t chapter = page_.Chapter();
+  // A tour turns no page during a run, so the run never waits, and need not end
+  // early for the next page.
+  const bool tour = tour_.Running();
+  return {.chapter = chapter,
+          .startOnly = finder_.HasStart(chapter),
+          .endsChapter = !tour && EndsChapter(),
+          .missing = finder_.NextNotImported(chapter),
+          .rested = tour || now >= restSinceUs_ + kImportAheadAfterUs,
+          .keepsPages = !memory_.GivesUp()};
 }
 
 void BookViewer::ImportAheadStep(const core::Deadline& deadline) noexcept {
   BN_TRACE_PROFILE_SCOPE(kSpanViewerImportAhead);
   using Work = reader::ImportAhead::Work;
-  const Work work = background_.Step(page_.Chapter(), keptAhead_ == KeptPage::kShown, deadline);
+  const Work work = background_.Step(ShownForImport(clock_.NowUs()), keptAhead_ == KeptPage::kShown, deadline);
   // The run can commit the last chapter before a press ends it. The page drawn
   // ahead then still shows an estimated percentage, so discard it.
   if (estimatedAhead_ && !background_.HoldsBundle() && shelf_.Bundle().IsOpen() &&
@@ -1836,6 +1845,9 @@ void BookViewer::ImportAheadStep(const core::Deadline& deadline) noexcept {
   }
   switch (work) {
     case Work::kMore:
+      return;
+    case Work::kImported:
+      finder_.Book(shelf_.Bundle(), shelf_.File(), shelf_.Language());
       return;
     case Work::kAllocate:
       BeginImportAhead();

@@ -247,7 +247,6 @@ TEST(BookViewer, ChangesBodyClassOnlyWhereTheNextPageStartsABlockAndReusesItsSav
 
 TEST(BookViewer, ChangesBodyClassOnUpAtABlockBoundaryWithoutReplayingTheOldPage) {
   Fixture fixture;
-  fixture.importAhead = ImportReach::kNextChapter;
   OpenWithPageCounts(fixture);
   fixture.Go(Button::kDown);
   fixture.Go(Button::kDown);
@@ -256,7 +255,10 @@ TEST(BookViewer, ChangesBodyClassOnUpAtABlockBoundaryWithoutReplayingTheOldPage)
   fixture.Go(Button::kDown);
   const auto split = fixture.viewer->First();
   ASSERT_NE(split.into, 0U);
+  // The import that determines the body class begins only now.
+  fixture.viewer->ImportAhead(ImportReach::kNextChapter);
   fixture.Wait(BookViewer::kImportAheadAfterUs);
+  ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();
   fixture.Go(Button::kUp);
   EXPECT_EQ(fixture.viewer->Next(), split);
   EXPECT_EQ(fixture.viewer->First(), boundary);

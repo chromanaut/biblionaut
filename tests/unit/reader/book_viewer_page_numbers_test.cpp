@@ -682,7 +682,6 @@ TEST(BookViewer, WaitsForAnUnimportedContinuationBeforeShowingASectionTotal) {
       Fixture fixture;
       EnablePageIndex(fixture);
       fixture.giveUpMemory = lend;
-      fixture.importAhead = bn::reader::BookViewer::ImportReach::kRestOfBook;
       // Each page has four paragraphs. 600 of the longer paragraphs also
       // determine the body class before the viewer imports the other document.
       const std::size_t paragraphs = settled ? 600 : 24;
@@ -696,6 +695,7 @@ TEST(BookViewer, WaitsForAnUnimportedContinuationBeforeShowingASectionTotal) {
       fixture.Press(Button::kDown);
       fixture.TickUntilShown();
       EXPECT_TRUE(reader.Read(fixture).empty()) << fixture.AllLines();
+      fixture.viewer->ImportAhead(bn::reader::BookViewer::ImportReach::kRestOfBook);
       fixture.Settle();
       fixture.Wait(bn::reader::BookViewer::kImportAheadAfterUs);
       ASSERT_EQ(fixture.viewer->ChaptersImportedAhead(), 1U) << fixture.AllLines();

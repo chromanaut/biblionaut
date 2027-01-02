@@ -39,13 +39,14 @@ Two things make that difficult:
 ## How a run proceeds
 
 The viewer imports ahead while the panel is idle, no press is waiting, and the viewer has finished [preparing the next page](page-preparation.md).
-It also waits until the reader has stayed on the page for a moment, except to import the rest of the chapter shown, which the reader needs a page or two later ([Importing ahead](book-viewer.md#importing-ahead)).
+If the next press could end the import, the viewer also waits until the reader has stayed on the page for a while ([Imports that wait](import-ahead-chooser.md#imports-that-wait)).
 The viewer then calls `Step()` in each turn of its loop, and does what the result requires:
 
 | Result | The viewer |
 |---|---|
 | `kMore` | does its other work |
 | `kAllocate` | allocates the importer, after it frees the memory of the pages on a device without PSRAM. If the importer does not fit, the viewer records the failure (`Failed()`) and calls `End()` |
+| `kImported` | passes the bundle to the page finder, which may have been waiting for the chapter just imported |
 | `kEnd` | calls `End()` |
 | `kReopened`, `kUnreadable`, `kReseat` | goes on after a run ([Ending a run](#ending-a-run)) |
 
@@ -54,14 +55,19 @@ The viewer then calls `Step()` in each turn of its loop, and does what the resul
 2. `Step()` returns `kAllocate`, and the run begins.
 3. Each call to `Step()` runs the importer until the deadline that the viewer passes.
    In a build that parses on a second core, it returns earlier if the importer has to wait for that core ([The job executor](architecture.md#the-job-executor)).
-4. Once the chapter is imported, `Step()` looks for the next one.
+4. Once the chapter is imported, `Step()` returns `kImported`, and then looks for the next one.
    The importer keeps the EPUB open between the two chapters.
+   With PSRAM, the viewer first prepares the next page, if that page is in the chapter just imported.
    If the reader has turned to another chapter, the chooser starts again from there.
 
 The run ends when no chapter is left to import, or when an import fails.
-It also ends, instead of going on to another chapter, in two cases in which the viewer has pages to prepare first:
+It also ends, instead of going on to another chapter, in three cases in which the viewer has pages to prepare first:
 
 - The viewer has shown the kept page, and has no page ready for the next press.
+- Without PSRAM, the page shown is the last of its chapter, and the run has imported the next chapter.
+  The viewer needs its memory to prepare the first page of that chapter.
+  The next run has to open the EPUB again, but Down from the page shown can show the next one at once.
+  During the [tour](book-tour.md), which turns no page until the import is finished, the run does not end early for this.
 - The run has imported the rest of the chapter shown.
   The [page finder](page-finder.md), which lays out the pages, still has only the start of the chapter open, and opens the whole chapter after the run.
 
@@ -82,7 +88,9 @@ The viewer passes `Press()` the kind of page that a press requests, and does wha
 | `kContinue` | The press needs the chapter that the run is importing. | takes over the importer with `HandOver()`, and shows the page once enough of the chapter is imported |
 | `kRelease` | The press needs the memory that the importer has. | calls `End()`, and handles the press as usual once the bundle is open |
 
-After `kPass` and `kShowKept`, the import is paused, and the viewer continues it when the reader next stays on a page.
+After `kPass` and `kShowKept`, the import is paused.
+With PSRAM, the viewer continues it as soon as it has prepared the next page, because a press that ends the run discards a paused import too.
+Without PSRAM, the viewer continues it under the conditions under which it begins one.
 
 A press needs the chapter that the run is importing in two cases:
 
@@ -101,6 +109,8 @@ If it reaches another chapter that is not imported, the viewer ends the run, bec
 
 After `kRelease`, the importer discards its work on the current chapter, and a later run imports the chapter from its beginning.
 The viewer accepts this loss, because the reader would otherwise have to wait for a chapter that the press does not need.
+The viewer also has to open the chapter shown again, which takes several reads of the card.
+For example, Up and the menu have these costs on the last page of a chapter, while the viewer imports the next chapter.
 
 ## Ending a run
 

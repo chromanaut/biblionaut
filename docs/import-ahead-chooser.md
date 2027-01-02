@@ -1,7 +1,8 @@
 # The chooser of chapters to import ahead
 
 `ImportAheadChooser` (`books/import_ahead_chooser.h`) chooses the chapter that the [book viewer](book-viewer.md) imports next while the reader reads a page.
-It only chooses: [`ImportAhead`](import-ahead.md) reads the chapters' records for it, steps the [shelf importer](shelf-importer.md), and handles presses.
+It also decides whether that import has to wait until the reader has stayed on the page.
+[`ImportAhead`](import-ahead.md) reads the chapters' records for it, steps the [shelf importer](shelf-importer.md), and handles presses.
 
 ## Choosing a chapter
 
@@ -32,6 +33,26 @@ The chooser continues from there, and does not need the earlier records again.
 `Finish()` records that a search from a chapter ended, because there was nothing more to import or the card failed to read a record.
 `ImportAhead` then does not repeat the search while the reader stays in that chapter.
 
+## Imports that wait
+
+A reader who turns pages quickly would start many imports that the next press ends.
+`NeedsRest()` returns whether an import has to wait until the reader has stayed on the page for a while.
+
+An import does not wait if Down needs it, because Down [continues that import](import-ahead.md#a-press-during-a-run).
+Down needs the rest of the chapter shown or, from the last page of a chapter, the next chapter.
+Many books begin with several chapters of a page or two, such as a title page and a dedication.
+The viewer can therefore import each of them while the reader looks at the page before it.
+
+If the import of the chapter that Down needs has failed, the chooser chooses a later chapter.
+That import waits, because Down would end it to try the failed chapter again.
+
+Without PSRAM, every other import waits, because most presses end it.
+
+With PSRAM, a press pauses an import, and the viewer ends the import only if the press reaches another chapter that is not imported.
+An import therefore waits only if Up or Down reaches such a chapter.
+For example, after the reader chooses a chapter in the table of contents, the chapter before it may not be imported.
+To find out, the chooser first requests the record of the chapter that Up reaches.
+
 ## Chapters that could not be imported
 
 `ImportAhead` reports each failed import with its reason (`Failed()`), both for imports ahead and for imports that the reader waited for.
@@ -51,4 +72,5 @@ In two cases it chooses nothing more in the book, and `MayImport()` returns fals
 `tests/unit/reader/import_ahead_chooser_test.cpp` runs the chooser over invented books.
 One test covers every combination of chapter states in books of up to five chapters.
 It starts from each chapter, and compares the chooser's order with an order that it computes separately.
+Another test compares `NeedsRest()` with the chapters that Up and Down reach, in the same way.
 The [book viewer's tests](book-viewer.md#tests) cover the imports themselves.

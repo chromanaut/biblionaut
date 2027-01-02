@@ -11,17 +11,40 @@ void ImportAheadChooser::BookOpened() noexcept {
   finishedFrom_.reset();
 }
 
-void ImportAheadChooser::Begin(std::size_t chapter, std::size_t chapters) noexcept {
-  from_ = chapter;
+bool ImportAheadChooser::NeedsRest(const Shown& shown) const noexcept {
+  // The chooser chooses the chapter that Down needs first, and Down goes on with
+  // its import. But if that import has failed, the chooser skips the chapter,
+  // and Down needs the importer to try again.
+  if (const std::optional<std::size_t> needed = shown.startOnly ? shown.chapter : shown.missing) {
+    return HasFailed(*needed);
+  }
+  if (!shown.keepsPages) {
+    return true;
+  }
+  // A press now ends the import only if it leads to another chapter that is not
+  // imported. For Down, this is a chapter that failed. For Up, it is any
+  // chapter until the search turns back, and after that one that failed.
+  return from_ == shown.chapter && (downFailed_ || (upMissing_ && (!before_ || HasFailed(up_))));
+}
+
+void ImportAheadChooser::Begin(const Shown& shown, std::size_t chapters) noexcept {
+  from_ = shown.chapter;
   chapters_ = chapters;
   away_ = 0;
   before_ = false;
   downTo_.reset();
+  downFailed_ = false;
+  findUp_ = shown.keepsPages && from_ != 0;
+  up_ = from_;
+  upMissing_ = false;
 }
 
 std::optional<std::size_t> ImportAheadChooser::Next() noexcept {
   if (!MayImport()) {
     return std::nullopt;
+  }
+  if (findUp_) {
+    return up_ - 1;
   }
   if (!before_ && from_ + away_ >= chapters_) {
     if (reach_ != Reach::kRestOfBook) {
@@ -40,11 +63,19 @@ std::optional<std::size_t> ImportAheadChooser::Next() noexcept {
 }
 
 ImportAheadChooser::Finding ImportAheadChooser::Add(PageFinder::Holds holds) noexcept {
+  if (findUp_) {
+    --up_;
+    upMissing_ = holds == PageFinder::Holds::kNotImported;
+    findUp_ = holds == PageFinder::Holds::kNothing && up_ != 0;
+    return Finding::kGoOn;
+  }
   const std::size_t chapter = before_ ? from_ - away_ : from_ + away_;
+  const bool missing = holds == PageFinder::Holds::kNotImported;
   if (!before_ && away_ != 0 && !downTo_ && holds != PageFinder::Holds::kNothing) {
     downTo_ = chapter;
+    downFailed_ = missing && HasFailed(chapter);
   }
-  if (holds == PageFinder::Holds::kNotImported && !HasFailed(chapter)) {
+  if (missing && !HasFailed(chapter)) {
     return Finding::kImport;
   }
   if (reach_ == Reach::kNextChapter && downTo_) {

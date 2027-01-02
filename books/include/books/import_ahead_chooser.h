@@ -13,8 +13,8 @@ namespace bn::reader {
 // Chooses the chapter that the book viewer imports next while the reader reads
 // a page. docs/import-ahead-chooser.md explains the order.
 //
-// It reads nothing itself. ImportAhead calls Begin() with the chapter shown,
-// and then repeats:
+// It reads nothing itself. ImportAhead calls Begin() with the page shown, and
+// then repeats:
 //
 //   Next()     returns the chapter whose record to read, or nothing if there is
 //              no other chapter to check: then call Finish()
@@ -22,7 +22,8 @@ namespace bn::reader {
 //              record, or call Finish()
 //
 // Also call Finish() if a record cannot be read. After an import, continue with
-// Next(), which returns the same chapter again. Used by one task.
+// Next(), which returns the same chapter again. NeedsRest() returns whether the
+// import has to wait. Used by one task.
 class ImportAheadChooser final {
  public:
   // The chapters that it may choose: none, the chapter shown and the chapter
@@ -43,6 +44,23 @@ class ImportAheadChooser final {
     kNothing,  // Call Finish(): there is nothing to import within reach.
   };
 
+  // The page shown, and what decides how soon an import may begin there.
+  struct Shown {
+    std::size_t chapter = 0;
+    // Only the start of the chapter is imported.
+    bool startOnly = false;
+    // The page is the last of its chapter, and the chapter is whole.
+    bool endsChapter = false;
+    // The chapter that Down reaches from the page, if the page finder found
+    // that it is not imported (PageFinder::NextNotImported()).
+    std::optional<std::size_t> missing = std::nullopt;
+    // The reader has stayed on the page for a while.
+    bool rested = false;
+    // The viewer keeps the memory of its pages during an import, so a press
+    // pauses the import instead of ending it.
+    bool keepsPages = false;
+  };
+
   explicit ImportAheadChooser(Reach reach) noexcept : reach_(reach) {}
 
   // Changes the reach. Call this before Begin().
@@ -55,9 +73,14 @@ class ImportAheadChooser final {
   // reach is kNothing, or if the failures stopped imports ahead.
   bool MayImport() const noexcept { return reach_ != Reach::kNothing && !stopped_; }
 
-  // Begins a search at chapter `chapter`, the chapter shown, of a book of
-  // `chapters` chapters.
-  void Begin(std::size_t chapter, std::size_t chapters) noexcept;
+  // Returns whether the import of the next chapter must wait until the reader
+  // has stayed on the page shown, because the next press could end that import.
+  // If the answer depends on a record, returns false until Add() has received
+  // that record. So also call this after Add() returns kImport.
+  bool NeedsRest(const Shown& shown) const noexcept;
+
+  // Begins a search at the chapter shown, of a book of `chapters` chapters.
+  void Begin(const Shown& shown, std::size_t chapters) noexcept;
   std::optional<std::size_t> Next() noexcept;
   Finding Add(PageFinder::Holds holds) noexcept;
   void Finish() noexcept { finishedFrom_ = from_; }
@@ -91,6 +114,12 @@ class ImportAheadChooser final {
   // from from_, and whether it is before from_.
   std::size_t away_ = 0;
   bool before_ = false;
+  // Whether downTo_ is not imported because its import failed.
+  bool downFailed_ = false;
+  // Whether Next() is looking for up_, and whether up_ is not imported.
+  bool findUp_ = false;
+  bool upMissing_ = false;
+  std::size_t up_ = 0;  // The chapter that Up reaches from from_.
   std::optional<std::size_t> downTo_;
   std::optional<std::size_t> finishedFrom_;
   // The failed chapters, and whether the chooser chooses nothing more in the

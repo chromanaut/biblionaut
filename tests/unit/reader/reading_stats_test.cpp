@@ -862,8 +862,9 @@ TEST(BookViewer, ReadingStatsLeaveDailyReadingAloneWithoutAValidDate) {
     fixture.StartAgain();
     fixture.Wait(5'000'000);
     fixture.Go(Button::kConfirm);
-    EXPECT_EQ(fixture.viewer->ShownMenuCount(), 3U);
+    EXPECT_EQ(fixture.viewer->ShownMenuCount(), 4U);
     EXPECT_EQ(fixture.viewer->ShownMenuLabel(2), "Reading statistics");
+    EXPECT_EQ(fixture.viewer->ShownMenuLabel(3), "Library");
     fixture.viewer->Sleep();
     fixture.Settle();
     EXPECT_FALSE(fixture.storage.Has(DailyPath()));

@@ -50,6 +50,7 @@ class SettingsScreen final : public bn::ui::MenuSource {
   MenuAfter MenuChoose(std::uint16_t list, std::size_t index) override { return settings.Choose(list, index); }
 
   void Open() {
+    session.UseButtonRow(true);
     static_cast<void>(settings.SyncLight());
     session.TheMenu().Open(DeviceMenu::kSettings);
   }
@@ -203,7 +204,6 @@ TEST(DeviceMenu, SetsTheLightFromAnyScreensPageOfControls) {
   screen.light.warm = true;
   screen.light.warmth = 30;
   screen.device.UseLight(&screen.light);
-  screen.session.UseButtonRow(true);
   screen.Open();
   screen.Press(Action::kNext);
   screen.Press(Action::kSelect);

@@ -714,12 +714,12 @@ def main() -> int:
                f"touches on Back and on Library did not close the menu: {touch_lines}")
         expect(len(in_library) >= 1, f"a touch on Library did not open the library: {touch_lines}")
 
-        # A T5 on its battery, with the clock set. In the menu, Up wraps from
-        # the first item to the last, Sleep. After the sleep, the viewer must
-        # show the same page.
+        # A T5 on its battery, with the clock set. No button of a T5 chooses an
+        # item, so the finger taps Sleep, the last item. After the sleep, the
+        # viewer must show the same page.
         for apart in (1500, 5000, 20000):
             presses = (f"{apart}:touch/900/500,{2 * apart}:drag/500/30/500/400,"
-                       f"{3 * apart}:up,{3 * apart + 400}:confirm,{4 * apart}:power:800")
+                       f"{3 * apart}:touch/500/474,{4 * apart}:power:800")
             done = run_viewer(app, 6 * apart, work / "touch-card", image, BN_DEVICE="t5", BN_ON_BATTERY=1,
                               BN_CLOCK="2028-01-01 09:00:00", BN_SERIAL_OUT=work / "menu-sleep.bin", BN_INPUT=presses)
             expect(done.returncode == 0, f"the T5 sleep run exited with {done.returncode}: {done.stderr!r}")

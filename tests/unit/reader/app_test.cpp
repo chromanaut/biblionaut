@@ -778,7 +778,7 @@ TEST(App, PassesTheDeviceProbeToTheBookViewerForProfiling) {
 
 TEST(App, NamesTheDeviceInTheSettingsAboutListAndKeepsItsSerialNumberOutOfTheStream) {
   const auto image = bn::test::FontImageBytes({bn::test::EmptyFace(0, 0, 20)});
-  AppFixture fixture;
+  AppFixture fixture(0, true);
   fixture.fonts = bn::core::MemoryByteMap(image);
   fixture.display.present = true;
   fixture.display.Resize({.width = 240, .height = 400});

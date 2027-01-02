@@ -37,7 +37,6 @@ void SettingsMenu::Open(bool hints, LibraryTab tab, LibraryStats stats) noexcept
 }
 
 ui::Menu::Result SettingsMenu::Take(const ui::ScreenPress& press) noexcept {
-  const bool markGone = press.touch && menu_.Lists().NoteTouch();
   const ui::Menu::Result result = menu_.Take(press);
   if (result == ui::Menu::Result::kEntered) {
     const auto list = menu_.Lists().TheMenu().List();
@@ -49,7 +48,7 @@ ui::Menu::Result SettingsMenu::Take(const ui::ScreenPress& press) noexcept {
   }
   license_.Follow(menu_.IsOpen() ? std::optional(menu_.Lists().TheMenu().List()) : std::nullopt,
                   result == ui::Menu::Result::kEntered);
-  return markGone && result == ui::Menu::Result::kNothing ? ui::Menu::Result::kMoved : result;
+  return result;
 }
 
 void SettingsMenu::TakeEvent(const core::InputEvent& event) noexcept {

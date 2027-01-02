@@ -786,6 +786,7 @@ TEST(ScreenSwitcher, HandsPressesFromTheLibraryToTheSettingsAndBack) {
 
 TEST(ScreenSwitcher, GoesFromTabToTabAtTapsWithoutTheMark) {
   Fixture fixture;
+  fixture.buttonRow = false;
   fixture.Book("book", {LongChapter()});
   fixture.Start();
   fixture.Settle();
@@ -870,8 +871,7 @@ void LeaveABookForTheLibrary(Fixture& fixture, const std::string& part = "The Se
   fixture.Start();
   fixture.Settle();
   ASSERT_NE(fixture.switcher->Library(), nullptr);
-  fixture.Go(Button::kDown);
-  fixture.Go(Button::kConfirm);
+  fixture.ChooseItem(1);
   ASSERT_EQ(fixture.viewer->BookName(), "b.epub");
   fixture.Go(Button::kDown);
   fixture.Wait(BookViewer::kSaveAfterUs + 1000);
@@ -992,6 +992,7 @@ TEST(ScreenSwitcher, WakesWithTheSameRowWhereItSleepsAsTheLibraryOpens) {
   std::vector<bn::ui::MenuText> rows;
   for (const bool atOnce : {false, true}) {
     Fixture fixture;
+    fixture.buttonRow = false;
     ASSERT_NO_FATAL_FAILURE(LeaveABookForTheLibrary(fixture));
     // The reader returns to the book, reads on into its next part, and leaves
     // it again. The device goes to sleep after the library has shown a page, or

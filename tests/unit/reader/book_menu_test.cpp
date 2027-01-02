@@ -134,14 +134,20 @@ class KeepingOwner final : public BookMenu::Owner {
   std::vector<std::string> calls;
 };
 
-// A menu over a KeepingOwner.
+// A menu over a KeepingOwner. The device has a row of buttons, unless a test
+// calls UseButtonRow(false).
 struct Fixture {
+  Fixture() { menu.UseButtonRow(true); }
   Took Press(Action action) { return menu.Take(ScreenPress{.action = action}); }
-  // Presses next `times` times, and then select.
+  // Presses next `times` times, and then select. Only a row of buttons lets next
+  // move the mark, so the device has that row until select.
   Took Select(std::size_t times) {
+    const bool buttonRow = menu.ButtonRow();
+    menu.UseButtonRow(true);
     for (std::size_t i = 0; i < times; ++i) {
       EXPECT_EQ(Press(Action::kNext), Took::kChanged);
     }
+    menu.UseButtonRow(buttonRow);
     return Press(Action::kSelect);
   }
   // Returns the labels of the list shown.
@@ -269,6 +275,7 @@ std::size_t WideLines(const Page& page) {
 
 TEST(BookMenu, ShowsInItsTopListWhatTheReaderChose) {
   Fixture fixture;
+  fixture.menu.UseButtonRow(false);
   fixture.owner.kind = FaceRole::kSans;
   fixture.owner.size = 36;
   fixture.owner.justification = Justification::kAsTheBook;
@@ -284,6 +291,7 @@ TEST(BookMenu, ShowsInItsTopListWhatTheReaderChose) {
 
 TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
   Fixture fixture;
+  fixture.menu.UseButtonRow(false);
   fixture.light.level = bn::core::LightAt(40);
   fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();
@@ -296,6 +304,7 @@ TEST(BookMenu, HasLightInItsTopListOnlyOnADeviceWithALight) {
 
 TEST(BookMenu, TogglesTheLightAndClosesAtATapOnItsSwitch) {
   Fixture fixture;
+  fixture.menu.UseButtonRow(false);
   Page page;
   fixture.light.warm = true;
   fixture.light.warmth = 35;
@@ -326,6 +335,7 @@ TEST(BookMenu, TogglesTheLightAndClosesAtATapOnItsSwitch) {
 
 TEST(BookMenu, OpensTheLightsPageAtAPressOrATapBesideTheSwitch) {
   Fixture fixture;
+  fixture.menu.UseButtonRow(false);
   Page page;
   fixture.light.Set(317);
   fixture.device.UseLight(&fixture.light);
@@ -342,6 +352,7 @@ TEST(BookMenu, OpensTheLightsPageAtAPressOrATapBesideTheSwitch) {
 
 TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary) {
   Fixture fixture;
+  fixture.menu.UseButtonRow(false);
   fixture.device.UseLight(&fixture.light);
   fixture.device.OfferSleep(true);
   fixture.menu.Open();
@@ -363,6 +374,7 @@ TEST(BookMenu, RequestsSleepOnceWithoutChangingTheSleepScreenOrOpeningTheLibrary
 
 TEST(BookMenu, HasVibrationInItsTopListOnlyOnADeviceWithAMotor) {
   Fixture fixture;
+  fixture.menu.UseButtonRow(false);
   fixture.light.level = bn::core::LightAt(40);
   fixture.device.UseLight(&fixture.light);
   fixture.device.UseHaptics(&fixture.haptics);
@@ -458,16 +470,21 @@ TEST(BookMenu, PassesItsOwnerWhatEachRowOfTheTextPageIsSetTo) {
   EXPECT_EQ(fixture.Rows()[0], "Text / Serif, large, as in the book");
 }
 
-TEST(BookMenu, ChangesTheMarkedRowAtSelectOnADeviceWithoutTheRowOfButtons) {
+TEST(BookMenu, ChangesTheRowThatAFingerMarkedWithSelectOnADeviceWithoutTheRowOfButtons) {
   Fixture fixture;
+  Page page;
+  fixture.menu.UseButtonRow(false);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[0], "Typeface / Sans");
   EXPECT_EQ(fixture.menu.ShownMark(), 0U);
-  // Select changes Size from Medium to the largest size, and then to the
-  // smallest.
-  EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
+  // The touch lands on the slider's value, Medium, so it only marks Size. Select
+  // then sets the largest size, and after that the smallest.
+  page.Draw(fixture.menu);
+  const bn::ui::PartSpots::Row size = fixture.menu.PageSpots().rows[1];
+  static_cast<void>(fixture.menu.Take(TouchAt((size.from + size.to) / 2, (size.top + size.bottom) / 2)));
+  EXPECT_EQ(fixture.menu.ShownMark(), 1U);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.Press(Action::kSelect), Took::kChanged);
   EXPECT_EQ(fixture.Rows()[1], "Size / Small");
@@ -561,6 +578,7 @@ std::vector<bn::ui::GlyphPanel::Placed> SampleOn(const Page& page, const BookMen
 TEST(BookMenu, ShowsASampleBelowTheTextPagesRowsInWhatTheyAreSetTo) {
   Fixture fixture;
   Page page;
+  fixture.menu.UseButtonRow(false);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
   page.Draw(fixture.menu);
@@ -625,13 +643,12 @@ TEST(BookMenu, HasNothingToChooseInTypefaceWhereTheImageHasOne) {
   EXPECT_TRUE(fixture.owner.calls.empty());
 }
 
-// Opens the Text page after a touch, draws it, and reports to the menu that the
-// panel has shown it.
+// Opens the Text page on a device without a row of buttons, draws it, and
+// reports to the menu that the panel has shown it.
 void ShowTextPage(Fixture& fixture, Page& page) {
-  fixture.menu.NoteTouch();
+  fixture.menu.UseButtonRow(false);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(0), Took::kChanged);
-  fixture.menu.NoteTouch();
   page.Draw(fixture.menu);
   fixture.menu.PanelShowed();
   ASSERT_TRUE(fixture.menu.TakesEvents());
@@ -705,7 +722,7 @@ TEST(BookMenu, PassesItsOwnerAChoiceThatCameAsThePanelRefreshedOnlyOnceItIsDrawn
   EXPECT_EQ(fixture.owner.calls.size(), 2U);
 }
 
-TEST(BookMenu, PassesItsOwnerTheSizeThatAFingerSetWhereAButtonMarksAnotherRow) {
+TEST(BookMenu, PassesItsOwnerTheFingersSizeAfterAButtonChangedTheSameSlider) {
   using Kind = bn::core::InputEventKind;
   Fixture fixture;
   Page page;
@@ -714,13 +731,13 @@ TEST(BookMenu, PassesItsOwnerTheSizeThatAFingerSetWhereAButtonMarksAnotherRow) {
   const std::uint16_t down = Page::Down((size.top + size.bottom) / 2);
   const std::uint16_t middle = Page::Across((size.from + size.to) / 2);
   fixture.menu.TakeEvent({.kind = Kind::kTouch, .across = middle, .down = down});
-  // A volume key moves the mark from Size to Alignment while the finger holds
-  // Size.
+  // A volume key lowers Size while the finger holds it.
   fixture.menu.TakeEvent({.button = bn::core::Button::kDown, .kind = Kind::kPress});
+  EXPECT_EQ(fixture.menu.ShownText(1).value, "Small");
   fixture.menu.TakeEvent({.kind = Kind::kTouchMove, .across = Page::Across(size.to), .down = down});
   fixture.menu.TakeEvent({.kind = Kind::kTouchLift, .across = Page::Across(size.to), .down = down});
   EXPECT_EQ(fixture.menu.ShownText(1).value, "Large");
-  EXPECT_EQ(fixture.menu.ShownMark(), 2U);
+  EXPECT_EQ(fixture.menu.ShownMark(), 1U);
   page.Draw(fixture.menu);
   EXPECT_EQ(fixture.owner.calls, std::vector<std::string>{"size 36"});
   EXPECT_EQ(fixture.menu.ShownText(1).value, "Large");
@@ -775,6 +792,7 @@ TEST(BookMenu, ShowsItsMarkOnTheTextPageOnlyOnceAButtonIsPressed) {
 
 TEST(BookMenu, OffersDailyReadingWhenTheClockKnowsTheDate) {
   Fixture fixture;
+  fixture.menu.UseButtonRow(false);
   fixture.owner.today = {.timeUs = 600'000'000, .number = 9000};
   fixture.menu.Open();
   EXPECT_EQ(fixture.Labels(),
@@ -919,7 +937,7 @@ TEST(BookMenu, OpensTheLibraryAtATapOnTheWordInTheTitleBarOfItsTopListAlone) {
   Fixture fixture;
   Page page;
   fixture.menu.Open();
-  fixture.menu.NoteTouch();
+  fixture.menu.UseButtonRow(false);
   page.Draw(fixture.menu);
   EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kTitleDetail));
   // A tap between the title and the word does nothing.
@@ -1061,14 +1079,14 @@ TEST(BookMenu, LogsTheListItShows) {
   fixture.menu.Open();
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
   fixture.menu.LogShown();
-  EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: menu: Menu, 3 items, the mark on 2"});
+  EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: menu: Menu, 4 items, the mark on 2"});
 }
 
 TEST(BookMenu, ActsOnATapOnWhatItDrew) {
   Fixture fixture;
   Page page;
   fixture.menu.Open();
-  fixture.menu.NoteTouch();
+  fixture.menu.UseButtonRow(false);
   page.Draw(fixture.menu);
   EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
   // The second row is Sleep screen. The list that it opens has its second row
@@ -1094,40 +1112,42 @@ TEST(BookMenu, ActsOnATapOnWhatItDrew) {
   EXPECT_EQ(lines[4].substr(lines[4].find(" in the menu")), " in the menu: back");
 }
 
-TEST(BookMenu, ShowsItsMarkOnATouchScreenOnlyOnceAButtonIsPressed) {
+TEST(BookMenu, ShowsNoMarkInAListAfterAnyPressWithoutARowOfButtons) {
   Fixture fixture;
   Page page;
   fixture.menu.Open();
   page.Draw(fixture.menu);
-  EXPECT_EQ(WideLines(page), 3U);
-  // A menu that a finger opened has no mark.
-  fixture.menu.NoteTouch();
+  EXPECT_EQ(WideLines(page), 4U) << "the lines below the title and above the buttons, and the outline";
+  fixture.menu.UseButtonRow(false);
   fixture.menu.Open();
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 1U);
-  // Any press shows the mark, even Right in a list of one page, which has no
-  // next page.
-  EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kChanged);
-  page.Draw(fixture.menu);
-  EXPECT_EQ(WideLines(page), 3U);
-  EXPECT_EQ(fixture.Press(Action::kNextChapter), Took::kNothing);
-  fixture.menu.NoteTouch();
+  // The list fits on one page, so no button has an effect.
+  for (const Action action : {Action::kNext, Action::kPrevious, Action::kNextChapter, Action::kPreviousChapter}) {
+    EXPECT_EQ(fixture.Press(action), Took::kNothing);
+  }
   page.Draw(fixture.menu);
   EXPECT_EQ(WideLines(page), 1U);
 }
 
-TEST(BookMenu, KeepsTheMarkThatAPressShowedWhereATouchWaitedBehindIt) {
+TEST(BookMenu, TurnsThePagesOfTheContentsWithUpAndDownWithoutARowOfButtons) {
   Fixture fixture;
   Page page;
+  fixture.owner.entries.assign(100, {.label = "Chapter"});
+  fixture.menu.UseButtonRow(false);
   fixture.menu.Open();
+  EXPECT_EQ(fixture.Select(0), Took::kChanged);
   page.Draw(fixture.menu);
-  // The finger lands while an earlier press still waits for the panel.
-  fixture.menu.NoteTouch();
+  ASSERT_EQ(fixture.menu.ShownTitle(), "Contents");
+  const std::size_t rows = fixture.menu.Spots().parts.count;
+  ASSERT_LT(rows, 100U);
   EXPECT_EQ(fixture.Press(Action::kNext), Took::kChanged);
-  EXPECT_EQ(fixture.menu.Take(TouchAt(20, 590)), Took::kNothing);
   page.Draw(fixture.menu);
-  EXPECT_EQ(WideLines(page), 3U);
-  EXPECT_TRUE(fixture.menu.Spots().parts.Has(bn::ui::PartSpots::Part::kBack));
+  EXPECT_EQ(fixture.menu.Spots().first, rows);
+  EXPECT_EQ(WideLines(page), 2U) << "only the lines below the title and above Previous and Next";
+  EXPECT_EQ(fixture.Press(Action::kPrevious), Took::kChanged);
+  page.Draw(fixture.menu);
+  EXPECT_EQ(fixture.menu.Spots().first, 0U);
 }
 
 TEST(BookMenu, TurnsAPageOfTheContentsWithoutVisitingEveryEntry) {
@@ -1258,7 +1278,7 @@ TEST(BookMenu, OpensTheLibraryOrReturnsToThePageFromTheEndOfTheBook) {
 TEST(BookMenu, ActsOnATapAtTheEndOfTheBookByRowAndOnTheLeftAsThePageBefore) {
   Fixture fixture;
   Page page;
-  fixture.menu.NoteTouch();
+  fixture.menu.UseButtonRow(false);
   const auto open = [&fixture, &page] {
     fixture.menu.OpenEnd("Moby-Dick", true);
     page.Draw(fixture.menu);
@@ -1296,6 +1316,7 @@ TEST(BookMenu, SaysWhatEachButtonDoesOnADeviceWithARowOfThemBelowThePage) {
   Fixture fixture;
   Page page;
   fixture.owner.entries.resize(40, {.label = "Chapter"});
+  fixture.menu.UseButtonRow(false);
   fixture.menu.Open();
   page.Draw(fixture.menu);
   // Returns the number of letters at the foot of the page. Without the row of
@@ -1452,7 +1473,7 @@ TEST(BookMenu, KeepsTheLightThatAFingerLeftWhereItsLiftWasLost) {
     Page page;
     fixture.light.level = bn::core::LightAt(50);
     fixture.device.UseLight(&fixture.light);
-    fixture.menu.NoteTouch();
+    fixture.menu.UseButtonRow(false);
     fixture.menu.Open();
     EXPECT_EQ(fixture.Select(2), Took::kChanged);
     page.Draw(fixture.menu);
@@ -1479,6 +1500,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   Page page;
   fixture.light.level = bn::core::LightAt(50);
   fixture.device.UseLight(&fixture.light);
+  fixture.menu.UseButtonRow(false);
   fixture.menu.Open();
   EXPECT_EQ(fixture.Select(2), Took::kChanged);
   page.Draw(fixture.menu);
@@ -1504,7 +1526,7 @@ TEST(BookMenu, FollowsAFingerOnTheLightsSliderAndIsDueOnlyOnceTheFingerLifts) {
   EXPECT_TRUE(fixture.menu.RedrawDue());
   EXPECT_EQ(fixture.Choices().light, 0);
   EXPECT_EQ(fixture.Lines(), std::vector<std::string>{"book: light set to 0 by a finger"});
-  // After a touch, the page has Back. A tap on Back returns to the list.
+  // A tap on Back returns to the list.
   page.Draw(fixture.menu);
   EXPECT_FALSE(fixture.menu.RedrawDue());
   EXPECT_TRUE(fixture.menu.PageSpots().Has(bn::ui::PartSpots::Part::kBack));
@@ -1533,6 +1555,7 @@ TEST(BookMenu, TakesATouchThatWaitedForTheLightsPageAsATap) {
 TEST(BookMenu, TapsOnWarmthButtonsApplyAndSaveOnceEvenWhenQueued) {
   Fixture fixture;
   Page page;
+  fixture.menu.UseButtonRow(false);
   fixture.light.warm = true;
   fixture.device.UseLight(&fixture.light);
   fixture.menu.Open();

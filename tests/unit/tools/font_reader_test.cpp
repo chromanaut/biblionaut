@@ -3822,13 +3822,17 @@ TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
   const auto check = [&] {
     unsigned runtime = 0;
     unsigned installed = 0;
+    unsigned hintGlyphs = 0;
     for (const auto& g : trial.viewer->Glyphs()) {
       if (g.kind == Placed::Kind::kStored) {
         ++runtime;
         if (trial.viewer->TextOpen()) {
           ASSERT_LT(g.picture, source->pictures.Count());
-          EXPECT_EQ(source->pictures.RoleAt(g.picture), trial.viewer->Role());
-          EXPECT_EQ(source->pictures.SizeAt(g.picture), trial.viewer->Size());
+          if (source->pictures.SizeAt(g.picture) == trial.viewer->Size()) {
+            EXPECT_EQ(source->pictures.RoleAt(g.picture), trial.viewer->Role());
+          } else {
+            ++hintGlyphs;
+          }
         }
         EXPECT_EQ(source->Picture(g.picture).size(), draw::PictureBytes(g.width, g.height));
       } else if (g.kind == Placed::Kind::kGlyph) {
@@ -3837,8 +3841,10 @@ TEST(FontReader, OpensFromLibraryAndResumesWithRuntimeTextAndInstalledChrome) {
     }
     EXPECT_GT(runtime, 0U);
     EXPECT_GT(installed, 0U);
-    // The sample in the Text menu also uses the font file, but is not book
-    // text.
+    // The Text page draws its sample from the font file, and also the minus sign
+    // of the hint over Left, because that character has no installed glyph.
+    // Neither is book text.
+    EXPECT_EQ(hintGlyphs, trial.viewer->TextOpen() ? 1U : 0U);
     EXPECT_EQ(source->coverage.runtime, runtime);
     EXPECT_EQ(source->coverage.bookRuntime, trial.viewer->MenuOpen() ? 0U : runtime);
     EXPECT_EQ(source->coverage.interface, installed);

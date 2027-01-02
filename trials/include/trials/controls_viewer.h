@@ -51,9 +51,8 @@ class ControlsViewer final : public ui::Screen {
   ControlsViewer& operator=(const ControlsViewer&) = delete;
 
   // Sets whether the device has a row of four buttons below the page. If it has,
-  // the page labels them, and Confirm marks the next slider. Otherwise Confirm
-  // changes the marked slider, because the device may have no Left or Right. The
-  // default is false. Call before Start().
+  // the page labels them, and Confirm marks the next slider. Otherwise every
+  // button changes the marked slider. The default is false. Call before Start().
   void UseButtonRow(bool has) noexcept;
   bool ButtonRow() const noexcept { return buttonRow_; }
 
@@ -100,7 +99,7 @@ class ControlsViewer final : public ui::Screen {
 
   std::array<ui::Control, 2> sliders_{ui::Control{.value = 50, .most = 100, .step = 5},
                                       ui::Control{.value = 5, .most = 10, .step = 1}};
-  ui::ControlPage page_{sliders_, ui::ControlPage::Select::kChange};  // UseButtonRow() replaces it.
+  ui::ControlPage page_{sliders_, ui::ControlPage::MarkedBy::kFinger};  // UseButtonRow() replaces it.
   ui::PartSpots spots_;
   ui::MenuFinger finger_;
   std::array<std::uint16_t, 2> drawn_{};  // The values on the last page drawn.

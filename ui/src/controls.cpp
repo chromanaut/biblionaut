@@ -8,8 +8,8 @@
 
 namespace bn::ui {
 
-ControlPage::ControlPage(std::span<Control> controls, Select select) noexcept
-    : controls_(controls.first(std::min(controls.size(), kMostControls))), select_(select) {}
+ControlPage::ControlPage(std::span<Control> controls, MarkedBy markedBy) noexcept
+    : controls_(controls.first(std::min(controls.size(), kMostControls))), markedBy_(markedBy) {}
 
 bool ControlPage::Set(std::size_t index, std::int32_t value) noexcept {
   Control& control = controls_[index];
@@ -46,7 +46,7 @@ ControlPage::Result ControlPage::Act(Action action) noexcept {
   if (controls_.empty()) {
     return action == Action::kBack || action == Action::kMenu ? Result::kLeft : Result::kNothing;
   }
-  const bool alone = controls_.size() == 1;
+  const bool changes = controls_.size() == 1 || markedBy_ == MarkedBy::kFinger;
   const auto step = [this](std::int32_t by, bool around = false) {
     return Step(by, around) ? Result::kChanged : Result::kNothing;
   };
@@ -54,15 +54,15 @@ ControlPage::Result ControlPage::Act(Action action) noexcept {
     case Action::kNone:
       return Result::kNothing;
     case Action::kPrevious:
-      return alone ? step(1) : MoveMark(controls_.size() - 1);
+      return changes ? step(1) : MoveMark(controls_.size() - 1);
     case Action::kNext:
-      return alone ? step(-1) : MoveMark(1);
+      return changes ? step(-1) : MoveMark(1);
     case Action::kNextChapter:
       return step(1);
     case Action::kPreviousChapter:
       return step(-1);
     case Action::kSelect:
-      return select_ == Select::kChange ? step(1, true) : MoveMark(1);
+      return markedBy_ == MarkedBy::kFinger ? step(1, true) : MoveMark(1);
     case Action::kBack:
     case Action::kMenu:
       return Result::kLeft;

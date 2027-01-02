@@ -68,6 +68,18 @@ std::optional<Menu::Result> MenuSession::ActOnTabs(Action action) noexcept {
   return std::nullopt;
 }
 
+Action MenuSession::ListAction(Action action) const noexcept {
+  if (frame_.ForFinger()) {
+    if (action == Action::kNext) {
+      return Action::kNextChapter;
+    }
+    if (action == Action::kPrevious) {
+      return Action::kPreviousChapter;
+    }
+  }
+  return action;
+}
+
 Menu::Result MenuSession::Take(const ScreenPress& press) noexcept {
   if (press.touch) {
     const MenuTap tap = TapOf(press);
@@ -78,15 +90,14 @@ Menu::Result MenuSession::Take(const ScreenPress& press) noexcept {
     }
     return menu_.Tap(tap);
   }
-  const bool appeared = NotePress();
+  const Action action = ListAction(press.action);
   if (HasTabs()) {
-    if (const std::optional<Menu::Result> result = ActOnTabs(press.action)) {
-      return appeared && *result == Menu::Result::kNothing && !tab_ ? Menu::Result::kMoved : *result;
+    if (const std::optional<Menu::Result> result = ActOnTabs(action)) {
+      return *result;
     }
   }
-  const bool leaves = press.action == Action::kBack || press.action == Action::kMenu;
-  const Menu::Result result = leaves && !frame_.back ? Menu::Result::kNothing : menu_.Act(press.action);
-  return appeared && result == Menu::Result::kNothing ? Menu::Result::kMoved : result;
+  const bool leaves = action == Action::kBack || action == Action::kMenu;
+  return leaves && !frame_.back ? Menu::Result::kNothing : menu_.Act(action);
 }
 
 void MenuSession::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t margin) noexcept {

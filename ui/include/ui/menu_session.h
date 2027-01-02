@@ -32,7 +32,7 @@ class MenuSession final {
   const Menu& TheMenu() const noexcept { return menu_; }
 
   // The drawer's settings for the page, without the tabs. If the top list has
-  // no previous screen (Frame::back), back and menu only show the mark.
+  // no previous screen (Frame::back), back and menu have no effect.
   const MenuDrawer::Frame& Frame() const noexcept { return frame_; }
   void UseFrame(const MenuDrawer::Frame& frame) noexcept { frame_ = frame; }
   // Sets the tabs over the top list, and puts the mark on a row. The names must
@@ -50,31 +50,21 @@ class MenuSession final {
   // The next call returns nothing.
   std::optional<std::size_t> TakeTab() noexcept { return std::exchange(tab_, std::nullopt); }
   // Sets whether the device has a row of buttons below the page. Without one,
-  // the drawer draws the page for a finger, and hides the mark until the reader
-  // presses a button.
+  // only a finger chooses a row, so the page shows no mark, and next and
+  // previous turn the list's pages or change the tab.
   void UseButtonRow(bool has) noexcept {
     frame_.hints = has;
     frame_.mark = has;
   }
-  // Hides the mark after a touch, until the reader presses a button. Returns
-  // whether the mark was visible. Take() does not call this, so the screen
-  // must, when the finger lands or when it acts on the touch.
-  bool NoteTouch() noexcept {
-    tabs_.marked = false;
-    return std::exchange(frame_.mark, false);
-  }
-  // Shows the mark after a button's press. Returns whether the mark was hidden.
-  // Take() calls this.
-  bool NotePress() noexcept { return !std::exchange(frame_.mark, true); }
 
   // The gestures that the last drawn list accepts.
   MenuGestures Gestures() const noexcept { return spots_.Gestures(); }
   // Returns the part of the last drawn list that a touch or a swipe acts on.
   MenuTap TapOf(const ScreenPress& touch) const noexcept;
   // Acts on a touch, a swipe, or a button's press, and returns the effect on
-  // the menu. Returns kMoved also if the press only showed the mark, or moved
-  // it to or from the tabs. Returns kNothing if the press requested a tab,
-  // which TakeTab() then returns.
+  // the menu. Returns kMoved also if the press moved the mark to or from the
+  // tabs. Returns kNothing if the press requested a tab, which TakeTab() then
+  // returns.
   Menu::Result Take(const ScreenPress& press) noexcept;
 
   // Draws the page of the list that contains the mark, and stores the positions
@@ -104,6 +94,10 @@ class MenuSession final {
  private:
   // Returns whether the open list has the tabs over it.
   bool HasTabs() const noexcept { return menu_.Depth() == 1 && !tabs_.names.empty(); }
+  // Returns the action to apply to the list for `action`. Without a row of
+  // buttons, next and previous become next chapter and previous chapter, which
+  // turn the list's pages or change the tab.
+  Action ListAction(Action action) const noexcept;
   // Applies `action` to the tabs. Returns nothing if the menu must act on it
   // instead.
   std::optional<Menu::Result> ActOnTabs(Action action) noexcept;

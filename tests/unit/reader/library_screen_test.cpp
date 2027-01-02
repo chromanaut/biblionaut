@@ -1878,35 +1878,35 @@ TEST(LibraryScreen, SwipingRightReturnsToTheOpenBookWithoutChoosingARow) {
   EXPECT_FALSE(library.screen.Chosen());
 }
 
-TEST(LibraryScreen, HidesTheMarkAtATouchAndShowsItAtAPressEvenWhereNeitherDoesAnythingElse) {
+TEST(LibraryScreen, TurnsItsPagesWithUpAndDownAndShowsNoMarkWithoutARowOfButtons) {
   using Op = bn::test::FakeDisplay::Op;
   Library library;
+  const std::vector<std::string> names = library.PutMany(30);
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
   library.screen.Enter(false, 8, false);
   library.Settle();
   const auto& display = library.device.display;
-  EXPECT_EQ(WideLines(library), 1U);
+  EXPECT_EQ(WideLines(library), 2U) << "only the lines below the tabs and above Previous and Next";
   EXPECT_EQ(display.Count(Op::kRefresh), 1U);
+  const std::size_t rows = library.Rows().size();
+  EXPECT_EQ(library.Rows(), Labels(names, 0, rows));
 
-  // No book is open, so Back only shows the mark.
-  library.Press(Button::kBack);
+  library.Press(Button::kDown);
   library.Settle();
-  EXPECT_EQ(WideLines(library), 3U);
-  EXPECT_EQ(display.Count(Op::kRefresh), 2U);
-  library.Press(Button::kBack);
+  EXPECT_EQ(library.Rows(), Labels(names, rows, library.Rows().size()));
+  EXPECT_EQ(WideLines(library), 2U);
+  library.Press(Button::kUp);
   library.Settle();
-  EXPECT_EQ(display.Count(Op::kRefresh), 2U);
-
-  // The Library tab is already open, so a touch on it only hides the mark.
-  const auto touchTheTab = [&library] {
-    library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 100, .down = 5});
-    library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 100, .down = 5});
-    library.Settle();
-  };
-  touchTheTab();
-  EXPECT_EQ(WideLines(library), 1U);
+  EXPECT_EQ(library.Rows(), Labels(names, 0, rows));
   EXPECT_EQ(display.Count(Op::kRefresh), 3U);
-  touchTheTab();
+
+  // Back has no effect, because no book is open. A tap on the Library tab has
+  // none either, because that tab is open.
+  library.Press(Button::kBack);
+  library.Settle();
+  library.screen.OnInput({.kind = InputEventKind::kTouch, .across = 100, .down = 5});
+  library.screen.OnInput({.kind = InputEventKind::kTouchLift, .across = 100, .down = 5});
+  library.Settle();
   EXPECT_EQ(display.Count(Op::kRefresh), 3U);
   EXPECT_FALSE(library.screen.Done());
 }
@@ -2078,7 +2078,7 @@ TEST(LibraryScreen, ShowsEachPageOfAThousandBooksAndListsTheFolderAtMostOnceForE
   Library library;
   const std::vector<std::string> names = library.PutMany(1000);
   ASSERT_TRUE(library.desk.Start(library.device.stream, "library"));
-  library.screen.Enter(false, 8, false);
+  library.screen.Enter(false, 8, true);
   library.Settle();
   ASSERT_EQ(library.screen.List().Source().MenuCount(0), names.size());
   const std::size_t pages = library.screen.List().ShownPage().pages;

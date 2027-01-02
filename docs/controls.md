@@ -35,8 +35,11 @@ Each button produces an [action](menus.md#actions):
 The mark wraps around the page.
 A slider stops at its ends, and an option continues from its last choice to its first.
 
-Some devices without a row of buttons below the page also lack Left and Right, such as the [Metalio E-Ink 4 Plus](metalio4plus.md).
-On every device without that row, select therefore raises the marked control, and sets it to 0 after its maximum (`ControlPage::Select::kChange`).
+A device without a row of buttons below the page has only two navigation buttons, or none.
+The [T5](t5.md) has Left and Right, and the [Metalio E-Ink 4 Plus](metalio4plus.md) has Up and Down.
+On such a device, a finger marks a control, and every button changes the marked control (`ControlPage::MarkedBy::kFinger`).
+Up raises the control and Down lowers it, like Right and Left.
+Select also raises it, and sets it to 0 after its maximum.
 
 On a touch screen:
 
@@ -81,10 +84,12 @@ Both return which control changed, whether the reader has finished changing it (
 For a drag, both flags stay false until the finger lifts.
 A screen can use this to apply each value immediately but to save only the last one.
 
-A button can move the mark while a finger holds a slider.
-The finger's events still change the slider that it holds, and not the marked control.
+A button can change a slider while a finger holds it.
+When the finger moves again, it sets the slider to the value under it.
 
-The session shares the mark with the menu's list ([The mark](menus.md#the-mark)).
+On a device without a row of buttons, a page opens without a visible mark.
+If the page has several controls, a button's press shows the mark, so that the reader sees which control the button changed.
+A touch hides the mark again.
 
 ## A menu with pages of controls
 

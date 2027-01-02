@@ -26,7 +26,7 @@ ControlsViewer::~ControlsViewer() = default;
 
 void ControlsViewer::UseButtonRow(bool has) noexcept {
   buttonRow_ = has;
-  page_ = ui::ControlPage(sliders_, has ? ui::ControlPage::Select::kNext : ui::ControlPage::Select::kChange);
+  page_ = ui::ControlPage(sliders_, has ? ui::ControlPage::MarkedBy::kButtons : ui::ControlPage::MarkedBy::kFinger);
 }
 
 void ControlsViewer::Start() noexcept {

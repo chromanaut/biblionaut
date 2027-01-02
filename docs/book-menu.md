@@ -70,7 +70,8 @@ It requests labels only for the rows that it draws.
 `MenuSingleLine()` reports that every row of this list has one line.
 So the menu can turn a page in a list of thousands of entries without visiting each entry.
 
-Up and Down move the mark by one entry, and Right and Left by a page.
+On the X4 and the X3, Up and Down move the mark by one entry, and Right and Left by a page.
+On other devices, every button turns a page.
 So the reader may need many presses to reach an entry far from the page shown.
 
 ## The Text page
@@ -84,7 +85,8 @@ Text opens a page with four [controls](controls.md) and a sample paragraph below
 | Alignment | Left, As in the book, or Justified |
 | Margins | A slider for the margin on all four sides of a page, in pixels |
 
-Up and Down move the mark, and Right and Left change the marked control.
+On the X4 and the X3, Up and Down move the mark, and Right and Left change the marked control.
+On other devices, a touch moves the mark, and every button changes the marked control ([Changing a control](controls.md#changing-a-control)).
 On a touch screen, the reader drags a slider, taps **−** or **+**, or taps Typeface or Alignment for its next choice.
 If the fonts have only one family, Typeface shows "The only one on this device", and a press does not change it.
 
@@ -147,7 +149,7 @@ The [switch](page-parts.md#rows) in the Light row shows whether the light is on.
 While the light is on, the row also shows the brightness.
 A tap on the switch toggles the light without changing the warmth, and closes the menu, because readers often open the menu only for this.
 In the library's [Settings tab](screens.md#the-settings-beside-the-library), a tap on the switch toggles the light, but the list stays open.
-The select button opens the light's page and cannot toggle the light, but every device with a light has a touch screen and a [button shortcut](panel-and-buttons.md#front-light-shortcuts) that toggles the light.
+Only a tap acts on the switch, but every device with a light also has a [button shortcut](panel-and-buttons.md#front-light-shortcuts) that toggles the light.
 The shortcut also works while the menu is open.
 Turning the light on restores the last level above 0, or 2% of the full current if there is none.
 `SyncLight()` notices a shortcut, updates the slider or the top list, and requests a new drawing.
@@ -217,7 +219,7 @@ Presses act here as on a page of the book, so that a reader who pressed once too
 | Press, tap, or swipe | Effect |
 |---|---|
 | Up, Left, Back | Returns to the page |
-| Down, Right | Moves the mark to the other item |
+| Down, Right | Moves the mark to the other item. On a device without a row of buttons, does nothing |
 | Confirm, or a tap on an item | Chooses the item |
 | A tap beside the items, in the left third | Returns to the page |
 | A tap beside the items, elsewhere | Does nothing |

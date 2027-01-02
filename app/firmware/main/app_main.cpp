@@ -268,6 +268,11 @@ extern "C" void app_main() {
   }
 #endif
   bn::firmware::ConfigureReaderFonts(*switcher, app.Device().heapPsramBytes);
+#if defined(BN_BOOK_RESPONSIVENESS) || defined(BN_GLYPH_TRIAL)
+  // The scripted presses choose items of the menu, which buttons can do only on a
+  // device with a row of buttons. Treat every board as such a device.
+  switcher->Book().UseButtonRow(true);
+#endif
 #ifdef BN_GLYPH_TRIAL
   // Do nothing ahead, so that the next scripted press includes the cost of the
   // next page and of its import.

@@ -23,9 +23,10 @@ void ControlSession::Open(std::uint16_t page, std::span<const Control> controls)
   const std::size_t count = std::min(controls.size(), kMostControls);
   std::ranges::copy(controls.first(count), controls_.begin());
   page_ = ControlPage(std::span(controls_).first(count),
-                      menu_.Frame().hints ? ControlPage::Select::kNext : ControlPage::Select::kChange);
+                      menu_.Frame().ForFinger() ? ControlPage::MarkedBy::kFinger : ControlPage::MarkedBy::kButtons);
   open_ = page;
   shown_ = false;
+  markShows_ = menu_.Frame().mark;
   changed_ = false;
 }
 
@@ -73,20 +74,18 @@ ControlSession::Done ControlSession::Take(const ScreenPress& press) noexcept {
     return done;
   }
   done = Act(EventOf(press), press.action, true);
-  // The mark is visible after a button's press.
-  const bool markCame = !press.touch && menu_.NotePress() && HasMark();
-  done.redraw = done.result != ControlPage::Result::kNothing || markCame;
+  // A button's press shows the mark, and a touch hides it.
+  const bool markChanged = ShowMark(!press.touch);
+  done.redraw = done.result != ControlPage::Result::kNothing || markChanged;
   return done;
 }
 
 ControlSession::Done ControlSession::TakeEvent(const core::InputEvent& event) noexcept {
   const Action action = ActionOf(event);
-  if (core::IsFinger(event.kind)) {
-    const bool markGone = menu_.NoteTouch();
-    changed_ = changed_ || (markGone && HasMark());
-  } else if (action != Action::kNone) {
-    const bool markCame = menu_.NotePress();
-    changed_ = changed_ || (markCame && HasMark());
+  const bool finger = core::IsFinger(event.kind);
+  if (finger || action != Action::kNone) {
+    const bool markChanged = ShowMark(!finger);
+    changed_ = changed_ || markChanged;
   }
   Done done = Act(event, action, false);
   changed_ = changed_ || done.result != ControlPage::Result::kNothing;
@@ -109,8 +108,8 @@ void ControlSession::Draw(MenuDrawer& drawer, GlyphPanel& panel, std::uint16_t m
   hints[0] = words.leave;
   if (!HasMark()) {
     hints[1] = {};
-    frame.mark = false;
   }
+  frame.mark = markShows_ && HasMark();
   spots_ =
       drawer.DrawRows(words.title, std::span(rows).first(count), Mark(), panel, margin, frame, hints, words.sample);
 }

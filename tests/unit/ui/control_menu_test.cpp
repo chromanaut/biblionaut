@@ -152,6 +152,7 @@ constexpr InputEvent kRight = {.button = Button::kRight, .kind = InputEventKind:
 
 TEST(ControlMenu, ShowsThePageThatAnItemOpensInPlaceOfItsListAndReturnsToTheListAtBack) {
   Fixture at;
+  at.menu.Lists().UseButtonRow(true);
   const std::vector<std::string> list = {"list", "plain", "pair", "single"};
   EXPECT_FALSE(at.menu.PageOpen());
   EXPECT_EQ(at.Says(), list);
@@ -275,7 +276,6 @@ TEST(ControlMenu, ActsOnATapOnlyOnceTheListIsDrawn) {
 
 TEST(ControlMenu, OffersTheGesturesOfWhatItShows) {
   Fixture at;
-  at.menu.Lists().NoteTouch();
   at.Show();
   EXPECT_TRUE(at.menu.Gestures().list);
   EXPECT_TRUE(at.menu.Gestures().leftEdge);

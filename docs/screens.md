@@ -209,6 +209,7 @@ The reader taps a tab to open it, or uses the buttons:
 - Left and Right open the previous and the next tab, and wrap around.
 - On a list with several pages, Left and Right instead turn the pages while the mark is on a row.
   Up from the first row, or Down from the last, moves the mark to the tabs.
+- On a device without a row of buttons below the page, Up acts as Left, Down acts as Right, and the mark is never on the tabs.
 
 The hints above the buttons show which of the two applies ([Tabs over a list](menus.md#tabs-over-a-list)).
 

@@ -72,7 +72,8 @@ class MenuDrawer final {
     // Whether the device has a row of four buttons below the page
     // (Services::buttonRow). The page then has hints above the buttons.
     bool hints = false;
-    // Whether the marked row has an outline.
+    // Whether the marked row has an outline. On a device without a row of
+    // buttons, only a page of controls shows one, after a button's press.
     bool mark = true;
     // Whether the list has a previous screen to return to. The library has none
     // if it has no book to return to.

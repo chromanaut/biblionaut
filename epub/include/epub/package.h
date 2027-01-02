@@ -294,8 +294,10 @@ class Package final : private XmlHandler {
   enum class Stage : std::uint8_t {
     kIdle,  // None: no read is in progress.
     kFindContainer,
+    kOpenContainer,
     kReadContainer,
     kFindPackage,
+    kOpenPackage,
     kReadPackage,
     kResolveSpine,
     kResolveRest,
@@ -338,9 +340,9 @@ class Package final : private XmlHandler {
   static std::span<std::uint8_t> UsablePart(std::span<std::uint8_t> memory) noexcept;
   // Ends the read with `status`, and returns it.
   PackageStatus End(PackageStatus status) noexcept;
-  // MoveTo() sets the next stage. It calls EndPart() if the new stage begins
-  // another part of the trace, and EndPart() records the part that has ended.
-  void MoveTo(Stage stage) noexcept;
+  // Trace the previous part. Within a part, update stage_ directly when
+  // the search, open, or parse step finishes.
+  void BeginPart(Stage stage) noexcept;
   void EndPart() noexcept;
   // Adds a file to the manifest, or a document to the spine. Returns false if
   // the memory is full.
@@ -362,13 +364,11 @@ class Package final : private XmlHandler {
   // Reads the next entry of the ZIP directory, and adds the size of its record
   // to `gone`.
   ZipStatus NextEntry(ZipEntry& entry, std::span<char> name, std::uint32_t& gone) noexcept;
-  // Does one step of a search for the entry with this name. At the end of the
-  // directory, the search continues from the start, until it has examined every
-  // entry.
-  Looked LookFor(std::string_view name, ZipEntry& entry) noexcept;
-  // Opens `entry` and starts the parser. If it cannot, ends the read and
-  // returns false.
-  bool BeginParsing(const ZipEntry& entry) noexcept;
+  // Search one part of the directory and wrap at most once. Save a match
+  // in pending_ so the next step can open the entry.
+  Looked LookFor(std::string_view name) noexcept;
+  // Open pending_ and start the XML parser.
+  void BeginParsing(Stage reading) noexcept;
 
   // One step of each stage.
   void FindContainer() noexcept;
@@ -412,6 +412,7 @@ class Package final : private XmlHandler {
   Stage stage_ = Stage::kIdle;
   PackageExtent extent_ = PackageExtent::kAll;
 
+  ZipEntry pending_;           // The container or package file to open.
   ZipArchive::Cursor cursor_;  // The next entry of the ZIP directory to read.
   std::uint32_t looked_ = 0;   // How many entries the current search has examined.
   bool triedDecoded_ = false;  // Whether the search for the package file has decoded the path's percent escapes.

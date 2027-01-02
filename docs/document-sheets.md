@@ -80,12 +80,17 @@ The book's package records where each document is in the ZIP file, so the caller
 A search by name costs more reads, because the spine is often not in the order of the ZIP directory.
 `DocumentSheets` finishes reading the document before it opens the first sheet, so the caller can open the document through the same `ByteSource` that the sheets use.
 
+`ZipBookFiles::StepOpen()` searches part of the [ZIP directory](zip.md) and saves a match for the next step.
+The caller can check for input and elapsed time before reading the local header.
+With 4 KB blocks and paths up to `kMaxBookPath` bytes, each step reads at most two blocks.
+Starting another file by name or position discards the match.
+
 ## Steps and memory
 
 `DocumentSheets` works in steps, so that the firmware's loop keeps running.
 A step does only one of these things:
 
-- one step of opening a file, which reads the card at most five times with `ZipBookFiles`;
+- one step of opening a file, which reads the card at most twice with `ZipBookFiles`;
 - parsing one piece of the document or of a sheet, at most `kMostBytesPerStep` bytes;
 - one move from a sheet to another along the imports, of which a document needs at most `kMostMoves`;
 - computing the list, for which it examines each import at most `kMaxDepth + 1` times.
@@ -128,6 +133,8 @@ The cost is time: for each later document, the caller reads the document once mo
 
 The [chapter importer](chapter-import.md#more-rules-than-the-table-has-room-for) works this way.
 The book check and `bn-css` do not begin a document again, and only report the rules that do not fit.
+
+Tests with 3,000 ZIP entries check the read limits, failed header reads, and replacement of a pending match.
 
 ## Running the search
 

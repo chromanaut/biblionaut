@@ -271,8 +271,7 @@ ZipStatus ZipArchive::FindStep(std::string_view name, Search& search, ZipEntry& 
     search.offset = searchOffset_;
     search.index = searchIndex_;
   }
-  std::uint32_t gone = 0;
-  for (std::uint32_t records = 0; records < kRecordsPerFindStep && gone < kDirectoryBytesPerFindStep; ++records) {
+  for (std::uint32_t records = 0; records < kRecordsPerFindStep; ++records) {
     if (search.examined >= entryCount_) {
       return ZipStatus::kNotFound;
     }
@@ -305,9 +304,16 @@ ZipStatus ZipArchive::FindStep(std::string_view name, Search& search, ZipEntry& 
         return same;
       }
     }
-    gone += record->next - search.offset;
+    // Leave the next record for another step if its header or a matching
+    // name could cross the block boundary. Always finish the first record,
+    // even when it straddles two blocks, so every step makes progress.
+    const auto left = kDirectoryBytesPerFindStep - search.offset % kDirectoryBytesPerFindStep;
+    const auto nextHeaderEnd = (record->next - search.offset) + kDirectoryRecordBytes;
     search.offset = record->next;
     ++search.index;
+    if (nextHeaderEnd > left || name.size() > left - nextHeaderEnd) {
+      break;
+    }
   }
   return search.examined >= entryCount_ ? ZipStatus::kNotFound : ZipStatus::kMore;
 }

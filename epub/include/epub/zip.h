@@ -123,8 +123,7 @@ class ZipArchive {
     std::uint32_t index = 0;     // The number of that record in the directory.
     std::uint32_t examined = 0;  // How many records the search has examined.
   };
-  // The limits of one FindStep(): the most records that it examines, and the
-  // number of bytes of the directory after which it starts no other record.
+  // The record limit and the block size that FindStep() uses.
   static constexpr std::uint32_t kRecordsPerFindStep = 16;
   static constexpr std::uint32_t kDirectoryBytesPerFindStep = 4096;
 
@@ -132,9 +131,10 @@ class ZipArchive {
   // has not ended: call FindStep() again with the same `name` and `search`. Any
   // other status is the result of the search, as from Find().
   //
-  // A step reads forward through at most kDirectoryBytesPerFindStep + 46 +
-  // name.size() bytes of the directory. With a 4 KB file buffer and a name of
-  // at most 512 bytes, that is at most three reads of storage.
+  // A step stops before another record's 46-byte header and a possible
+  // match for `name` would exceed the current block. It always examines
+  // the first record even if it crosses the boundary. With 4 KB blocks
+  // and names up to 512 bytes a step makes at most two storage reads.
   [[nodiscard]] ZipStatus FindStep(std::string_view name, Search& search, ZipEntry& entry) noexcept;
 
   // Returns the entry at `cursor`, and advances the cursor, or returns kEnd.

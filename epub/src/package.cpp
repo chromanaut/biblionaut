@@ -534,10 +534,12 @@ void Package::EndPart() noexcept {
     case Stage::kIdle:
       break;
     case Stage::kFindContainer:
+    case Stage::kOpenContainer:
     case Stage::kReadContainer:
       BN_TRACE_SPAN_SINCE(kSpanPackageContainer, partBegan_, 0);
       break;
     case Stage::kFindPackage:
+    case Stage::kOpenPackage:
     case Stage::kReadPackage:
       BN_TRACE_SPAN_SINCE(kSpanPackageFile, partBegan_, 0);
       break;
@@ -571,13 +573,8 @@ PackageStatus Package::End(PackageStatus status) noexcept {
   return status;
 }
 
-void Package::MoveTo(Stage stage) noexcept {
-  const bool samePart = (stage_ == Stage::kFindContainer && stage == Stage::kReadContainer) ||
-                        (stage_ == Stage::kFindPackage && stage == Stage::kReadPackage) ||
-                        (stage_ == Stage::kResolveSpine && stage == Stage::kResolveRest);
-  if (!samePart) {
-    EndPart();
-  }
+void Package::BeginPart(Stage stage) noexcept {
+  EndPart();
   stage_ = stage;
 }
 
@@ -742,11 +739,17 @@ bool Package::Step() noexcept {
     case Stage::kFindContainer:
       FindContainer();
       break;
+    case Stage::kOpenContainer:
+      BeginParsing(Stage::kReadContainer);
+      break;
     case Stage::kReadContainer:
       ReadContainer();
       break;
     case Stage::kFindPackage:
       FindPackage();
+      break;
+    case Stage::kOpenPackage:
+      BeginParsing(Stage::kReadPackage);
       break;
     case Stage::kReadPackage:
       ReadPackageFile();
@@ -785,7 +788,7 @@ ZipStatus Package::NextEntry(ZipEntry& entry, std::span<char> name, std::uint32_
   return status;
 }
 
-Package::Looked Package::LookFor(std::string_view name, ZipEntry& entry) noexcept {
+Package::Looked Package::LookFor(std::string_view name) noexcept {
   std::array<char, kMaxBookPath> found{};
   std::uint32_t gone = 0;
   for (std::uint32_t entries = 0; entries < kEntriesPerStep && gone < kDirectoryBytesPerStep; ++entries) {
@@ -811,28 +814,25 @@ Package::Looked Package::LookFor(std::string_view name, ZipEntry& entry) noexcep
       if (status == ZipStatus::kUnsupported) {
         return Looked::kUnreadable;  // The entry exists, but ZipArchive does not support its form.
       }
-      entry = candidate;
+      pending_ = candidate;
       return Looked::kFound;
     }
   }
   return Looked::kMore;
 }
 
-bool Package::BeginParsing(const ZipEntry& entry) noexcept {
-  if (reader_->Open(*entries_, entry) != ZipStatus::kOk) {
+void Package::BeginParsing(Stage reading) noexcept {
+  if (reader_->Open(*entries_, pending_) != ZipStatus::kOk) {
     (void)End(PackageStatus::kUnreadable);
-    return false;
+  } else if (xml_->Begin(*reader_, *this) != XmlStatus::kOk) {
+    (void)End(PackageStatus::kNoMemory);  // Begin() fails here only if the parser runs out of memory.
+  } else {
+    stage_ = reading;
   }
-  if (xml_->Begin(*reader_, *this) != XmlStatus::kOk) {
-    (void)End(PackageStatus::kNoMemory);  // Here, Begin() fails only if the parser's memory is too small.
-    return false;
-  }
-  return true;
 }
 
 void Package::FindContainer() noexcept {
-  ZipEntry entry;
-  switch (LookFor(kContainerName, entry)) {
+  switch (LookFor(kContainerName)) {
     case Looked::kMore:
       break;
     case Looked::kMissing:
@@ -842,9 +842,7 @@ void Package::FindContainer() noexcept {
       (void)End(PackageStatus::kUnreadable);
       break;
     case Looked::kFound:
-      if (BeginParsing(entry)) {
-        MoveTo(Stage::kReadContainer);
-      }
+      stage_ = Stage::kOpenContainer;
       break;
   }
 }
@@ -870,14 +868,13 @@ void Package::ReadContainer() noexcept {
   // Continue from the entry after container.xml, because the package file
   // usually follows it.
   looked_ = 0;
-  MoveTo(Stage::kFindPackage);
+  BeginPart(Stage::kFindPackage);
 }
 
 // Searches for the path as container.xml gives it. If no entry has that name,
 // searches again for the path with its percent escapes decoded.
 void Package::FindPackage() noexcept {
-  ZipEntry entry;
-  switch (LookFor(PackagePath(), entry)) {
+  switch (LookFor(PackagePath())) {
     case Looked::kMore:
       break;
     case Looked::kUnreadable:
@@ -898,13 +895,11 @@ void Package::FindPackage() noexcept {
       break;
     }
     case Looked::kFound:
-      if (BeginParsing(entry)) {
-        base_ = BookDirectory(PackagePath());
-        depth_ = 0;
-        section_ = Section::kOther;
-        capture_ = Capture::kNone;
-        MoveTo(Stage::kReadPackage);
-      }
+      base_ = BookDirectory(PackagePath());
+      depth_ = 0;
+      section_ = Section::kOther;
+      capture_ = Capture::kNone;
+      stage_ = Stage::kOpenPackage;
       break;
   }
 }
@@ -922,7 +917,7 @@ void Package::ReadPackageFile() noexcept {
       return;
     }
     cursor_ = {};
-    MoveTo(Stage::kFindFiles);
+    BeginPart(Stage::kFindFiles);
     return;
   }
   if (outOfMemory_ || ended == XmlStatus::kNoMemory) {
@@ -942,7 +937,7 @@ void Package::ReadPackageFile() noexcept {
   capture_ = Capture::kNone;
   resolved_ = 0;
   kept_ = 0;
-  MoveTo(Stage::kResolveSpine);
+  BeginPart(Stage::kResolveSpine);
 }
 
 void Package::ResolveSpine() noexcept {
@@ -972,7 +967,7 @@ void Package::ResolveSpine() noexcept {
     return;
   }
   spineCount_ = kept_;
-  MoveTo(Stage::kResolveRest);
+  stage_ = Stage::kResolveRest;
 }
 
 void Package::ResolveRest() noexcept {
@@ -1020,7 +1015,7 @@ void Package::ResolveRest() noexcept {
     return;
   }
   cursor_ = {};
-  MoveTo(Stage::kFindFiles);
+  BeginPart(Stage::kFindFiles);
 }
 
 void Package::FindFiles() noexcept {

@@ -39,10 +39,14 @@ Tools and tests can call `Read()`, which does both.
 A ZIP file seldom has its files in the order of the package.
 If `Package` looked up each file by name instead, each lookup could read the whole directory again.
 
+Each search for the container or package file saves the matching entry for the next step.
+The caller can check for input and elapsed time before reading its local header, even when the library shares one file buffer between the directory and entries.
+
 Each step does only one of these:
 
 - It examines at most `kEntriesPerStep` entries of the ZIP directory, and stops earlier once it has passed `kDirectoryBytesPerStep` bytes of the directory.
   In the last search, it also makes at most `kComparesPerStep` comparisons between these entries and the paths.
+- It reads the local header to open a ZIP entry.
 - It parses 1 KB of a file.
 - It looks up ids of the spine in the manifest, with at most `kComparesPerStep` comparisons.
 - It walks the manifest a few times, to choose the cover and the tables of contents.

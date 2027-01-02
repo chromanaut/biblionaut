@@ -388,7 +388,7 @@ TEST(ZipArchive, ExaminesABoundedPartOfTheDirectoryInEachStepOfASearch) {
       ++steps;
       EXPECT_LE(CounterNow("zip_records") - recordsBefore, ZipArchive::kRecordsPerFindStep)
           << wanted << " step " << steps;
-      EXPECT_LE(f.storage.reads.size() - readsBefore, 3u) << wanted << " step " << steps;
+      EXPECT_LE(f.storage.reads.size() - readsBefore, 2u) << wanted << " step " << steps;
       if (status != ZipStatus::kMore) {
         EXPECT_EQ(status, expected) << wanted;
         return steps;
@@ -422,9 +422,64 @@ TEST(ZipArchive, ExaminesABoundedPartOfTheDirectoryInEachStepOfASearch) {
   EXPECT_EQ(search(name(3'000), ZipStatus::kOk), 1u);
 }
 
+TEST(ZipArchive, YieldsBeforeTheNextHeaderOrNameWouldCrossABlock) {
+  const std::string wanted = "book.css";
+  // The second record starts on the boundary, straddles it in the header
+  // or the name, or fits exactly. A comment keeps the end record far away.
+  for (const std::size_t left : {0U, 1U, 46U, 53U, 54U}) {
+    SCOPED_TRACE(left);
+    ZipBuilder builder;
+    builder.Add("a", {}).Add(wanted, {}, {.comment = std::string(4096, 'c')});
+    const std::size_t firstRecordBytes = field::kRecordName + 1;
+    builder.Loose(Bytes(4096 - left - firstRecordBytes - builder.At(1).data));
+    ZipFixture f(builder.Finish());
+    ASSERT_EQ(builder.At(1).record, 4096 - left);
+    ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+    f.storage.reads.clear();
+    ZipArchive::Search search;
+    ZipEntry entry;
+    ZipStatus status = f.archive.FindStep(wanted, search, entry);
+    ASSERT_EQ(f.storage.reads.size(), 1U);
+    EXPECT_EQ(f.storage.reads.front().offset, 0U);
+    if (left < field::kRecordName + wanted.size()) {
+      ASSERT_EQ(status, ZipStatus::kMore);
+      EXPECT_EQ(search.examined, 1U);
+      EXPECT_EQ(search.offset, builder.At(1).record);
+      status = f.archive.FindStep(wanted, search, entry);
+      ASSERT_EQ(f.storage.reads.size(), 2U);
+      EXPECT_EQ(f.storage.reads.back().offset, 4096U);
+    }
+    ASSERT_EQ(status, ZipStatus::kOk);
+    EXPECT_EQ(search.examined, 2U);
+    EXPECT_EQ(entry.headerOffset, builder.At(1).header);
+  }
+}
+
+TEST(ZipArchive, FinishesASplitFirstRecordBeforeReadingAThirdBlock) {
+  // Start both records just before a boundary, less than a block
+  // apart so that a limit on distance alone would let both through.
+  ZipBuilder builder;
+  builder.Add("a", {}, {.comment = std::string(4048, 'c')});
+  builder.Add("b", {}, {.comment = std::string(4096, 'c')});
+  builder.Loose(Bytes(4095 - builder.At(1).data));
+  ZipFixture f(builder.Finish());
+  ASSERT_EQ(builder.At(0).record, 4095U);
+  ASSERT_EQ(builder.At(1).record, 8190U);
+  ASSERT_EQ(f.archive.Open(f.file), ZipStatus::kOk);
+  f.storage.reads.clear();
+  f.storage.failReadAfter = 2;
+  ZipArchive::Search search;
+  ZipEntry entry;
+  ASSERT_EQ(f.archive.FindStep("b", search, entry), ZipStatus::kMore);
+  EXPECT_EQ(search.examined, 1U);
+  ASSERT_EQ(f.storage.reads.size(), 2U);
+  EXPECT_EQ(f.archive.FindStep("b", search, entry), ZipStatus::kStorageFailed);
+  ASSERT_EQ(f.storage.reads.size(), 3U);
+  EXPECT_EQ(f.storage.reads.back().offset, 8192U);
+}
+
 TEST(ZipArchive, EndsAStepOfASearchAfterFourKilobytesOfLongRecords) {
-  // Each record is over 1 KB long, with its comment, so a step examines four
-  // records instead of kRecordsPerFindStep.
+  // With comments over 1 KB a step examines at most four records.
   ZipBuilder builder;
   const auto name = [](int number) { return "item" + std::to_string(1000 + number); };
   for (int i = 0; i < 200; ++i) {
@@ -442,7 +497,7 @@ TEST(ZipArchive, EndsAStepOfASearchAfterFourKilobytesOfLongRecords) {
     status = f.archive.FindStep("item9999", state, entry);
     ++steps;
     EXPECT_LE(CounterNow("zip_records") - recordsBefore, 4u) << "step " << steps;
-    EXPECT_LE(f.storage.reads.size() - readsBefore, 3u) << "step " << steps;
+    EXPECT_LE(f.storage.reads.size() - readsBefore, 2u) << "step " << steps;
   }
   EXPECT_EQ(status, ZipStatus::kNotFound);
   EXPECT_GE(steps, 50u);

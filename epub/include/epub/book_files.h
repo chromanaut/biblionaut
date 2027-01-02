@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <span>
 #include <string_view>
+#include <variant>
 
 #include "core/block_file.h"
 #include "core/byte_source.h"
@@ -55,11 +56,10 @@ class BookFiles {
 // The entries of a ZIP file as a book's files. It reads them through the
 // ZipEntryReader that the caller provides.
 //
-// Each StepOpen() calls ZipArchive::FindStep() once, and the step that finds
-// the entry also opens it. With a 4 KB file buffer and a path of at most
-// kMaxBookPath bytes, a step makes at most five reads of storage: three in the
-// directory, and two in the entry. docs/zip.md explains what a whole search
-// costs.
+// Each StepOpen() searches part of the directory with ZipArchive::FindStep()
+// or opens the matching entry with ZipEntryReader::Open(). With 4 KB blocks
+// and a path no longer than kMaxBookPath, either step reads storage at
+// most twice. See docs/document-sheets.md.
 class ZipBookFiles final : public BookFiles {
  public:
   // `archive` must be open. `entries` must be open on the same ZIP file, and
@@ -72,6 +72,7 @@ class ZipBookFiles final : public BookFiles {
   void BeginOpen(std::string_view path) noexcept override;
   [[nodiscard]] bool StepOpen(core::ByteSource*& source) noexcept override;
 
+  // Cancels any pending search or open.
   // Opens the file of `entry`, which the caller has from the directory, the
   // book's package, or its bundle, without a search for its name. The importer
   // opens a chapter's document this way.
@@ -93,10 +94,12 @@ class ZipBookFiles final : public BookFiles {
   core::BlockFile& entries_;
   ZipEntryReader& reader_;
   ZipStatus status_ = ZipStatus::kNotOpen;
-  // The opening in progress: the path, and the progress of the search for it.
-  std::string_view path_;
-  ZipArchive::Search search_;
-  bool opening_ = false;
+  struct Lookup {
+    std::string_view path;
+    ZipArchive::Search search;
+  };
+  // A match replaces the search so the next step can read the local header.
+  std::variant<std::monostate, Lookup, ZipEntry> opening_;
 };
 
 }  // namespace bn::epub

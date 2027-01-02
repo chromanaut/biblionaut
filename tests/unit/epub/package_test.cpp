@@ -2088,13 +2088,46 @@ TEST(PackageChecksum, ChangesWithAnythingThePackageContains) {
 
 // ---- Reading in steps ----
 
+TEST(Package, YieldsBetweenFindingEachXmlFileAndReadingItsLocalHeader) {
+  // The local headers and XML fit in the first block, the directory in the second.
+  ZipBuilder builder;
+  builder.Add("META-INF/container.xml", BytesOf(Container("content.opf")));
+  builder.Add("content.opf", BytesOf(Opf(kMetadata, "<item id='a' href='a.xhtml'/>", "<itemref idref='a'/>")));
+  builder.Add("a.xhtml", Bytes(4096, 0));
+  PackageFixture f;
+  ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
+  using bn::epub::PackageExtent;
+  for (const auto extent : {PackageExtent::kAll, PackageExtent::kNamesAndCover}) {
+    // Start with neither buffer holding the block it will need first.
+    std::array<std::uint8_t, 1> first{};
+    ASSERT_TRUE(f.directory.ReadAt(0, first));
+    ASSERT_TRUE(f.entries.ReadAt(4096, first));
+    f.storage.reads.clear();
+    const bool shared = extent == PackageExtent::kNamesAndCover;
+    ASSERT_EQ(f.package->Begin(f.archive, shared ? f.directory : f.entries, f.reader, f.xml, extent),
+              PackageStatus::kOk);
+    bool more = true;
+    while (more) {
+      const std::size_t before = f.storage.reads.size();
+      more = f.package->Step();
+      ASSERT_LE(f.storage.reads.size() - before, 1U);
+    }
+    ASSERT_EQ(f.package->Status(), PackageStatus::kOk);
+    EXPECT_EQ(f.package->Title(), "The Book");
+    // Only the library shares a buffer and has to switch blocks again.
+    ASSERT_EQ(f.storage.reads.size(), shared ? 4U : 2U);
+    for (std::size_t i = 0; i < f.storage.reads.size(); ++i) {
+      EXPECT_EQ(f.storage.reads[i].offset, i % 2 == 0 ? 4096U : 0U);
+    }
+  }
+}
+
 TEST(Package, ReadsInStepsAndReportsNothingAboutTheBookUntilTheEnd) {
   PackageFixture f;
   ASSERT_EQ(f.Read(Epub2Book()), PackageStatus::kOk);
   const std::uint32_t whole = f.Checksum();
-  // Two searches, two files to parse, the matching, and the last walk need at
-  // least one step each.
-  EXPECT_GE(f.steps, 6u);
+  // Each file needs a search, an open, and a parse. Then match IDs and scan the directory.
+  EXPECT_GE(f.steps, 8u);
 
   // Read again, and check what Package reports after every step.
   ASSERT_EQ(f.package->Begin(f.archive, f.entries, f.reader, f.xml), PackageStatus::kOk);

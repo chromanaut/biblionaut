@@ -14,7 +14,7 @@
 //   - every call returns a status that it may return;
 //   - each call stays within its bound on reads of storage: 19 to open the ZIP
 //     file, 2 per opening step, 2 for a directory entry, 2 to open an entry,
-//     3 per search step, 5 per step when opening a file by name, and
+//     2 per step when searching for or opening a file by name, and
 //     MostStorageFor() (fuzz_book.h) to read from an entry;
 //   - the directory has at most as many entries as the file states, and exactly
 //     that many if the walk reaches its end;
@@ -100,7 +100,7 @@ ZipStatus FindInSteps(const bn::fuzz::Book& book, ZipArchive& archive, std::stri
     BN_FUZZ_CHECK(steps <= archive.EntryCount(), "a search took more steps than the directory has entries");
     const std::size_t mark = book.Mark();
     const ZipStatus status = archive.FindStep(name, search, entry);
-    BN_FUZZ_CHECK(book.ReadsSince(mark) <= 3, "a step of a search cost more than three reads of storage");
+    BN_FUZZ_CHECK(book.ReadsSince(mark) <= 2, "a step of a search cost more than two reads of storage");
     if (status != ZipStatus::kMore) {
       return status;
     }
@@ -308,10 +308,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     files.BeginOpen(wanted);
     bn::core::ByteSource* byName = nullptr;
     for (std::uint32_t steps = 0;; ++steps) {
-      BN_FUZZ_CHECK(steps <= archive.EntryCount(), "opening a file took more steps than the directory has entries");
+      // Each search step examines a record. One last step can open the match.
+      BN_FUZZ_CHECK(steps <= archive.EntryCount(), "opening a file exceeded the search and one header step");
       mark = book.Mark();
       const bool more = files.StepOpen(byName);
-      BN_FUZZ_CHECK(book.ReadsSince(mark) <= 5, "a step of opening a file cost more than five reads of storage");
+      BN_FUZZ_CHECK(book.ReadsSince(mark) <= 2, "a step of opening a file cost more than two reads of storage");
       BN_FUZZ_CHECK((files.Status() == ZipStatus::kMore) == more,
                     "whether an opening goes on is not what its status says");
       if (!more) {

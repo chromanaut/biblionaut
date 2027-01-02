@@ -397,15 +397,15 @@ TEST(ImportAhead, YieldsDuringTheSearchAndTheImportWithoutLosingTheChapter) {
   bn::test::FakeInput input;
   input.Press(bn::core::Button::kDown, 0);
   const bn::core::Deadline deadline{fixture.clock, UINT64_MAX, &input};
-  ASSERT_EQ(run.Step(0, false, deadline), Work::kMore);
-  ASSERT_EQ(run.Step(0, false, deadline), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, deadline), Work::kMore);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, deadline), Work::kAllocate);
   ASSERT_EQ(fixture.importer.Chapter(), 1U);
   ASSERT_TRUE(fixture.importer.Allocate());
-  EXPECT_EQ(run.Step(0, false, deadline), Work::kMore);
+  EXPECT_EQ(run.Step({.chapter = 0, .rested = true}, false, deadline), Work::kMore);
   EXPECT_EQ(run.Imported(), 0U);
   bn::core::InputEvent event{};
   ASSERT_TRUE(input.Next(event));
-  EXPECT_EQ(run.Step(0, false, deadline), Work::kMore);
+  EXPECT_EQ(run.Step({.chapter = 0, .rested = true}, false, deadline), Work::kImported);
   EXPECT_EQ(run.Imported(), 1U);
   EXPECT_EQ(run.End(false, [] { return true; }), Finish::kReady);
   EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
@@ -417,17 +417,17 @@ TEST(ImportAhead, YieldsWithTheFileLentBeforeTheFirstReadAndCanHandItOver) {
   ASSERT_TRUE(fixture.Open());
   ASSERT_TRUE(fixture.Import(0));
   ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, UINT64_MAX}), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, UINT64_MAX}), Work::kAllocate);
   ASSERT_TRUE(fixture.importer.Allocate());
 
   // Let the lookup finish with no time left for the EPUB.
   const auto opens = fixture.storage.opens;
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, 0}), Work::kMore);
   EXPECT_EQ(fixture.storage.opens, opens);
   // Each handle can take a turn. Stop after finding the ZIP directory.
   const auto beforeZip = fixture.storage.reads.size();
   for (int step = 0; step < 10 && fixture.storage.reads.size() == beforeZip; ++step) {
-    ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
+    ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, 0}), Work::kMore);
   }
   ASSERT_GT(fixture.storage.reads.size(), beforeZip);
   ASSERT_EQ(fixture.storage.opens, opens + 2);
@@ -439,7 +439,7 @@ TEST(ImportAhead, YieldsWithTheFileLentBeforeTheFirstReadAndCanHandItOver) {
   input.Press(bn::core::Button::kDown, fixture.clock.NowUs());
   const auto reads = fixture.storage.reads.size();
   const auto beforeLoan = fixture.storage.opens;
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, UINT64_MAX, &input}), Work::kMore);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, UINT64_MAX, &input}), Work::kMore);
   EXPECT_EQ(fixture.storage.opens, beforeLoan + 1);
   EXPECT_EQ(fixture.storage.reads.size(), reads);
   bn::core::InputEvent event{};
@@ -466,7 +466,8 @@ TEST(ImportAhead, PausesThenHandsTheSameChapterToTheForeground) {
   ASSERT_TRUE(fixture.Open());
   ASSERT_TRUE(fixture.Import(0));
   ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, fixture.clock.NowUs() + 10000}), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, fixture.clock.NowUs() + 10000}),
+            Work::kAllocate);
   ASSERT_TRUE(fixture.importer.Allocate());
   ASSERT_EQ(fixture.importer.Chapter(), 1U);
   EXPECT_EQ(run.Press(0, Destination::kOther, false), Response::kPass);
@@ -490,7 +491,7 @@ TEST(ImportAhead, ImportsTheRestOfTheChapterShownFirstAndEndsTheRunAfterIt) {
   ASSERT_TRUE(fixture.Import(1, {.characters = 100, .id = {}}));
   ASSERT_EQ(fixture.StateOf(1), ChapterState::kStarted);
   ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
-  ASSERT_EQ(run.Step(1, false, {fixture.clock, 0}), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 1, .rested = true}, false, {fixture.clock, 0}), Work::kAllocate);
   ASSERT_TRUE(fixture.importer.Allocate());
   EXPECT_TRUE(run.ForRestOf(1));
   EXPECT_FALSE(run.ForRestOf(2));
@@ -503,8 +504,8 @@ TEST(ImportAhead, ImportsTheRestOfTheChapterShownFirstAndEndsTheRunAfterIt) {
   // The run ends after this chapter, so that the viewer gets its memory back
   // and can show the chapter's pages.
   auto work = Work::kMore;
-  for (int turn = 0; turn < 100000 && work == Work::kMore; ++turn) {
-    work = run.Step(1, false, {fixture.clock, fixture.clock.NowUs() + 1000});
+  for (int turn = 0; turn < 100000 && (work == Work::kMore || work == Work::kImported); ++turn) {
+    work = run.Step({.chapter = 1, .rested = true}, false, {fixture.clock, fixture.clock.NowUs() + 1000});
   }
   ASSERT_EQ(work, Work::kEnd);
   EXPECT_TRUE(run.ForRestOf(1));
@@ -513,7 +514,8 @@ TEST(ImportAhead, ImportsTheRestOfTheChapterShownFirstAndEndsTheRunAfterIt) {
   EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
   EXPECT_EQ(fixture.StateOf(2), ChapterState::kNotImported);
   EXPECT_EQ(run.Imported(), 1U);
-  ASSERT_EQ(run.Step(1, false, {fixture.clock, fixture.clock.NowUs() + 1000}), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 1, .rested = true}, false, {fixture.clock, fixture.clock.NowUs() + 1000}),
+            Work::kAllocate);
   EXPECT_EQ(fixture.importer.Chapter(), 2U);
   EXPECT_FALSE(run.ForRestOf(2));
   // The next page is in the chapter shown, so it does not need chapter 3.
@@ -521,14 +523,135 @@ TEST(ImportAhead, ImportsTheRestOfTheChapterShownFirstAndEndsTheRunAfterIt) {
   EXPECT_EQ(run.Press(1, Destination::kNextPage, true), Response::kRelease);
 }
 
+// Steps `run` with the page `shown` until it returns something other than
+// kMore. Fails if the run has to wait.
+Work StepWithoutAWait(Fixture& fixture, ImportAhead& run, const ImportAhead::Shown& shown) {
+  auto work = Work::kMore;
+  for (int turn = 0; turn < 100000 && work == Work::kMore; ++turn) {
+    if (!run.MayRun(shown)) {
+      ADD_FAILURE() << "the run waits in turn " << turn;
+      return work;
+    }
+    work = run.Step(shown, false, {fixture.clock, fixture.clock.NowUs() + 1000});
+  }
+  return work;
+}
+
+TEST(ImportAhead, EndsAfterTheChapterThatDownNeedsWithoutPsram) {
+  Fixture fixture(4);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(0));
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ImportAhead::Shown shown{.chapter = 0, .endsChapter = true, .missing = 1};
+  ASSERT_EQ(StepWithoutAWait(fixture, run, shown), Work::kAllocate);
+  ASSERT_EQ(fixture.importer.Chapter(), 1U);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  // The page finder has no memory now, and cannot report the missing chapter.
+  shown.missing.reset();
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kImported);
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kEnd);
+  EXPECT_EQ(run.End(false, [] { return true; }), Finish::kReady);
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
+  EXPECT_EQ(fixture.StateOf(2), ChapterState::kNotImported);
+  EXPECT_EQ(run.Imported(), 1U);
+  // A press would end the import of the third chapter.
+  EXPECT_FALSE(run.MayRun(shown));
+  shown.rested = true;
+  EXPECT_TRUE(run.MayRun(shown));
+}
+
+TEST(ImportAhead, GoesOnAfterTheChapterThatDownNeedsWithPsram) {
+  Fixture fixture(4);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(0));
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ImportAhead::Shown shown{.chapter = 0, .endsChapter = true, .missing = 1, .keepsPages = true};
+  const std::size_t opened = fixture.Said(": the viewer imports it from ");
+  ASSERT_EQ(StepWithoutAWait(fixture, run, shown), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kImported);
+  EXPECT_EQ(fixture.StateOf(1), ChapterState::kWhole);
+  // The page finder has found the first page of the second chapter.
+  shown.missing.reset();
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kImported);
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kImported);
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kEnd);
+  EXPECT_EQ(run.Imported(), 3U);
+  // The run opened the EPUB only once.
+  EXPECT_EQ(fixture.Said(": the viewer imports it from ") - opened, 1U);
+}
+
+TEST(ImportAhead, WaitsBetweenTwoChaptersWithPsramOnceUpNeedsAnother) {
+  // The run begins after a rest, because the chapter before the one shown is
+  // not imported. A press then pauses it.
+  Fixture fixture(5);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(2));
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ImportAhead::Shown shown{.chapter = 2, .rested = true, .keepsPages = true};
+  ASSERT_EQ(StepWithoutAWait(fixture, run, shown), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(run.Step(shown, false, {fixture.clock, fixture.clock.NowUs()}), Work::kMore);
+  ASSERT_EQ(run.Press(2, Destination::kNextPage, false), Response::kPass);
+  // A press that ended the run would also end the paused import, so the import
+  // continues. The next chapter waits.
+  shown.rested = false;
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kImported);
+  EXPECT_EQ(fixture.StateOf(3), ChapterState::kWhole);
+  EXPECT_FALSE(run.MayRun(shown));
+  shown.rested = true;
+  EXPECT_EQ(StepWithoutAWait(fixture, run, shown), Work::kImported);
+  EXPECT_EQ(fixture.StateOf(4), ChapterState::kWhole);
+}
+
+TEST(ImportAhead, WaitsToContinueWithoutPsramOnAPageThatDoesNotEndItsChapter) {
+  Fixture fixture;
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(0));
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ImportAhead::Shown shown{.chapter = 0, .rested = true};
+  ASSERT_EQ(StepWithoutAWait(fixture, run, shown), Work::kAllocate);
+  ASSERT_TRUE(fixture.importer.Allocate());
+  ASSERT_EQ(run.Step(shown, false, {fixture.clock, fixture.clock.NowUs()}), Work::kMore);
+  ASSERT_EQ(run.Press(0, Destination::kKeptPage, true), Response::kShowKept);
+  shown.rested = false;
+  EXPECT_FALSE(run.MayRun(shown));
+  // On the last page, Down needs the chapter that the run is importing.
+  shown.endsChapter = true;
+  EXPECT_TRUE(run.MayRun(shown));
+}
+
+TEST(ImportAhead, WaitsForARestWithPsramWhereUpNeedsAnotherChapter) {
+  Fixture fixture(4);
+  fixture.MakeBundle();
+  ASSERT_TRUE(fixture.Open());
+  ASSERT_TRUE(fixture.Import(2));
+  ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
+  ImportAhead::Shown shown{.chapter = 2, .keepsPages = true};
+  // The run reads the records first, and then waits.
+  ASSERT_TRUE(run.MayRun(shown));
+  ASSERT_EQ(run.Step(shown, false, {fixture.clock, UINT64_MAX}), Work::kMore);
+  EXPECT_FALSE(run.MayRun(shown));
+  EXPECT_FALSE(run.Active());
+  shown.rested = true;
+  ASSERT_TRUE(run.MayRun(shown));
+  ASSERT_EQ(run.Step(shown, false, {fixture.clock, UINT64_MAX}), Work::kAllocate);
+  EXPECT_EQ(fixture.importer.Chapter(), 3U);
+}
+
 TEST(ImportAhead, ReleasesBetweenChaptersWithoutAbandoningOne) {
   Fixture fixture;
   fixture.MakeBundle();
   ASSERT_TRUE(fixture.Open());
   ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, 0}), Work::kAllocate);
   ASSERT_TRUE(fixture.importer.Allocate());
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, fixture.clock.NowUs() + 10000000}), Work::kMore);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, fixture.clock.NowUs() + 10000000}),
+            Work::kImported);
   ASSERT_EQ(run.Imported(), 1U);
   EXPECT_TRUE(run.Active());
   EXPECT_FALSE(run.InChapter());
@@ -543,20 +666,22 @@ TEST(ImportAhead, WaitsThroughCommitAndRecovery) {
   fixture.MakeBundle();
   ASSERT_TRUE(fixture.Open());
   ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, 0}), Work::kAllocate);
   ASSERT_TRUE(fixture.importer.Allocate());
   for (int turn = 0; turn < 100000 && !run.HoldsBundle(); ++turn) {
-    ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kMore);
+    ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, 0}), Work::kMore);
   }
   ASSERT_TRUE(run.HoldsBundle());
   EXPECT_EQ(run.Press(0, Destination::kNextChapter, true), Response::kWait);
   fixture.storage.failSyncs = true;
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, fixture.clock.NowUs() + 10000000}), Work::kEnd);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, fixture.clock.NowUs() + 10000000}),
+            Work::kEnd);
   fixture.storage.failSyncs = false;
   ASSERT_EQ(run.End(false, [] { return true; }), Finish::kReopen);
   ASSERT_TRUE(run.Reopen().empty());
   EXPECT_EQ(run.Press(0, Destination::kOther, false), Response::kWait);
-  EXPECT_EQ(run.Step(0, false, {fixture.clock, fixture.clock.NowUs() + 10000000}), Work::kReopened);
+  EXPECT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, fixture.clock.NowUs() + 10000000}),
+            Work::kReopened);
   EXPECT_FALSE(run.HoldsBundle());
   EXPECT_EQ(run.Abandoned(), 0U);
 }
@@ -566,7 +691,7 @@ TEST(ImportAhead, ReportsFailedPageRestorationAfterReleasingTheImporter) {
   fixture.MakeBundle();
   ASSERT_TRUE(fixture.Open());
   ImportAhead run(fixture.shelf, fixture.importer, fixture.clock, fixture.stream, ImportAhead::Reach::kRestOfBook);
-  ASSERT_EQ(run.Step(0, false, {fixture.clock, 0}), Work::kAllocate);
+  ASSERT_EQ(run.Step({.chapter = 0, .rested = true}, false, {fixture.clock, 0}), Work::kAllocate);
   ASSERT_TRUE(fixture.importer.Allocate());
   ASSERT_EQ(fixture.Run(), Result::kLending);
   EXPECT_EQ(run.Press(0, Destination::kOther, true), Response::kRelease);

@@ -30,6 +30,7 @@ class ImportAhead final {
  public:
   // How far to look for chapters to import, from the chapter shown.
   using Reach = ImportAheadChooser::Reach;
+  using Shown = ImportAheadChooser::Shown;
   // The viewer also uses `importer` for the imports that the reader waits for.
   // All of these must outlast this object.
   ImportAhead(BookShelf& shelf, ShelfImporter& importer, core::Clock& clock, core::TraceStream& stream,
@@ -51,10 +52,10 @@ class ImportAhead final {
   // if the importer does not fit in memory, or if an import fails for which the
   // reader is waiting.
   void Failed() noexcept { chooser_.Failed(importer_.Chapter(), importer_.Why()); }
-  // Whether there may be a chapter to import while the viewer shows chapter
-  // `chapter`. Call Step() only while this, HoldsBundle(), or Reseating() is
+  // Whether there may be a chapter to import now, while the viewer shows the
+  // page `shown`. Call Step() only while this, HoldsBundle(), or Reseating() is
   // true.
-  bool MayRun(std::size_t chapter) const noexcept;
+  bool MayRun(const Shown& shown) const noexcept;
   // Whether the last search for a chapter to import began at `chapter`.
   bool From(std::size_t chapter) const noexcept { return chooser_.From() == chapter; }
   // Whether the importer has begun a chapter of the run and not finished it.
@@ -63,6 +64,12 @@ class ImportAhead final {
   // has just imported it. The run ends after that chapter.
   bool ForRestOf(std::size_t chapter) const noexcept {
     return Active() && restOfShown_ && importer_.Chapter() == chapter;
+  }
+  // Whether the run is importing the chapter that Down reaches from `chapter`,
+  // or has just imported it. False if the run began its search at another
+  // chapter.
+  bool ForNextOf(std::size_t chapter) const noexcept {
+    return Active() && From(chapter) && chooser_.DownTo() == importer_.Chapter();
   }
   // Whether a run has begun and not ended.
   bool Active() const noexcept { return InChapter() || state_ == State::kBetweenChapters; }
@@ -78,6 +85,10 @@ class ImportAhead final {
   // The action that Step() requires of the viewer.
   enum class Work : std::uint8_t {
     kMore,  // Nothing.
+    // Pass the bundle to the page finder (PageFinder::Book()), which may have
+    // been waiting for the chapter that the importer has just finished. The run
+    // goes on with the next call.
+    kImported,
     // Allocate the importer (ShelfImporter::Allocate()). The run has begun. If
     // the importer does not fit, call ShelfImporter::Fail(), Failed(), and
     // End(false, ...).
@@ -89,10 +100,10 @@ class ImportAhead final {
     // to, call CancelSearch().
     kReseat,
   };
-  // Advances the import for one slice. `chapter` identifies the chapter on
-  // screen. If the viewer showed the kept page, the run ends after the
-  // current import.
-  Work Step(std::size_t chapter, bool showedKeptPage, const core::Deadline& deadline) noexcept;
+  // Advances the import for one slice. `shown` is the page on the panel. The
+  // run ends after the current chapter if the viewer showed the kept page, or
+  // if the viewer needs its memory to prepare a page of that chapter.
+  Work Step(const Shown& shown, bool showedKeptPage, const core::Deadline& deadline) noexcept;
 
   // The page that a press requests.
   enum class Destination : std::uint8_t {
@@ -158,8 +169,12 @@ class ImportAhead final {
     kReopening,        // The run has ended, and the shelf is opening the bundle again.
     kReseating,        // The run has ended, and the page finder is opening the chapter shown again.
   };
-  Work Search(std::size_t chapter, bool showedKeptPage, const core::Deadline& deadline) noexcept;
+  Work Search(const Shown& shown, bool showedKeptPage, const core::Deadline& deadline) noexcept;
   Work Import(const core::Deadline& deadline) noexcept;
+  // Whether the run is importing the text that Down needs, or has just imported
+  // it. This is the rest of the chapter shown or, if the page shown is the last
+  // of its chapter, the next chapter.
+  bool NeededNext(const Shown& shown) const noexcept;
 
   BookShelf& shelf_;
   ShelfImporter& importer_;

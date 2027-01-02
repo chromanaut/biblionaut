@@ -146,9 +146,10 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // How far from the chapter shown the viewer imports chapters ahead.
   using ImportReach = reader::ImportAhead::Reach;
   static constexpr ImportReach kImportAheadReach = ImportReach::kRestOfBook;
-  // The time without a press or a new page before the viewer imports ahead.
-  // Quick page turns would otherwise start imports that the next press
-  // abandons. A tour does not wait.
+  // How long an import ahead waits after the last press and the last new page,
+  // if the next press could end that import (ImportAheadChooser::NeedsRest()).
+  // Without the wait, quick page turns would start many such imports. A tour
+  // does not wait.
   static constexpr std::uint64_t kImportAheadAfterUs = 2'000'000;
   // The most time that the viewer counts pages while it shows one page. The
   // limit leaves time for imports and light sleep.
@@ -520,6 +521,9 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   Goal ShownAgain() const noexcept;
   // Adds the page shown to the history. Skips a note, which has no lines.
   void RememberShown() noexcept;
+  // Returns whether the page shown is the last of its chapter, and the chapter
+  // is whole. Down then leads to the next chapter.
+  bool EndsChapter() const noexcept;
   // The work that the viewer does ahead of a press, in order of priority.
   // NextPageWork() returns the first work that is needed, from kLayOutAfter to
   // kLayOutBefore. For kLayOutBefore, it sets `before` to the goal of the
@@ -627,6 +631,7 @@ class BookViewer final : public ui::Screen, private BookMenu::Owner, private Dev
   // on it. The viewer provides the memory, turns the pages, and connects the
   // finder again after a run.
   bool ImportAheadWanted(std::uint64_t now, bool busy) const noexcept;
+  reader::ImportAhead::Shown ShownForImport(std::uint64_t now) const noexcept;
   void ImportAheadStep(const core::Deadline& deadline) noexcept;
   void BeginImportAhead() noexcept;
   bool TakeAskedAhead() noexcept;

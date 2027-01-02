@@ -244,6 +244,11 @@ class PageFinder final {
   bool CanFindNext(std::size_t chapter) const noexcept {
     return aheadChapter_ == chapter && (ahead_ == Ahead::kFinding || (ahead_ == Ahead::kInNext && HasOpen(chapter)));
   }
+  // Returns the chapter that holds the next page, if the page shown is the last
+  // of `chapter` and NextChapterStep() found that chapter not imported.
+  std::optional<std::size_t> NextNotImported(std::size_t chapter) const noexcept {
+    return aheadChapter_ == chapter && ahead_ == Ahead::kWaiting ? std::optional(goal_.chapter) : std::nullopt;
+  }
   // Looks for the first page of the next chapter until input arrives or time runs out.
   // Once the finder has the page, its lines are in Lines(), as after
   // CopyAhead(). The search closes the chapter shown when it opens the next

@@ -12,21 +12,31 @@
 
 namespace bn::reader {
 
-bool ImportAhead::MayRun(std::size_t chapter) const noexcept {
+bool ImportAhead::MayRun(const Shown& shown) const noexcept {
+  // With PSRAM, the import of a chapter that the run has begun never waits. A
+  // press that ends the run discards that import even while it is paused.
   return chooser_.MayImport() && shelf_.Bundle().IsOpen() &&
-         (Active() || (!chooser_.FinishedFrom(chapter) && shelf_.Bundle().Totals().notImported != 0));
+         (Active() || (!chooser_.FinishedFrom(shown.chapter) && shelf_.Bundle().Totals().notImported != 0)) &&
+         (shown.rested || NeededNext(shown) || (shown.keepsPages && InChapter()) || !chooser_.NeedsRest(shown));
+}
+
+bool ImportAhead::NeededNext(const Shown& shown) const noexcept {
+  // While the importer has the memory for pages, the page finder cannot report
+  // the missing chapter, so compare the chapter with the one that the run chose.
+  return ForRestOf(shown.chapter) || (Active() && shown.missing == importer_.Chapter()) ||
+         (!shown.keepsPages && shown.endsChapter && ForNextOf(shown.chapter));
 }
 
 bool ImportAhead::HoldsBundle() const noexcept {
   return state_ == State::kReopening || (InChapter() && importer_.Committing());
 }
 
-ImportAhead::Work ImportAhead::Step(std::size_t chapter, bool showedKeptPage, const core::Deadline& deadline) noexcept {
+ImportAhead::Work ImportAhead::Step(const Shown& shown, bool showedKeptPage, const core::Deadline& deadline) noexcept {
   switch (state_) {
     case State::kNone:
     case State::kChecking:
     case State::kBetweenChapters:
-      return Search(chapter, showedKeptPage, deadline);
+      return Search(shown, showedKeptPage, deadline);
     case State::kPaused:
     case State::kImporting:
       return Import(deadline);
@@ -42,13 +52,18 @@ ImportAhead::Work ImportAhead::Step(std::size_t chapter, bool showedKeptPage, co
   return Work::kMore;
 }
 
-ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage,
+ImportAhead::Work ImportAhead::Search(const Shown& shown, bool showedKeptPage,
                                       const core::Deadline& deadline) noexcept {
-  if (state_ == State::kNone || !From(chapter)) {
+  // Return memory to the viewer when it shows its last prepared page, or when
+  // the page finder can now lay out text that the next press needs.
+  if (state_ == State::kBetweenChapters && (showedKeptPage || NeededNext(shown))) {
+    return Work::kEnd;
+  }
+  if (state_ == State::kNone || !From(shown.chapter)) {
     if (state_ == State::kNone) {
       state_ = State::kChecking;
     }
-    chooser_.Begin(chapter, shelf_.Bundle().Book().documents);
+    chooser_.Begin(shown, shelf_.Bundle().Book().documents);
   }
   using Finding = ImportAheadChooser::Finding;
   std::size_t chosen = 0;
@@ -65,12 +80,10 @@ ImportAhead::Work ImportAhead::Search(std::size_t chapter, bool showedKeptPage,
     return Work::kMore;
   }
   if (finding == Finding::kImport) {
-    // Return memory to the viewer when it shows its last prepared page
-    // or needs to reopen the chapter to lay out the newly imported text.
-    if (showedKeptPage || ForRestOf(chapter)) {
-      return Work::kEnd;
+    if (!shown.rested && chooser_.NeedsRest(shown)) {
+      return Work::kMore;
     }
-    restOfShown_ = chosen == chapter;
+    restOfShown_ = chosen == shown.chapter;
     core::LogLine line;
     line.Text("book: chapter ").Number(chosen + 1).Text(" has not been imported: the viewer imports it ahead");
     stream_.SendText(line.View());
@@ -109,7 +122,9 @@ ImportAhead::Work ImportAhead::Import(const core::Deadline& deadline) noexcept {
   if (result == Result::kDone) {
     ++imported_;
     state_ = State::kBetweenChapters;
-  } else if (result == Result::kFailed) {
+    return Work::kImported;
+  }
+  if (result == Result::kFailed) {
     Failed();
     return Work::kEnd;
   }
@@ -145,8 +160,7 @@ ImportAhead::Response ImportAhead::Press(std::size_t chapter, Destination destin
     }
     return Response::kShowKept;
   }
-  const bool next = destination == Destination::kNextChapter && InChapter() && From(chapter) &&
-                    chooser_.DownTo() == importer_.Chapter();
+  const bool next = destination == Destination::kNextChapter && InChapter() && ForNextOf(chapter);
   if (next || (destination == Destination::kNextPage && InChapter() && ForRestOf(chapter))) {
     return Response::kContinue;
   }

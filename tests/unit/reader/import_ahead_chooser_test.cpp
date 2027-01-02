@@ -24,7 +24,9 @@ using Reach = ImportAheadChooser::Reach;
 struct Book {
   explicit Book(std::vector<Holds> chapters) : holds(std::move(chapters)) {}
 
-  void Begin(ImportAheadChooser& chooser, std::size_t chapter) const { chooser.Begin(chapter, holds.size()); }
+  void Begin(ImportAheadChooser& chooser, std::size_t chapter) const {
+    chooser.Begin({.chapter = chapter}, holds.size());
+  }
 
   // Returns the chapter that the chooser chooses next, or nothing. Adds each
   // chapter whose record the chooser requests to `read`.
@@ -125,6 +127,99 @@ TEST(ImportAheadChooser, ChoosesEveryChapterNotImportedOnceFromAnyChapterOfABook
   // The number of books of each length, times their chapters: 3 + 2 * 9 + 3 *
   // 27 + 4 * 81 + 5 * 243.
   EXPECT_EQ(books, 1641U);
+}
+
+TEST(ImportAheadChooser, WaitsWithoutPsramUnlessDownNeedsTheChapter) {
+  const ImportAheadChooser chooser(Reach::kRestOfBook);
+  EXPECT_TRUE(chooser.NeedsRest({.chapter = 1}));
+  EXPECT_TRUE(chooser.NeedsRest({.chapter = 1, .endsChapter = true}));
+  EXPECT_FALSE(chooser.NeedsRest({.chapter = 1, .startOnly = true}));
+  EXPECT_FALSE(chooser.NeedsRest({.chapter = 1, .endsChapter = true, .missing = 2}));
+  // Chapter 3 is the one after the page, because chapter 2 has nothing to show.
+  EXPECT_FALSE(chooser.NeedsRest({.chapter = 1, .endsChapter = true, .missing = 3}));
+}
+
+TEST(ImportAheadChooser, WaitsWhereTheChapterThatDownNeedsHasFailed) {
+  for (const bool keepsPages : {false, true}) {
+    ImportAheadChooser chooser(Reach::kRestOfBook);
+    chooser.Failed(2, NotImported::kFailed);
+    EXPECT_TRUE(chooser.NeedsRest({.chapter = 1, .endsChapter = true, .missing = 2, .keepsPages = keepsPages}));
+    EXPECT_TRUE(chooser.NeedsRest({.chapter = 2, .startOnly = true, .keepsPages = keepsPages}));
+    EXPECT_FALSE(chooser.NeedsRest({.chapter = 2, .endsChapter = true, .missing = 3, .keepsPages = keepsPages}));
+  }
+}
+
+// Returns the state of the nearest chapter with something to show or to import
+// that `step` leads to from `from`, and that chapter, or nothing.
+std::optional<std::size_t> Reached(const std::vector<Holds>& holds, std::size_t from, std::ptrdiff_t step) {
+  for (std::ptrdiff_t at = static_cast<std::ptrdiff_t>(from) + step; at >= 0 && at < std::ssize(holds); at += step) {
+    if (holds[static_cast<std::size_t>(at)] != Holds::kNothing) {
+      return static_cast<std::size_t>(at);
+    }
+  }
+  return std::nullopt;
+}
+
+TEST(ImportAheadChooser, WaitsWithPsramOnlyWhereUpOrDownNeedsAnotherImport) {
+  // Each book of up to four chapters, from each chapter, with no failed chapter
+  // or with one. The chooser imports every chapter that it chooses.
+  std::size_t waits = 0;
+  std::size_t begins = 0;
+  for (std::size_t chapters = 1, combinations = 3; chapters <= 4; ++chapters, combinations *= 3) {
+    for (std::size_t combination = 0; combination < combinations; ++combination) {
+      std::vector<Holds> holds;
+      for (std::size_t chapter = 0, left = combination; chapter < chapters; ++chapter, left /= 3) {
+        constexpr Holds kKinds[] = {Holds::kSomething, Holds::kNotImported, Holds::kNothing};
+        holds.push_back(kKinds[left % 3]);
+      }
+      for (std::size_t from = 0; from < chapters; ++from) {
+        for (std::size_t failed = 0; failed <= chapters; ++failed) {
+          ImportAheadChooser chooser(Reach::kRestOfBook);
+          if (failed < chapters) {
+            if (holds[failed] != Holds::kNotImported) {
+              continue;
+            }
+            chooser.Failed(failed, NotImported::kFailed);
+          }
+          const ImportAheadChooser::Shown shown{
+              .chapter = from, .startOnly = holds[from] == Holds::kNotImported, .keepsPages = true};
+          Book book(holds);
+          chooser.Begin(shown, chapters);
+          while (const std::optional<std::size_t> chosen = book.Choose(chooser)) {
+            const std::optional<std::size_t> up = Reached(book.holds, from, -1);
+            const std::optional<std::size_t> down =
+                book.holds[from] == Holds::kNotImported ? std::optional(from) : Reached(book.holds, from, 1);
+            const auto ends = [&](std::optional<std::size_t> reached) {
+              return reached && *reached != *chosen && book.holds[*reached] == Holds::kNotImported;
+            };
+            // Down continues the import of the rest of the chapter shown, which
+            // does not wait, even if Up could end it.
+            const bool expected = ends(down) || (ends(up) && *chosen != from);
+            const ImportAheadChooser::Shown now{
+                .chapter = from, .startOnly = book.holds[from] == Holds::kNotImported, .keepsPages = true};
+            ASSERT_EQ(chooser.NeedsRest(now), expected)
+                << chapters << " chapters, combination " << combination << ", from " << from << ", failed " << failed
+                << ", chosen " << *chosen;
+            ++(expected ? waits : begins);
+            book.holds[*chosen] = Holds::kSomething;
+          }
+        }
+      }
+    }
+  }
+  EXPECT_GT(waits, 100U);
+  EXPECT_GT(begins, 100U);
+}
+
+TEST(ImportAheadChooser, ReadsTheChapterThatUpReachesOnlyWithPsram) {
+  const std::vector<Holds> holds{Holds::kSomething, Holds::kNothing, Holds::kSomething, Holds::kNotImported};
+  for (const bool keepsPages : {false, true}) {
+    ImportAheadChooser chooser(Reach::kRestOfBook);
+    Book book(holds);
+    chooser.Begin({.chapter = 2, .keepsPages = keepsPages}, holds.size());
+    EXPECT_EQ(book.Choose(chooser), std::optional<std::size_t>{3});
+    EXPECT_EQ(book.read, keepsPages ? (Chapters{1, 0, 2, 3}) : (Chapters{2, 3}));
+  }
 }
 
 TEST(ImportAheadChooser, GoesOnWhereItStoppedOnceAChapterIsImported) {

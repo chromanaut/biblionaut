@@ -141,10 +141,10 @@ def on_each(name: str, size: int, justify: str | None = None) -> tuple[Screen, .
 
 
 # The reader's screens. The ones before "menu" have made-up content that shows
-# many parts of the menu drawer in several states, on each device. The others
-# are the real menu of the book viewer, and the library with its tabs.
-# docs/drawn-pages.md lists what each screen shows, and the parts that the
-# made-up screens do not show.
+# many parts of the menu drawer in several states, and all of them except
+# "list-long" are on each device. The others are the real menu of the book
+# viewer, and the library with its tabs. docs/drawn-pages.md lists what each
+# screen shows, and the parts that the made-up screens do not show.
 SCREENS = (
     # The first page of two, a page with rows of several kinds in a longer list,
     # a list that exactly fills its one page, and the last page of a list with
@@ -165,6 +165,10 @@ SCREENS = (
     *on_each("sleep-caption", 30),
     *on_each("sleep-band", 22),
     *on_each("battery-band", 38),
+    # The foot of a list in which a held button skips pages. Only these devices
+    # have a row of buttons, which the foot describes.
+    Screen("list-long", "x4", 8, 30),
+    Screen("list-long", "x3", 24, 30),
     Screen("menu", "x4", 8, 30, "ragged"),
     Screen("menu", "t5", 8, 30, "ragged"),
     Screen("menu-contents", "x4", 8, 30),

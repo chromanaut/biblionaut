@@ -52,6 +52,8 @@ ControlPage::Result ControlPage::Act(Action action) noexcept {
   };
   switch (action) {
     case Action::kNone:
+    case Action::kSkipAhead:
+    case Action::kSkipBack:
       return Result::kNothing;
     case Action::kPrevious:
       return changes ? step(1) : MoveMark(controls_.size() - 1);

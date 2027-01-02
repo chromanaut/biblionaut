@@ -60,6 +60,8 @@ std::optional<Menu::Result> MenuSession::ActOnTabs(Action action) noexcept {
     case Action::kSelect:
       // The marked tab is the one shown, so select has nothing to do.
       return tabs_.marked ? std::optional(Menu::Result::kNothing) : std::nullopt;
+    case Action::kSkipAhead:
+    case Action::kSkipBack:
     case Action::kNone:
     case Action::kBack:
     case Action::kMenu:
@@ -93,6 +95,7 @@ Menu::Result MenuSession::Take(const ScreenPress& press) noexcept {
   const Action action = ListAction(press.action);
   if (HasTabs()) {
     if (const std::optional<Menu::Result> result = ActOnTabs(action)) {
+      menu_.EndTurn();
       return *result;
     }
   }

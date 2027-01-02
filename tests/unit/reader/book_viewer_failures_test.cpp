@@ -406,6 +406,11 @@ TEST(BookViewer, StartsThePanelAgainAtThePressAfterItFailsAndShowsThePageThatWas
   // page with a full refresh.
   fixture.display.failWrites = false;
   const std::size_t starts = fixture.display.Count(Op::kStart);
+  // A hold does not restart the panel, because the reader pressed the button
+  // before the failure.
+  fixture.Send(Button::kRight, InputEventKind::kHold);
+  fixture.Settle();
+  EXPECT_EQ(fixture.display.Count(Op::kStart), starts);
   fixture.Go(Button::kRight);
   EXPECT_TRUE(fixture.Said("book: the panel started again")) << fixture.AllLines();
   EXPECT_EQ(fixture.display.Count(Op::kStart), starts + 1);

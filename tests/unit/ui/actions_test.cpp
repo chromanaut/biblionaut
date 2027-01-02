@@ -13,6 +13,7 @@ using bn::core::InputEvent;
 using bn::core::InputEventKind;
 using bn::ui::Action;
 using bn::ui::ActionOf;
+using bn::ui::HoldActionOf;
 
 InputEvent Event(Button button, InputEventKind kind) { return {.timeUs = 0, .button = button, .kind = kind}; }
 
@@ -33,6 +34,42 @@ TEST(Actions, MapAReleasedOrHeldButtonToNoAction) {
       EXPECT_EQ(ActionOf(Event(button, kind)), Action::kNone);
     }
   }
+}
+
+TEST(Actions, MapAHeldButtonToASkipInTheDirectionOfItsPress) {
+  using enum InputEventKind;
+  for (const Button button : {Button::kRight, Button::kDown}) {
+    EXPECT_EQ(HoldActionOf(Event(button, kHold)), Action::kSkipAhead);
+  }
+  for (const Button button : {Button::kLeft, Button::kUp}) {
+    EXPECT_EQ(HoldActionOf(Event(button, kHold)), Action::kSkipBack);
+  }
+  for (const Button button : {Button::kConfirm, Button::kBack, Button::kPower}) {
+    EXPECT_EQ(HoldActionOf(Event(button, kHold)), Action::kNone);
+  }
+  for (const InputEventKind kind : {kPress, kRelease, kTouch, kBezelHold}) {
+    EXPECT_EQ(HoldActionOf(Event(Button::kRight, kind)), Action::kNone);
+  }
+  EXPECT_EQ(ActionOf(Event(Button::kRight, kHold)), Action::kNone);
+  EXPECT_EQ(ActionOf(Event(Button::kLeft, kHold)), Action::kNone);
+}
+
+TEST(Actions, HoldAButtonOnlyInAListOfSeveralPages) {
+  using enum InputEventKind;
+  bn::ui::MenuFinger finger;
+  const InputEvent hold = Event(Button::kRight, kHold);
+  // The gestures of a book's page or a list that has not been drawn yet, of a
+  // list of one page, and of a page of controls.
+  EXPECT_FALSE(finger.Read(hold, {}));
+  EXPECT_FALSE(finger.Read(hold, {.list = true, .leftEdge = true}));
+  EXPECT_FALSE(finger.Read(hold, {.leftEdge = true}));
+  const auto read = finger.Read(hold, {.list = true, .paged = true}).value_or(bn::ui::MenuInput{});
+  EXPECT_EQ(read.event.kind, kHold);
+  EXPECT_EQ(read.event.button, Button::kRight);
+  EXPECT_EQ(read.swipe, bn::ui::Swipe::kNone);
+  // Read() always returns a press and a release.
+  EXPECT_TRUE(finger.Read(Event(Button::kRight, kPress), {}));
+  EXPECT_TRUE(finger.Read(Event(Button::kRight, kRelease), {}));
 }
 
 TEST(Actions, MapATouchToNoButtonsAction) {
@@ -137,6 +174,8 @@ TEST(Actions, AreEachNamed) {
   EXPECT_EQ(std::string(bn::ui::ActionName(Action::kNextChapter)), "next chapter");
   EXPECT_EQ(std::string(bn::ui::ActionName(Action::kPreviousChapter)), "previous chapter");
   EXPECT_EQ(std::string(bn::ui::ActionName(Action::kMenu)), "menu");
+  EXPECT_EQ(std::string(bn::ui::ActionName(Action::kSkipAhead)), "skip ahead");
+  EXPECT_EQ(std::string(bn::ui::ActionName(Action::kSkipBack)), "skip back");
   EXPECT_EQ(std::string(bn::ui::ActionName(Action::kSelect)), "select");
   EXPECT_EQ(std::string(bn::ui::ActionName(Action::kBack)), "back");
 }

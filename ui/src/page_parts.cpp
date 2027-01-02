@@ -393,7 +393,10 @@ std::int32_t PageParts::PlaceFoot(const PageFoot& foot, std::int32_t bottom, Par
   std::array<char, 56> which{};
   if (!foot.touch) {
     std::snprintf(which.data(), which.size(), "Page %zu of %zu", foot.number + 1, foot.pages);
-    text_.Place(panel_, which.data(), style, room, places.textTop);
+    const std::int32_t after = text_.Place(panel_, which.data(), style, room, places.textTop).right;
+    if (!foot.hold.empty() && text_.Width(foot.hold, style) <= room.right - after - look_.besideFootText) {
+      text_.Place(panel_, foot.hold, style, room, places.textTop, Align::kRight);
+    }
     return places.top;
   }
   using Part = PartSpots::Part;

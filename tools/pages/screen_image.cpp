@@ -710,6 +710,14 @@ void DrawListLast(const Drawing& drawing) {
   DrawPageWith(drawing, list, last, MarkedFrame(drawing));
 }
 
+// The second page of a list that has just enough pages for a held button to skip
+// some. The first row has the mark.
+void DrawListLong(const Drawing& drawing) {
+  const std::size_t rows = PlainRowsOnAPage(RoomFor(drawing));
+  EveryRow list(rows * (ui::Menu::kSkipPages + 1), 0);
+  DrawPageWith(drawing, list, rows, MarkedFrame(drawing));
+}
+
 // The names of the tabs over a made-up list. The last is too long for its tab.
 constexpr std::array<std::string_view, 3> kTabs = {"Library", "Stats", "Settings and all the others"};
 
@@ -919,6 +927,7 @@ constexpr std::array kScreens = {Screen{.name = "menu", .draw = DrawTop},
                                  Screen{.name = "list-full", .draw = DrawListFull},
                                  Screen{.name = "list-last", .draw = DrawListLast},
                                  Screen{.name = "list-group", .draw = DrawListGroup},
+                                 Screen{.name = "list-long", .draw = DrawListLong},
                                  Screen{.name = "tabs-list", .draw = DrawTabsList},
                                  Screen{.name = "tabs-only", .draw = DrawTabsOnly},
                                  Screen{.name = "controls", .draw = DrawControls},

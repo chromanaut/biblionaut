@@ -449,6 +449,53 @@ TEST(BookViewer, ClosesOneFootnoteAndNotTheOneUnderItForTwoTaps) {
   }
 }
 
+TEST(BookViewer, KeepsAFootnoteOpenAtItsFirstPageIfAButtonIsHeldBeforeItAppears) {
+  Fixture fixture;
+  std::string note;
+  for (int word = 0; word < 200; ++word) {
+    note += "xx ";
+  }
+  Open(fixture, "<p>xx<a role='doc-noteref' href='c1.xhtml#long'>1</a></p>",
+       "<p>xx</p><p id='long'>" + note + "</p><p>xxx</p>");
+  fixture.Go(Button::kConfirm);
+  ASSERT_TRUE(fixture.viewer->ShownMenuLabel(0).starts_with("Footnote 1"));
+  // All three wait in the queue: Confirm chooses the footnote, and Right and its
+  // hold come too early for it.
+  fixture.Press(Button::kConfirm);
+  fixture.Hold(Button::kRight);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  ASSERT_FALSE(fixture.viewer->Lines().empty());
+  EXPECT_EQ(fixture.viewer->Lines().front().Place().block, 1U) << fixture.AllLines();
+  EXPECT_EQ(fixture.viewer->Lines().front().Place().into, 0U);
+}
+
+TEST(BookViewer, TakesAHeldButtonInAFootnoteAsOnePress) {
+  using enum bn::core::InputEventKind;
+  Fixture fixture;
+  std::string note;
+  for (int word = 0; word < 400; ++word) {
+    note += "xx ";
+  }
+  Open(fixture, "<p>xx<a role='doc-noteref' href='c1.xhtml#long'>1</a></p>",
+       "<p>xx</p><p id='long'>" + note + "</p><p>xxx</p>");
+  ASSERT_TRUE(fixture.Choose({"Footnote 1"}));
+  const auto first = fixture.viewer->Lines().front().Place();
+  // The hold has no effect, whether it arrives after the panel has shown the next
+  // page or waits in the queue behind its press.
+  fixture.Send(Button::kRight, kPress);
+  fixture.Settle();
+  const auto second = fixture.viewer->Lines().front().Place();
+  ASSERT_GT(second, first);
+  fixture.Send(Button::kRight, kHold);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Lines().front().Place(), second);
+  fixture.Send(Button::kRight, kRelease);
+  fixture.Hold(Button::kLeft);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->Lines().front().Place(), first);
+}
+
 TEST(BookViewer, ShowsAnUnavailableFootnoteInsteadOfAnUnrelatedPageForAMissingId) {
   Fixture fixture;
   Open(fixture, "<p>xx<a role='doc-noteref' href='c1.xhtml#missing'>2</a></p>", "<p>xx</p>");

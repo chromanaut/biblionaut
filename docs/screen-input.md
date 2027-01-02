@@ -30,13 +30,18 @@ The book viewer passes each event through these steps, and stops at the first st
 The library and its settings have no book page, so they omit the first step.
 The library also has no page of controls.
 
-Two events need an explanation:
+Three events need an explanation:
 
 - **`kTouchCancel`** means that the touch driver has lost the finger, for example because a second finger touched an [A4](eegoreada4.md#touch).
   `ScreenInput` then discards an incomplete tap, and a slider keeps its last value.
 - **`kBezelTap`** comes from a key that opens the menu, such as the [T5's face button](t5.md#the-buttons-and-touch) or the Menu button of the [Metalio E-Ink 4 Plus](metalio4plus.md#the-keys-and-the-touch-panel).
   The key opens the menu from a book's page or from the end of the book, and does nothing in an open menu or in the library.
   If the reader holds the key, the event is `kBezelHold`, and the application switches the front light.
+- **`kHold`** comes after the press of a button that stays down.
+  Only a list of several pages uses it, to [skip pages](menus.md#skipping-pages), and `FollowMenu()` drops it elsewhere.
+  `Read()` converts it into a `ScreenPress` of its own, which waits in the queue behind the button's press, so the reader can also skip pages while the panel refreshes.
+  If a touch or another button's press came in between, `Read()` drops the hold.
+  If a book's page takes the button's press from the queue, `PopForPage()` also removes the hold.
 
 ## Early presses
 
@@ -80,14 +85,14 @@ The screen and its `ScreenInput` divide the work:
 - **`Shown()`** takes the time at which the panel showed the page (`GlyphPanel::ShownAtUs()`).
   The panel then shows the page in black and white, so a tap during the gray pass counts.
   If the screen draws the same page again, for example to add the covers in the library, the first time stays.
-- **`Ready()`** drops the early presses at the head of the queue, and returns whether a press is left.
+- **`Ready()`** drops the early presses at the head of the queue, each with its hold, and returns whether a press is left.
   The screen calls it before each press that it takes, because one press can decide whether the next is early.
   For example, Confirm can open the menu while a chosen page is pending, and Down then moves the mark instead of turning the page.
 
 The time of a tap is the time of its landing, even if the screen acts when the finger lifts.
 The log does not show a dropped press, and the panel still shows the grays as if the press had not come.
 
-If a screen closes, the next screen receives the button presses that are still in the queue (`NextInput()`), but not the taps and swipes, because the reader made those on the previous screen.
+If a screen closes, the next screen receives the button presses that are still in the queue (`NextInput()`), but not the taps, the swipes, and the holds, because the reader made those on the previous screen.
 
 ## When the panel fails
 

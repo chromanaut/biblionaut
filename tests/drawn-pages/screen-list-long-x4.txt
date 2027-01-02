@@ -1,0 +1,41 @@
+screen list-long --device x4 --margin 8 --size 30
+image screen-list-long-x4.png: 480x800, x4, margin 8, 4 levels: glyphs 181, checksum 84037f03
+text 20 35 451 sans bold 26 |Every kind of row that a l…
+area 0 54 480 57 ink 3
+area 0 55 480 58 ink 3
+area 0 55 3 113 ink 3
+area 477 55 480 113 ink 3
+text 22 93 98 sans regular 22 |Plain 11
+area 0 110 480 113 ink 3
+area 0 111 480 113 ink 1
+text 22 149 102 sans regular 22 |Plain 12
+area 0 167 480 169 ink 1
+text 22 205 102 sans regular 22 |Plain 13
+area 0 223 480 225 ink 1
+text 22 261 103 sans regular 22 |Plain 14
+area 0 279 480 281 ink 1
+text 22 317 102 sans regular 22 |Plain 15
+area 0 335 480 337 ink 1
+text 22 373 102 sans regular 22 |Plain 16
+area 0 391 480 393 ink 1
+text 22 429 102 sans regular 22 |Plain 17
+area 0 447 480 449 ink 1
+text 22 485 102 sans regular 22 |Plain 18
+area 0 503 480 505 ink 1
+text 22 541 102 sans regular 22 |Plain 19
+area 0 559 480 561 ink 1
+text 22 597 102 sans regular 22 |Plain 20
+area 0 615 480 617 ink 1
+text 22 653 97 sans regular 22 |Plain 21
+area 0 671 480 673 ink 1
+area 0 711 480 713 ink 3
+text 22 743 149 sans regular 22 |Page 2 of 12
+text 238 743 460 sans regular 22 |Hold to skip 10 pages
+area 0 755 480 758 ink 3
+area 120 755 122 800 ink 2
+area 240 755 242 800 ink 2
+area 360 755 362 800 ink 2
+text 37 788 84 sans regular 22 |Back
+text 142 788 218 sans regular 22 |Choose
+text 268 788 332 sans regular 22 |‹ Page
+text 390 788 452 sans regular 22 |Page ›

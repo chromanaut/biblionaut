@@ -293,6 +293,65 @@ TEST(MenuSession, StopsOnTheTabsBetweenTheLastRowOfALongListAndTheFirst) {
   EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
 }
 
+TEST(MenuSession, SkipsPagesAtAHoldOnlyWhereItsPressTurnedOne) {
+  Session at;
+  at.rows.count = 3000;
+  at.session.UseButtonRow(true);
+  at.session.UseTabs({.names = kTabs, .shown = 1});
+  at.Draw();
+  const std::size_t rows = at.session.TheMenu().ShownPage().count;
+  EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
+  at.Draw();
+  EXPECT_EQ(at.session.Take({.action = Action::kSkipAhead}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 10 * rows);
+  EXPECT_EQ(at.session.Take({.action = Action::kPreviousChapter}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.Take({.action = Action::kSkipBack}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
+
+  // Right shows the last page, which has one row. Down then moves the mark to the
+  // tabs, which cancels the hold of Right.
+  at.rows.count = (30 * rows) + 1;
+  at.session.TheMenu().MarkAt(29 * rows);
+  EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 30 * rows);
+  EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kMoved);
+  ASSERT_TRUE(at.session.OnTabs());
+  EXPECT_EQ(at.session.Take({.action = Action::kSkipAhead}), Menu::Result::kNothing);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
+  // While the mark is on the tabs, the press requests a tab, and its hold has no
+  // effect.
+  EXPECT_EQ(at.session.Take({.action = Action::kNextChapter}), Menu::Result::kNothing);
+  EXPECT_EQ(at.session.TakeTab(), 2U);
+  EXPECT_EQ(at.session.Take({.action = Action::kSkipAhead}), Menu::Result::kNothing);
+  EXPECT_EQ(at.session.TakeTab(), std::nullopt);
+  EXPECT_TRUE(at.session.OnTabs());
+  EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
+}
+
+TEST(MenuSession, SkipsPagesAtAHoldOfUpOrDownOnlyWithoutARowOfButtons) {
+  Session at;
+  at.rows.count = 3000;
+  at.session.UseButtonRow(false);
+  at.Draw();
+  const std::size_t rows = at.session.TheMenu().ShownPage().count;
+  EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.Take({.action = Action::kSkipAhead}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 10 * rows);
+  EXPECT_EQ(at.session.Take({.action = Action::kPrevious}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.Take({.action = Action::kSkipBack}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.TheMenu().Mark(), 0U);
+
+  // With a row of buttons, Down moves the mark by a row, even to the next page, so
+  // its hold has no effect.
+  at.session.UseButtonRow(true);
+  at.Draw();
+  const std::size_t last = at.session.TheMenu().ShownPage().count - 1;
+  at.session.TheMenu().MarkAt(last);
+  EXPECT_EQ(at.session.Take({.action = Action::kNext}), Menu::Result::kMoved);
+  EXPECT_EQ(at.session.Take({.action = Action::kSkipAhead}), Menu::Result::kNothing);
+  EXPECT_EQ(at.session.TheMenu().Mark(), last + 1);
+}
+
 TEST(MenuSession, AsksForTheTabThatATapIsOnUnlessItIsTheOneShown) {
   Session at;
   at.session.UseTabs({.names = kTabs, .shown = 1});

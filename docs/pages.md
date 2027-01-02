@@ -336,6 +336,7 @@ The mark is the outline of the item that Select acts on ([Menus](menus.md)).
 | `list-middle` | A page in the middle of a list, with values, switches, second lines, nested rows, and labels that are too long |
 | `list-full`, `list-last` | A list that fills its only page, and the last page of a list with one row more |
 | `list-group` | A page that begins inside a group of rows and repeats its heading |
+| `list-long` | The second page of a list in which a [held button](menus.md#skipping-pages) skips pages |
 | `tabs-list`, `tabs-only` | Lists with headings under tabs, with a title bar and without one |
 | `controls` | Three sliders, an option, and a sample of text ([Controls](controls.md)) |
 | `note` | A note with a title and a text of several lines each |

@@ -104,11 +104,13 @@ struct PageRow {
 
 // The foot of a list of several pages. `number` is the page shown, from 0. If
 // `touch` is true, the foot also has Previous and Next, if there are such
-// pages.
+// pages. Otherwise it has `hold` at its right, if the text fits beside the
+// number. `hold` tells the reader what holding a button does, and can be empty.
 struct PageFoot {
   std::size_t number = 0;
   std::size_t pages = 1;
   bool touch = false;
+  std::string_view hold = "";
 
   bool HasEarlier() const noexcept { return touch && number > 0; }
   bool HasLater() const noexcept { return touch && number + 1 < pages; }

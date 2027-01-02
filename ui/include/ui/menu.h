@@ -184,6 +184,10 @@ class MenuSource {
 class Menu {
  public:
   static constexpr std::size_t kMostDepth = 6;
+  // The number of pages that the reader skips by holding Right or Left, including
+  // the page that the press turned. A hold has no effect in a list of this many
+  // pages or fewer.
+  static constexpr std::size_t kSkipPages = 10;
 
   // The effect of an action or a tap.
   enum class Result : std::uint8_t {
@@ -215,6 +219,9 @@ class Menu {
   std::uint16_t List() const noexcept { return levels_[depth_ - 1].list; }
   std::size_t Depth() const noexcept { return depth_; }
   std::size_t Mark() const noexcept { return levels_[depth_ - 1].mark; }
+  // Cancels the skip for a button that is still down. Call this for a press that
+  // the menu does not receive.
+  void EndTurn() noexcept { turned_.reset(); }
   // Marks item `index` of the open list, or the last item if the list is
   // shorter. Does nothing while the menu is closed.
   void MarkAt(std::size_t index) noexcept;
@@ -236,6 +243,9 @@ class Menu {
     std::size_t before = 0;
     std::size_t after = 0;
     std::optional<std::size_t> heading = std::nullopt;
+
+    // Returns whether a held button skips pages in this list.
+    bool Skips() const noexcept { return pages > kSkipPages; }
   };
   Page ShownPage() const noexcept { return PageIn(room_); }
   Page PageIn(const MenuRoom& room) const noexcept;
@@ -245,6 +255,13 @@ class Menu {
   struct Level {
     std::uint16_t list = 0;
     std::size_t mark = 0;
+  };
+
+  // The page turn of the last action: the mark before it, and the action that
+  // the same button produces if the reader holds it.
+  struct Turn {
+    std::size_t from = 0;
+    Action hold = Action::kNone;
   };
 
   // Opens `list` one level below the open list.
@@ -259,10 +276,14 @@ class Menu {
   Result ActOnMark() noexcept;
   // Does what the source asks for after a choice.
   Result Follow(MenuAfter after) noexcept;
+  // Marks the first item of the page that is kSkipPages after or before the page
+  // of item `from`. Stops at the last or the first page of the list.
+  Result Skip(std::size_t from, bool ahead) noexcept;
 
   MenuSource& source_;
   std::array<Level, kMostDepth> levels_{};
   std::size_t depth_ = 0;
+  std::optional<Turn> turned_;
   MenuRoom room_{.whole = INT32_MAX, .footed = INT32_MAX, .most = SIZE_MAX};
 };
 

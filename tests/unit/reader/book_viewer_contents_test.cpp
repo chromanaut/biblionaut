@@ -309,6 +309,79 @@ TEST(BookViewer, SwipesTurnContentsPagesWithoutChoosingAnEntry) {
   EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
 }
 
+TEST(BookViewer, SkipsTenPagesOfTheContentsWhileRightIsHeldButOnlyOneChapterOnAPage) {
+  using enum bn::core::InputEventKind;
+  Fixture fixture;
+  std::vector<BookContentsEntry> contents;
+  contents.reserve(400);
+  for (int i = 0; i < 400; ++i) {
+    contents.push_back({.depth = 0, .document = 1, .id = "", .label = "entry " + std::to_string(i)});
+  }
+  fixture.Book("book", {Short(20), Short(20), Short(20)}, 700, {}, {}, {.title = "", .contents = contents});
+  fixture.Start();
+  fixture.Settle();
+  const auto hold = [&fixture](Button button) {
+    fixture.Send(button, kPress);
+    fixture.Settle();
+    fixture.Send(button, kHold);
+    fixture.Settle();
+    fixture.Send(button, kRelease);
+    fixture.Settle();
+  };
+  hold(Button::kRight);
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+  hold(Button::kLeft);
+  EXPECT_EQ(fixture.Where(), "chapter 1 at 0+0");
+
+  fixture.Go(Button::kConfirm);
+  fixture.Go(Button::kConfirm);
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
+  ASSERT_GT(fixture.viewer->TheMenu().ShownPage().pages, 20U);
+  const std::size_t rows = fixture.viewer->TheMenu().ShownPage().count;
+  hold(Button::kRight);
+  EXPECT_EQ(fixture.viewer->TheMenu().ShownPage().number, 10U);
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 10 * rows);
+  hold(Button::kLeft);
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 0U);
+
+  // Both the press and its hold wait in the queue while the panel refreshes.
+  fixture.Send(Button::kRight, kPress);
+  fixture.Send(Button::kRight, kHold);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->TheMenu().Mark(), 10 * rows);
+
+  // Confirm comes between the press of Right and its hold, which cancels the
+  // hold. The hold must not act on the page that Confirm shows either.
+  fixture.Send(Button::kRight, kPress);
+  fixture.Send(Button::kConfirm, kPress);
+  fixture.Send(Button::kRight, kHold);
+  fixture.Settle();
+  EXPECT_FALSE(fixture.viewer->MenuOpen());
+  EXPECT_EQ(fixture.Where(), "chapter 2 at 0+0");
+}
+
+TEST(BookViewer, SkipsTenPagesOfTheContentsWhileDownIsHeldOnADeviceWithoutARowOfButtons) {
+  Fixture fixture;
+  fixture.buttonRow = false;
+  std::vector<BookContentsEntry> contents;
+  contents.reserve(400);
+  for (int i = 0; i < 400; ++i) {
+    contents.push_back({.depth = 0, .document = 1, .id = "", .label = "entry " + std::to_string(i)});
+  }
+  fixture.Book("book", {Short(20), Short(20)}, 700, {}, {}, {.title = "", .contents = contents});
+  fixture.Start();
+  fixture.Settle();
+  ASSERT_TRUE(fixture.Choose({"Contents"}, true)) << fixture.AllLines();
+  ASSERT_EQ(fixture.viewer->ShownMenuTitle(), "Contents");
+  ASSERT_GT(fixture.viewer->TheMenu().ShownPage().pages, 20U);
+  fixture.Hold(Button::kDown);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->TheMenu().ShownPage().number, 10U);
+  fixture.Hold(Button::kUp);
+  fixture.Settle();
+  EXPECT_EQ(fixture.viewer->TheMenu().ShownPage().number, 0U);
+}
+
 TEST(BookViewer, ReadsTheContentsWhileThePanelShowsTheMenuAndTakesNoPressBefore) {
   // The list has more entries than the viewer can read during the refresh that
   // shows the menu, because each turn does only one step. The presses that open

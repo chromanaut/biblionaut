@@ -72,7 +72,8 @@ So the menu can turn a page in a list of thousands of entries without visiting e
 
 On the X4 and the X3, Up and Down move the mark by one entry, and Right and Left by a page.
 On other devices, every button turns a page.
-So the reader may need many presses to reach an entry far from the page shown.
+In a long table of contents, the reader can hold a button that turns a page to [skip pages](menus.md#skipping-pages).
+An entry far from the page shown can still need many presses.
 
 ## The Text page
 

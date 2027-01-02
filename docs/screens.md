@@ -124,7 +124,11 @@ The library works in this order, and never holds more than the names of one list
 5. It reads the titles of new books, and makes covers.
 
 If the library does not have the names for a page, it lists the folder again.
-Unless the page is the first or the last, the library still has the name of the book just before or just after it, and keeps the names next to that book.
+For the first and the last page, it keeps the names at that end of the list.
+For any other page, it keeps the names next to the nearest book whose name it still has.
+One listing is enough for the next or the previous page, because that book is just before or just after the page.
+If the reader [skips pages](menus.md#skipping-pages), the library can need several listings, each of which starts from the nearest name that the last one kept.
+It draws nothing until it has the names for the page, and a press waits until then.
 Each listing reads the whole folder, so such a page takes longer to appear if the card has many books.
 A page with headings has room for fewer rows, so the menu has to visit each book to divide the list into pages.
 

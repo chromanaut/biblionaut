@@ -44,7 +44,7 @@ A palette index past the end of the palette decodes as black.
 **One row in memory.**
 A PNG filter predicts each byte of a row from the bytes to its left, above it, and above and to the left.
 `PngReader` keeps one row, and overwrites each byte of the previous row with the decoded byte below it.
-The filter of the next pixel still needs the bytes that the current pixel overwrites, so `PngReader` keeps a copy of them.
+One filter, Paeth, also needs the byte above and to the left, which the decoded byte there has already replaced, so `PngReader` keeps a copy of the previous pixel's bytes from that row.
 A pixel can have up to eight bytes, so a PNG's row can need far more memory than the same row in gray.
 `PngReader` therefore does not store a whole row of gray.
 It converts a complete row in parts of up to `kRowBytesPerStep` pixels, and passes them to a `RowPieceSink`.

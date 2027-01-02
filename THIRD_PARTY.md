@@ -725,6 +725,19 @@ The HTML Standard (WHATWG, *HTML: Living Standard*), its section on rendering.
   The values are in `layout/src/face_setting.cpp`, which is otherwise this project's own code.
 - **Shipped in firmware**: Yes (as those values).
 
+### stb_image
+
+[stb_image](https://github.com/nothings/stb) (Sean Barrett and others, version 2.34), its function `stbi__paeth()`.
+
+- **Used for**: Reversing the Paeth filter of a PNG picture (`draw/src/png.cpp`).
+  The method compares the smaller and the larger of two neighboring bytes with one number, and gives the same result as the three distances that the PNG specification compares.
+- **License**: MIT or public domain, as its user chooses; the end of its file states both.
+  Copyright (c) 2017 Sean Barrett.
+  No code was taken.
+- **How it is obtained**: Nothing is downloaded or copied.
+  `Paeth()` is this project's own code.
+- **Shipped in firmware**: Yes (as that method).
+
 ### The HTML 4.01 Specification's character entities
 
 The HTML 4.01 Specification (W3C Recommendation, 24 December 1999), its section 24, *Character entity references in HTML 4*.

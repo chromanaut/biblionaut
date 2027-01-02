@@ -149,6 +149,7 @@ constexpr std::array kAcknowledgements = {
     Acknowledgement{.name = "Adobe Glyph List", .use = "Small capitals in fonts", .license = {}, .holder = "Adobe"},
     Acknowledgement{
         .name = "Blink", .use = "Superscript and subscript positions", .license = {}, .holder = "The Chromium Authors"},
+    Acknowledgement{.name = "stb_image", .use = "Reading PNG pictures", .license = {}, .holder = "Sean Barrett"},
 };
 
 constexpr bool Included(const Acknowledgement& work) noexcept { return !work.license.empty(); }

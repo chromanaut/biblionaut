@@ -105,6 +105,13 @@ TEST(DeviceProfile, FindsEachDeviceByItsName) {
   EXPECT_EQ(FindDevice("x9"), nullptr);
 }
 
+TEST(DeviceProfile, GivesEveryPanelAWidthThatIsAMultipleOfEight) {
+  // The panel classes accept only strips of whole bytes (core/display.h).
+  for (const DeviceProfile& device : Devices()) {
+    EXPECT_EQ(device.panel.width % 8, 0) << device.name;
+  }
+}
+
 TEST(DeviceProfile, PlacesEachDevicesButtonsWithinItsEdgesAndApart) {
   for (const DeviceProfile& device : Devices()) {
     EXPECT_GT(device.panel.width, 0) << device.name;

@@ -41,6 +41,7 @@ inline constexpr S3PanelShape kE0470a14af{.width = 1216,
                                           .timing = {.rowUs = 40, .gapUs = 2, .rowsBeforeFirst = 4},
                                           .frames = {.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 6},
                                           .order = PixelOrder::kFirstHighest};
+static_assert(kE0470a14af.width % 8 == 0);
 
 // VCOM in millivolts below 0, which the build sets
 // (app/firmware/CMakeLists.txt). 1200 is the maker's value.

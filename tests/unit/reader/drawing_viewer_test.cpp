@@ -1847,21 +1847,21 @@ TEST(DrawingViewer, ShowsAPictureOnAPanelTooLongForTheScalersSumsToFitInTheMemor
   // On this panel, the viewer allocates the scaler's sums separately. It must
   // also show a drawing after the picture.
   Fixture fixture;
-  fixture.display.Resize({.width = 1100, .height = 16});
-  fixture.storage.Put("/drawings/a.png", GrayPng(550, 8, [](std::uint32_t x, auto) {
-                        return static_cast<std::uint8_t>(x < 275 ? 0 : 255);
+  fixture.display.Resize({.width = 1104, .height = 16});
+  fixture.storage.Put("/drawings/a.png", GrayPng(552, 8, [](std::uint32_t x, auto) {
+                        return static_cast<std::uint8_t>(x < 276 ? 0 : 255);
                       }));
-  fixture.Put("b.svg", Svg(1100, 16, "<rect x='100' width='900' height='16'/>"));
+  fixture.Put("b.svg", Svg(1104, 16, "<rect x='100' width='900' height='16'/>"));
   fixture.Start();
   fixture.Settle();
   ASSERT_EQ(fixture.viewer->Shown(), 1U) << (fixture.Lines().empty() ? "" : fixture.Lines().back());
-  for (const std::size_t x : {0U, 300U, 549U, 550U, 800U, 1099U}) {
-    EXPECT_EQ(fixture.Black(x, 0), x < 550) << x;
-    EXPECT_EQ(fixture.Black(x, 15), x < 550) << x;
+  for (const std::size_t x : {0U, 300U, 551U, 552U, 800U, 1103U}) {
+    EXPECT_EQ(fixture.Black(x, 0), x < 552) << x;
+    EXPECT_EQ(fixture.Black(x, 15), x < 552) << x;
   }
   fixture.Press(bn::core::Button::kDown);
   fixture.Settle();
-  for (const std::size_t x : {0U, 99U, 100U, 600U, 999U, 1000U, 1099U}) {
+  for (const std::size_t x : {0U, 99U, 100U, 600U, 999U, 1000U, 1103U}) {
     EXPECT_EQ(fixture.Black(x, 8), x >= 100 && x < 1000) << x;
   }
   fixture.Press(bn::core::Button::kDown);

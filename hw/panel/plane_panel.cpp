@@ -59,33 +59,23 @@ constexpr auto kFromFour = MakeTables(4);
 constexpr auto kFromSixteen = MakeTables(16);
 
 // Converts a row of a picture's pixels into a plane's bits. The table gives
-// `perByte` bits, 4 or 2, for each byte of pixels. Every pixel of every plane
-// goes through this loop, so each iteration converts the 2 or 4 bytes of pixels
-// that fill a byte of bits, without a branch.
+// `perByte` bits, 4 or 2, for each byte of pixels, so `pixels` must have 2 or 4
+// bytes for each byte of `bits`. The loops run for every pixel of a picture
+// that supplies only levels, so each iteration fills a byte of bits, without a
+// branch.
 void TurnRow(std::span<const std::uint8_t> pixels, const PlaneBits& table, std::uint32_t perByte,
              std::span<std::uint8_t> bits) noexcept {
-  const std::size_t whole = std::min<std::size_t>(pixels.size() * perByte / 8, bits.size());
   std::size_t in = 0;
   if (perByte == 4) {
-    for (std::size_t out = 0; out < whole; ++out, in += 2) {
+    for (std::size_t out = 0; out < bits.size(); ++out, in += 2) {
       bits[out] = static_cast<std::uint8_t>((std::uint32_t{table.at(pixels[in])} << 4U) | table.at(pixels[in + 1]));
     }
   } else {
-    for (std::size_t out = 0; out < whole; ++out, in += 4) {
+    for (std::size_t out = 0; out < bits.size(); ++out, in += 4) {
       bits[out] = static_cast<std::uint8_t>((std::uint32_t{table.at(pixels[in])} << 6U) |
                                             (std::uint32_t{table.at(pixels[in + 1])} << 4U) |
                                             (std::uint32_t{table.at(pixels[in + 2])} << 2U) | table.at(pixels[in + 3]));
     }
-  }
-  // The last pixels may not fill a byte of bits.
-  if (whole < bits.size() && in < pixels.size()) {
-    std::uint32_t gathered = 0;
-    std::uint32_t count = 0;
-    for (; in < pixels.size(); ++in) {
-      gathered = (gathered << perByte) | table.at(pixels[in]);
-      count += perByte;
-    }
-    bits[whole] = static_cast<std::uint8_t>(gathered << (8 - count));
   }
 }
 
@@ -456,7 +446,7 @@ bool PlanePanel::WriteNextStrip() noexcept {
   const std::size_t pixelRowBytes = core::PixelRowBytes(rect.columns, levels);
   const bool fits = rect.rows > 0 && rect.columns > 0 && std::size_t{rect.firstRow} + rect.rows <= size.height &&
                     std::size_t{rect.firstColumn} + rect.columns <= size.width && rect.firstColumn % 8 == 0 &&
-                    (rect.columns % 8 == 0 || std::size_t{rect.firstColumn} + rect.columns == size.width);
+                    rect.columns % 8 == 0;
   if (fits && WriteStripBits(picture, index, rect)) {
     return pass_.next >= count;
   }
@@ -475,7 +465,7 @@ bool PlanePanel::WriteNextStrip() noexcept {
   const PlaneTables& tables = levels == 4 ? kFromFour : kFromSixteen;
   const PlaneBits& white = panelLevels_ == 4 ? tables.white : tables.monochrome;
   const std::uint32_t pixelsPerByte = levels == 4 ? 4U : 2U;
-  const std::size_t bitRowBytes = (std::size_t{rect.columns} + 7) / 8;
+  const std::size_t bitRowBytes = rect.columns / 8U;
   const std::size_t chunkRows = std::max<std::size_t>(1, kChunkBytes / bitRowBytes);
   for (std::size_t row = 0; row < rect.rows; row += chunkRows) {
     const std::size_t rows = std::min<std::size_t>(chunkRows, rect.rows - row);
@@ -502,7 +492,7 @@ bool PlanePanel::WriteNextStrip() noexcept {
 }
 
 bool PlanePanel::WriteStripBits(core::PanelPicture& picture, std::size_t index, const core::PanelRect& rect) noexcept {
-  const std::size_t bytes = ((std::size_t{rect.columns} + 7) / 8) * rect.rows;
+  const std::size_t bytes = std::size_t{rect.columns} / 8 * rect.rows;
   if (picture.Levels() != 4 || bytes > kChunkBytes) {
     return false;
   }
@@ -541,7 +531,7 @@ bool PlanePanel::WritePlane(DisplayPlane plane, const core::PanelRect& rect, std
   const core::DisplaySize size = controller_.Size();
   if (checking_) {
     const std::size_t rowBytes = size.RowBytes();
-    const std::size_t across = (std::size_t{rect.columns} + 7) / 8;
+    const std::size_t across = rect.columns / 8U;
     std::uint32_t& sum = passSum_.at(plane == DisplayPlane::kNew ? 0 : 1);
     for (std::size_t r = 0; r < rows; ++r) {
       for (std::size_t c = 0; c < across; ++c) {
@@ -555,7 +545,7 @@ bool PlanePanel::WritePlane(DisplayPlane plane, const core::PanelRect& rect, std
   const DisplayWindow window{.firstRow = firstRow,
                              .rows = rows,
                              .firstByte = static_cast<std::uint16_t>(rect.firstColumn / 8),
-                             .bytes = static_cast<std::uint16_t>((rect.columns + 7) / 8)};
+                             .bytes = static_cast<std::uint16_t>(rect.columns / 8)};
   return controller_.WriteWindow(plane, window, bits.first(window.Size()));
 }
 

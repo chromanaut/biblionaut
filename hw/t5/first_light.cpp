@@ -172,7 +172,7 @@ class PictureRows final : public FrameRows {
   void Row(std::uint16_t row, std::span<std::uint8_t> codes) noexcept override {
     const std::size_t at = static_cast<std::size_t>(row) * kPictureRowBytes;
     (void)rows_.Make(std::span<const std::uint8_t>(from_ + at, kPictureRowBytes),
-                     std::span<const std::uint8_t>(to_ + at, kPictureRowBytes), kColumns, codes.first(kRowBytes));
+                     std::span<const std::uint8_t>(to_ + at, kPictureRowBytes), codes.first(kRowBytes));
   }
 
  private:

@@ -50,7 +50,8 @@ enum class PixelOrder : std::uint8_t {
 };
 
 // Returns the size of the codes for a row of `columns` pixels, in bytes.
-constexpr std::size_t DriveRowBytes(std::size_t columns) noexcept { return (columns + 3) / 4; }
+// `columns` must be a multiple of eight, as every panel's width is.
+constexpr std::size_t DriveRowBytes(std::size_t columns) noexcept { return columns / 4; }
 
 // Returns the byte that gives all four pixels the same drive.
 constexpr std::uint8_t DriveByte(Drive drive) noexcept {
@@ -64,17 +65,15 @@ class DriveRows {
  public:
   DriveRows(const DriveTable& table, PixelOrder order) noexcept;
 
-  // Writes the codes for a row of `columns` pixels into the first
-  // DriveRowBytes(columns) bytes of `out`. `from` is what the row shows, and
+  // Writes the codes for a row into `out`. `from` is what the row shows, and
   // `to` is what it should show. Each holds one bit per pixel, with the first
-  // pixel in the top bit of the first byte, and a set bit is white. The codes
-  // past `columns` in the last byte drive nothing. Returns false, and writes
-  // nothing, if a span is too short.
-  [[nodiscard]] bool Make(std::span<const std::uint8_t> from, std::span<const std::uint8_t> to, std::size_t columns,
+  // pixel in the top bit of the first byte, and a set bit is white. Returns
+  // false, and writes nothing, unless `to` is as long as `from`, and `out` is
+  // twice as long.
+  [[nodiscard]] bool Make(std::span<const std::uint8_t> from, std::span<const std::uint8_t> to,
                           std::span<std::uint8_t> out) const noexcept;
 
  private:
-  PixelOrder order_;
   // The top four bits of the index are four pixels of `from`, and the bottom
   // four bits are the same pixels of `to`.
   std::array<std::uint8_t, 256> codes_{};

@@ -1562,9 +1562,9 @@ TEST(GlyphPanel, HoldsTheLevelsOfABandOnlyIfThePanelMayRequestThem) {
 
 TEST(GlyphPanel, ShowsAPageWhoseBandsAreLargerThanThePlanePanelRequestsAsBits) {
   Fixture fixture;
-  // A band has 16 rows of 1,100 pixels.
-  constexpr std::size_t kWide = 1100;
-  static_assert(16 * ((kWide + 7) / 8) > bn::hw::PlanePanel::kChunkBytes);
+  // A band has 16 rows of 1,104 pixels.
+  constexpr std::size_t kWide = 1104;
+  static_assert(16 * (kWide / 8) > bn::hw::PlanePanel::kChunkBytes);
   fixture.display.Resize({.width = kWide, .height = 40});
   GlyphPanel panel(fixture.planes, fixture.clock, fixture.fonts);
   ASSERT_TRUE(panel.Start());

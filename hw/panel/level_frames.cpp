@@ -64,7 +64,7 @@ constexpr std::uint16_t kFullClearFrames = 10;
 
 }  // namespace
 
-LevelRows::LevelRows(const LevelTable& table, PixelOrder order) noexcept : order_(order) {
+LevelRows::LevelRows(const LevelTable& table, PixelOrder order) noexcept {
   for (unsigned index = 0; index < 256; ++index) {
     const unsigned from = index >> 4U;
     const unsigned to = index & 0xFU;
@@ -83,22 +83,18 @@ LevelRows::LevelRows(const LevelTable& table, PixelOrder order) noexcept : order
   }
 }
 
-bool LevelRows::Make(std::span<const std::uint8_t> from, std::span<const std::uint8_t> to, std::size_t columns,
+bool LevelRows::Make(std::span<const std::uint8_t> from, std::span<const std::uint8_t> to,
                      std::span<std::uint8_t> out) const noexcept {
-  const std::size_t bytes = LevelRowBytes(columns);
-  if (from.size() < bytes || to.size() < bytes || out.size() < DriveRowBytes(columns)) {
+  if (to.size() != from.size() || out.size() != from.size()) {
     return false;
   }
   // The refresh task makes this row while the panel drives another, so this
   // loop must be fast.
-  for (std::size_t at = 0; at < bytes; ++at) {
+  for (std::size_t at = 0; at < from.size(); ++at) {
     const unsigned old = from[at];
     const unsigned next = to[at];
     out[at] = static_cast<std::uint8_t>(firstTwo_[(old & 0xF0U) | (next >> 4U)] |
                                         secondTwo_[((old & 0x0FU) << 4U) | (next & 0x0FU)]);
-  }
-  for (auto pixel = static_cast<unsigned>(columns % 4); columns % 4 != 0 && pixel < 4; ++pixel) {
-    out[bytes - 1] = static_cast<std::uint8_t>(out[bytes - 1] & ~(3U << PixelShift(order_, pixel)));
   }
   return true;
 }
@@ -121,8 +117,7 @@ void LevelFrameRows::Row(std::uint16_t row, std::span<std::uint8_t> codes) noexc
     std::fill_n(codes.begin(), codeBytes, flatByte_);
     return;
   }
-  if (!inPanel ||
-      !rows_.Make(from_.subspan(at, rowBytes), to_.subspan(at, rowBytes), size_.width, codes.first(codeBytes))) {
+  if (!inPanel || !rows_.Make(from_.subspan(at, rowBytes), to_.subspan(at, rowBytes), codes.first(codeBytes))) {
     std::fill_n(codes.begin(), codeBytes, DriveByte(Drive::kNone));
   }
 }

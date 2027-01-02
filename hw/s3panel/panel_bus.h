@@ -29,7 +29,7 @@ struct S3PanelPins {
 
 // A panel's size and timing.
 struct S3PanelShape {
-  std::uint16_t width;  // Pixels in a row, a multiple of four.
+  std::uint16_t width;  // Pixels in a row, a multiple of eight (core/display.h).
   std::uint16_t rows;
   std::uint16_t rowPadding;  // Bytes that drive nothing, sent after each row's codes.
   std::uint32_t clockHz;     // The source driver's clock.
@@ -55,6 +55,7 @@ inline constexpr S3PanelShape kEd047tc1{.width = 960,
                                         .timing = {.rowUs = 50, .gapUs = 2, .rowsBeforeFirst = 4},
                                         .frames = {.toBlack = 4, .darkGray = 1, .lightGray = 2, .toWhite = 8},
                                         .order = PixelOrder::kFirstHighest};
+static_assert(kEd047tc1.width % 8 == 0);
 
 // The lines of a panel without a controller (hw/frame_clock.h), driven by the
 // LCD unit of an ESP32-S3 or an ESP32-S31 (docs/panel-and-buttons.md, Row

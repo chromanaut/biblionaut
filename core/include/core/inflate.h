@@ -90,12 +90,19 @@ class Inflater final : public ByteSource {
     std::span<std::uint16_t> symbols;
     std::uint16_t symbolCount = 0;
     // A table for short patterns, indexed by the next `fastBits` bits of input.
-    // An entry contains the symbol whose pattern those bits begin with, and the
-    // length of the pattern. It is 0 if the pattern is longer than `fastBits`.
-    // The code-length code has no table.
-    std::span<std::uint16_t> fast;
+    // An entry contains the length of the pattern that those bits begin with,
+    // and the meaning of its symbol. The code-length code has no table.
+    std::span<std::int16_t> fast;
     std::uint8_t fastBits = 0;
+    std::int16_t (*meaning)(unsigned symbol) noexcept = nullptr;
+    // The number of symbols in the table, and the first pattern that is longer
+    // than `fastBits`.
+    std::uint16_t fastCount = 0;
+    std::uint16_t firstLong = 0;
   };
+
+  // The state of the input, which Decompress() keeps in local variables.
+  struct Input;
 
   enum class Stage : std::uint8_t { kBlockStart, kStored, kCompressed };
   enum class Built : std::uint8_t { kComplete, kIncomplete, kOverSubscribed };
@@ -106,10 +113,15 @@ class Inflater final : public ByteSource {
   void Drop(unsigned count) noexcept;
   bool Bits(unsigned count, std::uint32_t& value) noexcept;
 
+  Input Loaded() const noexcept;
+  void Store(const Input& input) noexcept;
+  Input Filled(const Input& input) noexcept;
+
   static Built Build(Code& code, std::span<const std::uint8_t> lengths) noexcept;
-  // Returns the next symbol of `code`, without the table. Fails the stream and
-  // returns -1 if the input contains no valid symbol.
-  int Decode(const Code& code) noexcept;
+  // Returns the next symbol of `code` if its table has none for the input.
+  // `prefix` is the value of the pattern's first `fastBits` bits. Fails the
+  // stream and returns -1 if the input contains no valid symbol.
+  int Decode(const Code& code, unsigned prefix) noexcept;
 
   void StartBlock() noexcept;
   // Ends the current block, and fails the stream if too many blocks in a row
@@ -148,9 +160,9 @@ class Inflater final : public ByteSource {
   Code distance_;
   Code codeLength_;
   std::array<std::uint16_t, 288> literalSymbols_{};
-  std::array<std::uint16_t, 512> literalFast_{};
+  std::array<std::int16_t, 512> literalFast_{};
   std::array<std::uint16_t, 32> distanceSymbols_{};
-  std::array<std::uint16_t, 64> distanceFast_{};
+  std::array<std::int16_t, 64> distanceFast_{};
   std::array<std::uint16_t, 19> codeLengthSymbols_{};
   std::array<std::uint8_t, 320> lengths_{};  // The code lengths that a block defines.
   std::array<std::uint8_t, 256> input_{};

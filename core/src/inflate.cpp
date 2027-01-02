@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "core/endian.h"
+
 namespace bn::core {
 
 namespace {
@@ -18,19 +20,65 @@ constexpr std::size_t kCodeLengthSymbols = 19;
 constexpr int kEndOfBlock = 256;
 
 // A length symbol (257 or higher) represents a base length, to which the extra
-// bits that follow it are added. Distance symbols work in the same way.
+// bits that follow it are added.
 constexpr std::array<std::uint16_t, 29> kLengthBase = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
                                                        31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
 constexpr std::array<std::uint8_t, 29> kLengthExtraBits = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
                                                            2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-constexpr std::array<std::uint16_t, 30> kDistanceBase = {1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
-                                                         33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
-                                                         1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
-constexpr std::array<std::uint8_t, 30> kDistanceExtraBits = {0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
-                                                             6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
 // The order in which a block lists the lengths of the code-length code.
 constexpr std::array<std::uint8_t, kCodeLengthSymbols> kCodeLengthOrder = {16, 17, 18, 0, 8,  7, 9,  6, 10, 5,
                                                                            11, 4,  12, 3, 13, 2, 14, 1, 15};
+
+// An entry of a table for short patterns has the length of the pattern in bits 0
+// to 3, and the meaning of the symbol above them.
+//
+// If an index begins with no short pattern, it is the start of a longer one. Its
+// entry then has the length 0 and, above it, the value that Decode() receives as
+// `prefix`: the index with its bits in reverse order.
+//
+// This function returns an entry with its sign in bit 31.
+constexpr std::uint32_t Widened(std::int16_t entry) noexcept { return static_cast<std::uint32_t>(std::int32_t{entry}); }
+
+// Returns `count` bits of an entry, of which `from` is the lowest.
+constexpr unsigned BitsOf(std::uint32_t entry, unsigned from, unsigned count) noexcept {
+  return (entry >> from) & ((1U << count) - 1U);
+}
+
+// The meaning of a literal is its byte. The entry of any other symbol of that
+// code is negative, so that one comparison finds the literals. A length has the
+// number of its extra bits in bits 4 to 6, and its base, less the shortest
+// length, in bits 7 to 14. Two numbers that are too large for extra bits stand
+// for the end of the block, and for a symbol that DEFLATE does not define.
+constexpr int kNotLiteral = -32768;
+constexpr unsigned kShortestRepeat = 3;
+constexpr unsigned kMostExtraBitsOfLength = 5;
+constexpr unsigned kEndMark = 6;
+constexpr unsigned kUndefinedMark = 7;
+
+constexpr bool IsLiteral(std::uint32_t entry) noexcept { return (entry >> 31U) == 0; }
+
+std::int16_t LiteralMeaning(unsigned symbol) noexcept {
+  if (symbol < kEndOfBlock) {
+    return static_cast<std::int16_t>(symbol << 4U);
+  }
+  unsigned extraBits = symbol == kEndOfBlock ? kEndMark : kUndefinedMark;
+  unsigned base = 0;
+  if (const std::size_t index = symbol - (kEndOfBlock + 1); index < kLengthBase.size()) {
+    extraBits = kLengthExtraBits[index];
+    base = kLengthBase[index] - kShortestRepeat;
+  }
+  return static_cast<std::int16_t>(kNotLiteral + static_cast<int>((base << 7U) | (extraBits << 4U)));
+}
+
+// A distance is one more than a number of up to 15 bits. Its symbol gives the
+// number of extra bits, which are the lowest bits of that number, and the two
+// bits above them. The entry has the former in bits 4 to 7, and the latter in
+// bits 8 and 9.
+std::int16_t DistanceMeaning(unsigned symbol) noexcept {
+  const unsigned extraBits = symbol < 4 ? 0 : (symbol / 2) - 1;
+  const unsigned highest = symbol < 4 ? symbol : 2 + (symbol % 2);
+  return static_cast<std::int16_t>((highest << 8U) | (extraBits << 4U));
+}
 
 // Returns the lowest `count` bits of `value` in reverse order.
 constexpr std::uint32_t Reversed(std::uint32_t value, unsigned count) noexcept {
@@ -41,54 +89,65 @@ constexpr std::uint32_t Reversed(std::uint32_t value, unsigned count) noexcept {
   return result;
 }
 
-// Copies of at least this length use the C library, which copies a word at a
-// time. Most repeats in text are shorter, and for them the call costs more than
-// the copy.
-constexpr std::size_t kLongCopy = 16;
+// Longer copies use the C library. Most repeats in text are shorter, and for
+// them the call costs more than the copy.
+constexpr std::size_t kShortCopy = 16;
 
-// Copies `count` bytes, at least one, from the lowest address up. If the ranges
-// overlap and `to` is higher, this repeats the bytes at `from`, as DEFLATE
-// requires of a repeat that reaches into its own output.
-void CopyForward(std::uint8_t* to, const std::uint8_t* from, std::size_t count) noexcept {
-  const std::uint8_t* const end = to + count;
-  do {
-    *to++ = *from++;
-  } while (to != end);
+// Copies four bytes with one load and one store, if the processor can access
+// unaligned words. std::memcpy() would be a call on the ESP32-S3, for which
+// ESP-IDF disables the compiler's own version (`-fno-builtin-memcpy`).
+inline void CopyFour(std::uint8_t* to, const std::uint8_t* from) noexcept {
+  StoreLe32(std::span<std::uint8_t, 4>(to, 4), LoadLe32(std::span<const std::uint8_t, 4>(from, 4)));
+}
+
+// Copies `count` bytes, from 1 to kShortCopy, between ranges that do not
+// overlap. It needs no loop, because the last four bytes can repeat a part of
+// the four before them.
+inline void CopyShort(std::uint8_t* to, const std::uint8_t* from, std::size_t count) noexcept {
+  if (count >= 4) {
+    CopyFour(to, from);
+    if (count > 8) {
+      CopyFour(to + 4, from + 4);
+      CopyFour(to + count - 8, from + count - 8);
+    }
+    CopyFour(to + count - 4, from + count - 4);
+    return;
+  }
+  to[0] = from[0];
+  if (count > 1) {
+    to[1] = from[1];
+    to[count - 1] = from[count - 1];
+  }
 }
 
 // Writes `count` bytes at offset `at` of the window, copied from `distance`
-// bytes earlier in the output. The source can wrap around the start of the
-// window, but the destination must not: `at + count` must be at most the
-// window's size. `count` must be at least 1, and `distance` from 1 to the
-// window's size.
+// bytes earlier in the output. The source can overlap the destination, and can
+// wrap around the end of the window. The destination must not wrap: `at + count`
+// must be at most the window's size. `count` must be at least 1, and `distance`
+// from 1 to the window's size.
 void Repeat(std::uint8_t* window, std::size_t at, std::size_t distance, std::size_t count) noexcept {
+  if (distance == 1) {
+    std::memset(window + at, window[(at - 1) % Inflater::kWindowBytes], count);
+    return;
+  }
   if (distance > at) {
     // The source starts near the end of the window, where it has `distance -
-    // at` bytes. They are above the destination, so a copy from the lowest byte
-    // up reads each byte before it overwrites it.
+    // at` bytes, above the destination.
     const std::size_t first = std::min(count, distance - at);
-    const std::uint8_t* const from = window + (at + Inflater::kWindowBytes - distance);
-    if (first >= kLongCopy) {
-      std::memmove(window + at, from, first);
-    } else {
-      CopyForward(window + at, from, first);
-    }
+    std::memmove(window + at, window + (at + Inflater::kWindowBytes - distance), first);
     at += first;
     count -= first;
   }
-  if (count == 0) {
-    return;
+  // The rest of the source is `distance` bytes below the destination. If the two
+  // overlap, those bytes repeat, and each copy doubles the number of bytes that
+  // the next one can copy.
+  std::uint8_t* to = window + at;
+  for (; distance < count; distance *= 2) {
+    std::memcpy(to, to - distance, distance);
+    to += distance;
+    count -= distance;
   }
-  // The rest of the source is `distance` bytes below the destination.
-  std::uint8_t* const to = window + at;
-  if (count >= kLongCopy && distance >= count) {
-    std::memcpy(to, to - distance, count);
-  } else if (count >= kLongCopy && distance == 1) {
-    std::memset(to, *(to - 1), count);  // A run of one byte.
-  } else {
-    // Short, or the source overlaps the destination.
-    CopyForward(to, to - distance, count);
-  }
+  std::memcpy(to, to - distance, count);
 }
 
 }  // namespace
@@ -96,13 +155,48 @@ void Repeat(std::uint8_t* window, std::size_t at, std::size_t distance, std::siz
 // inflate.h states this limit.
 static_assert(sizeof(Inflater) < 3072);
 
+// The functions that are not inline take a copy of this state and return one. If
+// they changed it through a reference, the compiler would have to keep it in
+// memory.
+struct Inflater::Input {
+  const std::uint8_t* next;  // The next byte in input_.
+  const std::uint8_t* last;  // The last valid byte in input_.
+  std::uint32_t bits;        // As bitBuffer_.
+  unsigned count;            // As bitCount_.
+
+  // Adds two bytes to `bits`, which must have at most 16 valid bits. Returns
+  // false if input_ has fewer than two bytes left.
+  bool AddTwoBytes() noexcept {
+    if (next >= last) {
+      return false;
+    }
+    bits |= (std::uint32_t{next[0]} | (std::uint32_t{next[1]} << 8U)) << count;
+    next += 2;
+    count += 16;
+    return true;
+  }
+
+  // Returns the next `wanted` bits, and removes them.
+  std::uint32_t Take(unsigned wanted) noexcept {
+    const std::uint32_t value = bits & ((1U << wanted) - 1U);
+    Drop(wanted);
+    return value;
+  }
+  void Drop(unsigned used) noexcept {
+    bits >>= used;
+    count -= used;
+  }
+};
+
 Inflater::Inflater(ByteSource& source, std::span<std::uint8_t> window) noexcept : source_(&source), window_(window) {
   literal_.symbols = literalSymbols_;
   literal_.fast = literalFast_;
   literal_.fastBits = kLiteralFastBits;
+  literal_.meaning = LiteralMeaning;
   distance_.symbols = distanceSymbols_;
   distance_.fast = distanceFast_;
   distance_.fastBits = kDistanceFastBits;
+  distance_.meaning = DistanceMeaning;
   codeLength_.symbols = codeLengthSymbols_;
   Reset(source);
 }
@@ -217,6 +311,24 @@ bool Inflater::Bits(unsigned count, std::uint32_t& value) noexcept {
   return true;
 }
 
+Inflater::Input Inflater::Loaded() const noexcept {
+  const std::size_t last = std::max<std::size_t>(inputEnd_, 1) - 1;
+  return {.next = input_.data() + inputPosition_, .last = input_.data() + last, .bits = bitBuffer_, .count = bitCount_};
+}
+
+void Inflater::Store(const Input& input) noexcept {
+  inputPosition_ = static_cast<std::size_t>(input.next - input_.data());
+  bitBuffer_ = input.bits;
+  bitCount_ = input.count;
+}
+
+// Stores the input, fills the bit buffer, and returns the input.
+Inflater::Input Inflater::Filled(const Input& input) noexcept {
+  Store(input);
+  Fill();
+  return Loaded();
+}
+
 // ---- Prefix codes ----
 //
 // A code consists of the number of patterns of each length, and the symbols in
@@ -258,54 +370,51 @@ Inflater::Built Inflater::Build(Code& code, std::span<const std::uint8_t> length
   // Fill the table for short patterns. The input starts with the first bit of a
   // pattern in the lowest bit, so the symbol goes into every entry whose index
   // has the reversed pattern in its lowest bits.
-  if (!code.fast.empty()) {
-    std::ranges::fill(code.fast, std::uint16_t{0});
-    std::uint32_t pattern = 0;
-    std::size_t index = 0;
-    for (unsigned length = 1; length <= kMaxCodeBits; ++length) {
-      for (unsigned i = 0; i < code.counts[length]; ++i, ++index, ++pattern) {
-        if (length > code.fastBits) {
-          continue;
-        }
-        const auto entry = static_cast<std::uint16_t>((length << 9U) | code.symbols[index]);
-        for (std::uint32_t at = Reversed(pattern, length); at < code.fast.size(); at += 1U << length) {
-          code.fast[at] = entry;
-        }
+  std::uint32_t pattern = 0;
+  std::size_t index = 0;
+  for (unsigned length = 1; length <= code.fastBits; ++length) {
+    for (unsigned i = 0; i < code.counts[length]; ++i, ++index, ++pattern) {
+      const auto entry = static_cast<std::int16_t>(code.meaning(code.symbols[index]) + static_cast<int>(length));
+      for (std::uint32_t at = Reversed(pattern, length); at < code.fast.size(); at += 1U << length) {
+        code.fast[at] = entry;
       }
-      pattern <<= 1U;
     }
+    pattern <<= 1U;
+  }
+  code.fastCount = static_cast<std::uint16_t>(index);
+  code.firstLong = static_cast<std::uint16_t>(pattern);
+  for (std::uint32_t prefix = pattern / 2; prefix < code.fast.size(); ++prefix) {
+    code.fast[Reversed(prefix, code.fastBits)] = static_cast<std::int16_t>(prefix << 4U);
   }
   return left > 0 ? Built::kIncomplete : Built::kComplete;
 }
 
 // Decodes one bit at a time, and tracks the first pattern of each length.
 // ReadCodes() calls this function for the code-length code, which has no table.
-// Decompress() calls it for a pattern that is invalid or too long for the
-// table.
-int Inflater::Decode(const Code& code) noexcept {
-  Fill();
-  int pattern = 0;
-  int first = 0;
-  int index = 0;
-  std::uint32_t bits = bitBuffer_;
-  for (unsigned length = 1; length <= kMaxCodeBits; ++length) {
+int Inflater::Decode(const Code& code, unsigned prefix) noexcept {
+  // Decompress() may need the extra bits of a length after the symbol.
+  if (bitCount_ < kMaxCodeBits + kMostExtraBitsOfLength) {
+    Fill();
+  }
+  auto pattern = static_cast<int>(prefix);
+  int first = code.firstLong;
+  int index = code.fastCount;
+  std::uint32_t bits = bitBuffer_ >> code.fastBits;
+  // If no symbol has a longer pattern, the input is invalid.
+  for (unsigned length = code.fastBits + 1U; index < code.symbolCount; ++length) {
     if (length > bitCount_) {
       Fail(Status::kTruncated);
       return -1;
     }
-    pattern += static_cast<int>(bits & 1U);  // The previous iteration doubled `pattern`, so its lowest bit is 0.
+    pattern = (pattern * 2) + static_cast<int>(bits & 1U);
     bits >>= 1U;
     const int count = code.counts[length];
-    if (pattern - count < first) {
+    if (pattern - first < count) {
       Drop(length);
       return code.symbols[static_cast<std::size_t>(index) + static_cast<std::size_t>(pattern - first)];
     }
     index += count;
-    if (index >= code.symbolCount) {
-      break;  // No symbol has a longer pattern, so the input is invalid.
-    }
     first = (first + count) * 2;
-    pattern *= 2;
   }
   Fail(Status::kBadData);
   return -1;
@@ -424,7 +533,7 @@ bool Inflater::ReadCodes() noexcept {
   const std::size_t total = literalCount + distanceCount;
   std::size_t index = 0;
   while (index < total) {
-    const int symbol = Decode(codeLength_);
+    const int symbol = Decode(codeLength_, 0);
     if (symbol < 0) {
       return false;
     }
@@ -538,194 +647,149 @@ std::size_t Inflater::CopyStored(std::span<std::uint8_t> dst) noexcept {
 // copies it to `dst` once at the end. A call stops at the end of the window, so
 // that it copies one contiguous piece. Read() then calls Decompress() again.
 //
-// The loop keeps the state of the input and of a repeat in local variables. It
-// stores the state in the object only at the end, and around calls that read it
-// there. If the state stayed in the object, the compiler would have to load and
-// store it for every symbol, because an output byte that the loop writes could
-// change any member. For the same reason, the loop repeats the code of Fill(),
-// Bits(), and the table lookup instead of calling functions. Passing the
-// variables by reference would force them into memory.
+// The loop keeps the state of the input in local variables. It stores the state
+// in the object only at the end, and around calls that read it there. If the
+// state stayed in the object, the compiler would have to load and store it for
+// every symbol, because an output byte that the loop writes could change any
+// member.
 std::size_t Inflater::Decompress(std::span<std::uint8_t> dst) noexcept {
   constexpr std::uint32_t kLiteralFastMask = (1U << kLiteralFastBits) - 1U;
   constexpr std::uint32_t kDistanceFastMask = (1U << kDistanceFastBits) - 1U;
+  // The loop adds input if fewer bits are left. They are enough for a pattern in
+  // the table and the extra bits of a length.
+  constexpr unsigned kEnoughBits = 16;
+  static_assert(kLiteralFastBits + kMostExtraBitsOfLength <= kEnoughBits);
+
   std::uint8_t* const window = window_.data();
-  const std::size_t start = windowPosition_;
-  const std::size_t limit = start + std::min(dst.size(), kWindowBytes - start);
-  const std::size_t history = history_;
-  const std::uint16_t* const literalFast = literalFast_.data();
-  const std::uint16_t* const distanceFast = distanceFast_.data();
-  const std::uint8_t* const input = input_.data();
-  std::size_t at = start;
-  std::uint32_t bits = bitBuffer_;
-  unsigned count = bitCount_;
-  const std::uint8_t* in = input + inputPosition_;
-  const std::uint8_t* inEnd = input + inputEnd_;
-  std::uint32_t matchLeft = matchLeft_;
-  std::uint32_t matchDistance = matchDistance_;
+  std::uint8_t* const begin = window + windowPosition_;
+  std::uint8_t* const end = begin + std::min(dst.size(), kWindowBytes - windowPosition_);
+  std::uint8_t* out = begin;
+  Input input = Loaded();
   bool ended = false;
 
-  while (at < limit) {
-    // Copy a repeat, which the previous call may have begun.
-    if (matchLeft > 0) {
-      const std::size_t now = std::min<std::size_t>(matchLeft, limit - at);
-      Repeat(window, at, matchDistance, now);
-      at += now;
-      matchLeft -= static_cast<std::uint32_t>(now);
-      continue;
-    }
+  // Continue a repeat that the previous call began.
+  if (matchLeft_ > 0) {
+    const std::size_t count = std::min<std::size_t>(matchLeft_, static_cast<std::size_t>(end - begin));
+    Repeat(window, windowPosition_, matchDistance_, count);
+    out += count;
+    matchLeft_ -= static_cast<std::uint32_t>(count);
+  }
 
+  while (out != end) {
     // Next comes a literal, the end of the block, or the length of a repeat.
-    // Fill the buffer first, like Fill().
-    while (count <= 24) {
-      if (in == inEnd) {
-        if (!Refill()) {
-          break;
-        }
-        in = input;
-        inEnd = input + inputEnd_;
-      }
-      bits |= static_cast<std::uint32_t>(*in) << count;
-      ++in;
-      count += 8;
+    if (input.count < kEnoughBits && !input.AddTwoBytes()) {
+      input = Filled(input);
     }
-    std::uint32_t symbol = literalFast[bits & kLiteralFastMask];
-    if (symbol != 0) {
-      const unsigned length = symbol >> 9U;
-      if (length > count) {
-        Fail(Status::kTruncated);
-        break;
-      }
-      bits >>= length;
-      count -= length;
-      symbol &= 0x1FFU;
-    } else {
-      // The pattern is invalid or too long for the table.
-      bitBuffer_ = bits;
-      bitCount_ = count;
-      inputPosition_ = static_cast<std::size_t>(in - input);
-      const int found = Decode(literal_);
-      bits = bitBuffer_;
-      count = bitCount_;
-      in = input + inputPosition_;
-      inEnd = input + inputEnd_;
-      if (found < 0) {
-        break;
-      }
-      symbol = static_cast<std::uint32_t>(found);
-    }
-    if (symbol < kEndOfBlock) {
-      window[at] = static_cast<std::uint8_t>(symbol);
-      ++at;
-      continue;
-    }
-    if (symbol == kEndOfBlock) {
-      ended = true;
-      break;
-    }
-
-    // This is the length of a repeat. Its distance follows.
-    const std::size_t lengthIndex = symbol - (kEndOfBlock + 1);
-    if (lengthIndex >= kLengthBase.size()) {
-      Fail(Status::kBadData);
-      break;
-    }
-    // The length has at most five extra bits. The buffer had more than 24 bits
-    // before the symbol, which used at most 15. So if the buffer does not have
-    // enough bits, the input has ended.
-    unsigned wanted = kLengthExtraBits[lengthIndex];
-    if (count < wanted) {
+    std::uint32_t entry = Widened(literalFast_[input.bits & kLiteralFastMask]);
+    unsigned patternBits = BitsOf(entry, 0, 4);
+    if (patternBits > input.count) {
       Fail(Status::kTruncated);
       break;
     }
-    const std::uint32_t length = kLengthBase[lengthIndex] + (bits & ((1U << wanted) - 1U));
-    bits >>= wanted;
-    count -= wanted;
-
-    // Decode the distance's symbol in the same way.
-    while (count <= 24) {
-      if (in == inEnd) {
-        if (!Refill()) {
-          break;
-        }
-        in = input;
-        inEnd = input + inputEnd_;
+    if (patternBits == 0) {
+      Store(input);
+      const int symbol = Decode(literal_, BitsOf(entry, 4, kLiteralFastBits));
+      input = Loaded();
+      if (symbol < 0) {
+        break;
       }
-      bits |= static_cast<std::uint32_t>(*in) << count;
-      ++in;
-      count += 8;
+      entry = Widened(LiteralMeaning(static_cast<unsigned>(symbol)));
     }
-    symbol = distanceFast[bits & kDistanceFastMask];
-    if (symbol != 0) {
-      const unsigned patternBits = symbol >> 9U;
-      if (patternBits > count) {
+    input.Drop(patternBits);  // Decode() has removed a long pattern, so this removes nothing.
+    if (IsLiteral(entry)) {
+      *out = static_cast<std::uint8_t>(entry >> 4U);
+      ++out;
+      continue;
+    }
+    std::size_t length = BitsOf(entry, 7, 8) + kShortestRepeat;
+    if (const unsigned extraBits = BitsOf(entry, 4, 3); extraBits != 0) {
+      if (extraBits == kEndMark) {
+        ended = true;
+        break;
+      }
+      if (extraBits == kUndefinedMark) {
+        Fail(Status::kBadData);
+        break;
+      }
+      if (extraBits > input.count) {
+        Fail(Status::kTruncated);  // The loop had enough bits, unless the input ended.
+        break;
+      }
+      length += input.Take(extraBits);
+    }
+
+    // The distance follows.
+    if (input.count < kEnoughBits && !input.AddTwoBytes()) {
+      input = Filled(input);
+    }
+    entry = Widened(distanceFast_[input.bits & kDistanceFastMask]);
+    patternBits = BitsOf(entry, 0, 4);
+    if (patternBits > input.count) {
+      Fail(Status::kTruncated);
+      break;
+    }
+    if (patternBits == 0) {
+      Store(input);
+      const int symbol = Decode(distance_, BitsOf(entry, 4, kDistanceFastBits));
+      input = Loaded();
+      if (symbol < 0) {
+        break;
+      }
+      entry = Widened(DistanceMeaning(static_cast<unsigned>(symbol)));
+    }
+    input.Drop(patternBits);
+    // The distance has up to 13 extra bits, which may be more than are left.
+    const unsigned extraBits = BitsOf(entry, 4, 4);
+    if (extraBits > input.count && !input.AddTwoBytes()) {
+      input = Filled(input);
+      if (extraBits > input.count) {
         Fail(Status::kTruncated);
         break;
       }
-      bits >>= patternBits;
-      count -= patternBits;
-      symbol &= 0x1FFU;
+    }
+    const std::size_t distance = ((entry >> 8U) << extraBits) + input.Take(extraBits) + 1;
+
+    if (const auto room = static_cast<std::size_t>(end - out); length > room) {
+      // The next call continues the repeat.
+      matchLeft_ = static_cast<std::uint32_t>(length - room);
+      matchDistance_ = static_cast<std::uint32_t>(distance);
+      length = room;
+    }
+    // Find the source, and how many of its bytes lie before the end of the
+    // window and do not overlap the output.
+    const auto at = static_cast<std::size_t>(out - window);
+    const std::uint8_t* from = nullptr;
+    std::size_t clear = 0;
+    if (distance <= at) {
+      from = out - distance;
+      clear = distance;
     } else {
-      bitBuffer_ = bits;
-      bitCount_ = count;
-      inputPosition_ = static_cast<std::size_t>(in - input);
-      const int found = Decode(distance_);
-      bits = bitBuffer_;
-      count = bitCount_;
-      in = input + inputPosition_;
-      inEnd = input + inputEnd_;
-      if (found < 0) {
+      // The source starts near the end of the window. Until the output has
+      // filled the window, it would start before the output.
+      if (distance > history_ + static_cast<std::size_t>(out - begin)) {
+        Fail(Status::kBadData);
         break;
       }
-      symbol = static_cast<std::uint32_t>(found);
+      from = out + (kWindowBytes - distance);
+      clear = std::min(distance - at, kWindowBytes - distance);
     }
-    if (symbol >= kDistanceBase.size()) {
-      Fail(Status::kBadData);
-      break;
+    if (length > clear) {
+      Repeat(window, at, distance, length);
+    } else if (length <= kShortCopy) {
+      CopyShort(out, from, length);
+    } else {
+      std::memcpy(out, from, length);
     }
-    // The distance has up to 13 extra bits, which may be more than the buffer
-    // has left, so fill it again if necessary, like Bits().
-    wanted = kDistanceExtraBits[symbol];
-    if (count < wanted) {
-      while (count <= 24) {
-        if (in == inEnd) {
-          if (!Refill()) {
-            break;
-          }
-          in = input;
-          inEnd = input + inputEnd_;
-        }
-        bits |= static_cast<std::uint32_t>(*in) << count;
-        ++in;
-        count += 8;
-      }
-      if (count < wanted) {
-        Fail(Status::kTruncated);
-        break;
-      }
-    }
-    const std::uint32_t distance = kDistanceBase[symbol] + (bits & ((1U << wanted) - 1U));
-    bits >>= wanted;
-    count -= wanted;
-    // The distance must not reach back past the start of the output.
-    if (distance > std::min(history + (at - start), kWindowBytes)) {
-      Fail(Status::kBadData);
-      break;
-    }
-    matchLeft = length;
-    matchDistance = distance;
+    out += length;
   }
 
-  bitBuffer_ = bits;
-  bitCount_ = count;
-  inputPosition_ = static_cast<std::size_t>(in - input);
-  matchLeft_ = matchLeft;
-  matchDistance_ = matchDistance;
-  const std::size_t done = at - start;
+  Store(input);
+  const auto done = static_cast<std::size_t>(out - begin);
   if (done > 0) {
-    std::memcpy(dst.data(), window + start, done);
+    std::memcpy(dst.data(), begin, done);
   }
-  windowPosition_ = at & (kWindowBytes - 1);
-  history_ = static_cast<std::uint32_t>(std::min(history + done, kWindowBytes));
+  windowPosition_ = (windowPosition_ + done) & (kWindowBytes - 1);
+  history_ = static_cast<std::uint32_t>(std::min<std::size_t>(history_ + done, kWindowBytes));
   bytesOut_ += static_cast<std::uint32_t>(done);
   blockProduced_ = blockProduced_ || done > 0;
   if (ended) {

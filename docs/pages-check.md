@@ -93,12 +93,13 @@ pages check: the longest step: 488 us, opening a chapter.
 
 - **`checksum`** covers every page and every line on it (`layout/page_digest.h`).
 - **`blocks set`** counts a block each time the pager passes it to the setter.
-  A block that continues on the next page counts at least twice.
+  On the way down, each page continues from the previous one, so almost every block counts once.
+  In the other two ways, a block counts at least once for every page that has its lines.
 - **`heads read`** counts blocks of which the pager read only the head, for the values that a block passes to the next block.
 - **`found by the index`** and **`by a place kept`** count how the pager reached a block: through the index in the chapter's segment, or through a location that it remembered.
   **`read through`** counts the blocks that it read on the way to another block.
 - **`characters set for ... shown`** compares the characters that the pager passed to the setter with the characters on the pages.
-  The difference shows how much text the setter laid out more than once, because it starts each block from the beginning.
+  The difference shows how much text the setter laid out more than once.
 - **`calls of the reader`** are calls of the segment reader.
 - **`chapter 4 at 254+0`** is the place where the check requested the page: block 254, character 0.
 - **`pages within`** counts the pages by time.

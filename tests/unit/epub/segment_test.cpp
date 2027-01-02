@@ -2180,6 +2180,40 @@ TEST(SegmentReader, GathersOnlyAdjacentTextThatFitsAndLeavesTheNextItemForTheCal
   }
 }
 
+TEST(SegmentReader, CountsTheCallsThatReadOrMoveIt) {
+  SegmentFixture f;
+  f.MakeBundle(1);
+  f.WriteAndCommit(0, MakeChapter(11, 300, 0, false));
+  ASSERT_EQ(f.OpenChapter(0), SegmentStatus::kOk);
+  // Makes a call that must succeed, and returns whether the reader counted it.
+  const auto counts = [&f](auto&& call) {
+    const std::uint32_t before = f.reader.Uses();
+    EXPECT_TRUE(call());
+    return f.reader.Uses() != before;
+  };
+  SegmentBlock head;
+  SegmentItem item;
+  EXPECT_TRUE(counts([&f] { return f.reader.FindBlock(3) == SegmentStatus::kOk; }));
+  EXPECT_TRUE(counts([&f] { return f.reader.Seek(f.reader.Place()) == SegmentStatus::kOk; }));
+  EXPECT_TRUE(counts([&f] { return f.reader.SeekStart() == SegmentStatus::kOk; }));
+  EXPECT_TRUE(counts([&f, &head] { return f.reader.ReadBlock(head) == SegmentStatus::kOk; }));
+  EXPECT_TRUE(counts([&f, &item] { return f.reader.NextItem(item) == SegmentStatus::kOk; }));
+  EXPECT_TRUE(counts([&f] { return f.reader.ReadPicture(0).has_value(); }));
+  std::array<std::uint8_t, bn::epub::kCharacterSetBytes> memory{};
+  bn::epub::CharacterSet set(memory);
+  EXPECT_TRUE(counts([&f, &set] { return f.reader.ReadCharacters(set) == SegmentStatus::kOk; }));
+  EXPECT_FALSE(counts([&f] {
+    SegmentPlace place = f.reader.Place();
+    static_cast<void>(f.reader.PlaceInHand(0, place));
+    static_cast<void>(f.reader.Language(1));
+    return f.reader.Blocks() != 0;
+  }));
+  EXPECT_TRUE(counts([&f] {
+    f.reader.Close();
+    return true;
+  }));
+}
+
 TEST(SegmentWriter, SplitsLongTextIntoItemsBetweenCharactersAndRecordsTheRowsTheTextUses) {
   SegmentFixture f;
   f.MakeBundle(1);

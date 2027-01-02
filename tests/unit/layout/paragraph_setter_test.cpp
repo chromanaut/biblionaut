@@ -224,6 +224,35 @@ class AmericanEnglish {
   Hyphenator hyphenator_;
 };
 
+// ---- Uses ----
+
+TEST(ParagraphSetter, CountsTheParagraphsThatItBegins) {
+  class Ignored final : public TextLineSink {
+   public:
+    void OnLine(const TextLine& /*line*/) noexcept override {}
+  };
+  TestMeasure measure = Tens();
+  std::vector<LineBreaker::Node> nodes(LineBreaker::kUsualNodes);
+  std::vector<ParagraphSetter::Record> records(ParagraphSetter::kUsualRecords);
+  ParagraphSetter setter(nodes, records);
+  Ignored sink;
+  ParagraphSettings settings;
+  settings.widths.rest = 70;
+  EXPECT_EQ(setter.Uses(), 0U);
+  ASSERT_EQ(setter.Begin(settings, measure, sink), ParagraphStatus::kOk);
+  EXPECT_EQ(setter.Uses(), 1U);
+  for (std::string_view text = "aaa bbb"; !text.empty();) {
+    text.remove_prefix(setter.AddText(text, 0));
+  }
+  while (!setter.Finish()) {
+  }
+  EXPECT_EQ(setter.Uses(), 1U);
+  // A paragraph that the setter rejects also ends the previous one.
+  settings.widths.rest = 0;
+  EXPECT_EQ(setter.Begin(settings, measure, sink), ParagraphStatus::kBadWidths);
+  EXPECT_EQ(setter.Uses(), 2U);
+}
+
 // ---- Words and spaces ----
 
 TEST(ParagraphSetter, ReportsWhichBytesOfTheTextAreOnEachLine) {

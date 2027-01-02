@@ -273,6 +273,7 @@ ParagraphSetter::ParagraphSetter(std::span<LineBreaker::Node> nodes, std::span<R
 
 ParagraphStatus ParagraphSetter::Begin(const ParagraphSettings& settings, TextMeasure& measure,
                                        TextLineSink& sink) noexcept {
+  ++uses_;
   status_ = ParagraphStatus::kNoMemory;
   if (records_.size() < kMinRecords) {
     return status_;

@@ -103,6 +103,7 @@ bool FaceSetting::Choose(const ReadingChoices& choices, draw::FamilyId family) n
 }
 
 void FaceSetting::Forget() noexcept {
+  ++uses_;
   for (std::size_t i = 0; i < kMostFaces; ++i) {
     numbers_[i] = Number{};
     measure_.SetFace(static_cast<std::uint16_t>(i), draw::Face{});
@@ -367,6 +368,7 @@ std::int16_t FaceSetting::Baseline(const epub::SegmentBlock& block, std::uint16_
 }
 
 void FaceSetting::MeasureBlock(const epub::SegmentBlock& block, BlockMeasures& measures) noexcept {
+  ++uses_;
   for (Number& number : numbers_) {
     number.taken = false;
   }
@@ -497,6 +499,7 @@ std::size_t FaceSetting::Give(const Which& which, bool& full, const draw::Face* 
 }
 
 FaceSetting::FaceLine FaceSetting::LineIn(draw::FamilyId family, std::uint8_t style, std::uint16_t size) noexcept {
+  ++uses_;
   for (Number& number : numbers_) {
     number.taken = false;
   }

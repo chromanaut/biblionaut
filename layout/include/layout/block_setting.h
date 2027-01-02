@@ -291,6 +291,11 @@ class BlockSetting {
   // the same result as the pager.
   virtual InlinePicture MeasureInline(const epub::SegmentBlock& block, const DeclaredPicture& picture,
                                       std::uint16_t style) noexcept = 0;
+  // Returns the number of calls that ended the current block, such as calls of
+  // MeasureBlock(). The pager uses this number to detect that other code has used
+  // the setting between two pages. A setting that only one pager uses can return
+  // 0.
+  virtual std::uint32_t Uses() const noexcept { return 0; }
   std::uint16_t PictureHeight(const epub::SegmentBlock& block, const DeclaredPicture& picture) noexcept {
     return MeasurePicture(block, picture).height;
   }

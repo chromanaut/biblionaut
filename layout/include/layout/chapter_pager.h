@@ -49,7 +49,8 @@ class ChapterLineSink {
 class ParagraphSource {
  public:
   // Returns the measure for the paragraph, or null to keep the usual measure.
-  // The measure must stay valid until the next call or the end of the work.
+  // The measure must stay valid until the next call, even after the pager has
+  // found its page, because the next page can continue the paragraph.
   virtual TextMeasure* Prepare(std::string_view text, std::uint16_t style) noexcept = 0;
 
  protected:
@@ -66,9 +67,9 @@ class ParagraphSource {
 // Call BeginDown(), BeginUp(), BeginAbout(), or BeginLines(), and then Step()
 // until it returns false. If Status() is then kOk, Page() and Lines() are the
 // result, or the sink has received the block's lines. Between two pieces of
-// work, the caller may use the segment reader for anything else. Call Forget()
-// after the segment reader opens another chapter, or after the setting's
-// measures change.
+// work, the caller may use the segment reader, the setter, and the setting for
+// anything else. Call Forget() after the segment reader opens another chapter,
+// or after the setting's measures or hyphenators change.
 //
 // A step makes at most one call to the segment reader that reads, or one call
 // to the setter that lays out text. A page has at most as many lines as the
@@ -124,7 +125,8 @@ class ChapterPager final : private TextLineSink {
   // `lines`.
   //
   // All arguments must outlast the pager. While work is under way, the caller
-  // must not use the segment reader, the setter, or the records.
+  // must not use the segment reader, the setter, the setting, or the records.
+  // Two pagers can share the records if they also share the setter.
   ChapterPager(epub::SegmentReader& reader, ParagraphSetter& setter, TextMeasure& measure, BlockSetting& setting,
                std::span<PageFromBottom::Entry> entries, std::span<ChapterLine> lines) noexcept;
 
@@ -132,7 +134,10 @@ class ChapterPager final : private TextLineSink {
   ChapterPager& operator=(const ChapterPager&) = delete;
   // Sets the source that may choose the measure of a whole paragraph, or null
   // for none. It must outlast its use by the pager.
-  void UseParagraphSource(ParagraphSource* source) noexcept { source_ = source; }
+  void UseParagraphSource(ParagraphSource* source) noexcept {
+    source_ = source;
+    continues_ = false;
+  }
   ~ChapterPager() = default;
 
   // The four functions below each begin a piece of work, for pages that are
@@ -141,6 +146,11 @@ class ChapterPager final : private TextLineSink {
 
   // Finds the page that begins with the line that holds `first`. From a place
   // in a table row laid out side by side, the page begins with the row.
+  //
+  // If the previous page ended at `first`, the pager continues from there,
+  // beginning with the lines that did not fit. If other code has used the
+  // segment reader, the setter, or the setting since, the pager lays out the
+  // block again from its start.
   [[nodiscard]] PagerStatus BeginDown(ChapterPlace first, std::uint16_t pageHeight) noexcept;
   // Finds the page that ends with the last line that begins before `before`. If
   // that page would begin with a line that starts a page, and so might not be
@@ -181,7 +191,8 @@ class ChapterPager final : private TextLineSink {
   // The place of the chapter's end.
   ChapterPlace End() const noexcept { return {.block = reader_.Blocks(), .into = 0}; }
 
-  // Discards what the pager remembers of blocks, pictures, and tables.
+  // Discards what the pager remembers of blocks, pictures, and tables, and the
+  // lines that did not fit on the previous page.
   void Forget() noexcept;
 
   // The work that the last step did.
@@ -386,16 +397,24 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t RecordsOf(std::uint32_t lines) const noexcept;
 
   static PageLine PageLineOf(const ChapterLine& line, std::uint32_t tag) noexcept;
+  // Begins an empty page to fill down from `first`.
+  void ClearPageDown(ChapterPlace first) noexcept;
   void BeginFillingDown(ChapterPlace first) noexcept;
   // On a page filled down: offers a line to the chooser, and stores it if the
-  // chooser accepts it. Otherwise stops the block.
+  // chooser accepts it. Otherwise keeps it for the next page.
   void Offer(const ChapterLine& line) noexcept;
   // On a page filled down: offers a line, or a row as one line, to the chooser.
   // Returns whether the chooser accepts it. If not, the page is over, and
   // `refused_` is its place. `forced` means that no record is free, so the
   // chooser must reject the line.
   bool OfferDown(const ChapterLine& line, bool forced) noexcept;
+  // Keeps a line that did not fit on the page for the next page.
+  void KeepBelow(const ChapterLine& line) noexcept;
   void FinishDown() noexcept;
+  // Returns whether a page down from `first` can continue from the previous page.
+  bool CanContinue(ChapterPlace first, std::uint16_t pageHeight) const noexcept;
+  // Begins such a page with the lines kept for it, which may fill the page.
+  void ContinueDown() noexcept;
   // While the pager looks for a page's first line: ends the current block in
   // the chooser, and continues with the block above it or finishes the search.
   void EndUpFindBlock() noexcept;
@@ -574,6 +593,25 @@ class ChapterPager final : private TextLineSink {
   std::uint32_t y_ = 0;           // On a page filled up: the height of its lines so far.
   bool pastAsked_ = false;        // Whether the page ends with a row that holds the requested place.
   ChapterPlace afterRow_;         // The place after that row.
+
+  // The state after a page filled down, from which the next page can continue.
+  //
+  // The counts of uses of the objects that other code can use between two pages.
+  struct Uses {
+    std::uint32_t reader = 0;
+    std::uint32_t setter = 0;
+    std::uint32_t setting = 0;
+    bool operator==(const Uses&) const noexcept = default;
+  };
+  Uses UsesNow() const noexcept {
+    return {.reader = reader_.Uses(), .setter = setter_.Uses(), .setting = setting_.Uses()};
+  }
+  bool continues_ = false;       // Whether the next page can continue, if no count has changed.
+  Uses uses_;                    // The counts at the end of the page.
+  std::uint32_t below_ = 0;      // The number of lines kept below the page, in the records after `count_`.
+  bool lostBelow_ = false;       // Whether a line below the page has no record.
+  bool blockEnded_ = false;      // Whether the pager has laid out the whole of the current block.
+  Feed nextFeed_ = Feed::kIdle;  // If not, the block's next step.
 };
 
 }  // namespace bn::layout

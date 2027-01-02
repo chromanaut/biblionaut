@@ -778,6 +778,10 @@ class SegmentReader {
   // The number of items of unknown kinds that NextItem() has skipped since
   // BeginOpen().
   std::uint32_t UnknownItems() const noexcept { return unknownItems_; }
+  // Returns the number of calls, since construction, that read the file or
+  // moved this object. If the number has not changed, neither have the next
+  // record and the text of the last item.
+  std::uint32_t Uses() const noexcept { return uses_; }
 
  private:
   enum class Job : std::uint8_t {
@@ -928,6 +932,7 @@ class SegmentReader {
   std::uint32_t blockChecksum_ = 0;
   std::uint32_t blockCharacters_ = 0;
   std::uint32_t unknownItems_ = 0;
+  std::uint32_t uses_ = 0;
 };
 
 }  // namespace bn::epub

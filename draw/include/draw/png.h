@@ -93,7 +93,8 @@ class PngReader final {
   static constexpr std::uint32_t kMaxSide = 0x7FFFFFFF;
 
   // Returns how much memory the rows of a picture need: one row, and one piece
-  // of a row (kRowBytesPerStep, or a whole row if it is shorter). Returns 0 for
+  // of a row (kRowBytesPerStep, or a whole row if it is shorter). With three
+  // more bytes, the reader can read some pictures in fewer steps. Returns 0 for
   // a header that PNG does not allow.
   static std::uint64_t RowBytesFor(const PngHeader& header) noexcept;
 
@@ -275,16 +276,13 @@ class PngReader final {
   // The memory for the next bytes from the inflater, and, once the row is
   // complete, for its grays.
   std::span<std::uint8_t> piece_;
-  std::size_t filled_ = 0;   // Bytes of the row read so far, including its filter byte.
-  std::uint8_t filter_ = 0;  // The row's filter.
-  // The bytes of the previous pixel in the current row (left_) and in the row
-  // above (corner_), where the current row has already replaced them in row_.
-  // They are zeros before a row's first pixel. A pixel smaller than a byte
-  // counts as one byte. Each filter updates only the arrays that it uses.
-  std::size_t pixelBytes_ = 1;
-  std::array<std::uint8_t, kMostPixelBytes> left_{};
+  std::size_t filled_ = 0;      // Bytes of the row read so far, including its filter byte.
+  std::uint8_t filter_ = 0;     // The row's filter.
+  std::size_t pixelBytes_ = 1;  // A pixel smaller than a byte counts as one byte.
+  // The bytes of the previous pixel in the row above, which the current row has
+  // already replaced in row_, in the order of a pixel's bytes. They are zeros
+  // before a row's first pixel. Only the Paeth filter uses them.
   std::array<std::uint8_t, kMostPixelBytes> corner_{};
-  std::size_t pixelAt_ = 0;  // The next byte's position in its pixel.
   std::uint32_t rowsGiven_ = 0;
 
   std::uint32_t passedOver_ = 0;

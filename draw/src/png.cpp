@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <span>
 #include <string_view>
 
@@ -30,6 +31,14 @@ constexpr Name kPaletteName = {'P', 'L', 'T', 'E'};
 constexpr Name kDataName = {'I', 'D', 'A', 'T'};
 constexpr Name kEndName = {'I', 'E', 'N', 'D'};
 constexpr Name kTransparencyName = {'t', 'R', 'N', 'S'};
+
+// PNG's filters, by the byte that comes before each row. To reverse a filter,
+// PngReader adds a prediction to each byte of the row.
+constexpr std::uint8_t kNone = 0;
+constexpr std::uint8_t kSub = 1;      // The byte to the left.
+constexpr std::uint8_t kUp = 2;       // The byte above.
+constexpr std::uint8_t kAverage = 3;  // The mean of those two bytes.
+constexpr std::uint8_t kPaeth = 4;    // The result of Paeth().
 
 bool Is(std::span<const std::uint8_t, 4> name, const Name& wanted) noexcept {
   return std::equal(name.begin(), name.end(), wanted.begin());
@@ -76,16 +85,70 @@ std::uint8_t PackedSample(std::span<const std::uint8_t> row, std::size_t index, 
 }
 
 // The predictor of PNG's Paeth filter. Returns the byte to the left, above, or
-// above to the left (`corner`) that is nearest to left + above - corner.
-std::uint8_t Paeth(std::uint8_t left, std::uint8_t above, std::uint8_t corner) noexcept {
-  const int guess = int{left} + int{above} - int{corner};
-  const int toLeft = std::abs(guess - int{left});
-  const int toAbove = std::abs(guess - int{above});
-  const int toCorner = std::abs(guess - int{corner});
-  if (toLeft <= toAbove && toLeft <= toCorner) {
+// above to the left (`corner`) that is nearest to left + above - corner. Uses
+// stb_image's method (THIRD_PARTY.md), which compares two of the bytes with one
+// number instead of computing and comparing three distances.
+std::uint32_t Paeth(std::uint32_t left, std::uint32_t above, std::uint32_t corner) noexcept {
+  if (above == corner) {
     return left;
   }
-  return toAbove <= toCorner ? above : corner;
+  const std::uint32_t low = std::min(left, above);
+  const std::uint32_t high = std::max(left, above);
+  const auto limit = static_cast<std::int32_t>((3U * corner) - left - above);
+  if (static_cast<std::int32_t>(high) <= limit) {
+    return low;
+  }
+  return limit <= static_cast<std::int32_t>(low) ? high : corner;
+}
+
+// The size of the words in which AddBytes() adds bytes.
+constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
+
+// Returns how many bytes `bytes` is past the start of an aligned word.
+std::size_t PastWord(const std::uint8_t* bytes) noexcept {
+  return reinterpret_cast<std::uintptr_t>(bytes) % kWordBytes;
+}
+
+// Loads and stores an aligned word. std::memcpy() would be a call on the
+// ESP32-S3, for which ESP-IDF disables the compiler's own version
+// (`-fno-builtin-memcpy`).
+std::uint32_t LoadWord(const std::uint8_t* from) noexcept {
+  return core::LoadLe32(std::span<const std::uint8_t, kWordBytes>(std::assume_aligned<kWordBytes>(from), kWordBytes));
+}
+
+void StoreWord(std::uint8_t* to, std::uint32_t word) noexcept {
+  core::StoreLe32(std::span<std::uint8_t, kWordBytes>(std::assume_aligned<kWordBytes>(to), kWordBytes), word);
+}
+
+// Adds each byte of `bytes` to the byte at the same place in `row`. Adds four
+// at a time if both begin at the same place in a word, because loading an
+// unaligned word can be as slow as loading its four bytes.
+void AddBytes(std::span<const std::uint8_t> bytes, std::uint8_t* row) noexcept {
+  const std::uint8_t* from = bytes.data();
+  const std::uint8_t* const end = from + bytes.size();
+  const auto addOne = [&from, &row]() noexcept {
+    *row = static_cast<std::uint8_t>(*row + *from);
+    ++from;
+    ++row;
+  };
+  if (PastWord(from) == PastWord(row)) {
+    while (from != end && PastWord(from) != 0) {
+      addOne();
+    }
+    for (; static_cast<std::size_t>(end - from) >= kWordBytes; from += kWordBytes, row += kWordBytes) {
+      const std::uint32_t add = LoadWord(from);
+      if (add == 0) {
+        continue;  // Every byte equals the one above, as in a flat area.
+      }
+      const std::uint32_t above = LoadWord(row);
+      // Adds the low seven bits of each byte, and then the top bit without its
+      // carry, which would change the next byte.
+      StoreWord(row, ((above & 0x7F7F7F7FU) + (add & 0x7F7F7F7FU)) ^ ((above ^ add) & 0x80808080U));
+    }
+  }
+  while (from != end) {
+    addOne();
+  }
 }
 
 }  // namespace
@@ -410,7 +473,11 @@ bool PngReader::TakeHeader() noexcept {
   }
   const auto stride = static_cast<std::size_t>(header_.Stride());
   row_ = rowMemory_.first(stride);
-  piece_ = rowMemory_.subspan(stride, static_cast<std::size_t>(needed) - stride);
+  // ReadRow() begins up to three bytes into the piece. If the caller's memory
+  // has three more bytes, add them, so that a step still reads a whole piece.
+  const std::size_t spare =
+      std::min<std::size_t>(rowMemory_.size() - static_cast<std::size_t>(needed), kWordBytes - 1U);
+  piece_ = rowMemory_.subspan(stride, static_cast<std::size_t>(needed) - stride + spare);
   // For the filters, the byte "to the left" is the same byte of the previous
   // pixel, or the previous byte if a pixel is smaller than a byte.
   pixelBytes_ = std::max<std::size_t>(1, (header_.Samples() * header_.depth) / 8U);
@@ -470,7 +537,15 @@ bool PngReader::StartData() noexcept {
 
 bool PngReader::ReadRow() noexcept {
   const std::size_t length = row_.size() + 1U;
-  const std::ptrdiff_t read = inflater_.Read(piece_.first(std::min(length - filled_, piece_.size())));
+  // AddBytes() can add whole words only if the bytes begin at the same place in
+  // a word as the row's bytes, which follow its filter. So begin up to three
+  // bytes into the piece, unless the piece has only a few bytes.
+  std::span<std::uint8_t> room = piece_;
+  if (room.size() >= 2 * kWordBytes) {
+    const std::size_t place = PastWord(row_.data()) + filled_ + kWordBytes - 1U;
+    room = room.subspan((place - PastWord(room.data())) % kWordBytes);
+  }
+  const std::ptrdiff_t read = inflater_.Read(room.first(std::min({length - filled_, room.size(), kRowBytesPerStep})));
   if (read < 0) {
     return Fail(DataFailure());
   }
@@ -478,14 +553,12 @@ bool PngReader::ReadRow() noexcept {
     // The compressed data is valid, but ends before the picture's last row.
     return Fail(PngStatus::kTruncated);
   }
-  std::span<const std::uint8_t> bytes = piece_.first(static_cast<std::size_t>(read));
+  std::span<const std::uint8_t> bytes = room.first(static_cast<std::size_t>(read));
   if (filled_ == 0) {
     filter_ = bytes.front();
     bytes = bytes.subspan(1);
     filled_ = 1;
-    left_.fill(0);
     corner_.fill(0);
-    pixelAt_ = 0;
   }
   Unfilter(bytes);
   filled_ += bytes.size();
@@ -496,59 +569,53 @@ bool PngReader::ReadRow() noexcept {
 }
 
 void PngReader::Unfilter(std::span<const std::uint8_t> bytes) noexcept {
-  // Until a loop writes row[at], row[at] is the byte above. The loops use local
-  // copies of the members, because the compiler would otherwise load the
-  // members again for each byte.
-  const std::span<std::uint8_t> row = row_.subspan(filled_ - 1U, bytes.size());
-  const std::size_t pixelBytes = pixelBytes_;
-  std::array<std::uint8_t, kMostPixelBytes> left = left_;
-  std::size_t k = pixelAt_;
-  switch (filter_) {
-    case 1:  // Sub: adds the byte to the left.
-      for (std::size_t at = 0; at < bytes.size(); ++at) {
-        left[k] = static_cast<std::uint8_t>(bytes[at] + left[k]);
-        row[at] = left[k];
-        k = k + 1U == pixelBytes ? 0 : k + 1U;
-      }
-      break;
-    case 2:  // Up: adds the byte above.
-      for (std::size_t at = 0; at < bytes.size(); ++at) {
-        row[at] = static_cast<std::uint8_t>(bytes[at] + row[at]);
-      }
-      break;
-    case 3:  // Average: adds the mean of the bytes to the left and above.
-      for (std::size_t at = 0; at < bytes.size(); ++at) {
-        left[k] = static_cast<std::uint8_t>(bytes[at] + ((unsigned{left[k]} + row[at]) / 2U));
-        row[at] = left[k];
-        k = k + 1U == pixelBytes ? 0 : k + 1U;
-      }
-      break;
-    case 4: {  // Paeth: adds the predictor.
-      std::array<std::uint8_t, kMostPixelBytes> corner = corner_;
-      for (std::size_t at = 0; at < bytes.size(); ++at) {
-        const std::uint8_t above = row[at];
-        left[k] = static_cast<std::uint8_t>(bytes[at] + Paeth(left[k], above, corner[k]));
-        corner[k] = above;
-        row[at] = left[k];
-        k = k + 1U == pixelBytes ? 0 : k + 1U;
-      }
-      corner_ = corner;
-      break;
-    }
-    default:  // 0, None: copies the bytes. FinishRow() rejects a filter that PNG does not define.
-      std::ranges::copy(bytes, row.begin());
-      break;
+  const std::size_t done = filled_ - 1U;
+  const std::span<std::uint8_t> row = row_.subspan(done, bytes.size());
+  if (filter_ == kUp) {
+    AddBytes(bytes, row.data());
+    return;
   }
-  left_ = left;
-  pixelAt_ = k;
+  if (filter_ == kNone) {
+    std::ranges::copy(bytes, row.begin());
+    return;
+  }
+  // The other filters need the previous pixel. Each pass over the bytes decodes
+  // one byte of every pixel, and keeps that byte of the previous pixel in a
+  // register. Until a pass writes row[at], row[at] is the byte above.
+  const std::size_t pixelBytes = pixelBytes_;
+  for (std::size_t first = 0; first < std::min(pixelBytes, bytes.size()); ++first) {
+    const std::size_t place = done + first;
+    std::uint32_t left = place < pixelBytes ? 0U : row_[place - pixelBytes];
+    if (filter_ == kSub) {
+      for (std::size_t at = first; at < bytes.size(); at += pixelBytes) {
+        left = (bytes[at] + left) & 0xFFU;
+        row[at] = static_cast<std::uint8_t>(left);
+      }
+    } else if (filter_ == kAverage) {
+      for (std::size_t at = first; at < bytes.size(); at += pixelBytes) {
+        left = (bytes[at] + ((left + row[at]) / 2U)) & 0xFFU;
+        row[at] = static_cast<std::uint8_t>(left);
+      }
+    } else {  // kPaeth, or a filter that PNG does not define. FinishRow() rejects the latter.
+      std::uint32_t corner = corner_[place % pixelBytes];
+      for (std::size_t at = first; at < bytes.size(); at += pixelBytes) {
+        const std::uint32_t above = row[at];
+        left = (bytes[at] + Paeth(left, above, corner)) & 0xFFU;
+        row[at] = static_cast<std::uint8_t>(left);
+        corner = above;
+      }
+      corner_[place % pixelBytes] = static_cast<std::uint8_t>(corner);
+    }
+  }
 }
 
 bool PngReader::FinishRow() noexcept {
-  if (filter_ > 4) {
+  if (filter_ > kPaeth) {
     return Fail(PngStatus::kBadData);
   }
   for (std::uint32_t x = 0; x < header_.width;) {
-    const auto count = static_cast<std::uint32_t>(std::min<std::size_t>(header_.width - x, piece_.size()));
+    const auto count =
+        static_cast<std::uint32_t>(std::min<std::size_t>({header_.width - x, piece_.size(), kRowBytesPerStep}));
     const std::span<std::uint8_t> gray = piece_.first(count);
     ToGray(x, gray);
     sink_->RowPiece(rowsGiven_, x, gray);
@@ -594,8 +661,9 @@ void PngReader::ToGray(std::size_t from, std::span<std::uint8_t> gray) const noe
           gray[x] = hasKey_ && sample == key_[0] ? std::uint8_t{255} : row[x * 2U];
         }
       } else if (depth == 8) {
-        for (std::size_t x = 0; x < gray.size(); ++x) {
-          gray[x] = hasKey_ && row[x] == key_[0] ? std::uint8_t{255} : row[x];
+        std::ranges::copy(row.first(gray.size()), gray.begin());
+        if (hasKey_) {
+          std::ranges::replace(gray, key_[0], std::uint8_t{255});
         }
       } else {
         // Scales 1, 2, or 4 bits so that the largest value is white.
@@ -617,8 +685,13 @@ void PngReader::ToGray(std::size_t from, std::span<std::uint8_t> gray) const noe
       } else {
         for (std::size_t x = 0; x < gray.size(); ++x) {
           const std::span<const std::uint8_t> pixel = row.subspan(x * 3U, 3);
-          const bool none = hasKey_ && pixel[0] == key_[0] && pixel[1] == key_[1] && pixel[2] == key_[2];
-          gray[x] = none ? std::uint8_t{255} : GrayOf(pixel[0], pixel[1], pixel[2]);
+          gray[x] = GrayOf(pixel[0], pixel[1], pixel[2]);
+        }
+        for (std::size_t x = 0; hasKey_ && x < gray.size(); ++x) {
+          const std::span<const std::uint8_t> pixel = row.subspan(x * 3U, 3);
+          if (pixel[0] == key_[0] && pixel[1] == key_[1] && pixel[2] == key_[2]) {
+            gray[x] = 255;
+          }
         }
       }
       break;

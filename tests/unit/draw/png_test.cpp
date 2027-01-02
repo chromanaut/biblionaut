@@ -357,6 +357,36 @@ TEST(Png, ComparesAKeyOfSixteenBitsWhole) {
   EXPECT_EQ(reading.pixels, (Bytes{0x40, 255}));
 }
 
+TEST(Png, ComparesAKeyOfSixteenBitsWithSamplesOfEight) {
+  // The first sample equals the low byte of the first key, but not the key.
+  PngPicture picture;
+  picture.width = 2;
+  picture.height = 1;
+  picture.depth = 8;
+  picture.colour = 0;
+  picture.rows = {0x40, 0x41};
+  const std::array<std::uint8_t, 1> none = {0};
+  EXPECT_EQ(ReadPng(bn::test::PngFor(picture, none, {{"tRNS", Be16({0x0140})}})).pixels, (Bytes{0x40, 0x41}));
+  EXPECT_EQ(ReadPng(bn::test::PngFor(picture, none, {{"tRNS", Be16({0x0040})}})).pixels, (Bytes{255, 0x41}));
+}
+
+TEST(Png, ComparesEverySampleOfAColorWithTheKey) {
+  // Each pixel but the last differs from the key in one sample.
+  PngPicture picture;
+  picture.width = 4;
+  picture.height = 1;
+  picture.depth = 8;
+  picture.colour = 2;
+  picture.rows = {0, 20, 30, 10, 0, 30, 10, 20, 0, 10, 20, 30};
+  const std::array<std::uint8_t, 1> none = {0};
+  const Bytes pixels = ReadPng(bn::test::PngFor(picture, none, {{"tRNS", Be16({10, 20, 30})}})).pixels;
+  ASSERT_EQ(pixels.size(), 4U);
+  EXPECT_LT(pixels[0], 255);
+  EXPECT_LT(pixels[1], 255);
+  EXPECT_LT(pixels[2], 255);
+  EXPECT_EQ(pixels[3], 255);
+}
+
 TEST(Png, AppliesAlphasToAPalettesEntries) {
   std::mt19937 random = Repeatable(4);
   for (const std::uint8_t depth : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{4}, std::uint8_t{8}}) {
@@ -740,6 +770,35 @@ TEST(Png, ReportsWhenItHasNoRoomForThePicture) {
   Rows sink;
   sink.width = 100;
   EXPECT_EQ(reader.Read(source, &sink), PngStatus::kNoRoom);
+}
+
+TEST(Png, ReadsAShortRowInOneStepIfTheMemoryHasThreeBytesToSpare) {
+  // The reader begins up to three bytes into its piece. How many depends on the
+  // width and on the address of the memory.
+  constexpr std::uint32_t kHeight = 20;
+  std::mt19937 random = Repeatable(18);
+  static Bytes window(PngReader::kWindowBytes);
+  for (const std::uint32_t width : {8U, 9U, 10U, 11U, 40U}) {
+    const PngPicture picture = RandomPicture(random, width, kHeight, 8, 0);
+    const std::array<std::uint8_t, 5> filters = {0, 1, 2, 3, 4};
+    const Bytes file = bn::test::PngFor(picture, filters);
+    const auto needed = static_cast<std::size_t>(PngReader::RowBytesFor({width, kHeight, 8, PngColour::kGray, false}));
+    Bytes memory(needed + 6);
+    for (std::size_t offset = 0; offset < 4; ++offset) {
+      PngReader reader(window, std::span(memory).subspan(offset, needed + 3));
+      bn::core::MemoryByteSource source(file);
+      Rows sink;
+      sink.width = width;
+      reader.Begin(source, &sink);
+      unsigned steps = 0;  // From the end of the first row to the end of the one before the last.
+      while (reader.Step()) {
+        steps += reader.RowsGiven() > 1 && reader.RowsGiven() < kHeight ? 1U : 0U;
+      }
+      EXPECT_EQ(reader.Status(), PngStatus::kOk) << width << " at " << offset;
+      EXPECT_EQ(sink.pixels, picture.rows) << width << " at " << offset;
+      EXPECT_EQ(steps, kHeight - 2U) << width << " at " << offset;
+    }
+  }
 }
 
 TEST(Png, ReportsWhenItsSourceFails) {

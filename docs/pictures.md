@@ -119,6 +119,7 @@ If they do not fit at that reduction, it returns a larger reduction, and the sca
 The transforms use integers.
 A pixel and its mirror image in the block need the same products, with some signs reversed, so the transforms compute each product once for both.
 At full size, `WholeLine()` also shares products between two pixels in the same half of a row or column.
+Most blocks have only low frequencies, so the transforms leave out the products of the other frequencies, which are all 0.
 These shortcuts do not change any pixel.
 
 ### Progressive pictures

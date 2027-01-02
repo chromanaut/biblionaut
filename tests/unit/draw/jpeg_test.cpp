@@ -417,6 +417,34 @@ TEST(Jpeg, EachFrequencyAloneMatchesTheWholeProductAfterADenseBlock) {
   EXPECT_EQ(reading.pixels, PixelsByTheWholeProduct(picture, 8));
 }
 
+TEST(Jpeg, ReadsTheLongestCoefficientsAfterShortCodes) {
+  // The sizes of the other coefficients vary, so the code of a coefficient of 10
+  // bits can begin at any bit of the reader's buffer.
+  auto random = Repeatable(62);
+  std::uniform_int_distribution<int> place(1, 63);
+  std::uniform_int_distribution<unsigned> size(1, 10);
+  std::uniform_int_distribution<int> rest(0, 511);
+  std::uniform_int_distribution<int> sign(0, 1);
+  JpegPicture picture;
+  picture.width = 128;
+  picture.height = 128;
+  picture.Make();
+  for (auto& block : picture.blocks[0]) {
+    for (int i = 0; i < 8; ++i) {
+      const int at = place(random);
+      const int most = static_cast<int>(1U << size(random));
+      const int value = (most / 2) + (rest(random) % (most / 2));
+      const bool negative = sign(random) != 0;
+      block[static_cast<std::size_t>(at)] = static_cast<std::int16_t>(negative ? -value : value);
+    }
+  }
+  JpegOptions options;
+  options.fullTables = true;
+  const Reading reading = ReadJpeg(JpegFile(picture, options));
+  ASSERT_EQ(reading.status, JpegStatus::kOk);
+  EXPECT_EQ(reading.pixels, PixelsByTheWholeProduct(picture, 8));
+}
+
 TEST(Jpeg, ReadsAPictureSmallerAtEachReduction) {
   auto random = Repeatable(4);
   for (const std::uint32_t width : {1U, 5U, 16U, 50U}) {

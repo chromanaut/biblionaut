@@ -100,8 +100,25 @@ std::int32_t Clamp(std::int64_t value, std::int32_t most) noexcept {
   return static_cast<std::int32_t>(std::clamp<std::int64_t>(value, -most, most));
 }
 
+// In each of the next two functions, the compiler tests both limits with one
+// comparison. Few values are outside the limits.
+
 std::uint8_t ToPixel(std::int32_t value) noexcept {
-  return static_cast<std::uint8_t>(std::clamp<std::int32_t>(value + 128, 0, 255));
+  const std::int32_t pixel = value + 128;
+  if (pixel < 0 || pixel > 255) [[unlikely]] {
+    return pixel < 0 ? 0 : 255;
+  }
+  return static_cast<std::uint8_t>(pixel);
+}
+
+// Rounds a sum of the transform's first pass to 3 fractional bits, and limits
+// it.
+std::int32_t Between(std::int32_t sum) noexcept {
+  const std::int32_t value = ShiftDown(sum + 256, 9);
+  if (value < -kMostBetween || value > kMostBetween) [[unlikely]] {
+    return value < 0 ? -kMostBetween : kMostBetween;
+  }
+  return value;
 }
 
 // Returns whether each row of a table is symmetric about its middle for an even
@@ -121,25 +138,39 @@ constexpr bool ReadsTheSameFromEitherEnd(const std::array<std::array<std::int32_
 static_assert(ReadsTheSameFromEitherEnd(kWhole) && ReadsTheSameFromEitherEnd(kHalf) &&
               ReadsTheSameFromEitherEnd(kQuarter));
 
-// Transforms one row or column of a full-size block. As in Transform() below, a
-// pixel and its mirror pixel share their products. Pixels 0 and 3 also share
-// the products of the even frequencies, and so do pixels 1 and 2. Within each
-// pair, the sums of frequencies 0 and 4 are equal, and the sums of 2 and 6
-// differ only in sign. So the even part needs six multiplications instead of
-// sixteen.
+// A transform goes down each column of a block, and then across each row. Each
+// function for a row or a column reads all its values before it stores the
+// first result. The compiler would otherwise read them again after each store,
+// because a stored pixel could change any of them.
+//
+// A pixel and its mirror pixel in the same row or column share their products.
+// Even frequencies contribute equally to both, and odd frequencies contribute
+// with opposite signs. So one pixel is the sum of the even and the odd part, and
+// the other is their difference. This halves the multiplications, and gives
+// exactly the same result as multiplying by every entry of the table.
 //
 // The sums fit in 32 bits: each has at most eight products of kMostBetween and
 // 2009.
-template <std::size_t Step, class Store>
-void WholeLine(const std::int32_t* line, Store store) noexcept {
-  const std::int32_t outer = kWhole[0][0] * (line[0] + line[4 * Step]);
-  const std::int32_t inner = kWhole[0][0] * (line[0] - line[4 * Step]);
-  const std::int32_t edge = (kWhole[2][0] * line[2 * Step]) + (kWhole[6][0] * line[6 * Step]);
-  const std::int32_t middle = (kWhole[2][1] * line[2 * Step]) + (kWhole[6][1] * line[6 * Step]);
+
+// Transforms one row or column of a full-size block, whose values are `Step`
+// apart. With `Low`, the last four values must be 0. Pixels 0 and 3 share the
+// products of the even frequencies, and so do pixels 1 and 2. Within each pair,
+// the sums of frequencies 0 and 4 are equal, and the sums of 2 and 6 differ only
+// in sign. So the even part needs six multiplications instead of sixteen.
+template <std::size_t Step, bool Low, class Store>
+void WholeLine(const std::int32_t* values, Store store) noexcept {
+  const auto high = [values](std::size_t u) { return Low ? 0 : values[u * Step]; };
+  const std::array<std::int32_t, 8> line = {
+      values[0], values[Step], values[2 * Step], values[3 * Step], high(4), high(5), high(6), high(7),
+  };
+  const std::int32_t outer = kWhole[0][0] * (line[0] + line[4]);
+  const std::int32_t inner = kWhole[0][0] * (line[0] - line[4]);
+  const std::int32_t edge = (kWhole[2][0] * line[2]) + (kWhole[6][0] * line[6]);
+  const std::int32_t middle = (kWhole[2][1] * line[2]) + (kWhole[6][1] * line[6]);
 
   const auto pair = [&](std::size_t x, std::int32_t even) {
-    const std::int32_t odd = (kWhole[1][x] * line[Step]) + (kWhole[3][x] * line[3 * Step]) +
-                             (kWhole[5][x] * line[5 * Step]) + (kWhole[7][x] * line[7 * Step]);
+    const std::int32_t odd =
+        (kWhole[1][x] * line[1]) + (kWhole[3][x] * line[3]) + (kWhole[5][x] * line[5]) + (kWhole[7][x] * line[7]);
     store(x, even + odd);
     store(7 - x, even - odd);
   };
@@ -149,63 +180,80 @@ void WholeLine(const std::int32_t* line, Store store) noexcept {
   pair(3, outer - edge);
 }
 
-void WholeBlock(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work, std::uint8_t* out,
-                std::size_t stride) noexcept {
-  for (std::size_t u = 0; u < 8; ++u) {
-    WholeLine<8>(&block[u], [&](std::size_t y, std::int32_t sum) {
-      work[(y * 8) + u] = std::clamp<std::int32_t>(ShiftDown(sum + 256, 9), -kMostBetween, kMostBetween);
-    });
+// Transforms a block into 8 by 8 pixels, and writes the rows of pixels `stride`
+// bytes apart. Every coefficient right of `lastAcross` must be 0. With `Low`, so
+// must every coefficient right of column 3 or below row 3.
+template <bool Low>
+void WholeBlock(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work, std::size_t lastAcross,
+                std::uint8_t* out, std::size_t stride) noexcept {
+  for (std::size_t u = 0; u <= lastAcross; ++u) {
+    std::int32_t* const column = &work[u];
+    WholeLine<8, Low>(&block[u], [column](std::size_t y, std::int32_t sum) { column[y * 8] = Between(sum); });
+  }
+  // The other columns that a row reads are 0.
+  for (std::size_t u = lastAcross + 1; u < (Low ? 4U : 8U); ++u) {
+    for (std::size_t y = 0; y < 8; ++y) {
+      work[(y * 8) + u] = 0;
+    }
   }
   for (std::size_t y = 0; y < 8; ++y) {
-    std::uint8_t* row = out + (y * stride);
-    WholeLine<1>(&work[y * 8], [&](std::size_t x, std::int32_t sum) { row[x] = ToPixel(ShiftDown(sum + 16384, 15)); });
+    std::uint8_t* const row = out + (y * stride);
+    WholeLine<1, Low>(&work[y * 8],
+                      [row](std::size_t x, std::int32_t sum) { row[x] = ToPixel(ShiftDown(sum + 16384, 15)); });
   }
 }
 
-// Transforms a block into N by N pixels, first down each column and then across
-// each row, and writes the rows of pixels `stride` bytes apart. Every
-// coefficient right of `lastAcross` or below `lastDown` must be 0.
-//
-// Transform() computes each pixel together with its mirror pixel in the same
-// row or column. Even frequencies contribute equally to both, and odd
-// frequencies contribute with opposite signs. So one pixel is the sum of the
-// even and the odd part, and the other is their difference. This halves the
-// multiplications, and gives exactly the same result as multiplying by every
-// entry of the table.
-template <std::size_t N>
-void Transform(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work,
-               const std::array<std::array<std::int32_t, N>, 8>& table, std::size_t lastAcross, std::size_t lastDown,
-               std::uint8_t* out, std::size_t stride) noexcept {
-  for (std::size_t u = 0; u <= lastAcross; ++u) {
-    for (std::size_t y = 0; y < N / 2; ++y) {
-      std::int32_t even = 0;
-      for (std::size_t v = 0; v <= lastDown; v += 2) {
-        even += table[v][y] * block[(v * 8) + u];
-      }
-      std::int32_t odd = 0;
-      for (std::size_t v = 1; v <= lastDown; v += 2) {
-        odd += table[v][y] * block[(v * 8) + u];
-      }
-      // Keeps three fractional bits.
-      work[(y * 8) + u] = std::clamp<std::int32_t>(ShiftDown(even + odd + 256, 9), -kMostBetween, kMostBetween);
-      work[((N - 1 - y) * 8) + u] =
-          std::clamp<std::int32_t>(ShiftDown(even - odd + 256, 9), -kMostBetween, kMostBetween);
-    }
+// Transforms one row or column of a block to a half or a quarter of its size.
+// `Table` is kHalf or kQuarter, and its entries are constants in the compiled
+// code. Every value after `last` is 0, even if `values` has another number
+// there.
+template <const auto& Table, std::size_t Step, class Store>
+void SmallLine(const std::int32_t* values, std::size_t last, Store store) noexcept {
+  constexpr std::size_t kPixels = Table[0].size();
+  static_assert(Table[4][0] == 0 && Table[4][kPixels / 2 - 1] == 0);  // So line[4] has no effect.
+  const auto value = [values, last](std::size_t u) { return u <= last ? values[u * Step] : 0; };
+  const std::array<std::int32_t, 8> line = {
+      values[0], value(1), value(2), value(3), 0, value(5), value(6), value(7),
+  };
+  const auto pair = [&](std::size_t x) {
+    const std::int32_t even = (Table[0][x] * line[0]) + (Table[2][x] * line[2]) + (Table[6][x] * line[6]);
+    const std::int32_t odd =
+        (Table[1][x] * line[1]) + (Table[3][x] * line[3]) + (Table[5][x] * line[5]) + (Table[7][x] * line[7]);
+    store(x, even + odd);
+    store(kPixels - 1 - x, even - odd);
+  };
+  pair(0);
+  if constexpr (kPixels == 4) {
+    pair(1);
   }
-  for (std::size_t y = 0; y < N; ++y) {
-    std::uint8_t* row = out + (y * stride);
-    for (std::size_t x = 0; x < N / 2; ++x) {
-      std::int32_t even = 0;
-      for (std::size_t u = 0; u <= lastAcross; u += 2) {
-        even += table[u][x] * work[(y * 8) + u];
-      }
-      std::int32_t odd = 0;
-      for (std::size_t u = 1; u <= lastAcross; u += 2) {
-        odd += table[u][x] * work[(y * 8) + u];
-      }
-      row[x] = ToPixel(ShiftDown(even + odd + 16384, 15));
-      row[N - 1 - x] = ToPixel(ShiftDown(even - odd + 16384, 15));
-    }
+}
+
+// Transforms a block into the pixels of a smaller size, and writes the rows of
+// pixels `stride` bytes apart. Every coefficient right of `lastAcross` or below
+// `lastDown` must be 0.
+template <const auto& Table>
+void SmallBlock(const std::array<std::int32_t, 64>& block, std::array<std::int32_t, 64>& work, std::size_t lastAcross,
+                std::size_t lastDown, std::uint8_t* out, std::size_t stride) noexcept {
+  for (std::size_t u = 0; u <= lastAcross; ++u) {
+    std::int32_t* const column = &work[u];
+    SmallLine<Table, 8>(&block[u], lastDown,
+                        [column](std::size_t y, std::int32_t sum) { column[y * 8] = Between(sum); });
+  }
+  for (std::size_t y = 0; y < Table[0].size(); ++y) {
+    std::uint8_t* const row = out + (y * stride);
+    SmallLine<Table, 1>(&work[y * 8], lastAcross,
+                        [row](std::size_t x, std::int32_t sum) { row[x] = ToPixel(ShiftDown(sum + 16384, 15)); });
+  }
+}
+
+// Moves bytes of coded data from `at` to the top of a bit buffer, until it holds
+// more than 24 bits. Stops at the end of the bytes, and before a byte 0xFF,
+// which can begin a marker.
+void TakeBytes(const std::uint8_t*& at, const std::uint8_t* end, std::uint32_t& bits, unsigned& count) noexcept {
+  while (count <= 24 && at != end && *at != 0xFF) {
+    bits |= std::uint32_t{*at} << (24U - count);
+    count += 8;
+    ++at;
   }
 }
 
@@ -1110,9 +1158,10 @@ bool JpegReader::Check(bool decoded) noexcept {
   if (in_.failed) {
     return Fail(JpegStatus::kSourceFailed);
   }
-  if (in_.ranOut) {
-    // The data is truncated if the file or the picture ends there. It is
-    // invalid if another marker follows.
+  if (in_.bitCount < in_.zeroBits) {
+    // JpegReader has consumed some of the zeros that MoreBits() added. The data
+    // is truncated if the file or the picture ends there. It is invalid if
+    // another marker follows.
     return Fail(in_.dataMarker == 0 || in_.dataMarker == kEndOfImage ? JpegStatus::kTruncated : JpegStatus::kBadData);
   }
   return decoded || Fail(JpegStatus::kBadData);
@@ -1126,24 +1175,78 @@ bool JpegReader::DecodeBlock(Component& component, bool wanted) noexcept {
   component.last = std::clamp<std::int32_t>(component.last + ReceiveExtend(static_cast<unsigned>(size)), -kMostAverage,
                                             kMostAverage);
   const std::array<std::uint16_t, 64>& steps = quantization_[component.table];
-  if (wanted) {
-    block_.fill(0);
-    block_[0] = Clamp(std::int64_t{component.last} * steps[0], kMostCoefficient);
-    acSeen_ = false;
-    lastAcross_ = 0;
-    lastDown_ = 0;
-  }
   // An eighth of the size needs only the average.
   const bool keep = wanted && blockSide_ > 1;
-  const Huffman& ac = huffman_[4 + component.acTable];
-  for (std::uint32_t k = 1; k < 64;) {
-    const std::int32_t value = DecodeValue(ac);
-    if (value < 0) {
-      return false;
+  if (keep) {
+    block_.fill(0);
+  }
+  if (wanted) {
+    block_[0] = Clamp(std::int64_t{component.last} * steps[0], kMostCoefficient);
+  }
+
+  // The loop below decodes most of a file's data. It keeps the bit buffer and
+  // the position in local variables, which the compiler keeps in registers. So
+  // it repeats the usual case of MoreBits(), DecodeValue(), and ReceiveExtend()
+  // instead of calling them.
+  std::uint32_t bits = 0;
+  unsigned count = 0;
+  const std::uint8_t* at = nullptr;
+  const std::uint8_t* end = nullptr;
+  const auto load = [&]() noexcept {
+    bits = in_.bits;
+    count = in_.bitCount;
+    at = in_.data + in_.at;
+    // The bytes after the end of the coded data are not the scan's.
+    end = in_.dataEnded ? at : in_.data + in_.end;
+  };
+  const auto store = [&]() noexcept {
+    in_.bits = bits;
+    in_.bitCount = count;
+    in_.at = static_cast<std::size_t>(at - in_.data);
+  };
+  // Makes sure that the buffer has at least `needed` bits.
+  const auto need = [&](unsigned needed) noexcept {
+    if (count < needed) {
+      TakeBytes(at, end, bits, count);
+      if (count < needed) {
+        store();
+        MoreBits();
+        load();
+      }
     }
-    const std::uint32_t run = static_cast<std::uint32_t>(value) >> 4U;
-    const std::uint32_t bits = static_cast<std::uint32_t>(value) & 15U;
-    if (bits == 0) {
+  };
+  // The most bits of a coefficient, and of a code in the table of short codes.
+  constexpr unsigned kMostValueBits = 10;
+  constexpr unsigned kShortCodeBits = 8;
+
+  const Huffman& codes = huffman_[4 + component.acTable];
+  bool valid = true;
+  bool seen = false;
+  std::uint32_t lastAcross = 0;
+  std::uint32_t lastDown = 0;
+  load();
+  for (std::uint32_t k = 1; k < 64;) {
+    need(kShortCodeBits + kMostValueBits);
+    const std::uint32_t next = bits >> (32U - kShortCodeBits);
+    const unsigned codeBits = codes.fastLength[next];
+    std::uint32_t symbol = codes.fastValue[next];
+    if (codeBits != 0) {
+      bits <<= codeBits;
+      count -= codeBits;
+    } else {
+      store();
+      const std::int32_t decoded = DecodeLongCode(codes);
+      load();
+      if (decoded < 0) {
+        valid = false;
+        break;
+      }
+      symbol = static_cast<std::uint32_t>(decoded);
+      need(kMostValueBits);
+    }
+    const std::uint32_t run = symbol >> 4U;
+    const std::uint32_t valueBits = symbol & 15U;
+    if (valueBits == 0) {
       if (run != 15) {
         break;  // The rest of the block is 0.
       }
@@ -1151,20 +1254,33 @@ bool JpegReader::DecodeBlock(Component& component, bool wanted) noexcept {
       continue;
     }
     k += run;
-    if (k > 63 || bits > 10) {
-      return false;
+    if (k > 63 || valueBits > kMostValueBits) {
+      valid = false;
+      break;
     }
-    const std::int32_t coefficient = ReceiveExtend(bits);
     if (keep) {
-      const std::uint8_t at = kNatural[k];
-      block_[at] = Clamp(std::int64_t{coefficient} * steps[k], kMostCoefficient);
-      acSeen_ = true;
-      lastAcross_ = std::max<std::uint32_t>(lastAcross_, at & 7U);
-      lastDown_ = std::max<std::uint32_t>(lastDown_, at >> 3U);
+      auto coefficient = static_cast<std::int32_t>(bits >> (32U - valueBits));
+      if (bits >> 31U == 0) {
+        // Values in the lower half of the range are negative (T.81 F.2.2.1).
+        coefficient -= static_cast<std::int32_t>((1U << valueBits) - 1U);
+      }
+      const std::uint8_t place = kNatural[k];
+      block_[place] = std::clamp<std::int32_t>(coefficient * steps[k], -kMostCoefficient, kMostCoefficient);
+      seen = true;
+      lastAcross = std::max<std::uint32_t>(lastAcross, place & 7U);
+      lastDown = std::max<std::uint32_t>(lastDown, place >> 3U);
     }
+    bits <<= valueBits;
+    count -= valueBits;
     ++k;
   }
-  return true;
+  store();
+  if (wanted) {
+    acSeen_ = seen;
+    lastAcross_ = lastAcross;
+    lastDown_ = lastDown;
+  }
+  return valid;
 }
 
 bool JpegReader::DecodeAverage(Component& component, bool wanted) noexcept {
@@ -1194,12 +1310,14 @@ void JpegReader::MakePixels(std::uint32_t blockX, std::uint32_t blockY) noexcept
     }
     return;
   }
-  if (side == 8) {
-    WholeBlock(block_, work_, out, bufferWidth_);
-  } else if (side == 4) {
-    Transform<4>(block_, work_, kHalf, lastAcross_, lastDown_, out, bufferWidth_);
+  if (side == 4) {
+    SmallBlock<kHalf>(block_, work_, lastAcross_, lastDown_, out, bufferWidth_);
+  } else if (side == 2) {
+    SmallBlock<kQuarter>(block_, work_, lastAcross_, lastDown_, out, bufferWidth_);
+  } else if (lastAcross_ < 4 && lastDown_ < 4) {
+    WholeBlock<true>(block_, work_, lastAcross_, out, bufferWidth_);
   } else {
-    Transform<2>(block_, work_, kQuarter, lastAcross_, lastDown_, out, bufferWidth_);
+    WholeBlock<false>(block_, work_, lastAcross_, out, bufferWidth_);
   }
 }
 
@@ -1657,10 +1775,18 @@ void JpegReader::ResetBits() noexcept {
   in_.zeroBits = 0;
   in_.dataEnded = false;
   in_.dataMarker = 0;
-  in_.ranOut = false;
 }
 
 void JpegReader::MoreBits() noexcept {
+  if (!in_.dataEnded) {
+    const std::uint8_t* at = in_.data + in_.at;
+    std::uint32_t bits = in_.bits;
+    unsigned count = in_.bitCount;
+    TakeBytes(at, in_.data + in_.end, bits, count);
+    in_.at = static_cast<std::size_t>(at - in_.data);
+    in_.bits = bits;
+    in_.bitCount = count;
+  }
   while (in_.bitCount <= 24) {
     std::uint8_t byte = 0;
     if (!in_.dataEnded) {
@@ -1702,11 +1828,6 @@ std::uint32_t JpegReader::PeekBits(unsigned count) noexcept {
 }
 
 void JpegReader::SkipBits(unsigned count) noexcept {
-  const unsigned real = in_.bitCount - in_.zeroBits;
-  if (count > real) {
-    in_.ranOut = true;
-    in_.zeroBits -= count - real;
-  }
   in_.bits <<= count;
   in_.bitCount -= count;
 }
@@ -1737,6 +1858,10 @@ std::int32_t JpegReader::DecodeValue(const Huffman& table) noexcept {
     SkipBits(table.fastLength[first]);
     return table.fastValue[first];
   }
+  return DecodeLongCode(table);
+}
+
+std::int32_t JpegReader::DecodeLongCode(const Huffman& table) noexcept {
   const std::uint32_t next = PeekBits(16);
   for (unsigned length = 9; length <= 16; ++length) {
     const auto code = static_cast<std::int32_t>(next >> (16U - length));

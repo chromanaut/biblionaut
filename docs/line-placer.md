@@ -84,7 +84,7 @@ The placer draws a combining mark, such as an accent, on its letter: the glyph b
 If Unicode has one character for a letter and its marks, the importer writes that character ([The mark composer](mark-composer.md)).
 Any other mark is a separate glyph, usually with no advance.
 A font's tables state where each mark goes on each letter, but neither the raster image nor a built-in font's plan holds those positions ([Fonts](fonts.md#making-the-image)).
-The placer therefore computes the position from the bitmaps of the letter and the mark:
+`MarkPlacer` (`layout/mark_placer.h`) therefore computes the position from the bitmaps of the letter and the mark, for this placer and for [drop caps](face-setting.md#drop-caps):
 
 - It centers a mark above, below, or through a letter on the letter's columns.
   After a ligature, it uses the last letter's share of the columns, and after a letter with no bitmap, such as a no-break space, the letter's advance.
@@ -126,7 +126,6 @@ The flags do not divide a stretch, so letters with different flags still kern an
 - **The computed position of a mark is an approximation** of the position that the font's designer chose.
   In Noto's faces at size 30, the two differ by about a pixel on average for marks above and below, and by up to about ten pixels for a few letters, such as an italic f.
 - **The placer draws a mark at the pen if no letter comes directly before it in the stretch**: at the start of a line, and after a space, an inline picture, a character that is not drawn, or a change of style.
-  The mark of a drop cap is an example: the drop cap holds only the letter, and the mark begins the text beside it.
 - **A raised mark can extend into the line above**, because the height of a line does not depend on its glyphs.
 - **Memory**: the placer allocates nothing.
   Most of the object holds the current stretch.

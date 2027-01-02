@@ -189,6 +189,15 @@ def make() -> None:
     seed("how-text-is-set", set_as, choices=1 << 6)
     seed("what-text-is-not", is_not, sheets=not_sheet)
     seed("capitals", capitals)
+    # Combining marks on a first letter, on a floated letter, and in a long
+    # paragraph without spaces. Each mark directly follows its letter, so the
+    # target can check where the importer cuts (MarksFollowLetters()). The "xx"
+    # shifts the long paragraph, so that a mark is at the first place where the
+    # importer may cut between two characters.
+    marked = ("\u1ecc\u0301l\u00e1.", "\u201c\u0410\u0301.", "\u201c\u2018\u0410\u0301.", "Q\u0323\u0301\u0302.", "\u0410\u0301")
+    seed("letters-with-marks", "".join(f"<p class='{name}'>{text}</p>" for name in ("f", "r") for text in marked) +
+         "<p><span class='d'>\u0410\u0301</span>.</p><p><span class='d'>\u201cQ\u0323\u0301</span>.</p><p>xx" +
+         "q\u0323\u0301" * 1700 + "</p>")
     seed("blocks", blocks)
     seed("nested-and-empty-items-and-places-to-break",
          "<ol><li><ul><li><ol><li><ul><li><ol><li>Five deep</li></ol></li></ul></li></ol></li></ul></li><li></li>"

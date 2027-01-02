@@ -2852,7 +2852,54 @@ TEST(FontReader, MeasuresAndPaintsLargeCapitalsDirectlyFromTheSelectedFile) {
   EXPECT_FALSE(setting.Dropped(block, {.letters = "W", .run = run}, drop));
 }
 
-TEST(FontReader, KeepsALargeDropCapOnThePageWhenGlyphsTakeTheMemoryForBitmaps) {
+TEST(FontReader, PutsACombiningMarkOnTheMiddleOfALargeCapitalFromAFontFile) {
+  FT_Library library = nullptr;
+  ASSERT_EQ(FT_Init_FreeType(&library), 0);
+  const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
+  auto pack = ReadBytes(BN_RUNTIME_PACK);
+  core::MemoryByteMap map(pack);
+  draw::FontImage image;
+  ASSERT_EQ(image.Open(pack), draw::FontStatus::kOk);
+  draw::GlyphStore store;
+  BookRuns source(map, store, library);
+  layout::FaceMeasure measure;
+  measure.UseRunFaces(source.runs);
+  layout::FaceSetting setting(image, measure);
+  epub::SegmentBlock block{};
+  block.style.size = 1000;
+  epub::RunStyle run;
+  run.size = 5000;
+  for (const auto role : {draw::FaceRole::kSerif, draw::FaceRole::kSans}) {
+    ASSERT_TRUE(setting.Choose({.kind = role, .size = 38, .pageWidth = 480, .pageHeight = 800, .spacing = {}}));
+    for (const bool italic : {false, true}) {
+      SCOPED_TRACE(italic);
+      run.bits = italic ? epub::kTextItalic : 0;
+      layout::DroppedCapital plain;
+      ASSERT_TRUE(setting.Dropped(block, {.letters = "О", .run = run}, plain));
+      layout::DroppedCapital drop;
+      ASSERT_TRUE(setting.Dropped(block, {.letters = "О\u0301", .run = run}, drop));
+      ASSERT_EQ(drop.file.count, 2);
+      EXPECT_EQ(drop.file.italic, italic);
+      EXPECT_EQ(drop.across, plain.across);
+      EXPECT_EQ(drop.lines, plain.lines);
+      const auto& letter = drop.file.letters[0].ink;
+      const auto& acute = drop.file.letters[1].ink;
+      ASSERT_EQ(acute.advance, 0);
+      // An x is a little over half an em high in Noto.
+      EXPECT_NEAR(drop.file.xHeight, drop.file.pixels * 0.536, 1.5);
+      // The acute is clear of the letter.
+      EXPECT_GT(drop.up[1] + acute.top - acute.height, letter.top);
+      const int off = (2 * (drop.pen[1] + acute.left)) + acute.width - (2 * (drop.pen[0] + letter.left)) - letter.width;
+      if (italic) {
+        EXPECT_GT(off, 2 * letter.height / 10);
+      } else {
+        EXPECT_NEAR(off, 0, 1);
+      }
+    }
+  }
+}
+
+TEST(FontReader, KeepsALargeDropCapAndItsMarkOnThePageWhenGlyphsTakeTheMemoryForBitmaps) {
   FT_Library library = nullptr;
   ASSERT_EQ(FT_Init_FreeType(&library), 0);
   const std::unique_ptr<FT_LibraryRec_, decltype(&FT_Done_FreeType)> close(library, FT_Done_FreeType);
@@ -2867,10 +2914,10 @@ TEST(FontReader, KeepsALargeDropCapOnThePageWhenGlyphsTakeTheMemoryForBitmaps) {
   trial.placementLimit = 1536;
   test::BookBlock block;
   block.style.has = epub::kBlockBreaking;
-  block.style.breaking = 1U << epub::kBreakDroppedShift;
+  block.style.breaking = 2U << epub::kBreakDroppedShift;
   epub::RunStyle large;
   large.size = 5000;
-  block.pieces = {test::BookStyle(large), test::BookText("W"), test::BookStyle({}),
+  block.pieces = {test::BookStyle(large), test::BookText("W\u0303"), test::BookStyle({}),
                   test::BookText("ords beside an initial.")};
   trial.Book("book", {{.imported = true, .blocks = {block}}});
   const auto made = core::MakeDirectories(trial.storage, reader::kReaderFolder);
@@ -2890,6 +2937,11 @@ TEST(FontReader, KeepsALargeDropCapOnThePageWhenGlyphsTakeTheMemoryForBitmaps) {
   const auto initial = std::ranges::find(page, Placed::Kind::kSpare, &Placed::kind);
   ASSERT_NE(initial, page.end()) << trial.AllLines();
   EXPECT_GT(draw::PictureBytes(initial->width, initial->height), 4096U);
+  const auto tilde = std::next(initial);
+  ASSERT_NE(tilde, page.end());
+  ASSERT_EQ(tilde->kind, Placed::Kind::kSpare);
+  EXPECT_LT(tilde->y + tilde->height, initial->y);
+  EXPECT_NEAR((2 * tilde->x) + tilde->width, (2 * initial->x) + initial->width, 1);
   EXPECT_TRUE(std::ranges::any_of(page, [](const auto& g) { return g.kind == Placed::Kind::kStored; }));
 }
 

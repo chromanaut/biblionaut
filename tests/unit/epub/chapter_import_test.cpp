@@ -2232,6 +2232,116 @@ TEST(ChapterImport, IncludesOneOrTwoMarksBeforeAFirstLetterAndTreatsADigitAsALet
   }
 }
 
+// Returns text of at least `bytes` bytes, made of `piece` repeated.
+std::string Repeated(std::string_view piece, std::size_t bytes) {
+  std::string text;
+  while (text.size() < bytes) {
+    text += piece;
+  }
+  return text;
+}
+
+// Two letters with an acute accent that Unicode does not compose: the Yoruba
+// letter O with a dot below, and the Cyrillic A.
+const std::string kAcute = "\xCC\x81";
+const std::string kYoruba = "\xE1\xBB\x8C" + kAcute;
+const std::string kStressed = "\xD0\x90" + kAcute;
+
+TEST(ChapterImport, KeepsTheCombiningMarksOnAFirstLetterWithIt) {
+  const std::string document =
+      Page("<p class='f'>" + kYoruba + "l\xC3\xA1.</p><p class='r'>" + kStressed + "ist.</p><p class='f'>&ldquo;" +
+           kStressed + "ist.</p><p class='f'>" + kYoruba + "</p><p class='f'>E" + kAcute + "cole.</p>" +
+           "<p class='f'>" + kYoruba + " space.</p><p class='f'>" + kStressed + "<b id='in'>bold</b></p>" +
+           "<p class='f'>A<b>" + kAcute + "b</b></p><p class='l'>" + kStressed + "\nline.</p>" + "<p class='f'>" +
+           kStressed + "&hellip;</p><p class='f'>1" + kAcute + "2</p>");
+  const std::string sheet = std::string(kCapitals) + " .l { white-space: pre-line } .l::first-letter { float: left }";
+  const std::string letter = "{1/1/0/0/3000}";
+  const std::string plain = "{0/0/0/0/1000}";
+  const std::vector<std::string> texts = {
+      letter + kYoruba + plain + "l\xC3\xA1.", "{0/0/0/0/2000}" + kStressed + plain + "ist.",
+      letter + "\xE2\x80\x9C" + kStressed + plain + "ist.", letter + kYoruba, letter + "\xC3\x89" + plain + "cole.",
+      letter + kYoruba + plain + " space.", letter + kStressed + "{1/0/0/0/1000}bold",
+      // A mark in another element does not belong to the letter.
+      letter + "A{1/0/0/0/1000}" + kAcute + "b", kStressed + "\\nline.", letter + kStressed + plain + "\xE2\x80\xA6",
+      letter + "1" + kAcute + plain + "2"};
+  // The parser reports the text whole, or a byte at a time.
+  for (const std::size_t piece : {0U, 1U}) {
+    ImportFixture f;
+    if (piece != 0) {
+      f.book.pieceBytes = piece;
+    }
+    ASSERT_EQ(f.Import(document, sheet), ImportStatus::kOk);
+    EXPECT_EQ(f.Texts(), texts);
+    const std::vector<unsigned> dropped = {2, 0, 3, 2, 1, 2, 2, 1, 2, 2, 2};
+    for (std::size_t block = 0; block < dropped.size(); ++block) {
+      EXPECT_EQ(f.Dropped(block), dropped[block]) << block;
+    }
+    // The id after the letter and its mark is after both characters.
+    EXPECT_EQ(f.anchors, Strings({"in 6 4"}));
+  }
+}
+
+TEST(ChapterImport, KeepsTheCombiningMarksOnAFloatedLetterWithIt) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  ASSERT_EQ(f.Import(Page("<p><span class='d'>" + kYoruba + "</span>l\xC3\xA1.</p><p><span class='d'>&ldquo;" +
+                          kStressed + "</span>ist.</p><p><span class='d'><b>A</b><b>" + kAcute + "</b></span>b.</p>" +
+                          "<p><span class='d'><b>A</b>" + kAcute + "</span>c.</p>" + "<p><span class='d'>" + kStressed +
+                          "i</span>st.</p><p><span class='d'><a href='#x'>" + kStressed +
+                          "</a></span>d.</p><p><span class='d'>A</span>" + kAcute + "e.</p>"),
+                     kCapitals),
+            ImportStatus::kOk);
+  const std::string big = "{0/0/0/0/3000}";
+  const std::string plain = "{0/0/0/0/1000}";
+  EXPECT_EQ(f.Texts(), Strings({big + kYoruba + plain + "l\xC3\xA1.", big + "\xE2\x80\x9C" + kStressed + plain + "ist.",
+                                "{1/0/0/0/3000}A" + kAcute + plain + "b.",
+                                "{1/0/0/0/3000}A" + big + kAcute + plain + "c.", big + kStressed + "i" + plain + "st.",
+                                "<i0#x:" + big + kStressed + ">" + plain + "d.", big + "A" + plain + kAcute + "e."}));
+  const std::vector<unsigned> dropped = {2, 3, 2, 0, 0, 2, 1};
+  for (std::size_t block = 0; block < dropped.size(); ++block) {
+    EXPECT_EQ(f.Dropped(block), dropped[block]) << block;
+  }
+}
+
+TEST(ChapterImport, DropsNoLetterWithMoreCombiningMarksThanABlockRecordsAndHoldsOnlySoMany) {
+  // A letter and its marks that have more than kMostDropped characters keep their
+  // style, but are not a drop cap.
+  const std::string dot = "\xCC\xA3";
+  const std::string q = "Q" + dot + kAcute;
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p class='f'>" + q + "a.</p><p class='f'>&ldquo;" + q + "b.</p><p class='f'>" + q + kAcute +
+                          "c.</p><p><span class='d'>" + q + kAcute + "</span>d.</p>"),
+                     kCapitals),
+            ImportStatus::kOk);
+  const std::string letter = "{1/1/0/0/3000}";
+  const std::string plain = "{0/0/0/0/1000}";
+  EXPECT_EQ(f.Texts(), Strings({letter + q + plain + "a.", letter + "\xE2\x80\x9C" + q + plain + "b.",
+                                letter + q + kAcute + plain + "c.", "{0/0/0/0/3000}" + q + kAcute + plain + "d."}));
+  EXPECT_EQ(f.Dropped(0), 3U);
+  EXPECT_EQ(f.Dropped(1), 0U);
+  EXPECT_EQ(f.Dropped(2), 0U);
+  EXPECT_EQ(f.Dropped(3), 0U);
+
+  // Of thousands of marks, the first letter keeps only as many as fit in
+  // kMostFirst bytes. The others are text after it.
+  const std::string marks = Repeated(kAcute, 6000);
+  const std::size_t held = (ChapterImporter::kMostFirst - 1) / 2 * 2;
+  const std::string longDocument =
+      Page("<p class='f'>Q" + marks + "x</p><p><span class='d'>Q" + marks + "</span>x</p>");
+  const std::vector<std::string> longTexts = {letter + "Q" + marks.substr(0, held) + plain + marks.substr(held) + "x",
+                                              "{0/0/0/0/3000}Q" + marks + plain + "x"};
+  for (const std::size_t piece : {0U, 1U}) {
+    ImportFixture g;
+    if (piece != 0) {
+      g.book.pieceBytes = piece;
+    }
+    ASSERT_EQ(g.Import(longDocument, kCapitals), ImportStatus::kOk);
+    EXPECT_EQ(g.Texts(), longTexts);
+    EXPECT_EQ(g.importer.Dropped(), 0U);
+  }
+}
+
 TEST(ChapterImport, StylesNoFirstLetterWhereSomethingElseComesFirst) {
   ImportFixture f;
   ASSERT_EQ(f.Import(Page("<p class='f'><img alt='p'/><a id='after'/>Picture.</p><p class='f'><br/>Line.</p>"
@@ -2366,12 +2476,13 @@ TEST(ChapterImport, MakesAFloatedPictureThatStandsForALetterTheDropCapOfTheParag
                           "<p>HEY were.</p>"
                           "<div class='d'><a id='anchor'><img alt='&#201;'/></a></div><p>COLE.</p>"
                           "<div class='d'><img alt='&#937;'/></div><p>MEGA.</p>"
-                          "<div class='d'><img alt='&#1046;'/></div><p>IVAGO.</p>"),
+                          "<div class='d'><img alt='&#1046;'/></div><p>IVAGO.</p>"
+                          "<div class='d'><img alt='&#8220;&#1040;&#769;'/></div><p>IST.</p>"),
                      kFloatedBlocks),
             ImportStatus::kOk);
   EXPECT_EQ(f.Texts(), Strings({"[#3 A]LICE was beginning.", "[\u201CC]URIOUSER and curiouser.",
                                 "[\xE2\x80\x9C\xE2\x80\x98T]HEY were.", "[\xC3\x89]COLE.", "[\xCE\xA9]MEGA.",
-                                "[\xD0\x96]IVAGO."}));
+                                "[\xD0\x96]IVAGO.", "[\xE2\x80\x9C\xD0\x90\xCC\x81]IST."}));
   for (std::size_t block = 0; block < f.blocks.size(); ++block) {
     EXPECT_EQ(f.Dropped(block), 1U) << block;
     // The block has the paragraph's record, and nothing of the picture's block.
@@ -2385,7 +2496,7 @@ TEST(ChapterImport, MakesAFloatedPictureThatStandsForALetterTheDropCapOfTheParag
   // The ids in the picture's block and between the two blocks are at the start
   // of the paragraph.
   EXPECT_EQ(f.anchors, Strings({"block 0 0", "picture 0 0", "between 0 0", "paragraph 0 0", "anchor 3 0"}));
-  EXPECT_EQ(f.importer.PicturesWritten(), 6U);
+  EXPECT_EQ(f.importer.PicturesWritten(), 7U);
   EXPECT_EQ(f.importer.PicturesAlone(), 0U);
 }
 
@@ -3508,15 +3619,6 @@ TEST(ChapterImport, ImportsTheSameChapterWhereTheCascadesWorkEndsItsSteps) {
 
 constexpr std::uint32_t kMost = bn::epub::kSegmentMostBlockCharacters;
 
-// Returns text of at least `bytes` bytes, made of `piece` repeated.
-std::string Repeated(std::string_view piece, std::size_t bytes) {
-  std::string text;
-  while (text.size() < bytes) {
-    text += piece;
-  }
-  return text;
-}
-
 // Checks that the `count` blocks from `from` are one paragraph, and returns
 // their texts:
 // - No block is longer than the limit.
@@ -3658,15 +3760,48 @@ TEST(ChapterImport, CutsChineseTextAfterAFullStopAndAnyClosingMarks) {
 }
 
 TEST(ChapterImport, CutsTextWithNoOtherPlaceToCutBetweenTwoCharacters) {
-  // Each block has room left for one character, which only a line end may use.
+  // The importer cuts before the first character that has at most kCarryLast
+  // characters before the limit.
   for (const std::string& text : {std::string(20000, 'x'), Repeated("\xE6\xBC\xA2", 20000)}) {
     ImportFixture f;
     ASSERT_EQ(f.Import(Page("<p>" + text + "</p>")), ImportStatus::kOk);
     ASSERT_EQ(f.blocks.size(), 3U);
     const Strings texts = CarriedOn(f, 0, 3);
-    EXPECT_EQ(texts[0].size(), text[0] == 'x' ? kMost - 1 : kMost - 2);
+    EXPECT_EQ(texts[0].size(), kMost - ChapterImporter::kCarryLast);
     EXPECT_EQ(Joined(texts, ""), text);
   }
+}
+
+TEST(ChapterImport, CutsALongParagraphBeforeALetterAndNotBeforeTheMarksOnIt) {
+  // A Latin letter with two marks that do not compose, and a Thai consonant with
+  // a vowel sign, whose combining class is 0, and a tone mark. `before` shifts the
+  // text, so that the limit falls on each byte of the letter and its marks.
+  const std::string latin = "q\xCC\xA3\xCC\x87";
+  const std::string thai = "\xE0\xB8\x99\xE0\xB8\xB5\xE0\xB9\x89";
+  for (const std::string& letter : {latin, thai}) {
+    for (std::size_t before = 0; before < letter.size(); ++before) {
+      for (const std::size_t piece : {0U, 1U}) {
+        ImportFixture f;
+        if (piece != 0) {
+          f.book.pieceBytes = piece;
+        }
+        ASSERT_EQ(f.Import(Page("<p>" + std::string(before, 'x') + Repeated(letter, 20000) + "</p>")),
+                  ImportStatus::kOk);
+        const Strings texts = CarriedOn(f, 0, f.blocks.size());
+        ASSERT_EQ(texts.size(), 3U);
+        for (std::size_t i = 1; i < texts.size(); ++i) {
+          EXPECT_TRUE(texts[i].starts_with(letter)) << "block " << i << " after " << before;
+          EXPECT_LT(f.blocks[i - 1].characters, kMost - ChapterImporter::kCarryLast + letter.size());
+        }
+      }
+    }
+  }
+  // If the block has no room for more marks, the importer cuts between two.
+  ImportFixture f;
+  ASSERT_EQ(f.Import(Page("<p>" + Repeated("\xCC\xA3", 10000) + "x</p>")), ImportStatus::kOk);
+  const Strings texts = CarriedOn(f, 0, f.blocks.size());
+  ASSERT_EQ(texts.size(), 2U);
+  EXPECT_EQ(texts[0].size(), kMost - 2);
 }
 
 TEST(ChapterImport, CutsAParagraphOfLinesAfterALineEnd) {
@@ -3697,11 +3832,13 @@ TEST(ChapterImport, CutsAParagraphOfLinesAfterALineEnd) {
   }
 
   // If only the room for a line end is left, the line end is the block's last
-  // character, and the text after it begins the next block.
+  // character, and the text after it begins the next block. Only a letter with
+  // many marks can fill a block that far.
+  const std::string full = std::string(kMost - 33, 'x') + Repeated("\xCC\xA3", 32);
   ImportFixture h;
-  ASSERT_EQ(h.Import(Page("<p>" + std::string(kMost - 1, 'x') + "<br/><br/>y</p>")), ImportStatus::kOk);
+  ASSERT_EQ(h.Import(Page("<p>" + full + "<br/><br/>y</p>")), ImportStatus::kOk);
   ASSERT_EQ(h.blocks.size(), 2U);
-  EXPECT_EQ(h.blocks[0].items, std::string(kMost - 1, 'x') + "\\n");
+  EXPECT_EQ(h.blocks[0].items, full + "\\n");
   EXPECT_EQ(h.blocks[0].characters, kMost);
   EXPECT_EQ(h.blocks[1].items, "\\ny");
 }
@@ -3767,15 +3904,87 @@ TEST(ChapterImport, AvoidsCuttingAParagraphInsideALinkOrAfterAnId) {
   const std::string mark = "mark 0 " + std::to_string(f.blocks[0].characters - 8);
   EXPECT_NE(std::ranges::find(f.anchors, mark), f.anchors.end());
 
-  // A link that reaches the limit ends with its block, and the rest of its text
-  // is not a link.
+  // A link that reaches the limit ends with its block, and begins again in the
+  // next block.
   ImportFixture g;
   ASSERT_EQ(g.Import(Page("<p><a href='https://example.org/'>" + std::string(kMost + 100, 'x') + "</a> y</p>")),
             ImportStatus::kOk);
   ASSERT_EQ(g.blocks.size(), 2U);
-  EXPECT_EQ(g.blocks[0].items, "<o0:" + std::string(kMost - 1, 'x') + ">");
-  EXPECT_EQ(g.blocks[1].items, std::string(101, 'x') + " y");
-  EXPECT_EQ(g.importer.LinksWritten(), 1U);
+  const std::size_t most = kMost - ChapterImporter::kCarryLast;
+  EXPECT_EQ(g.blocks[0].items, "<o0:" + std::string(most, 'x') + ">");
+  EXPECT_EQ(g.blocks[1].items, "<o0:" + std::string(kMost + 100 - most, 'x') + "> y");
+  EXPECT_EQ(g.importer.LinksWritten(), 2U);
+}
+
+TEST(ChapterImport, CutsALinkLongerThanTheRoomNearTheLimitAtASpaceAndBeginsItAgainInTheNextBlock) {
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  const std::string words = Repeated("a few words ", std::size_t{2} * kMost);
+  ASSERT_EQ(f.Import(Page("<p>Before. <a href='notes.xhtml#n1'>" + words + "</a>After. <a href='#two'>Two</a></p>" +
+                          "<p>More.</p>")),
+            ImportStatus::kOk);
+  const Strings texts = CarriedOn(f, 0, f.blocks.size() - 1);
+  ASSERT_EQ(texts.size(), 3U);
+  std::string link;
+  for (std::size_t i = 0; i < texts.size(); ++i) {
+    // Each block has one link to the note, around all of the block's linked text.
+    const std::size_t begins = texts[i].find("<i4#n1:");
+    const std::size_t ends = texts[i].find('>');
+    ASSERT_NE(ends, std::string::npos) << "block " << i;
+    EXPECT_EQ(texts[i].substr(0, begins), i == 0 ? "Before. " : "") << "block " << i;
+    EXPECT_EQ(texts[i].substr(ends + 1), i == 2 ? " After. <i0#two:Two>" : "") << "block " << i;
+    link += (i == 0 ? "" : " ") + texts[i].substr(begins + 7, ends - begins - 7);
+    if (i < 2) {
+      EXPECT_GE(f.blocks[i].characters + ChapterImporter::kCarryLate, kMost) << "block " << i;
+      EXPECT_LT(f.blocks[i].characters + ChapterImporter::kCarryLast, kMost) << "block " << i;
+    }
+  }
+  EXPECT_EQ(link + " ", words);
+  EXPECT_EQ(f.blocks.back().items, "More.");
+
+  // In preserved text, the importer cuts after a space or a line end.
+  for (const std::string_view line : {"a few words ", "a line\n"}) {
+    ImportFixture g;
+    g.chapters = &chapters;
+    ASSERT_EQ(g.Import(Page("<pre><a href='#x'>" + Repeated(line, std::size_t{2} * kMost) + "</a></pre>")),
+              ImportStatus::kOk);
+    const Strings written = CarriedOn(g, 0, g.blocks.size());
+    ASSERT_GT(written.size(), 2U);
+    for (std::size_t i = 0; i < written.size(); ++i) {
+      EXPECT_TRUE(written[i].starts_with("<i0#x:{0/0/3/0/1000}a ")) << "block " << i;
+      EXPECT_TRUE(written[i].ends_with(line.back() == ' ' ? " >" : "\\n>")) << "block " << i;
+    }
+  }
+}
+
+TEST(ChapterImport, ContinuesALinkAsTheKindThatItsFirstTextMakesItAndOnlyInItsParagraph) {
+  const std::string words = Repeated("a few words ", std::size_t{2} * kMost);
+  ImportFixture f;
+  const FakeChapters chapters = BookOfChapters();
+  f.chapters = &chapters;
+  // The first link begins with raised text, so it is a note reference in each of
+  // its blocks. The second link does not, so it is an ordinary link even in the
+  // blocks that begin with raised text.
+  ASSERT_EQ(f.Import(Page("<p><a href='#n'><sup>1</sup> " + words + "</a></p><p><a href='#n'>1 <sup>" + words +
+                          "</sup></a></p>")),
+            ImportStatus::kOk);
+  ASSERT_EQ(f.blocks.size(), 6U);
+  for (std::size_t i = 0; i < 6; ++i) {
+    EXPECT_TRUE(f.blocks[i].items.starts_with(i < 3 ? "<r0#n:" : "<i0#n:")) << "block " << i;
+  }
+
+  // The importer cuts the paragraph between two line ends, so the second block has
+  // no text of the link. The link still ends with its paragraph, although its
+  // element also holds the next one.
+  const std::string full = std::string(kMost - 33, 'x') + Repeated("\xCC\xA3", 32) + "<br/><br/>";
+  ImportFixture g;
+  g.chapters = &chapters;
+  ASSERT_EQ(g.Import(Page("<div><a href='#x'><p>" + full + "</p><p>Next.</p></a></div>")), ImportStatus::kOk);
+  ASSERT_EQ(g.blocks.size(), 3U);
+  EXPECT_TRUE(g.blocks[0].items.ends_with("\\n>"));
+  EXPECT_EQ(g.blocks[1].items, "\\n");
+  EXPECT_EQ(g.blocks[2].items, "Next.");
 }
 
 TEST(ChapterImport, ContinuesAParagraphWithItsRecordExceptWhatOnlyItsFirstBlockHas) {
@@ -3828,11 +4037,13 @@ TEST(ChapterImport, ContinuesAParagraphInACellInTheSameCellAndRow) {
   }
 }
 
-TEST(ChapterImport, CutsAParagraphBeforeAPictureThatWouldTakeTheBlocksLastCharacter) {
+TEST(ChapterImport, CutsAParagraphBeforeAPictureNearTheLimit) {
   ImportFixture f;
-  ASSERT_EQ(f.Import(Page("<p>" + std::string(kMost - 1, 'x') + "<img src='a.png' alt='a'/>y</p>")), ImportStatus::kOk);
+  ASSERT_EQ(
+      f.Import(Page("<p>" + std::string(kMost - ChapterImporter::kCarryLast, 'x') + "<img src='a.png' alt='a'/>y</p>")),
+      ImportStatus::kOk);
   ASSERT_EQ(f.blocks.size(), 2U);
-  EXPECT_EQ(f.blocks[0].characters, kMost - 1);
+  EXPECT_EQ(f.blocks[0].characters, kMost - ChapterImporter::kCarryLast);
   EXPECT_TRUE(f.blocks[0].carriedOn);
   EXPECT_EQ(f.blocks[1].items, "[a]y");
 }
@@ -3896,7 +4107,7 @@ TEST(ChapterImport, ImportsLongParagraphsTheSameFromPiecesOfAnySize) {
   // If the importer reads the document a byte at a time, it receives each word
   // in parts, and never writes two words together. The test draws the parts of
   // each paragraph at random, so the paragraphs reach the limit in many ways.
-  constexpr std::array<std::string_view, 24> kParts = {
+  constexpr std::array<std::string_view, 26> kParts = {
       " word",
       " word",
       " longer words that follow one another",
@@ -3921,6 +4132,8 @@ TEST(ChapterImport, ImportsLongParagraphsTheSameFromPiecesOfAnySize) {
       "<img src='a.png' alt='a'/>",
       "&nbsp;",
       ".",
+      "\xE0\xB8\x99\xE0\xB8\xB5\xE0\xB9\x89",
+      "q\xCC\xA3\xCC\x87",
   };
   std::mt19937 random(20261228);  // NOLINT(bugprone-random-generator-seed): the same run every time.
   const auto draw = [&random](std::size_t count) { return static_cast<std::size_t>(random()) % count; };

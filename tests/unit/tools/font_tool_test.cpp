@@ -1178,11 +1178,12 @@ TEST(FontPreset, ExpandsTheCapitalsKeywordToTheLatinGreekAndCyrillicCapitalsWith
       EXPECT_TRUE(all.insert(codePoint).second) << "U+" << std::hex << codePoint << " appears twice";
     }
   }
-  // 434 capitals, 14 marks that can come before a capital, and 10 digits.
-  EXPECT_EQ(all.size(), 458U);
+  // 434 capitals, 14 punctuation marks that can come before a capital, 112
+  // combining marks, and 10 digits.
+  EXPECT_EQ(all.size(), 570U);
   for (const std::uint32_t has :
-       {0x41U, 0x5AU, 0xC9U, 0xDEU, 0x152U, 0x218U, 0x391U,  0x3A9U,  0x410U,  0x42FU, 0x52EU,
-        0x22U, 0x27U, 0xA1U, 0xABU, 0xBBU,  0xBFU,  0x2018U, 0x201EU, 0x203AU, 0x30U,  0x39U}) {
+       {0x41U, 0x5AU, 0xC9U, 0xDEU, 0x152U, 0x218U,  0x391U,  0x3A9U,  0x410U, 0x42FU, 0x52EU, 0x22U,
+        0x27U, 0xA1U, 0xABU, 0xBBU, 0xBFU,  0x2018U, 0x201EU, 0x203AU, 0x30U,  0x39U,  0x300U, 0x36FU}) {
     EXPECT_TRUE(all.contains(has)) << std::hex << has;
   }
   // Lowercase letters, the multiplication sign, and blocks that a preset must
@@ -1314,7 +1315,7 @@ TEST(FontBuild, BuildsAnImageWithNoOutlinesUnlessThePresetRequestsThem) {
   EXPECT_EQ(std::vector<std::uint8_t>(after.picture.begin(), after.picture.end()),
             std::vector<std::uint8_t>(before.picture.begin(), before.picture.end()));
   // Courier Prime lacks most of the Greek and Cyrillic capitals.
-  EXPECT_EQ(with.outlines[0].glyphs + with.outlines[0].lacking, 458U);
+  EXPECT_EQ(with.outlines[0].glyphs + with.outlines[0].lacking, 570U);
   EXPECT_GT(with.outlines[0].glyphs, 100U);
   EXPECT_GT(with.outlines[0].lacking, 100U);
 }

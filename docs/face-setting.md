@@ -303,6 +303,13 @@ The lines beside the capital are narrower by the width of its ink and a gap of a
 Some capitals, such as Q or J, have a tail that extends below the baseline.
 If the tail would touch the text of the next lines, those lines are also beside the capital (`DroppedCapital::lines`).
 
+**Accents.**
+If Unicode has no character for a letter with its accent, such as a stressed О in Russian, the accent is a separate [combining mark](line-placer.md#combining-marks).
+The setting puts each mark on its letter by the same rules as the line placer (`MarkPlacer`).
+A mark changes neither the capital's size nor its baseline, so an accent above a capital rises above the first line, as the accent of an É does.
+If a mark is wider than its letter, the capital moves away from the edge, so that the mark begins there.
+A mark below the letter counts as a tail.
+
 **The font.**
 A drop cap is usually larger than any bitmap face.
 The font worker draws it from the font file of its run, which can be [a font of the book](fonts.md#the-font-for-each-word).
@@ -311,7 +318,7 @@ Without font files, the setting uses the [outlines](fonts.md#outlines-for-letter
 **Exceptions.**
 `Dropped()` returns false, and the pager lays out the capital in its line, if:
 
-- the font lacks one of the capital's characters, or the setting cannot read the font;
+- the font lacks one of the capital's characters or combining marks, or the setting cannot read the font;
 - a glyph would be more than 255 pixels wide or high, the most that a bitmap can be;
 - the lines beside the capital would be narrower than a tenth of the page's width;
 - the capital is a picture that is too small or too wide, or whose size the chapter does not record (`DroppedPictureLines()`).

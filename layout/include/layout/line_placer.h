@@ -7,6 +7,7 @@
 
 #include "draw/font.h"
 #include "layout/face_measure.h"
+#include "layout/mark_placer.h"
 #include "layout/paragraph_setter.h"
 
 namespace bn::layout {
@@ -116,15 +117,11 @@ class LinePlacer {
   // that End() can kern it with a hyphen. Returns the measure that End() uses
   // for the kept glyph and the hyphen.
   const FaceMeasure& Flush(bool more) noexcept;
-  // Stores the kept glyph's position in letter_, for the combining mark that
-  // follows it. `characters` is the kept glyph's text, which has several
-  // characters if the glyph is a ligature. If the kept glyph is also a mark,
-  // letter_ already describes the letter of both marks.
+  // Passes the kept glyph to onLetter_, for the combining mark that follows it.
+  // `characters` is the kept glyph's text, which has several characters if the
+  // glyph is a ligature. If the kept glyph is also a mark, onLetter_ already has
+  // the letter of both marks.
   void FindLetter(std::string_view characters) noexcept;
-  // Computes across_ and up_ for `mark`, the glyph of `character`, and adds the
-  // mark's rows to letter_. Without a letter, or for a combining class that the
-  // placer does not move, both are 0 and letter_ does not change.
-  void PutOnLetter(const FaceMeasure& measure, const draw::Glyph& mark, std::uint32_t character) noexcept;
   // Reports the kept glyph, if there is one, and moves the pen past it. Kerns
   // the glyph with `next` if `next` is not null.
   void PlaceKept(const FaceMeasure& measure, const draw::Glyph* next) noexcept;
@@ -164,22 +161,10 @@ class LinePlacer {
   std::uint16_t keptStyle_ = 0;
   std::uint8_t keptMarks_ = 0;
   std::uint8_t lastMarks_ = 0;  // The caller's marks of the last byte of text, for a hyphen.
-  // The letter for the next combining mark, in pixels. `middle` and `middleRow`
-  // are twice the column and the row of its middle, which can be between two
-  // pixels. `top` and `bottom` include the marks already on the letter. Rows
-  // count up from the baseline of the letter's style.
-  struct Letter {
-    std::int32_t middle = 0;
-    std::int32_t middleRow = 0;
-    std::int32_t top = 0;
-    std::int32_t bottom = 0;
-  };
-  Letter letter_;
-  bool hasLetter_ = false;
-  // The distance from the pen to the kept glyph, to the right and up, if the
-  // glyph is a combining mark.
-  std::int32_t across_ = 0;
-  std::int32_t up_ = 0;
+  // The letter for the next combining mark, and the distance to move the kept
+  // glyph if it is a mark.
+  MarkPlacer onLetter_;
+  MarkPlacer::Move onto_;
   // Whether the last text was a picture, or a continuation byte that has no
   // width because of a picture. A line that ends there shows no hyphen.
   bool afterPicture_ = false;

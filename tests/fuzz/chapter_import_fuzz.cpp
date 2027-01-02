@@ -65,8 +65,13 @@
 //     and opens or reads no other file. The chapter's directory lists the first
 //     kSegmentPictures pictures that the chapter shows. It has the size of a
 //     picture if the picture opens and its sides are from 1 to 65,535 pixels.
-//   - If a block's record marks a drop cap, the block has at least as many
-//     characters as the drop cap, and begins with text or a picture.
+//   - If a block's record marks a drop cap, the block begins with one picture,
+//     or with that many characters in one style: at most two quotation marks, a
+//     letter or a digit, and combining marks.
+//   - If each combining mark in the document directly follows a letter or
+//     another mark, the importer keeps the marks with their letter. No mark
+//     follows a drop cap, and a block that continues another begins with a mark
+//     only if the previous block had no room for it.
 //   - A block continues the previous block if and only if the end of the
 //     previous block records that it does. Such a block has nothing that only
 //     the first block of a paragraph has, such as a marker or a drop cap. The
@@ -117,11 +122,13 @@
 #include "epub/css.h"
 #include "epub/css_rules.h"
 #include "epub/document_sheets.h"
+#include "epub/import_characters.h"
 #include "epub/segment.h"
 #include "epub/xml.h"
 #include "epub/xml_repair.h"
 #include "fuzz_support.h"
 #include "storage_fakes.h"
+#include "unicode/composition.h"
 
 namespace {
 
@@ -155,6 +162,8 @@ constexpr std::size_t kMostFiles = 4;
 // More steps than any input needs.
 constexpr std::size_t kMostSteps = 400000;
 const char* const kPath = "/book.bundle";
+// The size of the longest drop cap and of the character after it.
+constexpr std::size_t kDropCapBytes = (bn::epub::kMostDropped + 1) * bn::core::kMostCharacterBytes;
 
 // A document of the fake book.
 class Document final : public bn::epub::ChapterDocument {
@@ -361,9 +370,61 @@ struct Outcome {
   bool styledWhole = false;
 };
 
+bool IsLetterOrDigit(std::uint32_t character) {
+  return bn::epub::IsLetter(character) || (character >= '0' && character <= '9');
+}
+
+// Returns whether each combining mark in the document's text directly follows a
+// letter, a digit, or another mark in the document's bytes, without a tag or
+// white space between them. Returns false if the bytes alone do not show this:
+// for a mark in a tag or in a name, a character written as a number, a name that
+// the document defines, or an encoding other than UTF-8.
+bool MarksFollowLetters(std::string_view document) {
+  if (document.contains("&#") || document.contains("<!ENTITY") || document.contains("encoding") ||
+      document.starts_with('\xFE') || document.starts_with('\xFF')) {
+    return false;
+  }
+  bool follows = false;
+  bool inTag = false;
+  bool inName = false;
+  while (!document.empty()) {
+    const std::uint32_t character = bn::epub::CharacterOf(document);
+    const bool letter = IsLetterOrDigit(character);
+    const bool mark = bn::unicode::IsCombiningMark(character);
+    if (mark && (!follows || inTag)) {
+      return false;
+    }
+    inTag = character == '<' || (inTag && character != '>');
+    inName = character == '&' || (inName && letter);
+    follows = mark || (letter && !inName);
+    document.remove_prefix(std::min(bn::core::CharacterBytes(document.front()), document.size()));
+  }
+  return true;
+}
+
+// Checks a drop cap of `dropped` characters at the start of `text`, a block's
+// text, whose first `alike` bytes have one style. `alone` is true if no combining
+// mark may follow the drop cap (MarksFollowLetters()).
+void CheckDropCap(std::string_view text, std::size_t alike, unsigned dropped, bool alone) {
+  const std::size_t rest = text.size() - alike;
+  bool letter = false;
+  for (unsigned at = 0; at < dropped; ++at) {
+    BN_FUZZ_CHECK(text.size() > rest, "a drop cap longer than the text of its style");
+    const std::uint32_t character = bn::epub::CharacterOf(text);
+    BN_FUZZ_CHECK(letter ? bn::unicode::IsCombiningMark(character)
+                         : IsLetterOrDigit(character) || (bn::epub::IsMark(character) && at < 2),
+                  "a drop cap that is not a letter with the marks before and after it");
+    letter = letter || !bn::epub::IsMark(character);
+    text.remove_prefix(std::min(bn::core::CharacterBytes(text.front()), text.size()));
+  }
+  BN_FUZZ_CHECK(letter, "a drop cap with no letter");
+  BN_FUZZ_CHECK(!alone || text.empty() || !bn::unicode::IsCombiningMark(bn::epub::CharacterOf(text)),
+                "a drop cap without a combining mark that is on its letter");
+}
+
 // Reads a chapter back, and checks it as the comment at the top of this file
 // describes.
-Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documentBytes, const Pictures& pictures,
+Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::string_view document, const Pictures& pictures,
               const Chapters& chapters) {
   alignas(4) static std::array<std::uint8_t, 4096> page{};
   SegmentReader reader(page);
@@ -371,7 +432,8 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
   BN_FUZZ_CHECK(reader.Blocks() == chapter.blocks && reader.Characters() == chapter.characters,
                 "the chapter's record and its directory do not count the same");
   // Source positions count the bytes of the repaired document.
-  const std::size_t repairedBytes = bn::epub::XmlRepairer::MostWrittenFor(documentBytes);
+  const std::size_t repairedBytes = bn::epub::XmlRepairer::MostWrittenFor(document.size());
+  const bool marksFollowLetters = MarksFollowLetters(document);
   BN_FUZZ_CHECK(reader.SourceBytes() <= repairedBytes, "the document is said to be longer than it can be repaired to");
   BN_FUZZ_CHECK(reader.Languages() <= bn::epub::kSegmentLanguages, "more languages than a chapter may name");
   Told said;
@@ -442,6 +504,9 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
     bool linked = false;  // Whether the last item was the start of a link.
     bool inLink = false;  // Whether a link has begun and not ended.
     bool first = true;
+    bool pictured = false;  // Whether the block has had a picture.
+    std::string beginning;  // The first text of the block, up to a picture.
+    std::size_t alike = 0;  // The number of bytes of `beginning` in its first style, or 0 for all of them.
     for (bool ended = false; !ended;) {
       SegmentItem item;
       status = reader.NextItem(item);
@@ -473,6 +538,16 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
               rest.remove_prefix(std::min(bn::core::CharacterBytes(rest.front()), rest.size()));
             }
           }
+          if (first) {
+            BN_FUZZ_CHECK(!carries || !marksFollowLetters ||
+                              !bn::unicode::IsCombiningMark(bn::epub::CharacterOf(item.text)) ||
+                              lengths.back() + bn::core::CharacterBytes(item.text.front()) >=
+                                  bn::epub::kSegmentMostBlockCharacters,
+                          "a combining mark in the block after its letter's, which had room for it");
+          }
+          if (beginning.size() < kDropCapBytes && !pictured) {
+            beginning += item.text;
+          }
           counted += static_cast<std::uint32_t>(item.text.size());
           told += "text " + std::string(item.text) + "\n";
           break;
@@ -485,6 +560,7 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
           BN_FUZZ_CHECK(item.style.language <= reader.Languages(), "a language the chapter does not name");
           run = item.style;
           styled = true;
+          alike = alike == 0 ? beginning.size() : alike;
           told += "style " + std::to_string(run.bits) + " " + std::to_string(run.fromBook) + " " +
                   std::to_string(run.familyClass) + (run.familyFromBook ? "*" : "") + " " +
                   std::to_string(run.language) + " " + std::to_string(run.size) + " " +
@@ -501,6 +577,7 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
             shown.push_back(item.picture);
           }
           ++counted;
+          pictured = true;
           told += "picture " + std::to_string(item.picture) + " " + std::to_string(item.pictureBits) + " " +
                   std::to_string(item.width.em) + " " + std::to_string(item.width.px) + " " +
                   std::to_string(item.width.percent) + " " + std::to_string(item.height.em) + " " +
@@ -538,6 +615,10 @@ Told ReadBack(BlockFile& file, const BundleChapter& chapter, std::size_t documen
               "a block carried on in another short of where one is");
           carriedOn = item.carriedOn;
           BN_FUZZ_CHECK(dropped <= counted, "more characters dropped than the block has");
+          BN_FUZZ_CHECK(dropped <= 1 || !beginning.empty(), "a drop cap of more than one picture");
+          if (dropped != 0 && !beginning.empty()) {
+            CheckDropCap(beginning, alike == 0 ? beginning.size() : alike, dropped, marksFollowLetters);
+          }
           ended = true;
           break;
         default:
@@ -742,7 +823,7 @@ Outcome Import(FakeBook& book, std::string_view name, std::size_t parserBytes, s
     return outcome;
   }
   BN_FUZZ_CHECK(chapter.state == ChapterState::kWhole || chapter.blocks > 0, "a chapter cut short with nothing in it");
-  outcome.told = ReadBack(file, chapter, book.Contents(name).size(), pictures, chapters);
+  outcome.told = ReadBack(file, chapter, book.Contents(name), pictures, chapters);
   return outcome;
 }
 

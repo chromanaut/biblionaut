@@ -11,6 +11,8 @@
 
 namespace bn::layout {
 
+// The most glyphs of a drop cap: a letter, the quotation marks before it, and
+// the combining marks after it.
 inline constexpr std::size_t kMostDroppedGlyphs = 3;
 
 // The glyphs of a drop cap from a font file, which the layout measures and the
@@ -27,7 +29,9 @@ struct FileCapital {
   // face, which is `face`.
   std::uint8_t external = 0;
   std::uint8_t count = 0;
-  std::uint16_t pixels = 0;  // Per em.
+  std::uint16_t pixels = 0;   // Per em.
+  std::uint16_t xHeight = 0;  // In pixels. 0 if the font has no x.
+  bool italic = false;        // Whether the font file is an italic.
   std::array<Letter, kMostDroppedGlyphs> letters{};
 };
 

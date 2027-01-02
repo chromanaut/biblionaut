@@ -35,7 +35,7 @@ sys.dont_write_bytecode = True  # Keeps Python from writing compiled copies of t
 from font_tool import FontFile, check_layout_checksum  # noqa: E402  (found through the path set just above)
 from support import Failure, expect, run  # noqa: E402
 
-MARKS = (0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A)
+PUNCTUATION = (0x22, 0x27, 0xA1, 0xAB, 0xBB, 0xBF, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2039, 0x203A)
 
 
 def capitals() -> set[int]:
@@ -44,7 +44,8 @@ def capitals() -> set[int]:
     """
     letters = {code for first, last in ((0x41, 0x24F), (0x370, 0x52F)) for code in range(first, last + 1)
                if unicodedata.category(chr(code)) in ("Lu", "Lt")}
-    return letters | set(MARKS) | set(range(0x30, 0x3A))
+    combining = {code for code in range(0x300, 0x370) if unicodedata.category(chr(code)) == "Mn"}
+    return letters | combining | set(PUNCTUATION) | set(range(0x30, 0x3A))
 
 
 # ---- A font file's outlines ----
@@ -244,7 +245,7 @@ def main() -> int:
         expect([(face["role"], face["style"]) for face in faces] == [(0, 0), (0, 1), (1, 0)],
                f"the outline faces are {[(face['role'], face['style']) for face in faces]}")
         wanted = capitals()
-        expect(len(wanted) == 458, f"Python has {len(wanted)} capitals, marks and digits")
+        expect(len(wanted) == 570, f"Python has {len(wanted)} capitals, combining marks, digits, and punctuation marks")
         checked = put_together = 0
         for face in faces:
             what = f"{names[face['role']]} {styles[face['style']]}"

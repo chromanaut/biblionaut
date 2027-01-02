@@ -9,9 +9,9 @@
 namespace bn::unicode {
 namespace {
 
-// The classes and pairs as composition.cmake writes them, in the order that it
-// documents. The program contains only the tables that the code below packs
-// from them.
+// The classes, pairs, and marks as composition.cmake writes them, in the order
+// that it documents. The program contains only the tables that the code below
+// packs from them.
 struct RawClass {
   std::uint32_t character;
   std::uint32_t combiningClass;
@@ -26,6 +26,9 @@ constexpr auto kRawClasses = std::to_array<RawClass>({
 });
 constexpr auto kRawPairs = std::to_array<RawPair>({
 #include "composition_pairs.inc"
+});
+constexpr auto kRawMarks = std::to_array<std::uint32_t>({
+#include "composition_marks.inc"
 });
 
 // Every character in the tables is below this, so each entry fits in 32 bits.
@@ -138,8 +141,35 @@ constexpr auto kPairs = [] {
   return pairs;
 }();
 
-// Returns whether the classes and pairs are in order and the packing can hold
-// them.
+// The combining marks, in runs of consecutive characters. An entry packs the
+// first character of its run (20 bits), and the run's length less one (12 bits).
+constexpr std::uint32_t kMarkShift = 12;
+
+constexpr bool BeginsMarks(std::size_t i) { return i == 0 || kRawMarks[i] != kRawMarks[i - 1] + 1; }
+
+constexpr std::size_t CountMarkRuns() {
+  std::size_t runs = 0;
+  for (std::size_t i = 0; i < kRawMarks.size(); ++i) {
+    runs += BeginsMarks(i) ? 1 : 0;
+  }
+  return runs;
+}
+
+constexpr auto kMarkRuns = [] {
+  std::array<std::uint32_t, CountMarkRuns()> runs{};
+  std::size_t count = 0;
+  for (std::size_t i = 0; i < kRawMarks.size(); ++i) {
+    if (BeginsMarks(i)) {
+      runs[count++] = kRawMarks[i] << kMarkShift;
+    } else {
+      ++runs[count - 1];
+    }
+  }
+  return runs;
+}();
+
+// Returns whether the classes, pairs, and marks are in order and the packing can
+// hold them.
 constexpr bool Fits() {
   for (std::size_t i = 0; i < kRawClasses.size(); ++i) {
     if (kRawClasses[i].character >= kPackedCharacters || kRawClasses[i].combiningClass > 255 ||
@@ -155,7 +185,13 @@ constexpr bool Fits() {
       return false;
     }
   }
-  return kRawPairs.size() < (1U << kGroupShift);
+  for (std::size_t i = 0; i < kRawMarks.size(); ++i) {
+    if (kRawMarks[i] >= (1U << (32 - kMarkShift)) || (i > 0 && kRawMarks[i] <= kRawMarks[i - 1])) {
+      return false;
+    }
+  }
+  // The length of a run can then hold even a run of all the marks.
+  return kRawPairs.size() < (1U << kGroupShift) && kRawMarks.size() <= (1U << kMarkShift);
 }
 static_assert(Fits(), "Unicode's data has a character or a pair the tables cannot pack");
 
@@ -256,6 +292,19 @@ constexpr std::array<std::uint8_t, 256> kFirstRuns = kFirsts.runs;
 std::string_view Version() noexcept { return BN_UNICODE_VERSION; }
 
 std::uint8_t CombiningClass(std::uint32_t character) noexcept { return ClassOf(character); }
+
+bool IsCombiningMark(std::uint32_t character) noexcept {
+  if (character < 0x300) {
+    return false;
+  }
+  const auto at = std::ranges::upper_bound(
+      kMarkRuns, character, [](std::uint32_t c, std::uint32_t packed) { return c < (packed >> kMarkShift); });
+  if (at == kMarkRuns.begin()) {
+    return false;
+  }
+  const std::uint32_t run = *(at - 1);
+  return character - (run >> kMarkShift) <= (run & ((1U << kMarkShift) - 1));
+}
 
 std::uint32_t Composed(std::uint32_t first, std::uint32_t second) noexcept {
   // A leading consonant and a vowel compose to a syllable without a trailing

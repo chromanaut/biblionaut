@@ -154,6 +154,8 @@
 //     each line that its tail reaches into. Those lines are narrower by the
 //     width of its ink plus a third of the block's step, but never narrower
 //     than a tenth of the page.
+//   - A combining mark of a drop cap is on the middle of its letter, and clear
+//     of the letter and of the other marks on that side.
 //   - A picture can be a drop cap too, and the lines beside it follow the same
 //     rules. Its size in the book decides their number, and it keeps its
 //     proportions.
@@ -169,6 +171,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
 #include <span>
 #include <string>
@@ -274,15 +277,19 @@ Faces FacesOf(unsigned which) {
   return faces;
 }
 
-// The opening quotation mark. The first image has outlines for it, T, W, and Q.
+// The characters besides T, W, and Q whose outlines the first image has: the
+// opening quotation mark, an acute above, and a dot below.
 constexpr std::uint32_t kQuote = 0x201C;
+constexpr std::uint32_t kAcute = 0x0301;
+constexpr std::uint32_t kDotBelow = 0x0323;
 
 std::vector<std::uint8_t> BoxOutline(int left, int bottom, int right, int top) {
   return bn::test::OutlineOf({bn::test::BoxContour(left, bottom, right, top)});
 }
 
-// Returns a fonts image of `faces`. `outlines` adds the outlines of T, W, Q, and
-// the quotation mark for the regular and the italic serif and the regular sans.
+// Returns a fonts image of `faces`. `outlines` adds the outlines of T, W, Q, the
+// quotation mark, and the two combining marks for the regular and the italic
+// serif and the regular sans.
 // `lines` adds underline and strike-through lines.
 std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines = false) {
   std::vector<bn::test::ImageFace> made;
@@ -321,6 +328,10 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines 
     face.glyphs[kQuote] = {.advance = 400, .bytes = BoxOutline(50, 400, 350, 720)};
     // A capital with a tail, which reaches 300 units below the baseline.
     face.glyphs['Q'] = {.advance = 700, .bytes = BoxOutline(100, -300, 600 + wider, 700)};
+    // The acute is in the top rows of a capital, and is wider than a T in the
+    // sans. The dot is in the rows of the Q's tail.
+    face.glyphs[kAcute] = {.advance = 0, .bytes = BoxOutline(-300 - (kind * 400), 560, -150, 740)};
+    face.glyphs[kDotBelow] = {.advance = 0, .bytes = BoxOutline(-250, -220, -150, -120)};
     faces2.push_back(face);
   }
   return bn::test::WithOutlines(bn::test::FontImageBytes(made), faces2);
@@ -328,19 +339,23 @@ std::vector<std::uint8_t> ImageOf(const Faces& faces, bool outlines, bool lines 
 
 bool Has(const Faces& faces, const Made& face) { return std::ranges::find(faces, face) != faces.end(); }
 
-// Returns the number of characters in `bytes`, or 0 if the first image has no
-// outline for one of them.
-std::size_t CharactersWithOutlines(std::span<const std::uint8_t> bytes) {
-  std::size_t characters = 0;
+// Returns the characters in `bytes`, or none if the first image has no outline
+// for one of them.
+std::vector<std::uint32_t> CharactersWithOutlines(std::span<const std::uint8_t> bytes) {
+  std::vector<std::uint32_t> characters;
   while (!bytes.empty()) {
     if (bytes.size() >= 3 && bytes[0] == 0xE2 && bytes[1] == 0x80 && bytes[2] == 0x9C) {
+      characters.push_back(kQuote);
       bytes = bytes.subspan(3);
+    } else if (bytes.size() >= 2 && bytes[0] == 0xCC && (bytes[1] == 0x81 || bytes[1] == 0xA3)) {
+      characters.push_back(bytes[1] == 0x81 ? kAcute : kDotBelow);
+      bytes = bytes.subspan(2);
     } else if (bytes[0] == 'T' || bytes[0] == 'W' || bytes[0] == 'Q') {
+      characters.push_back(bytes[0]);
       bytes = bytes.subspan(1);
     } else {
-      return 0;
+      return {};
     }
-    ++characters;
   }
   return characters;
 }
@@ -1034,13 +1049,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       BN_FUZZ_CHECK(letter.lines == 0, "a capital that is not dropped stands beside lines");
       return;
     }
-    const std::size_t characters = CharactersWithOutlines(bytes);
+    const std::vector<std::uint32_t> characters = CharactersWithOutlines(bytes);
     const Made face = plain.FaceFor(block.style.size, run);
     const std::uint8_t lines = run.size < 1800 ? 0 : run.size <= 4000 ? 2 : 3;
-    BN_FUZZ_CHECK(
-        which == 0 && any && (face.kind == 0 || face.kind == 1) && characters != 0 && characters <= 3 && lines != 0,
-        "a capital was dropped that the rules do not allow");
-    BN_FUZZ_CHECK(letter.glyphs == characters && letter.down == 0, "a capital has other glyphs than its characters");
+    BN_FUZZ_CHECK(which == 0 && any && (face.kind == 0 || face.kind == 1) && !characters.empty() &&
+                      characters.size() <= 3 && lines != 0,
+                  "a capital was dropped that the rules do not allow");
+    BN_FUZZ_CHECK(letter.glyphs == characters.size() && letter.down == 0,
+                  "a capital has other glyphs than its characters");
     BN_FUZZ_CHECK(letter.below == std::int32_t{lines - 1} * lineHeight,
                   "a capital does not stand on the last line that its size calls for");
     const std::int64_t step = plain.StepFor(block.style.size, 1000);
@@ -1054,19 +1070,46 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     BN_FUZZ_CHECK(letter.size > 0 && letter.size <= bn::draw::LetterPainter::kMostSize && letter.face.Valid(),
                   "a capital has no size, or no face");
     std::int64_t tail = 0;  // The distance from the baseline to the bottom of the ink.
+    std::int64_t leftmost = letter.across;
+    // The rows of the letter and of the marks on it, and its middle, doubled.
+    std::int64_t top = 0;
+    std::int64_t bottom = 0;
+    std::int64_t middle = 0;
+    bool onLetter = false;
     for (std::size_t i = 0; i < letter.glyphs; ++i) {
       const std::expected<bn::draw::LetterMeasures, bn::draw::LetterStatus> measured =
           bn::draw::LetterPainter::Measure(letter.glyph.at(i), letter.face.Units(), letter.size);
       BN_FUZZ_CHECK(measured.has_value(), "a capital's glyph cannot be drawn at its size");
       const bn::draw::LetterMeasures& glyph = *measured;
-      BN_FUZZ_CHECK(i != 0 || glyph.width == 0 || letter.pen[0] + glyph.left == 0,
-                    "a capital's ink does not begin where it stands");
-      BN_FUZZ_CHECK(letter.pen.at(i) + glyph.left + glyph.width <= letter.across,
-                    "a capital's ink goes further than it is said to");
-      if (glyph.width != 0) {
-        tail = std::max<std::int64_t>(tail, std::int64_t{glyph.height} - glyph.top);
+      const std::int64_t left = std::int64_t{letter.pen.at(i)} + glyph.left;
+      const std::int64_t up = letter.up.at(i);
+      const bool mark = characters[i] == kAcute || characters[i] == kDotBelow;
+      BN_FUZZ_CHECK(mark || up == 0, "a letter of a capital is off its baseline");
+      BN_FUZZ_CHECK(left + glyph.width <= letter.across, "a capital's ink goes further than it is said to");
+      if (glyph.width == 0) {
+        continue;
+      }
+      leftmost = std::min(leftmost, left);
+      tail = std::max(tail, std::int64_t{glyph.height} - glyph.top - up);
+      if (!mark) {
+        top = glyph.top;
+        bottom = top - glyph.height;
+        middle = (2 * left) + glyph.width;
+        onLetter = true;
+      } else if (onLetter) {
+        const std::int64_t markTop = glyph.top + up;
+        const std::int64_t markBottom = markTop - glyph.height;
+        BN_FUZZ_CHECK(characters[i] == kAcute ? markBottom >= top : markTop <= bottom,
+                      "a mark of a capital overlaps its letter, or a mark on the same side");
+        // An italic's marks are to the side of the middle.
+        BN_FUZZ_CHECK(
+            (letter.face.Style() & bn::draw::kItalic) != 0 || std::abs((2 * left) + glyph.width - middle) <= 1,
+            "a mark of a capital is not on the middle of its letter");
+        top = std::max(top, markTop);
+        bottom = std::min(bottom, markBottom);
       }
     }
+    BN_FUZZ_CHECK(leftmost == 0 || leftmost == letter.across, "a capital's ink does not begin where it stands");
     // Adds a line for each line that the tail reaches into. The text of the
     // next line begins below the drop cap's baseline. The distance is the line
     // height minus the face's ascent, or the face's descent if that is more.

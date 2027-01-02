@@ -6,10 +6,10 @@
 
 // Unicode's data for canonical composition (Unicode Standard Annex #15), which
 // combines a letter and the marks after it into one character: each
-// character's canonical combining class, and the result for each pair of
-// characters that composes. The build makes the tables
-// (third_party/unicode/CMakeLists.txt). They are constant data, which stays in
-// flash on a device. docs/mark-composer.md describes them.
+// character's canonical combining class, the result for each pair of characters
+// that composes, and which characters are combining marks. The build makes the
+// tables (third_party/unicode/CMakeLists.txt). They are constant data, which
+// stays in flash on a device. docs/mark-composer.md describes them.
 
 namespace bn::unicode {
 
@@ -20,6 +20,11 @@ std::string_view Version() noexcept;
 // starters, whose class is 0. Canonical ordering sorts a run of marks by their
 // classes.
 std::uint8_t CombiningClass(std::uint32_t character) noexcept;
+
+// Returns whether a character is a combining mark: its general category is Mn,
+// Mc, or Me. Some marks have the combining class 0, such as some vowel signs of
+// Thai. For a character from U+0300 on, this costs a binary search.
+bool IsCombiningMark(std::uint32_t character) noexcept;
 
 // Returns the character that `first`, a starter, and `second`, a later
 // character, compose to, or 0 if they do not compose. The result is the

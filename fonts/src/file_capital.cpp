@@ -9,16 +9,20 @@
 #include <utility>
 
 #include "core/utf8.h"
+#include "fonts/glyph.h"
 
 namespace bn::fonts {
 namespace {
 
-unsigned CapHeight(FT_Face face) {
+// Returns the height of the font's capitals or of its x, in font units, or 0 if
+// it has neither the height nor the letter. `recorded` is the field of the OS/2
+// table that has the height, and `letter` is the letter to measure without it.
+unsigned HeightOf(FT_Face face, FT_Short TT_OS2::* recorded, char letter) {
   const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
-  if (os2 && os2->version >= 2 && os2->version != 0xffff && os2->sCapHeight > 0) {
-    return static_cast<unsigned>(os2->sCapHeight);
+  if (os2 && os2->version >= 2 && os2->version != 0xffff && os2->*recorded > 0) {
+    return static_cast<unsigned>(os2->*recorded);
   }
-  const auto index = FT_Get_Char_Index(face, 'H');
+  const auto index = FT_Get_Char_Index(face, static_cast<FT_ULong>(letter));
   if (index == 0 || FT_Load_Glyph(face, index, FT_LOAD_NO_SCALE | FT_LOAD_NO_BITMAP) != 0) {
     return 0;
   }
@@ -34,6 +38,9 @@ bool Measure(FT_Face face, layout::CapitalJob& job, unsigned cap) {
     return false;
   }
   run.pixels = static_cast<std::uint16_t>(size);
+  run.xHeight = static_cast<std::uint16_t>(
+      std::min<std::uint64_t>((size * HeightOf(face, &TT_OS2::sxHeight, 'x')) / face->units_per_EM, UINT16_MAX));
+  run.italic = IsItalic(face);
   run.count = 0;
   for (std::size_t at = 0; at < job.text.size();) {
     const auto ch = core::CharacterAt(job.text, at);
@@ -140,7 +147,7 @@ bool ProcessCapital(FT_Face face, layout::CapitalJob& job) noexcept {
   if (job.action == Action::kPaint) {
     return Paint(face, job.capital, job.picture);
   }
-  const auto cap = CapHeight(face);
+  const auto cap = HeightOf(face, &TT_OS2::sCapHeight, 'H');
   if (cap == 0) {
     return false;
   }

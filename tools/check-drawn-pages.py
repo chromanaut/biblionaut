@@ -95,8 +95,8 @@ PAGES = (
     # smallest size.
     Page("alice-last-page", "gutenberg/pg11-images-3.epub", 2, ("back", "end"), "x4", 8, "ragged", 22),
     # Combining marks above, below, and through letters, two on one letter, one
-    # over two letters, and in italic. The books contain few such marks, so this
-    # page has its own text.
+    # over two letters, in italic, and on drop caps. The books contain few such
+    # marks, so this page has its own text.
     Page("marks", "marks.xhtml", 0, ("page", "start"), "x4", 8, "justified", 30),
 )
 

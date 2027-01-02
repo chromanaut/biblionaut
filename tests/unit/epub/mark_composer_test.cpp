@@ -5,12 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/utf8.h"
+#include "unicode/composition.h"
 
 namespace {
 
@@ -93,6 +95,29 @@ TEST(MarkComposer, LeavesEachPrecomposedCharacterAsItIs) {
 TEST(MarkComposer, SortsMarksByCombiningClassWhereNoneComposes) {
   // An Arabic shadda (class 33) moves after a fathatan (class 27).
   EXPECT_EQ(Composed(Utf8({0x064A, 0x0651, 0x064B, 0x0627})), Utf8({0x064A, 0x064B, 0x0651, 0x0627}));
+}
+
+TEST(MarkComposer, KnowsWhichCharactersAreCombiningMarks) {
+  // The third field of a line in UnicodeData.txt is the general category.
+  std::ifstream file(BN_TEST_UNICODE_DATA_FILE);
+  ASSERT_TRUE(file.good()) << BN_TEST_UNICODE_DATA_FILE;
+  std::set<std::uint32_t> marks;
+  std::string line;
+  while (std::getline(file, line)) {
+    const std::size_t category = line.find(';', line.find(';') + 1) + 1;
+    if (line.at(category) == 'M') {
+      marks.insert(static_cast<std::uint32_t>(std::stoul(line, nullptr, 16)));
+    }
+  }
+  EXPECT_GT(marks.size(), 2000U);
+  std::size_t wrong = 0;
+  for (std::uint32_t c = 0; c <= 0x10FFFF; ++c) {
+    wrong += bn::unicode::IsCombiningMark(c) == marks.contains(c) ? 0 : 1;
+    // Every character with a combining class other than 0 is a mark.
+    wrong += bn::unicode::CombiningClass(c) != 0 && !marks.contains(c) ? 1 : 0;
+  }
+  EXPECT_EQ(wrong, 0U);
+  EXPECT_FALSE(bn::unicode::IsCombiningMark(0xFFFFFFFF));
 }
 
 TEST(MarkComposer, ComposesHangulSyllablesByUnicodesRule) {

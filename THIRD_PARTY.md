@@ -158,14 +158,15 @@ libstdc++ and GCC's own headers, from [GCC](https://gcc.gnu.org) 15.2.0 as Espre
 
 ### The Unicode Character Database
 
-[The Unicode Character Database](https://www.unicode.org/ucd/), version 17.0.0: each character's canonical combining class, canonical decomposition, and case mappings, and the list of characters that are excluded from composition.
+[The Unicode Character Database](https://www.unicode.org/ucd/), version 17.0.0: each character's general category, canonical combining class, canonical decomposition, and case mappings, and the list of characters that are excluded from composition.
 
 - **Used for**: Composing a letter with the combining marks that follow it, when the importer imports a book's text (`epub/mark_composer.h`).
   The line placer (`layout/line_placer.h`) also uses a mark's class, to position a mark that the composer did not combine with its letter.
-  During the build, `third_party/unicode/composition.cmake` extracts from `UnicodeData.txt` each character's class and each pair of characters that composes, except the pairs whose composite `CompositionExclusions.txt` names.
+  During the build, `third_party/unicode/composition.cmake` extracts from `UnicodeData.txt` each character's class, each combining mark, and each pair of characters that composes, except the pairs whose composite `CompositionExclusions.txt` names.
   `third_party/unicode/composition.cpp` then packs them into the tables that it compiles in.
   The tests check the composer against Unicode's own normalization test, `NormalizationTest.txt`.
-  The importer also uses the data to apply CSS `text-transform` to a book's text (`epub/text_caser.h`).
+  The importer also uses the combining marks, to keep a letter and its marks together in a drop cap and in a long paragraph (`epub/chapter_import.h`).
+  It also uses the data to apply CSS `text-transform` to a book's text (`epub/text_caser.h`).
   During the build, `third_party/unicode/case.cmake` extracts from `UnicodeData.txt` each character's simple case mappings, and from `SpecialCasing.txt` the mappings to more than one character that apply in every language.
   `third_party/unicode/case.cpp` then packs them into the tables that it compiles in, and the tests check the tables against both files.
 - **License**: The Unicode License v3, read from <https://www.unicode.org/license.txt>: Copyright © 1991-2026 Unicode, Inc.

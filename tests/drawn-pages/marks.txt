@@ -1,5 +1,5 @@
 marks.xhtml: page 0 start --device x4 --margin 8 --justify justified --size 30
-page chapter 0 from 0+0 to end lines 7 height 494 down
+page chapter 0 from 0+0 to end lines 11 height 718 down
 0 0 26 1040 52 38 sl |Ю́лия, M̄, W̃, fl̩
 1 0 35 876 41 38 kl |x̄ l̄ q̇ k̇ T́ x̣ p̣ g̱ m̥
 2 0 29 444 41 30 l |x̄́ l̄́ p̣̱ ẹ̄́ p̧
@@ -7,7 +7,11 @@ page chapter 0 from 0+0 to end lines 7 height 494 down
 4 0 47 1124 41 30 l |x̄ l̄ q̇ k̇ T́ x̣ p̣ fl̩ x̄́ A̸ d͡z
 5 0 55 1656 41 30 - |За́мок и замо́к, му́ка и мука́,
 5 56 107 1528 41 0 l |О́льга и Э́то, О́льга и Э́то.
-image marks.png: 480x800, x4, margin 8, 4 levels: glyphs 151, pictures 0 of 0, checksum aafd0cc4
+6 0 37 1344 41 30 2 |О́льга и Э́то: a mark on a
+6 38 60 1220 41 0 kl1 |drop cap of two lines.
+7 0 32 1456 41 30 2 |M̄́arks on an italic drop cap,
+7 33 53 1112 41 0 kl1 |one above the other.
+image marks.png: 480x800, x4, margin 8, 4 levels: glyphs 231, pictures 0 of 0, checksum f191778a
 glyph 12 59 32 27 serif regular 38 U+042E
 glyph 24 51 9 6 serif regular 38 U+0301
 glyph 46 65 20 21 serif regular 38 U+043B
@@ -159,3 +163,83 @@ glyph 327 464 8 5 serif italic 30 U+0301
 glyph 339 476 26 17 serif italic 30 U+0442
 glyph 366 476 16 17 serif italic 30 U+043E
 glyph 384 488 4 5 serif regular 30 U+002E
+glyph 8 541 57 65 bitmap
+glyph 27 520 19 15 bitmap
+glyph 75 547 16 17 serif regular 30 U+043B
+glyph 96 547 13 17 serif regular 30 U+044C
+glyph 112 547 10 17 serif regular 30 U+0433
+glyph 123 547 14 17 serif regular 30 U+0430
+glyph 160 547 14 17 serif regular 30 U+0438
+glyph 195 542 17 22 serif regular 30 U+042D
+glyph 200 535 7 5 serif regular 30 U+0301
+glyph 214 547 14 17 serif regular 30 U+0442
+glyph 229 547 16 17 serif regular 30 U+043E
+glyph 248 547 4 17 serif regular 30 U+003A
+glyph 274 547 14 17 serif regular 30 U+0061
+glyph 311 547 23 17 serif regular 30 U+006D
+glyph 337 547 14 17 serif regular 30 U+0061
+glyph 356 547 10 17 serif regular 30 U+0072
+glyph 369 541 14 23 serif regular 30 U+006B
+glyph 401 547 16 17 serif regular 30 U+006F
+glyph 421 547 14 17 serif regular 30 U+006E
+glyph 456 547 14 17 serif regular 30 U+0061
+glyph 76 582 15 23 serif regular 30 U+0064
+glyph 96 588 10 17 serif regular 30 U+0072
+glyph 106 588 16 17 serif regular 30 U+006F
+glyph 126 588 15 24 serif regular 30 U+0070
+glyph 151 588 13 17 serif regular 30 U+0063
+glyph 165 588 14 17 serif regular 30 U+0061
+glyph 184 588 15 24 serif regular 30 U+0070
+glyph 209 588 16 17 serif regular 30 U+006F
+glyph 227 581 12 24 serif regular 30 U+0066
+glyph 245 584 11 21 serif regular 30 U+0074
+glyph 256 588 24 17 serif regular 30 U+0077
+glyph 281 588 16 17 serif regular 30 U+006F
+glyph 309 582 3 23 serif regular 30 U+006C
+glyph 316 582 4 23 serif regular 30 U+0069
+glyph 325 588 14 17 serif regular 30 U+006E
+glyph 342 588 15 17 serif regular 30 U+0065
+glyph 359 588 13 17 serif regular 30 U+0073
+glyph 374 600 4 5 serif regular 30 U+002E
+glyph 8 654 89 63 bitmap
+glyph 47 641 28 7 bitmap
+glyph 54 620 20 15 bitmap
+glyph 108 659 17 17 serif italic 30 U+0061
+glyph 125 659 14 17 serif italic 30 U+0072
+glyph 139 652 17 24 serif italic 30 U+006B
+glyph 155 659 14 17 serif italic 30 U+0073
+glyph 178 659 15 17 serif italic 30 U+006F
+glyph 195 659 17 17 serif italic 30 U+006E
+glyph 221 659 17 17 serif italic 30 U+0061
+glyph 238 659 17 17 serif italic 30 U+006E
+glyph 265 652 8 24 serif italic 30 U+0069
+glyph 275 655 10 21 serif italic 30 U+0074
+glyph 285 659 17 17 serif italic 30 U+0061
+glyph 303 652 7 24 serif italic 30 U+006C
+glyph 311 652 8 24 serif italic 30 U+0069
+glyph 320 659 14 17 serif italic 30 U+0063
+glyph 343 652 17 24 serif italic 30 U+0064
+glyph 360 659 14 17 serif italic 30 U+0072
+glyph 374 659 15 17 serif italic 30 U+006F
+glyph 389 659 18 24 serif italic 30 U+0070
+glyph 416 659 14 17 serif italic 30 U+0063
+glyph 431 659 17 17 serif italic 30 U+0061
+glyph 446 659 18 24 serif italic 30 U+0070
+glyph 463 672 6 9 serif italic 30 U+002C
+glyph 108 700 15 17 serif italic 30 U+006F
+glyph 125 700 17 17 serif italic 30 U+006E
+glyph 143 700 14 17 serif italic 30 U+0065
+glyph 166 700 17 17 serif italic 30 U+0061
+glyph 182 693 16 24 serif italic 30 U+0062
+glyph 200 700 15 17 serif italic 30 U+006F
+glyph 216 700 16 17 serif italic 30 U+0076
+glyph 233 700 14 17 serif italic 30 U+0065
+glyph 257 696 10 21 serif italic 30 U+0074
+glyph 267 693 17 24 serif italic 30 U+0068
+glyph 285 700 14 17 serif italic 30 U+0065
+glyph 308 700 15 17 serif italic 30 U+006F
+glyph 326 696 10 21 serif italic 30 U+0074
+glyph 336 693 17 24 serif italic 30 U+0068
+glyph 354 700 14 17 serif italic 30 U+0065
+glyph 369 700 14 17 serif italic 30 U+0072
+glyph 377 712 5 5 serif italic 30 U+002E

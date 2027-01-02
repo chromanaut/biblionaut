@@ -4,27 +4,8 @@
 
 #include "core/text.h"
 #include "core/utf8.h"
-#include "unicode/composition.h"
 
 namespace bn::layout {
-
-namespace {
-
-// Unicode's canonical combining classes of the marks that the placer moves onto
-// their letters.
-constexpr std::uint8_t kThrough = 1;
-constexpr std::uint8_t kJoinedBelow = 202;  // A cedilla and an ogonek, among others.
-constexpr std::uint8_t kBelow = 220;
-constexpr std::uint8_t kAbove = 230;
-constexpr std::uint8_t kBelowTwo = 233;  // Below its letter and the next one.
-constexpr std::uint8_t kAboveTwo = 234;
-constexpr std::uint8_t kIotaSubscript = 240;
-
-// The number of rows in which an italic stroke moves one pixel to the right.
-// The strokes of Noto's italics lean 12 degrees, which is a pixel in 4.7 rows.
-constexpr std::int32_t kItalicRowsToAPixel = 5;
-
-}  // namespace
 
 void LinePlacer::Begin(GlyphSink& sink, std::int32_t pen, std::uint32_t spread, std::uint16_t spaces) noexcept {
   ordering_ = nullptr;
@@ -200,7 +181,10 @@ const FaceMeasure& LinePlacer::Flush(bool more) noexcept {
     // Do not kern glyphs across a character that is not drawn.
     PlaceKept(measure, drawn ? &glyph : nullptr);
     if (mark) {
-      PutOnLetter(measure, glyph, core::CharacterAt(text, at).codePoint);
+      const draw::Face face = measure.FaceOf(style_);
+      onto_ = onLetter_.Add(core::CharacterAt(text, at).codePoint,
+                            {.left = pen_ + glyph.left, .width = glyph.width, .top = glyph.top, .height = glyph.height},
+                            {.xHeight = face.XHeight(), .italic = (face.Style() & draw::kItalic) != 0});
     }
     if (drawn) {
       kept_ = glyph;
@@ -222,55 +206,16 @@ void LinePlacer::FindLetter(std::string_view characters) noexcept {
   if (keeping_ && kept_.advance == 0) {
     return;
   }
-  hasLetter_ = keeping_;
   if (!keeping_) {
+    onLetter_.Clear();
     return;
   }
-  // Each letter of a ligature has an equal share of its columns, so the middle
-  // of the last letter is half a share before the right edge.
   const auto letters = std::ranges::count_if(characters, [](char ch) { return !core::ContinuesCharacter(ch); });
-  const std::int32_t width = kept_.width != 0 ? kept_.width : kept_.advance / FaceMeasure::kUnitsToAPixel;
-  letter_ = {.middle = (2 * (pen_ + kept_.left + width)) -
-                       (width / std::max<std::int32_t>(static_cast<std::int32_t>(letters), 1)),
-             .middleRow = (2 * kept_.top) - kept_.height,
-             .top = kept_.top,
-             .bottom = kept_.top - kept_.height};
-}
-
-void LinePlacer::PutOnLetter(const FaceMeasure& measure, const draw::Glyph& mark, std::uint32_t character) noexcept {
-  across_ = 0;
-  up_ = 0;
-  if (!hasLetter_) {
-    return;
-  }
-  const std::uint8_t place = unicode::CombiningClass(character);
-  const bool above = place == kAbove || place == kAboveTwo;
-  const bool below = place == kBelow || place == kJoinedBelow || place == kBelowTwo || place == kIotaSubscript;
-  if (!above && !below && place != kThrough) {
-    return;
-  }
-  const draw::Face face = measure.FaceOf(style_);
-  const std::int32_t bottom = mark.top - mark.height;
-  // If a mark above would touch the letter, raise it until the gap equals the
-  // font's gap between the mark and an x. If the font leaves no such gap, the
-  // mark touches the letter.
-  if (above && bottom <= letter_.top) {
-    up_ = letter_.top - std::min<std::int32_t>(face.XHeight(), bottom);
-  } else if (below && mark.top >= letter_.bottom) {
-    up_ = std::min<std::int32_t>(letter_.bottom, 0);
-  }
-  if (place != kAboveTwo && place != kBelowTwo) {
-    std::int32_t middle = letter_.middle;
-    if ((face.Style() & draw::kItalic) != 0) {
-      middle += ((2 * (mark.top + up_)) - mark.height - letter_.middleRow) / kItalicRowsToAPixel;
-    }
-    // The numerator is twice the distance from the middle of the mark's bitmap,
-    // drawn at the pen, to `middle`. It does not depend on the pen's position
-    // in the line, so a mark is in the same place on every such letter.
-    across_ = (middle - (2 * (pen_ + mark.left)) - mark.width) / 2;
-  }
-  letter_.top = std::max<std::int32_t>(letter_.top, mark.top + up_);
-  letter_.bottom = std::min<std::int32_t>(letter_.bottom, bottom + up_);
+  onLetter_.Begin({.left = pen_ + kept_.left,
+                   .width = kept_.width != 0 ? kept_.width : kept_.advance / FaceMeasure::kUnitsToAPixel,
+                   .top = kept_.top,
+                   .height = kept_.height},
+                  static_cast<std::int32_t>(letters));
 }
 
 void LinePlacer::PlaceKept(const FaceMeasure& measure, const draw::Glyph* next) noexcept {
@@ -278,7 +223,7 @@ void LinePlacer::PlaceKept(const FaceMeasure& measure, const draw::Glyph* next) 
     return;
   }
   const bool mark = kept_.advance == 0;
-  sink_->OnGlyph(kept_, pen_ + (mark ? across_ : 0), measure_->RiseOf(keptStyle_) + (mark ? up_ : 0));
+  sink_->OnGlyph(kept_, pen_ + (mark ? onto_.right : 0), measure_->RiseOf(keptStyle_) + (mark ? onto_.up : 0));
   Move(next != nullptr ? measure.PenStep(keptStyle_, kept_, *next) : measure.PenStep(keptStyle_, kept_), keptStyle_,
        keptMarks_, false);
   keeping_ = false;

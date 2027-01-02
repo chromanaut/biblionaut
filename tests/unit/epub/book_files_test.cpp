@@ -148,6 +148,46 @@ TEST(ZipBookFiles, OpensAFileFromItsPlaceAndReadsItsPath) {
   EXPECT_EQ(BookFixture::ReadFrom(book.files.OpenAt(one, path, length)), chapter);
 }
 
+TEST(ZipBookFiles, ReadsASplitLocalHeaderOnlyOnceWhenOpeningAFileFromItsPlace) {
+  // Split the 30-byte header or its name, or let both fit exactly.
+  for (const std::size_t left : {1U, 29U, 30U, 33U, 34U}) {
+    SCOPED_TRACE(left);
+    bn::test::ZipBuilder zip;
+    zip.Loose(Bytes(4096 - left));
+    zip.Add("book", BytesOf("text"), {.deflate = true, .headerExtra = Bytes(8, 0)});
+    BookFixture book(zip.Finish());
+    const auto entry = book.EntryOf("book");
+    book.storage.reads.clear();
+    std::array<char, bn::epub::kMaxBookPath> path{};
+    std::size_t length = 0;
+    auto* source = book.files.OpenAt(entry, path, length);
+    ASSERT_NE(source, nullptr);
+    ASSERT_EQ(length, 4U);
+    EXPECT_EQ(std::string_view(path.data(), length), "book");
+    EXPECT_EQ(book.storage.reads.size(), left == 34 ? 1U : 2U);
+    EXPECT_EQ(BookFixture::ReadFrom(source), "text");
+    EXPECT_EQ(book.storage.reads.size(), 2U);
+  }
+}
+
+TEST(ZipBookFiles, ReportsAStorageFailureInTheSecondBlockOfALocalName) {
+  bn::test::ZipBuilder zip;
+  zip.Loose(Bytes(4096 - 32));
+  zip.Add("book", BytesOf("text"));
+  BookFixture book(zip.Finish());
+  const auto entry = book.EntryOf("book");
+  book.storage.failReadAfter = 1;
+  std::array<char, 4> path{};
+  std::size_t length = path.size();
+  EXPECT_EQ(book.files.OpenAt(entry, path, length), nullptr);
+  EXPECT_EQ(length, 0U);
+  EXPECT_EQ(book.files.Status(), ZipStatus::kStorageFailed);
+  EXPECT_EQ(book.reader.Status(), ZipStatus::kStorageFailed);
+  EXPECT_EQ(book.reader.Remaining(), 0U);
+  EXPECT_NE(book.files.OpenAt(entry, path, length), nullptr);
+  EXPECT_EQ(length, path.size());
+}
+
 TEST(ZipBookFiles, OpensAFileFromItsPlaceWithoutReadingTheDirectory) {
   // In a directory of several blocks, finding the last entry by name reads the
   // whole directory. OpenAt() reads none of it.

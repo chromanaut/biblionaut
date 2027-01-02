@@ -189,6 +189,7 @@ struct BookFixture {
     bundleFile.Close();
     EXPECT_EQ(bundleFile.Open(storage, "/book.bundle", OpenMode::kCreate), StorageStatus::kOk);
     steps = 0;
+    stepsWithReadsAndWrites = 0;
     bool more = bundler.Begin(*package, archive, entries, reader, xml, bundleFile, About()) == BookBundleStatus::kOk;
     while (more) {
       const std::size_t reads = storage.reads.size();
@@ -196,6 +197,9 @@ struct BookFixture {
       const int syncs = storage.syncs;
       more = bundler.Step();
       ++steps;
+      if (storage.reads.size() != reads && storage.written.size() != writes) {
+        ++stepsWithReadsAndWrites;
+      }
       std::size_t readBytes = 0;
       for (std::size_t i = reads; i < storage.reads.size(); ++i) {
         readBytes += storage.reads[i].size;
@@ -305,6 +309,7 @@ struct BookFixture {
   BookBundler bundler{page, records};
   Bundle bundle{openPage};
   int steps = 0;
+  int stepsWithReadsAndWrites = 0;
 };
 
 TEST(BookBundler, MakesABundleOfWhatTheBookStatesAboutItself) {
@@ -557,6 +562,48 @@ TEST(BookBundler, RecordsWhereEachDocumentIsWhateverOrderTheZipFileHasThemIn) {
   }
 }
 
+TEST(BookBundler, YieldsBetweenDirectoryBlocksAndBeforeOpeningTheContents) {
+  // Put the last two spine records in a fresh block. The spine, the
+  // picture pass, and the checksum each need both directory blocks.
+  // The table of contents is in the first block of the file.
+  const Files files = SmallBook();
+  ZipBuilder builder;
+  std::size_t before = 0;
+  for (std::size_t i = 0; i < files.size(); ++i) {
+    const auto& [path, contents] = files[i];
+    builder.Add(path, BytesOf(contents));
+    if (i < files.size() - 2) {
+      before += bn::test::zip_field::kRecordName + path.size();
+    }
+  }
+  const auto last = builder.At(files.size() - 1);
+  ASSERT_LT(last.data + last.dataSize, 4096U);
+  builder.Loose(Bytes(8192 - before - last.data - last.dataSize));
+  BookFixture f;
+  ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
+  ASSERT_EQ(builder.At(files.size() - 2).record, 8192U);
+
+  ASSERT_EQ(f.bundleFile.Open(f.storage, "/book.bundle", OpenMode::kCreate), StorageStatus::kOk);
+  ASSERT_EQ(f.bundler.Begin(*f.package, f.archive, f.entries, f.reader, f.xml, f.bundleFile, BookFixture::About()),
+            BookBundleStatus::kOk);
+  f.storage.reads.clear();
+  bool more = true;
+  while (more) {
+    const auto reads = f.storage.reads.size();
+    more = f.bundler.Step();
+    EXPECT_LE(f.storage.reads.size() - reads, 1U);
+  }
+  ASSERT_EQ(f.bundler.Status(), BookBundleStatus::kOk);
+  ASSERT_EQ(f.storage.reads.size(), 7U);
+  for (std::size_t i = 0; i < 6; ++i) {
+    EXPECT_EQ(f.storage.reads[i].offset, i % 2 == 0 ? 4096U : 8192U);
+  }
+  EXPECT_EQ(f.storage.reads.back().offset, 0U);
+  EXPECT_EQ(f.bundler.Book().contents, 4U);
+  EXPECT_EQ(f.bundler.PicturesPresent(), 2U);
+  EXPECT_EQ(f.bundler.Book().epubDirectoryChecksum, f.DirectoryChecksum());
+}
+
 TEST(BookBundler, BoundsEachStepsWorkWhereTheDocumentsAreFarApartInTheDirectory) {
   // Between every two documents, the directory has three files whose names are
   // nearly as long as a name can be. The records of sixteen documents, the most
@@ -593,6 +640,25 @@ TEST(BookBundler, ReadsTheDirectoryAtMostOnceForEachPageOfTheSpine) {
   // The bundler reads the directory four times for the entries, and once for
   // its checksum.
   EXPECT_LE(f.storage.reads.size() - before, 5 * blocks);
+}
+
+TEST(BookBundler, YieldsBeforeWritingAFullPageOfSpineOrPictureRecords) {
+  // Leave the final record of each pass in a block of its own. Both
+  // tables fill a page, and the small contents table fits in memory.
+  for (const bool pictures : {false, true}) {
+    const Files files = pictures ? BigBook(2, 170, 1) : BookInAnotherOrder(167, 1);
+    ZipBuilder builder;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+      const auto& [path, contents] = files[i];
+      builder.Add(path, BytesOf(contents), {.recordExtra = Bytes(i + 2 == files.size() ? 4096 : 0)});
+    }
+    BookFixture f;
+    ASSERT_EQ(f.ReadZip(builder.Finish()), PackageStatus::kOk);
+    ASSERT_EQ(f.Make(), BookBundleStatus::kOk);
+    EXPECT_EQ(f.stepsWithReadsAndWrites, 0);
+    ASSERT_EQ(f.Open(), BundleStatus::kOk);
+    EXPECT_EQ(f.bundle.Check(pictures ? BundleTable::kPictures : BundleTable::kSpine), BundleStatus::kOk);
+  }
 }
 
 TEST(BookBundler, RecordsWhichDocumentAndWhichPictureEachPathIs) {

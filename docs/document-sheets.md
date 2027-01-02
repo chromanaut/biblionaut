@@ -83,6 +83,7 @@ A search by name costs more reads, because the spine is often not in the order o
 `ZipBookFiles::StepOpen()` searches part of the [ZIP directory](zip.md) and saves a match for the next step.
 The caller can check for input and elapsed time before reading the local header.
 With 4 KB blocks and paths up to `kMaxBookPath` bytes, each step reads at most two blocks.
+When the caller already has the entry, `OpenAt()` reads the path and opens the file in one pass over the local header, also with at most two reads.
 Starting another file by name or position discards the match.
 
 ## Steps and memory

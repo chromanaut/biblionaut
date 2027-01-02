@@ -60,13 +60,9 @@ const char* BookBundleStatusName(BookBundleStatus status) noexcept;
 // Used by one task.
 class BookBundler final : private TocHandler {
  public:
-  // The limits of a step that reads the EPUB's ZIP directory. A step reads at
-  // most kEntriesPerStep entries. It begins no further entry once it has read
-  // kDirectoryBytesPerStep bytes of the directory, or compared names with
-  // kComparesPerStep files of the manifest, so a step can exceed these two by
-  // one entry.
-  static constexpr std::uint32_t kEntriesPerStep = 16;
-  static constexpr std::uint32_t kDirectoryBytesPerStep = 4096;
+  // A step looks up at most kEntriesPerStep directory records. Only the
+  // first lookup may read storage. See docs/bundle.md.
+  static constexpr std::uint32_t kEntriesPerStep = ZipArchive::kRecordsPerFindStep;
   static constexpr std::uint32_t kComparesPerStep = 16384;
   // How many records fit in the page that BookBundler fills during one pass
   // over the directory.
@@ -124,9 +120,10 @@ class BookBundler final : private TocHandler {
   enum class Stage : std::uint8_t {
     kIdle,
     kStrings,
-    kSpine,      // Reading the entries of a page of the spine's documents.
-    kPictures,   // Reading the directory's entries, to find some of the pictures.
-    kDirectory,  // Reading the directory's bytes, to compute their checksum.
+    kSpine,          // Locate a page of spine entries in the ZIP directory.
+    kPictures,       // Locate a group of pictures in the ZIP directory.
+    kDirectory,      // Compute the directory checksum.
+    kBeginContents,  // Open the table of contents.
     kContents,
     kPaths,
     kFinish,

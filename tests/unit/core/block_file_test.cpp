@@ -105,6 +105,28 @@ TEST(BlockFile, ServesSmallReadsFromOneBlockAtATime) {
   EXPECT_EQ(fixture.storage.reads[1].size, 4096u);
 }
 
+TEST(BlockFile, ShowsOnlyBufferedBytesWithoutMovingOrReadingStorage) {
+  FileFixture f;
+  ASSERT_EQ(f.file.Open(f.storage, "/book", OpenMode::kUpdate), StorageStatus::kOk);
+  EXPECT_TRUE(f.file.BufferedAt(0).empty());
+  ASSERT_TRUE(f.file.Seek(9000));
+  f.ExpectRead(1, 9000);
+  EXPECT_TRUE(f.file.BufferedAt(8191).empty());
+  EXPECT_EQ(f.file.BufferedAt(8192).size(), 1808U);
+  const auto tail = f.file.BufferedAt(9997);
+  EXPECT_EQ(Bytes(tail.begin(), tail.end()), Numbered(3, 9997));
+  EXPECT_TRUE(f.file.BufferedAt(10'000).empty());
+  EXPECT_EQ(f.file.Position(), 9001U);
+  EXPECT_EQ(f.storage.reads.size(), 1U);
+
+  ASSERT_TRUE(f.file.Write(Numbered(1)));
+  EXPECT_TRUE(f.file.BufferedAt(9000).empty());
+  f.ExpectRead(1, 9002);
+  EXPECT_FALSE(f.file.BufferedAt(9000).empty());
+  f.file.Close();
+  EXPECT_TRUE(f.file.BufferedAt(9000).empty());
+}
+
 TEST(BlockFile, RequestsBlocksAtMultiplesOfTheBlockSize) {
   FileFixture fixture;
   ASSERT_EQ(fixture.file.Open(fixture.storage, "/book", OpenMode::kRead), StorageStatus::kOk);

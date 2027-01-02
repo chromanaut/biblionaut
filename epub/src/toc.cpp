@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <expected>
 
 #include "names.h"
 
@@ -111,13 +110,12 @@ TocStatus TocReader::Begin(const Package& package, core::BlockFile& entries, Zip
   // Read the file's own path, which Package does not keep. Its folder is the
   // base for the links in the file.
   std::array<char, kMaxBookPath> name{};
-  // Package found the entry by a name of at most kMaxBookPath bytes, so a
-  // longer name means damage.
-  const std::expected<std::size_t, ZipStatus> length = ReadZipEntryName(entries, *entry, name);
-  if (!length || *length > name.size() || reader.Open(entries, *entry) != ZipStatus::kOk) {
+  // The package name fit this buffer. Reject a longer local name.
+  std::size_t length = 0;
+  if (reader.OpenWithName(entries, *entry, name, length) != ZipStatus::kOk) {
     return End(TocStatus::kUnreadable);
   }
-  ownPath_.Append(std::string_view(name.data(), *length));
+  ownPath_.Append(std::string_view(name.data(), length));
 
   // SpineIndexOf() compares a link with every file of the manifest, and a start
   // tag has at most one link. So a limit on the tags of a step also limits the

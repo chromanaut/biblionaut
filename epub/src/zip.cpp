@@ -23,6 +23,7 @@ constexpr std::uint32_t kDirectorySignature = 0x02014B50;
 constexpr std::uint32_t kLocalSignature = 0x04034B50;
 constexpr std::size_t kEndRecordBytes = 22;
 constexpr std::size_t kDirectoryRecordBytes = 46;
+constexpr std::size_t kNameLengthOffset = 28;
 constexpr std::size_t kLocalHeaderBytes = 30;
 
 // The longest comment that can follow the end record.
@@ -212,7 +213,7 @@ std::expected<ZipArchive::Record, ZipStatus> ZipArchive::ReadRecord(std::uint32_
   entry.crc32 = LoadLe32(bytes, 16);
   entry.compressedSize = LoadLe32(bytes, 20);
   entry.size = LoadLe32(bytes, 24);
-  entry.nameLength = LoadLe16(bytes, 28);
+  entry.nameLength = LoadLe16(bytes, kNameLengthOffset);
   entry.headerOffset = LoadLe32(bytes, 42);
   // The record has two more variable-length fields after the name, which this
   // code ignores.
@@ -318,6 +319,21 @@ ZipStatus ZipArchive::FindStep(std::string_view name, Search& search, ZipEntry& 
   return search.examined >= entryCount_ ? ZipStatus::kNotFound : ZipStatus::kMore;
 }
 
+bool ZipArchive::CanReadInStep(const Cursor& first, const Cursor& next, std::size_t nameBytes) const noexcept {
+  if (first.index == next.index || next.index >= entryCount_) {
+    return true;  // Always make progress, even if the first record spans two blocks.
+  }
+  if (next.index - first.index >= kRecordsPerFindStep) {
+    return false;
+  }
+  // The header gives the actual length. Reserving room for the longest
+  // name would leave several short records at the end of each block to
+  // take a step each.
+  const auto bytes = file_->BufferedAt(next.offset);
+  return bytes.size() >= kDirectoryRecordBytes &&
+         std::min<std::size_t>(nameBytes, LoadLe16(bytes, kNameLengthOffset)) <= bytes.size() - kDirectoryRecordBytes;
+}
+
 ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name) noexcept {
   if (!IsOpen()) {
     return ZipStatus::kNotOpen;
@@ -342,6 +358,10 @@ ZipStatus ZipArchive::Next(Cursor& cursor, ZipEntry& entry, std::span<char> name
   ++cursor.index;
   entry = record->entry;
   return record->needsZip64 ? ZipStatus::kUnsupported : ZipStatus::kOk;
+}
+
+bool ZipArchive::EntryIsBuffered(std::uint32_t record) const noexcept {
+  return IsOpen() && file_->BufferedAt(record).size() >= kDirectoryRecordBytes;
 }
 
 std::expected<ZipEntry, ZipStatus> ZipArchive::ReadEntry(std::uint32_t record) noexcept {
@@ -418,8 +438,21 @@ bool ZipDirectorySum::Step() noexcept {
   return running_;
 }
 
-std::expected<std::size_t, ZipStatus> ReadZipEntryName(core::BlockFile& file, const ZipEntry& entry,
-                                                       std::span<char> name) noexcept {
+namespace {
+
+struct LocalHeader {
+  std::uint16_t nameLength;
+  std::uint16_t extraLength;
+
+  std::uint64_t DataOffset(const ZipEntry& entry) const noexcept {
+    return std::uint64_t{entry.headerOffset} + kLocalHeaderBytes + nameLength + extraLength;
+  }
+};
+
+// A header can span two blocks. Copy the name before leaving the header
+// so opening an entry by its position never has to fetch either block again.
+std::expected<LocalHeader, ZipStatus> ReadLocalHeader(core::BlockFile& file, const ZipEntry& entry,
+                                                      std::span<char> name) noexcept {
   if (!file.IsOpen()) {
     return std::unexpected(ZipStatus::kNotOpen);
   }
@@ -434,60 +467,78 @@ std::expected<std::size_t, ZipStatus> ReadZipEntryName(core::BlockFile& file, co
   if (LoadLe32(header, 0) != kLocalSignature) {
     return std::unexpected(ZipStatus::kDamaged);
   }
-  const std::size_t nameLength = LoadLe16(header, 26);
+  const std::uint16_t nameLength = LoadLe16(header, 26);
   if (std::uint64_t{entry.headerOffset} + kLocalHeaderBytes + nameLength > fileSize) {
     return std::unexpected(ZipStatus::kDamaged);
   }
-  const std::size_t wanted = std::min(nameLength, name.size());
+  const std::size_t wanted = std::min<std::size_t>(nameLength, name.size());
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): characters as the bytes they are.
   const std::span<std::uint8_t> bytes(reinterpret_cast<std::uint8_t*>(name.data()), wanted);
   if (wanted != 0 && !file.ReadAt(entry.headerOffset + static_cast<std::uint32_t>(kLocalHeaderBytes), bytes)) {
     return std::unexpected(ZipStatus::kStorageFailed);
   }
-  return nameLength;
+  return LocalHeader{.nameLength = nameLength, .extraLength = LoadLe16(header, 28)};
+}
+
+ZipStatus CheckEntry(const ZipEntry& entry, bool hasWindow) noexcept {
+  if ((std::uint32_t{entry.flags} & kEncryptedFlags) != 0 ||
+      (entry.method != kZipStored && entry.method != kZipDeflated)) {
+    return ZipStatus::kUnsupported;
+  }
+  if (entry.method == kZipStored && entry.compressedSize != entry.size) {
+    return ZipStatus::kDamaged;
+  }
+  if (entry.method == kZipDeflated && !hasWindow) {
+    return ZipStatus::kNoWindow;
+  }
+  return ZipStatus::kOk;
+}
+
+}  // namespace
+
+std::expected<std::size_t, ZipStatus> ReadZipEntryName(core::BlockFile& file, const ZipEntry& entry,
+                                                       std::span<char> name) noexcept {
+  const auto header = ReadLocalHeader(file, entry, name);
+  if (!header) {
+    return std::unexpected(header.error());
+  }
+  return header->nameLength;
 }
 
 ZipStatus ZipEntryReader::Open(core::BlockFile& file, const ZipEntry& entry) noexcept {
   finished_ = false;
   remaining_ = 0;
-  status_ = ZipStatus::kNotOpen;
-  // Status() also returns the reason.
-  const auto refuse = [this](ZipStatus status) noexcept {
-    status_ = status;
-    return status;
-  };
-  if (!file.IsOpen()) {
-    return ZipStatus::kNotOpen;
+  status_ = file.IsOpen() ? CheckEntry(entry, hasWindow_) : ZipStatus::kNotOpen;
+  if (status_ != ZipStatus::kOk) {
+    return status_;
   }
-  if ((std::uint32_t{entry.flags} & kEncryptedFlags) != 0 ||
-      (entry.method != kZipStored && entry.method != kZipDeflated)) {
-    return refuse(ZipStatus::kUnsupported);
-  }
-  if (entry.method == kZipStored && entry.compressedSize != entry.size) {
-    return refuse(ZipStatus::kDamaged);
-  }
-  if (entry.method == kZipDeflated && !hasWindow_) {
-    return refuse(ZipStatus::kNoWindow);
-  }
+  const auto header = ReadLocalHeader(file, entry, {});
+  status_ = header ? Start(file, entry, header->DataOffset(entry)) : header.error();
+  return status_;
+}
 
-  // The data follows the entry's own header, which has variable-length fields.
-  const std::uint32_t fileSize = file.Size();
-  if (std::uint64_t{entry.headerOffset} + kLocalHeaderBytes > fileSize) {
-    return refuse(ZipStatus::kDamaged);
+ZipStatus ZipEntryReader::OpenWithName(core::BlockFile& file, const ZipEntry& entry, std::span<char> name,
+                                       std::size_t& length) noexcept {
+  finished_ = false;
+  remaining_ = 0;
+  length = 0;
+  const auto header = ReadLocalHeader(file, entry, name);
+  if (!header) {
+    status_ = header.error();
+    return status_;
   }
-  std::array<std::uint8_t, kLocalHeaderBytes> header{};
-  if (!file.ReadAt(entry.headerOffset, header)) {
-    return refuse(ZipStatus::kStorageFailed);
+  length = std::min<std::size_t>(header->nameLength, name.size());
+  status_ = length < header->nameLength ? ZipStatus::kUnsupported : CheckEntry(entry, hasWindow_);
+  if (status_ == ZipStatus::kOk) {
+    status_ = Start(file, entry, header->DataOffset(entry));
   }
-  if (LoadLe32(header, 0) != kLocalSignature) {
-    return refuse(ZipStatus::kDamaged);
-  }
-  const std::uint64_t dataOffset =
-      std::uint64_t{entry.headerOffset} + kLocalHeaderBytes + LoadLe16(header, 26) + LoadLe16(header, 28);
-  if (dataOffset + entry.compressedSize > fileSize) {
-    return refuse(ZipStatus::kDamaged);
-  }
+  return status_;
+}
 
+ZipStatus ZipEntryReader::Start(core::BlockFile& file, const ZipEntry& entry, std::uint64_t dataOffset) noexcept {
+  if (dataOffset + entry.compressedSize > file.Size()) {
+    return ZipStatus::kDamaged;
+  }
   raw_.Start(file, static_cast<std::uint32_t>(dataOffset), entry.compressedSize);
   deflated_ = entry.method == kZipDeflated;
   if (deflated_) {
@@ -496,7 +547,6 @@ ZipStatus ZipEntryReader::Open(core::BlockFile& file, const ZipEntry& entry) noe
   remaining_ = entry.size;
   crc_ = 0;
   expectedCrc_ = entry.crc32;
-  status_ = ZipStatus::kOk;
   return ZipStatus::kOk;
 }
 

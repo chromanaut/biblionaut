@@ -137,6 +137,12 @@ class ZipArchive {
   // and names up to 512 bytes a step makes at most two storage reads.
   [[nodiscard]] ZipStatus FindStep(std::string_view name, Search& search, ZipEntry& entry) noexcept;
 
+  // Save the initial cursor as `first`. While this returns true, call
+  // Next() with a name buffer of `nameBytes` bytes. Stop on kEnd or error.
+  // Each step reads up to kRecordsPerFindStep records. Only the first
+  // record can require storage reads.
+  bool CanReadInStep(const Cursor& first, const Cursor& next, std::size_t nameBytes) const noexcept;
+
   // Returns the entry at `cursor`, and advances the cursor, or returns kEnd.
   // Next() copies as much of the entry's name as fits into `name`, without a
   // terminator. entry.nameLength is the full length.
@@ -151,6 +157,10 @@ class ZipArchive {
   std::uint32_t RecordOffset(const Cursor& cursor) const noexcept {
     return cursor.index == 0 ? directoryOffset_ : cursor.offset;
   }
+
+  // Returns true if the buffer holds the entire header for ReadEntry().
+  bool EntryIsBuffered(std::uint32_t record) const noexcept;
+
   // Reads the entry whose record begins at `record`, a position from
   // RecordOffset(). Returns kUnsupported if the entry needs ZIP64. ReadEntry()
   // makes at most two reads of storage, and none if the BlockFile still holds
@@ -246,6 +256,14 @@ class ZipEntryReader final : public core::ByteSource {
   // two reads of storage, to find where the entry's data begins.
   [[nodiscard]] ZipStatus Open(core::BlockFile& file, const ZipEntry& entry) noexcept;
 
+  // Opens the entry and copies its local name in one pass over the header.
+  // Even for an unsupported entry, length gives the number of bytes copied.
+  // Returns kUnsupported if the name did not fit and kStorageFailed if a
+  // read failed. With 4 KB blocks and up to 512 bytes of room for the
+  // name, this costs at most two storage reads.
+  [[nodiscard]] ZipStatus OpenWithName(core::BlockFile& file, const ZipEntry& entry, std::span<char> name,
+                                       std::size_t& length) noexcept;
+
   // Reads the next bytes of the entry into `dst`. It may return fewer than fit,
   // and returns 0 at the end of a sound entry. If the entry is damaged or
   // storage fails, Read() first returns the bytes before the fault, and then
@@ -288,6 +306,7 @@ class ZipEntryReader final : public core::ByteSource {
     std::uint32_t left_ = 0;
   };
 
+  ZipStatus Start(core::BlockFile& file, const ZipEntry& entry, std::uint64_t dataOffset) noexcept;
   void Finish() noexcept;
   std::ptrdiff_t Fail(ZipStatus status) noexcept;
 

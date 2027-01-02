@@ -16,10 +16,10 @@
 // therefore require JpegReader's output to be within one gray of the picture.
 // This code shares nothing with JpegReader.
 //
-// The Huffman tables are the standard's own, from its Annex K, with one
-// exception. They have no codes for a run of blocks, so the scans of a
-// progressive picture that hold coefficients other than averages use a table
-// that has a code for every symbol.
+// The Huffman tables are the standard's own, from its Annex K, unless
+// JpegOptions::fullTables is set. They have no codes for a run of blocks, so
+// the scans of a progressive picture that hold coefficients other than averages
+// always use a table that has a code for every symbol.
 
 namespace bn::test {
 
@@ -117,6 +117,10 @@ struct JpegOptions {
   // components first if `colourFirst` is set, or one scan holds them all.
   bool separateScans = false;
   bool colourFirst = false;
+  // Baseline: whether coefficients other than averages use FullTable() instead
+  // of the standard tables. It has codes of 8 bits for coefficients of 10 bits,
+  // and the standard tables have only codes of 16 bits for them.
+  bool fullTables = false;
   // Progressive (frame 0xC2): the first scan holds the averages, shifted down
   // by `shift`, of every component. With `grayAverageAlone`, it holds only Y's,
   // and the color components' come next. With `colourAveragesFirst`, the color
@@ -380,13 +384,10 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
   }
   HuffmanSegment(out, 0x00, LuminanceAverages());
   HuffmanSegment(out, 0x01, ChrominanceAverages());
-  if (options.scans.empty()) {
-    HuffmanSegment(out, 0x10, LuminanceRest());
-    HuffmanSegment(out, 0x11, ChrominanceRest());
-  } else {
-    HuffmanSegment(out, 0x10, FullTable());
-    HuffmanSegment(out, 0x11, FullTable());
-  }
+  const bool standard = options.scans.empty() && !options.fullTables;
+  const Table others[2] = {standard ? LuminanceRest() : FullTable(), standard ? ChrominanceRest() : FullTable()};
+  HuffmanSegment(out, 0x10, others[0]);
+  HuffmanSegment(out, 0x11, others[1]);
   if (options.restartInterval != 0) {
     Segment(
         out, 0xDD,
@@ -396,7 +397,7 @@ inline std::vector<std::uint8_t> JpegFile(const JpegPicture& picture, const Jpeg
 
   const bool progressive = options.frame == 0xC2;
   const Codes dc[2] = {CodesOf(LuminanceAverages()), CodesOf(ChrominanceAverages())};
-  const Codes ac[2] = {CodesOf(LuminanceRest()), CodesOf(ChrominanceRest())};
+  const Codes ac[2] = {CodesOf(others[0]), CodesOf(others[1])};
 
   // Writes one scan of the components in `which`, with only their averages if
   // `averages` is true.

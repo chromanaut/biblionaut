@@ -275,14 +275,13 @@ class JpegReader final {
     bool ended = false;
     bool failed = false;
     // The buffered bits of the coded data are the top `bitCount` bits of
-    // `bits`. The last `zeroBits` of them are zeros that MoreBits() added past
-    // the end of the data.
+    // `bits`. MoreBits() has added `zeroBits` zeros to them past the end of the
+    // data. If fewer bits are left than that, JpegReader has consumed a zero.
     std::uint32_t bits = 0;
     unsigned bitCount = 0;
     unsigned zeroBits = 0;
     bool dataEnded = false;       // Whether the data has reached a marker or the end of the file.
     std::uint8_t dataMarker = 0;  // That marker, or 0 for the end of the file.
-    bool ranOut = false;          // Whether JpegReader has consumed a bit past the end of the data.
   };
 
   // A recorded scan of a progressive picture.
@@ -392,7 +391,7 @@ class JpegReader final {
   bool Fill(std::span<std::uint8_t> dst) noexcept;
   // Read bits of a scan's coded data, without the 0 that follows each byte
   // 0xFF. Past the end of the data (a marker, or the end of the file), the bits
-  // are 0, and consuming one of them sets in_.ranOut.
+  // are 0. Check() fails if JpegReader has consumed one of them.
   void MoreBits() noexcept;
   std::uint32_t PeekBits(unsigned count) noexcept;
   void SkipBits(unsigned count) noexcept;
@@ -401,6 +400,8 @@ class JpegReader final {
   // Decodes the next value with a Huffman table. Returns -1 if the next bits
   // are not a code of the table.
   std::int32_t DecodeValue(const Huffman& table) noexcept;
+  // The same for a code of more than 8 bits.
+  std::int32_t DecodeLongCode(const Huffman& table) noexcept;
   // Discards the buffered bits, as after a restart marker.
   void ResetBits() noexcept;
 

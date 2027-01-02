@@ -18,8 +18,11 @@
 
 #include "core/block_file.h"
 #include "core/file_replacement.h"
+#include "core/trace.h"
 #include "hw/read_file.h"
+#include "hw/trace_ids.h"
 #include "temp_folder.h"
+#include "trace_fakes.h"
 
 namespace {
 
@@ -130,6 +133,31 @@ TEST(FolderStorage, ReportsAbsentUntilItsFolderExists) {
   EXPECT_EQ(overAFile.Start(), StorageStatus::kAbsent);
   FolderStorage overNothing("");
   EXPECT_EQ(overNothing.Start(), StorageStatus::kAbsent);
+}
+
+TEST(FolderStorage, ProfilesPathLookupsAndFileHandlesOnlyAtLevelThree) {
+  const FolderFixture fixture;
+  bn::test::TraceFixture<16> trace;
+  EXPECT_FALSE(fixture.storage->Stat("/book").has_value());
+  EXPECT_FALSE(fixture.storage->Open("/book", OpenMode::kRead).has_value());
+  fixture.storage->Close(fixture.MustOpen("/book", OpenMode::kCreate));
+  fixture.storage->Close(fixture.MustOpen("/book", OpenMode::kUpdate));
+
+  std::array<bn::core::TraceRecord, 16> records{};
+  if constexpr (BN_TRACE_LEVEL < 3) {
+    EXPECT_EQ(trace.tracer.Drain(records), 0U);
+    return;
+  }
+  ASSERT_EQ(trace.tracer.Drain(records), 6U);
+  EXPECT_EQ(records[0].id, bn::hw::kSpanSdStat);
+  EXPECT_EQ(records[1].id, bn::hw::kSpanSdOpen);
+  EXPECT_EQ(records[1].arg, 0U);
+  EXPECT_EQ(records[2].id, bn::hw::kSpanSdOpen);
+  EXPECT_EQ(records[2].arg, 1U);
+  EXPECT_EQ(records[3].id, bn::hw::kSpanSdClose);
+  EXPECT_EQ(records[4].id, bn::hw::kSpanSdOpen);
+  EXPECT_EQ(records[4].arg, 2U);
+  EXPECT_EQ(records[5].id, bn::hw::kSpanSdClose);
 }
 
 TEST(FolderStorage, CreatesWritesReadsAndSizesAFile) {

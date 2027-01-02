@@ -75,6 +75,66 @@ class ReaderWorkloads(unittest.TestCase):
         self.assertEqual(sample["timings_us"]["sd_sync"]["max"], 7)
         self.assertIn("| card | 8 | - | 7 | 8 | 2 |", scheduling.table([("card", sample)]))
 
+    def test_import_piece_storage_counts_only_time_inside_the_step_on_its_task(self):
+        scheduling = suite["scheduling"]
+
+        def span(name, ts, dur, tid=1):
+            return dict(ph="X", cat="hw" if name.startswith("sd_") else "epub",
+                        tid=tid, name=name, ts=ts, dur=dur)
+
+        # Two adjacent pieces. The write crosses the boundary, the sync
+        # overlaps it and the other task's read belongs to neither.
+        calls = [span("sd_read", 10, 20, tid=2), span("sd_read", 6, 6),
+                 span("sd_sync", 22, 5), span("sd_write", 18, 6),
+                 span("sd_write_blocks", 14, 1), span("sd_read", 30, 2)]
+        steps = [span("import_piece", 20, 10), span("import_piece", 10, 10)]
+        sample = scheduling.summarize(iter(calls + steps))
+        times = sample["timings_us"]
+        self.assertEqual(times["import_piece_storage"], scheduling.distribution([4, 7]))
+        self.assertEqual(times["import_piece_other"], scheduling.distribution([6, 3]))
+        self.assertIn("| cold | 2 | 10 | 20 | 11 | 9 |", scheduling.table([("cold", sample)]))
+        self.assertNotIn("import_piece", scheduling.summarize(calls)["timings_us"])
+        self.assertEqual(scheduling.summarize(steps)["timings_us"]["import_piece_storage"]["total"], 0)
+
+    def test_press_storage_tracks_calls_in_flight_and_calls_started_before_dispatch(self):
+        scheduling = suite["scheduling"]
+
+        def call(name, ts, dur, tid=1, **args):
+            return dict(ph="X", cat="hw", tid=tid, name=name, ts=ts, dur=dur, args=args)
+
+        def press(ts, dur, button):
+            return dict(ph="X", cat="reader", tid=1, name="press_to_dispatch", ts=ts, dur=dur,
+                        args=dict(button=button))
+
+        # The update starts before either press. The first dispatch precedes the close.
+        # The map lies inside the open, and the worker's read overlaps both presses.
+        sample = scheduling.summarize(iter([
+            call("sd_stat", 4, 6), call("sd_map", 9, 5), call("sd_open", 7, 10, mode=2),
+            call("sd_read", 10, 15, tid=2), press(12, 10, 4), press(10, 6, 5),
+            call("sd_close", 17, 2), call("sd_read", 20, 10), call("sd_write", 22, 6)]))
+        waits = sample["dispatch_storage"]
+        self.assertEqual([(w["button"], w["call"], w["start_us"], w["overlap_us"]) for w in waits],
+                         [(5, "sd_open", -3, 6), (4, "sd_open", -5, 5), (4, "sd_close", 5, 2),
+                          (4, "sd_read", 8, 2)])
+        self.assertEqual(waits[0]["duration_us"], 10)
+        self.assertEqual(sample["timings_us"]["sd_map"]["max"], 5)
+        table = scheduling.table([("test", sample)])
+        self.assertIn("| test | 6 | 10 | 2 | 5 |", table)
+        self.assertIn("| test | 10 | 5 | 6 | sd_open (update) | -3 | 6 |", table)
+        self.assertIn("| test | 12 | 4 | 10 | sd_read | +8 | 2 |", table)
+
+    def test_open_includes_the_map_once_and_old_captures_need_no_metadata(self):
+        scheduling = suite["scheduling"]
+        events = [dict(ph="X", cat="epub", tid=0, name="import_piece", ts=0, dur=20),
+                  dict(ph="X", cat="hw", tid=0, name="sd_map", ts=4, dur=5),
+                  dict(ph="X", cat="hw", tid=0, name="sd_open", ts=2, dur=9),
+                  dict(ph="X", cat="hw", tid=0, name="sd_close", ts=12, dur=2)]
+        sample = scheduling.summarize(events)
+        self.assertEqual(sample["timings_us"]["import_piece_storage"]["total"], 11)
+        old = scheduling.summarize(events[:1])
+        old.pop("dispatch_storage")
+        self.assertFalse(any("Stat max" in line for line in scheduling.table([("old", old)])))
+
     def test_turns_by_boot(self):
         tables = suite["summaries"](SUMMARY + SUMMARY.replace("boot 1", "boot 2"))
         turns = suite["slow_turns"](TURN + "\n" + TURN.replace("boot=1", "boot=2"), tables)

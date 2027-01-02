@@ -84,7 +84,8 @@ bool RemoveTestFile(core::Storage& card, std::string_view path) noexcept {
 
 bool PrepareCard(bool cold, bool second, bool wake) noexcept {
   static_assert(reader::kPlaceFolder == "/.biblionaut/test-places" &&
-                reader::kSettingsPath == "/.biblionaut/test-settings");
+                reader::kSettingsPath == "/.biblionaut/test-settings" &&
+                reader::kLibraryIndexPath == "/.biblionaut/test-library");
   auto& card = hw::SystemStorage();
   if (card.Start() != StorageStatus::kOk) {
     return false;
@@ -99,7 +100,8 @@ bool PrepareCard(bool cold, bool second, bool wake) noexcept {
   if (wake) {
     return !cold;
   }
-  if (!RemoveTestFile(card, reader::kSettingsPath)) {
+  if (!RemoveTestFile(card, reader::kSettingsPath) ||
+      (cold && second && !RemoveTestFile(card, reader::kLibraryIndexPath))) {
     return false;
   }
   for (const std::string_view name : {"01a.epub", "01b.epub"}) {
@@ -410,6 +412,12 @@ bool Responsiveness::Finished(reader::App& app) noexcept {
         line.Text("response: books up=").Number(up);
         app.Stream().SendText(line.View());
         sequence_ = std::string_view{"UUUCDC"}.substr(3 - up);
+      } else if (scenario_ == "switch" && sequence_ == "C") {
+        // Never confirm a different book if the test card has an unexpected order.
+        const auto* library = switcher_->Library();
+        if (library == nullptr || library->Books().NameAt(library->List().Mark()) != "01b.epub") {
+          return fail();
+        }
       }
       break;
     case Phase::kResult: {

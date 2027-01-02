@@ -68,7 +68,11 @@ inline constexpr std::string_view kStatsFolder = BN_CARD_ROOT "/.biblionaut/stat
 inline constexpr std::string_view kPageIndexFolder = BN_CARD_ROOT "/.biblionaut/page-counts";
 
 // The library's index (books/library_index.h).
+#ifdef BN_BOOK_RESPONSIVENESS
+inline constexpr std::string_view kLibraryIndexPath = BN_CARD_ROOT "/.biblionaut/test-library";
+#else
 inline constexpr std::string_view kLibraryIndexPath = BN_CARD_ROOT "/.biblionaut/library";
+#endif
 
 // The pictures of the books' pages, in one file for each book (PicturesPath()).
 inline constexpr std::string_view kPicturesFolder = BN_CARD_ROOT "/.biblionaut/pictures";
